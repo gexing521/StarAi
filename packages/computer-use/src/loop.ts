@@ -393,9 +393,20 @@ export async function runComputerLoop(
   } catch (error) {
     const code = errorCode(error);
     const outcome = TERMINAL_CODES[code] ?? "failed";
+    const hasComputerCode =
+      error !== null &&
+      typeof error === "object" &&
+      "code" in error &&
+      typeof (error as { code?: unknown }).code === "string" &&
+      (error as { code: string }).code.startsWith("COMPUTER_");
+    const detail =
+      !hasComputerCode && error instanceof Error && error.message.trim()
+        ? error.message.trim().slice(0, 240)
+        : undefined;
+    const baseSummary = summarize(outcome, steps, undefined, code);
     return {
       outcome,
-      summary: summarize(outcome, steps, undefined, code),
+      summary: detail ? `${baseSummary} Detail: ${detail}` : baseSummary,
       steps,
       errorCode: code,
     };

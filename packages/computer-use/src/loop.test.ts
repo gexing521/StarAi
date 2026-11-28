@@ -301,6 +301,7 @@ describe("runComputerLoop", () => {
     };
     const result = await runComputerLoop({ instruction: "save" }, deps);
     expect(result.outcome).toBe("failed");
+    expect(result.summary).toContain("provider exploded");
     expect(cursor[cursor.length - 1]?.kind).toBe("hide");
   });
 });

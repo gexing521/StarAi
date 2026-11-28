@@ -32,6 +32,7 @@ import {
 } from "@pi-desktop/agent-runtime/system-proxy-relay";
 
 const originalEnv = snapshotProxyEnv(process.env);
+const nativeFetch: typeof fetch = globalThis.fetch.bind(globalThis);
 let applied: NetworkProxySettings = { mode: "system" };
 let fetchPatched = false;
 let sessionHookInstalled = false;
@@ -142,10 +143,53 @@ function chromiumConfigFromApplied(): ChromiumProxyConfig {
   return config;
 }
 
+/**
+ * Loopback targets (`127.0.0.1`, `localhost`, `[::1]`) stay on Node's native
+ * `fetch` rather than Chromium's `net.fetch`. Chromium injects browser fetch
+ * metadata headers (`Sec-Fetch-Site: none`, etc.) which our loopback StarAI
+ * transport intentionally refuses as browser-originated traffic, breaking
+ * main-process `completeOneShot` callers (Computer Use, Live Voice, plugin
+ * `agent.complete`) without weakening the loopback CSRF guard.
+ */
+export function isLoopbackFetchInput(input: Parameters<typeof fetch>[0]): boolean {
+  const rawUrl =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.href
+        : typeof input === "object" && input !== null && "url" in input && typeof input.url === "string"
+          ? input.url
+          : "";
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    const hostname = parsed.hostname.toLowerCase();
+    return (
+      hostname === "localhost" ||
+      hostname === "::1" ||
+      hostname === "[::1]" ||
+      /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function createMainFetch(
+  chromiumFetch: typeof fetch,
+  nodeFetch: typeof fetch = nativeFetch,
+): typeof fetch {
+  return ((input, init) =>
+    isLoopbackFetchInput(input)
+      ? nodeFetch(input, init)
+      : chromiumFetch(input, init)) as typeof fetch;
+}
+
 function installMainFetch(): void {
   if (fetchPatched) return;
   fetchPatched = true;
-  globalThis.fetch = net.fetch.bind(net) as typeof fetch;
+  globalThis.fetch = createMainFetch(net.fetch.bind(net) as typeof fetch, nativeFetch);
 }
 
 async function applyResolvedConfig(config: ChromiumProxyConfig): Promise<void> {
