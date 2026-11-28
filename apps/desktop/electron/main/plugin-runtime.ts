@@ -2179,8 +2179,21 @@ export class PluginRuntime {
   broadcastEvent(event: string, args: unknown[] = [], filter?: (pluginId: string) => boolean): void {
     for (const loaded of this.loaded.values()) {
       if (filter && !filter(loaded.manifest.id)) continue;
-      if ((event === "session:turnStarted" || event === "session:userMessagePersisted") &&
-          (!filter || loaded.disposing || !loaded.permissions.has("session.observe"))) continue;
+      if (
+        event === "session:turnStarted" &&
+        (!filter || loaded.disposing || !loaded.permissions.has("session.observe"))
+      ) {
+        continue;
+      }
+      if (
+        event === "session:userMessagePersisted" &&
+        (!filter ||
+          loaded.disposing ||
+          (!loaded.permissions.has("session.observe") &&
+            !loaded.permissions.has("session.autoTitle")))
+      ) {
+        continue;
+      }
       try {
         loaded.child?.postMessage({ t: "event", event, args });
       } catch (error) {

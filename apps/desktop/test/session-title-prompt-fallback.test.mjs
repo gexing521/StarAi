@@ -38,6 +38,35 @@ test("the first prompt becomes an immediate title, collapsed and capped", () => 
   assert.equal(promptFallbackSessionTitle("p".repeat(60), "New task"), "p".repeat(48));
   assert.equal(promptFallbackSessionTitle("   ", "New task"), "New task");
   assert.equal(promptFallbackSessionTitle("界".repeat(60), "New task"), "界".repeat(48));
+  // Pasted scratch attachments must not turn the immediate title into a raw scratch path.
+  assert.equal(
+    promptFallbackSessionTitle(
+      "@/Users/star/.pi-desktop/scratch/01e636ae-aa51-498a-81da-70c3016d4d87/pasted/pasted-980e5727.zip 安装技能包",
+      "New task",
+    ),
+    "安装技能包",
+  );
+  assert.equal(
+    promptFallbackSessionTitle(
+      "@/Users/star/.pi-desktop/scratch/01e636ae-aa51-498a-81da-70c3016d4d87/pasted/pasted-980e5727.zip",
+      "New task",
+    ),
+    "pasted-980e5727.zip",
+  );
+  assert.equal(
+    promptFallbackSessionTitle(
+      '@"\/Users\/star\/My Docs\/skill pack.zip" 帮我安装',
+      "New task",
+    ),
+    "skill pack.zip 帮我安装",
+  );
+  assert.equal(
+    promptFallbackSessionTitle(
+      "帮我审查 @/Users/star/Desktop/StarAi/src/App.tsx 的性能",
+      "New task",
+    ),
+    "帮我审查 App.tsx 的性能",
+  );
 });
 
 test("the fallback only fires for a still-untitled session the owning host can title", () => {

@@ -113,3 +113,82 @@ test("bundled Enhancements titles the first turn and keeps other features opt-in
   assert.deepEqual(contextReads, ["session-1"]);
   assert.equal(completions.length, 2);
 });
+
+test("bundled Enhancements summarizes the session title immediately on userMessagePersisted and handles fallback race", { timeout: 20_000 }, async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pi-enhancements-immediate-"));
+  const previousData = process.env.PI_DESKTOP_DATA_DIR;
+  process.env.PI_DESKTOP_DATA_DIR = dataDir;
+  const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
+  const manifest = JSON.parse(await readFile(join(pluginDir, "manifest.json"), "utf8"));
+  const { promise: titleWritten, resolve: receiveTitle } = Promise.withResolvers();
+  const completions = [];
+  let currentTitle = "New task";
+  let titleSource = "default";
+  let contextReads = 0;
+
+  const runtime = new PluginRuntime({
+    hostEntry,
+    spawnProcess,
+    getActiveSession: () => ({ sessionId: "session-immediate", modelKey: "fixture/model" }),
+    isPluginActiveInProject: (pluginId) => pluginId === id,
+    listModels: async () => [{ key: "fixture/model", isDefault: true }],
+    complete: async (request) => {
+      completions.push(request);
+      // Simulate `session.deriveTitle` landing while the title model is thinking.
+      currentTitle = "安装技能包";
+      return { text: "安装 Skill" };
+    },
+    session: {
+      getAutoTitleContext: async () => {
+        contextReads += 1;
+        if (titleSource !== "default") return null;
+        return {
+          expectedTitle: currentTitle,
+          userPrompt: "@/Users/star/.pi-desktop/scratch/abc/pasted/pasted-12345678.zip 安装技能包",
+          assistantReply: null,
+        };
+      },
+      setAutoTitle: async (pluginId, request) => {
+        if (titleSource !== "default" || request.expectedTitle !== currentTitle) {
+          return { updated: false };
+        }
+        currentTitle = request.title;
+        titleSource = "generated";
+        receiveTitle({ pluginId, ...request });
+        return { updated: true };
+      },
+    },
+  });
+  t.after(async () => {
+    try { await runtime.unload(id); }
+    finally {
+      if (previousData === undefined) delete process.env.PI_DESKTOP_DATA_DIR;
+      else process.env.PI_DESKTOP_DATA_DIR = previousData;
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  await runtime.loadFromPath(pluginDir, manifest.permissions);
+  runtime.broadcastEvent(
+    "session:userMessagePersisted",
+    [{ sessionId: "session-immediate", turnId: "turn-1", messageId: "msg-1" }],
+    (pluginId) => pluginId === id,
+  );
+  assert.deepEqual(await titleWritten, {
+    pluginId: id,
+    sessionId: "session-immediate",
+    expectedTitle: "安装技能包",
+    title: "安装 Skill",
+  });
+  assert.equal(completions.length, 1);
+
+  // Subsequent `session:turnEnded` sees `titleSource === "generated"` and skips re-running completion.
+  runtime.broadcastEvent(
+    "session:turnEnded",
+    [{ sessionId: "session-immediate", turnId: "turn-1", reason: "completed" }],
+    (pluginId) => pluginId === id,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(completions.length, 1);
+  assert.ok(contextReads >= 3);
+});

@@ -695,33 +695,50 @@ function renderTitleExcerpt(context, maxChars) {
   ].join("\n");
 }
 
-/** Turns already considered, so one completed turn titles at most once. */
+const AT_PATH_TOKEN =
+  /(^|[\s"'=])@(?:"[^"]*[\\/][^"]*"|'[^']*[\\/][^']*'|(?:\.{1,2}\/|~\/|[A-Za-z]:[\\/]|\/)[^\s]+)/g;
+
+function hasProseBeyondPaths(value) {
+  const stripped = String(value ?? "")
+    .replace(/<dir>[^<>]+<\/dir>/g, " ")
+    .replace(AT_PATH_TOKEN, "$1")
+    .trim();
+  return stripped.length > 0;
+}
+
+/** Turns already considered, so one turn phase titles at most once. */
 const titledTurns = new Set();
-/** Sessions whose title generation is running, with the newest turn queued. */
+/** Sessions whose title generation is running, with the newest event queued. */
 const titlesInFlight = new Set();
 const pendingTitleTurns = new Map();
 
 /**
- * Name the session behind one completed turn.
+ * Name the session as soon as the first user message is persisted (when it
+ * carries prose), with `session:turnEnded` as the fallback once the assistant
+ * reply is available.
  *
  * The host decides eligibility: `getAutoTitleContext` answers `null` once the
- * title is no longer a placeholder or an earlier window wrote one, so a manual
- * rename always wins. `expectedTitle` makes the write a compare-and-set, so a
- * rename that lands while the model is thinking is not overwritten.
+ * title is no longer a default/placeholder or was manually named, so a manual
+ * rename always wins. `expectedTitle` makes the write a compare-and-set; if
+ * the immediate fallback (`session.deriveTitle`) raced while the model was
+ * thinking, one fresh re-read recovers without touching a manual rename.
  */
 async function generateSessionTitle(payload) {
   const revision = capabilityRevision.titlesEnabled;
   const settings = await readSettings();
   if (!isCurrent("titlesEnabled", revision)) return { updated: false, reason: "disabled" };
-  if (payload?.reason !== "completed") return { updated: false, reason: "not-completed" };
+  const reason = payload?.reason;
+  if (reason !== "completed" && reason !== "user-message") {
+    return { updated: false, reason: "not-eligible-reason" };
+  }
   const sessionId = asString(payload?.sessionId, "").trim();
   const turnId = asString(payload?.turnId, "").trim();
   if (!sessionId || !turnId) return { updated: false, reason: "invalid-event" };
 
-  const turnKey = `${sessionId}:${turnId}`;
+  const turnKey = `${sessionId}:${turnId}:${reason}`;
   if (titledTurns.has(turnKey)) return { updated: false, reason: "duplicate" };
   if (titlesInFlight.has(sessionId)) {
-    // A second turn landing while one title is being written: keep the newest
+    // A second event landing while one title is being written: keep the newest
     // and let the running call finish first, so two titles never race.
     pendingTitleTurns.set(sessionId, payload);
     return { updated: false, reason: "queued" };
@@ -733,6 +750,9 @@ async function generateSessionTitle(payload) {
   try {
     const context = await pi.session.getAutoTitleContext({ sessionId });
     if (!context) return { updated: false, reason: "not-eligible" };
+    if (reason === "user-message" && !context.assistantReply && !hasProseBeyondPaths(context.userPrompt)) {
+      return { updated: false, reason: "awaiting-reply" };
+    }
     if (!isCurrent("titlesEnabled", revision)) return { updated: false, reason: "disabled" };
     const models = await listModels();
     const resolved = await resolveCompletionModel(models, settings.titleModelKey);
@@ -751,11 +771,25 @@ async function generateSessionTitle(payload) {
     if (!isCurrent("titlesEnabled", revision)) return { updated: false, reason: "disabled" };
     const title = normalizeGeneratedTitle(result?.text, settings.titleMaxChars);
     if (!title) return { updated: false, reason: "empty-title" };
-    const write = await pi.session.setAutoTitle({
+    let write = await pi.session.setAutoTitle({
       sessionId,
       expectedTitle: context.expectedTitle,
       title,
     });
+    // If `session.deriveTitle` updated the default placeholder while the model
+    // was answering, `title_source` is still `default` and a fresh read carries
+    // the updated `expectedTitle`. A manual rename makes `getAutoTitleContext`
+    // return `null`, so user-chosen titles are never overwritten.
+    if (write?.updated !== true) {
+      const latest = await pi.session.getAutoTitleContext({ sessionId });
+      if (latest && latest.expectedTitle && latest.expectedTitle !== context.expectedTitle) {
+        write = await pi.session.setAutoTitle({
+          sessionId,
+          expectedTitle: latest.expectedTitle,
+          title,
+        });
+      }
+    }
     return {
       updated: write?.updated === true,
       reason: write?.updated === true ? "written" : "rejected",
@@ -1004,6 +1038,7 @@ async function onLoad() {
   running = true;
   completionBudget.byPurpose = Object.create(null);
   try {
+    pi.events.on("session:userMessagePersisted", onUserMessagePersisted);
     pi.events.on("session:turnEnded", onSessionTurnEnded);
   } catch (error) {
     pi.ui?.showToast?.(`Enhancements: titles unavailable (${error?.code ?? error})`, "warn");
@@ -1015,6 +1050,15 @@ async function onLoad() {
     // plugin row; losing the shortcut is not a load failure.
     pi.ui?.showToast?.(`Enhancements: settings command unavailable (${error?.code ?? error})`, "warn");
   }
+}
+
+/** Immediate title pass right after the first user prompt is persisted. */
+function onUserMessagePersisted(payload) {
+  return runTitleForTurn({
+    sessionId: payload?.sessionId,
+    turnId: payload?.turnId,
+    reason: "user-message",
+  });
 }
 
 /** The host event hook; kept named so it can be removed on unload. */
@@ -1044,6 +1088,7 @@ async function onUnload() {
   // Queue behind any hand-off already sent to the host so nothing can appear after clear.
   await enqueueSuggestionEffect(clearSuggestion);
   try {
+    pi.events?.off?.("session:userMessagePersisted", onUserMessagePersisted);
     pi.events?.off?.("session:turnEnded", onSessionTurnEnded);
   } catch {
     // Best effort: teardown must not fail on a listener that never registered.
