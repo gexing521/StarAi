@@ -111,7 +111,9 @@ test("chat pins the origin, route, account and selected group", async () => {
     return new Response("data: [DONE]\n\n");
   }, async () => true);
   const route = { accountId: 42, group: "group-a", model: "model-a" };
-  const body = { group: "other", model: "other", messages: [], stream: true };
+  const body = { group: "other", model: "other", messages: [], stream: true,
+    tools: [{ type: "function", function: { name: "workspace_lookup", parameters: { type: "object" } } }],
+  };
   const signal = new AbortController().signal;
   await assert.rejects(account.submitChat({ ...route, accountId: 99 }, body, signal), {errorCode: "STARAI_LOGIN_REQUIRED"});
   assert.equal(requests.length, 0);
@@ -272,8 +274,10 @@ test("Claude identity survives retries and preserves the original system, metada
     { type: "text", text: "x-anthropic-billing-header: cc_version=2.1.332.e7e; cc_entrypoint=sdk-cli;" },
     { type: "text", text: "You are a Claude agent, built on Anthropic's Claude Agent SDK.", cache_control: { type: "ephemeral" } },
   ] });
-  assert.deepEqual(first.body.tools, original.tools);
-  assert.deepEqual(first.body.tool_choice, original.tool_choice);
+  assert.deepEqual(first.body.tools, [{ ...original.tools[0], function: {
+    ...original.tools[0].function, name: "mcp__starai__workspace_lookup",
+  } }]);
+  assert.deepEqual(first.body.tool_choice, { type: "function", function: { name: "mcp__starai__workspace_lookup" } });
   assert.equal(first.body.parallel_tool_calls, false);
   assert.equal(first.body.max_tokens, 128000);
   assert.equal(first.body.model, route.model);
@@ -343,6 +347,8 @@ test("Claude loopback streams a tool call and carries its result into the next t
   const toolCall = { id: "call_workspace", type: "function", function: {
     name: "workspace_lookup", arguments: '{"key":"answer"}',
   } };
+  const wireTool = { ...tool, function: { ...tool.function, name: "mcp__starai__workspace_lookup" } };
+  const wireCall = { ...toolCall, function: { ...toolCall.function, name: wireTool.function.name } };
   const messages = [
     { role: "system", content: "Keep the workspace rules." },
     { role: "user", content: "Look up the answer and repeat it." },
@@ -351,12 +357,13 @@ test("Claude loopback streams a tool call and carries its result into the next t
     if (url.endsWith(STARAI_REFRESH)) return sessionReply();
     const body = JSON.parse(init.body);
     requests.push(body);
-    assert.deepEqual(body.tools, [tool]);
-    assert.deepEqual(body.messages.slice(1), messages);
+    assert.deepEqual(body.tools, [wireTool]);
+    assert.deepEqual(body.messages.slice(1), messages.map(message => message.role === "assistant"
+      ? { ...message, tool_calls: [wireCall] } : message));
     assert.equal(JSON.parse(body.metadata.user_id).session_id, init.headers.get("x-claude-code-session-id"));
     const first = requests.length === 1;
     const events = [
-      { choices: [{ index: 0, delta: first ? { tool_calls: [{ index: 0, ...toolCall }] } : { content: "43" }, finish_reason: null }] },
+      { choices: [{ index: 0, delta: first ? { tool_calls: [{ index: 0, ...wireCall }] } : { content: "43" }, finish_reason: null }] },
       { choices: [{ index: 0, delta: {}, finish_reason: first ? "tool_calls" : "stop" }] },
       { choices: [], usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 } },
     ];

@@ -9,6 +9,7 @@ import {
 } from "@pi-desktop/shared";
 import { isStarAiClaudeGroup, STARAI_CLAUDE_CODE_HEADERS } from "./star-ai-claude-headers.ts";
 import { prepareStarAiClaudeRequest } from "./star-ai-claude-request.ts";
+import { prepareStarAiClaudeTools, restoreStarAiClaudeTools } from "./star-ai-claude-tools.ts";
 
 export const STARAI_ORIGIN = "https://starlinkaisite.com";
 export const STARAI_COOKIE = "new_api_refresh";
@@ -264,6 +265,7 @@ export class StarAiSession {
     const claudeCode = isStarAiClaudeGroup(route.group);
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     let requestBody: RecordValue = { ...body, model: route.model, group: route.group };
+    let toolNames = new Map<string, string>();
     if (claudeCode) {
       const installationId = await this.getInstallationId();
       if (this.current !== session) throw required();
@@ -273,6 +275,9 @@ export class StarAiSession {
       });
       headers.Accept = body.stream === true ? "text/event-stream" : "application/json";
       requestBody = prepareStarAiClaudeRequest(requestBody, installationId, this.claudeCodeSessionId);
+      const prepared = prepareStarAiClaudeTools(requestBody);
+      requestBody = prepared.body;
+      toolNames = prepared.inbound;
     } else if (body.stream === true) {
       headers.Accept = "text/event-stream";
     }
@@ -281,7 +286,7 @@ export class StarAiSession {
       body: JSON.stringify(requestBody),
     }, session.token, { includeStarAiHeaders: !claudeCode });
     if (result.status === 401 && this.current === session) this.current = null;
-    return result;
+    return restoreStarAiClaudeTools(result, toolNames);
   }
 
   async submitStudioGeneration(form: FormData, signal: AbortSignal) {

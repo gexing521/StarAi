@@ -47,6 +47,17 @@ prevents stale submission. RelayKit's Claude request conversion tests cover
 the resulting metadata, cached system blocks, schemas, and tool-use/result
 mapping.
 
+Include Desktop extension tools such as `GenerateImages`, `asktool`,
+`TaskSend`, `TaskWait`, and `new_context` in the actual runtime request.
+Preserve all definitions and parameters while exposing extension names under
+`mcp__starai__`. Force a custom tool call, verify that the runtime receives its
+original local name and arguments, then submit the result with the original
+call ID and complete the next turn. Replayed calls and forced tool choices
+must use the wire alias. Cover JSON replies, parallel streamed calls whose
+names and UTF-8 text span chunks, unknown/MCP names, name collisions, long
+names, and cancellation. `star-ai-claude-tools.test.mjs` covers these boundary
+cases; `star-ai-session.test.mjs` covers the two-turn loopback user path.
+
 ## E2E-USAGE-explicit-zero-cache
 
 - Complete a controlled Pi request with nonzero input/output and explicit zero

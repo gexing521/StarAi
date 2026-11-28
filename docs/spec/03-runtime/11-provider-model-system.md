@@ -89,8 +89,17 @@ Claude chat adds one system message containing the captured SDK CLI billing
 attribution (`cc_version=2.1.332.e7e; cc_entrypoint=sdk-cli`) and SDK identity
 text blocks before the original messages. The SDK identity block carries
 ephemeral cache control. Replaying a prepared request keeps a single identity
-message. Original system prompts, tool schemas, tool choices, tool call IDs,
-tool results, and explicit token limits retain their original values.
+message. Original system prompts, tool schemas, tool call IDs, tool results,
+and explicit token limits retain their original values. Claude groups expose
+Desktop-specific tool names under `mcp__starai__` because the restricted
+upstream rejects unnamespaced extension tools even with valid client headers.
+The accepted native names and existing `mcp__` names remain unchanged.
+Declarations, explicit tool choices, replayed assistant calls and named tool
+results use the same mapping. Long or colliding names receive deterministic
+hash suffixes within the 64-character name limit. JSON and SSE responses map
+only known tool names back to their local names, including names split across
+stream events; arguments, IDs, text, usage, stop reasons and cancellation are
+preserved. Other groups do not use this mapping.
 `metadata.user_id` is a JSON string containing a 64-character SHA-256 digest
 of the local persisted installation UUID as `device_id`, an empty
 `account_uuid`, and the header's session UUID as `session_id`. The device
