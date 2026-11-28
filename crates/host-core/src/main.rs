@@ -66,7 +66,10 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if std::env::args().any(|arg| arg == tools::INTERNAL_TOOL_RUNNER_FLAG) {
-        let exit_code = build_tokio_runtime()?.block_on(async {
+        // Keep the runtime alive through process exit. On Unix its stdin reader
+        // can block shutdown while the parent holds the control pipe open.
+        let runtime = build_tokio_runtime()?;
+        let exit_code = runtime.block_on(async {
             match tools::run_internal_tool_runner().await {
                 Ok(exit_code) => exit_code,
                 Err(error) => {

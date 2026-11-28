@@ -78,9 +78,8 @@ test("a background Bash call returns a backgroundTaskId and never a blocking std
 test("turn cancellation and timeout cannot reach a background task: it never registers a bash cancellation", () => {
   assert.match(
     rpcSources.replace(/\r/g, ""),
-    /let cancellation_receiver = if matches!\(p\.tool_name\.as_str\(\), "Bash" \| "GenerateImages"\)[\s\S]*?if remote_workspace\.is_none\(\) && p\.tool_name == "Bash" && p\.run_in_background \{\s*None/,
+    /let cancellation_receiver = if matches!\(p\.tool_name\.as_str\(\), "Bash" \| "GenerateImages"(?: \| "\w+")*\)[\s\S]*?if remote_workspace\.is_none\(\) && p\.tool_name == "Bash" && p\.run_in_background \{\s*None/,
   );
-  assert.match(rpcSources.replace(/\r/g, ""), /"Bash" \| "GenerateImages"/);
 });
 
 test("the registry keeps output bounded and stops everything on shutdown", () => {

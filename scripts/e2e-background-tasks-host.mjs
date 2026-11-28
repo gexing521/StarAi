@@ -41,9 +41,22 @@ try {
   if (process.platform === "win32") {
     await host.call("settings.set", { defaultCommandShell: "cmd" });
   }
-  const turnId = await beginTurn(host, session.id);
   const { effective: shell } = await host.call("commandShells.list");
   assert(shell && ["cmd", "posix"].includes(shell.dialect), "fixture needs cmd or a POSIX shell");
+  const quickTurn = await beginTurn(host, session.id);
+  const quick = await host.call("tools.execute", {
+    sessionId: session.id, turnId: quickTurn, toolCallId: "quick", toolName: "Bash",
+    args: { command: "echo done" }, mode: "agent", yieldAfterInitialWait: true,
+    expectedCommandShellId: shell.id, expectedCommandShellDialect: shell.dialect,
+  });
+  await endTurn(host, quickTurn);
+  assert(quick.ok, JSON.stringify(quick));
+  assert.equal(quick.content.exitCode, 0, "short command must return its exit code inline");
+  assert.equal(quick.content.stdout.trim(), "done");
+  assert.equal((await host.call("backgroundTasks.list")).tasks.length, 0,
+    "a completed foreground command must not leave a background task");
+
+  const turnId = await beginTurn(host, session.id);
   const ids = await Promise.all(Array.from({ length: 10 }, async (_, index) => {
     const command = `node output.mjs . ${index}`;
     const result = await host.call("tools.execute", {

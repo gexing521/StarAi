@@ -1258,6 +1258,8 @@ journeys cover successful reads, saves and directory browsing.
   8) Start two more tasks and quit the app during output capture.
   9) Start a quiet task with a long, multiline command. Expand its row at
   a narrow width and select the command through its final line.
+  10) Run a short foreground Bash command eligible for background handoff,
+  then complete its turn.
 - **Expected**: The tool result carries `backgroundTaskId` and resolves without
   waiting for the command; the bar lists the task as running with a growing
   elapsed time and shows its streamed output; the process stays alive across the
@@ -1273,6 +1275,8 @@ journeys cover successful reads, saves and directory browsing.
   before the task produces any output.
   An ended task keeps its row only for a short grace window and can be closed
   from the bar, so finished commands do not accumulate above the composer.
+  The short foreground command returns its output and exit code inline and
+  leaves the background task list empty.
 - **Specs linked**: `03-runtime/03-tools-and-permissions.md` (§5),
   `03-runtime/06-host-rpc-protocol.md` (§4)
 - **Acceptance criterion**: C, E, F
