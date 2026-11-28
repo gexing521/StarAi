@@ -17,6 +17,12 @@ import "../../styles/computer-cursor.css";
 
 type Trail = { id: number; x: number; y: number; kind: "press" | "type" };
 
+const PLANE_PATH =
+  "M 6.25 5.00 L 28.97 13.92 Q 31.2 14.8 28.85 15.28 L 19.56 17.20 Q 17.6 17.6 17.20 19.56 L 15.28 28.85 Q 14.8 31.2 13.92 28.97 L 5.00 6.25 Q 4.2 4.2 6.25 5.00 Z";
+
+const UPPER_WING_PATH =
+  "M 6.25 5.00 L 28.97 13.92 Q 31.2 14.8 28.85 15.28 L 19.56 17.20 Q 18.2 17.48 17.6 17.6 L 5.1 5.1 Q 4.8 4.8 6.25 5.00 Z";
+
 export function ComputerCursor() {
   const [origin, setOrigin] = useState<ComputerRect | null>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
@@ -91,21 +97,47 @@ export function ComputerCursor() {
         className={`computer-cursor-pointer${pressing ? " is-pressing" : ""}`}
         style={{ left, top }}
       >
-        <svg viewBox="0 0 28 28" width="26" height="26" role="presentation" className="computer-cursor-svg">
+        <span className="computer-cursor-backdrop" />
+        <svg viewBox="0 0 36 36" width="36" height="36" role="presentation" className="computer-cursor-svg">
           <defs>
-            <linearGradient id="computer-cursor-fill" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#262830" />
-              <stop offset="100%" stopColor="#0f1014" />
+            <linearGradient id="computer-cursor-body" x1="12%" y1="12%" x2="88%" y2="88%">
+              <stop offset="0%" stopColor="rgba(99, 102, 241, 0.56)" />
+              <stop offset="100%" stopColor="rgba(59, 130, 246, 0.68)" />
             </linearGradient>
+            <linearGradient id="computer-cursor-wing" x1="15%" y1="10%" x2="85%" y2="65%">
+              <stop offset="0%" stopColor="rgba(255, 255, 255, 0.44)" />
+              <stop offset="100%" stopColor="rgba(255, 255, 255, 0.06)" />
+            </linearGradient>
+            <clipPath id="computer-cursor-clip">
+              <path d={PLANE_PATH} />
+            </clipPath>
+            <filter id="computer-cursor-grain">
+              <feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="2" stitchTiles="stitch" />
+              <feColorMatrix type="saturate" values="0" />
+            </filter>
           </defs>
-          <path
-            d="M5 3L5 20.2L9.4 16.2L12.4 22.7Q12.9 23.6 13.8 23.2L15 22.6Q15.9 22.2 15.4 21.3L12.5 15L18.5 15Z"
-            fill="url(#computer-cursor-fill)"
-            stroke="#ffffff"
-            strokeWidth="1.75"
-            strokeLinejoin="round"
+          <path d={PLANE_PATH} fill="none" stroke="rgba(30, 27, 75, 0.24)" strokeWidth="3.2" strokeLinejoin="round" />
+          <path d={PLANE_PATH} fill="url(#computer-cursor-body)" />
+          <path d={UPPER_WING_PATH} fill="url(#computer-cursor-wing)" />
+          <rect
+            x="0"
+            y="0"
+            width="36"
+            height="36"
+            filter="url(#computer-cursor-grain)"
+            opacity="0.07"
+            clipPath="url(#computer-cursor-clip)"
+          />
+          <line
+            x1="6.4"
+            y1="6.4"
+            x2="17.5"
+            y2="17.5"
+            stroke="rgba(255, 255, 255, 0.34)"
+            strokeWidth="0.95"
             strokeLinecap="round"
           />
+          <path d={PLANE_PATH} fill="none" stroke="rgba(255, 255, 255, 0.92)" strokeWidth="1.35" strokeLinejoin="round" />
         </svg>
       </span>
     </div>

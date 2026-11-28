@@ -33,6 +33,8 @@ test("ComputerCursor omits the raw element UID floating label and uses the redes
 
   assert.ok(!cursorSource.includes("computer-cursor-label"), "cursor must not render raw UID label pill");
   assert.ok(!cursorCss.includes("computer-cursor-label"), "cursor CSS must not keep dead label pill rule");
+  assert.match(cursorSource, /computer-cursor-backdrop/);
   assert.match(cursorSource, /computer-cursor-svg/);
   assert.match(cursorSource, /is-pressing/);
+  assert.match(cursorCss, /backdrop-filter:\s*blur\(/);
 });
