@@ -7,25 +7,83 @@
  */
 .computer-use-indicator {
   display: flex;
+  width: 100%;
+  min-width: 0;
   align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--ds-raised);
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 6px 10px 6px 12px;
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-composer);
+  box-shadow: var(--ds-shadow-composer);
+  color: var(--ds-text-secondary);
   font-size: var(--text-sm);
+  line-height: var(--leading-compact);
+}
+
+.computer-use-indicator-main {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.computer-use-indicator-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-round);
+  background: var(--ds-success);
+  animation: computer-use-pulse 1.8s ease-in-out infinite;
+}
+
+.computer-use-indicator-icon {
+  flex: 0 0 auto;
+  color: var(--ds-text-secondary);
+}
+
+.computer-use-indicator-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--ds-text-secondary);
+}
+
+.computer-use-indicator-sep {
+  flex: 0 0 auto;
+  color: var(--ds-text-faint);
 }
 
 .computer-use-indicator-target {
-  max-width: 220px;
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--ds-text-primary);
   font-weight: var(--font-weight-medium);
 }
 
-.computer-use-indicator-budget {
-  color: var(--text-muted);
+.computer-use-indicator-stop {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@keyframes computer-use-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .computer-use-indicator-dot {
+    animation: none;
+  }
 }
 
 /* Permission and backend diagnostics under the platform row. */

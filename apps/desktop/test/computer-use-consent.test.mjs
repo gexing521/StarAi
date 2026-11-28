@@ -154,6 +154,10 @@ test("createComputerUseTool prompts to enable, approves in-flight, and falls bac
         };
       }
       if (method === "computer.listTargets") return { targets: [] };
+      if (method === "computer.grantRevoke") {
+        currentGrant = null;
+        return { revoked: true };
+      }
       throw new Error(`unexpected host call: ${method}`);
     },
   };
@@ -330,6 +334,10 @@ test("createComputerUseTool gates on authoritative backend accessibility rather 
           };
         }
         if (method === "computer.listTargets") return { targets: [] };
+        if (method === "computer.grantRevoke") {
+          currentGrant = null;
+          return { revoked: true };
+        }
         throw new Error(`unexpected host call: ${method}`);
       },
     }),

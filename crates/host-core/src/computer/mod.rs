@@ -42,9 +42,6 @@ pub const MAX_NODES: usize = 400;
 pub const MAX_LABEL_CHARS: usize = 200;
 /// Hard ceiling on text one step may type.
 pub const MAX_TEXT_CHARS: usize = 2_000;
-/// Clamp on any caller-supplied action budget.
-pub const MAX_ACTION_BUDGET: u32 = 200;
-pub const DEFAULT_ACTION_BUDGET: u32 = 40;
 pub const DEFAULT_IDLE_EXPIRY: Duration = Duration::from_secs(15 * 60);
 pub const MAX_IDLE_EXPIRY: Duration = Duration::from_secs(60 * 60);
 pub const MIN_IDLE_EXPIRY: Duration = Duration::from_secs(30);
@@ -178,7 +175,7 @@ pub struct GrantView {
     pub bounds: Rect,
     pub input_policy: InputPolicy,
     pub capture: CaptureMode,
-    pub remaining_budget: u32,
+    pub remaining_budget: Option<u32>,
     pub session_id: String,
     pub created_at: String,
     pub expires_at: String,
@@ -199,7 +196,7 @@ pub struct Grant {
     pub bounds: Rect,
     pub input_policy: InputPolicy,
     pub capture: CaptureMode,
-    pub remaining_budget: u32,
+    pub remaining_budget: Option<u32>,
     pub session_id: String,
     pub created_at: String,
     pub last_activity: Instant,
@@ -365,7 +362,7 @@ pub struct Inspection {
 pub struct ActResult {
     pub grant_id: String,
     pub revision: u32,
-    pub remaining_budget: u32,
+    pub remaining_budget: Option<u32>,
     pub dispatched: Dispatched,
 }
 

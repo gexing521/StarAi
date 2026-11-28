@@ -35,6 +35,7 @@ import { AskToolCard } from "./AskToolCard";
 import { PlanApprovalBar } from "./PlanApprovalBar";
 import { TaskDock } from "./TaskDock";
 import { ComposerSubagents } from "../features/chat/composer/ComposerSubagents";
+import { ComputerUseIndicator } from "../features/computer-use/ComputerUseIndicator";
 import { ModeRunStatusBar } from "../features/modes/ModeRunStatusBar";
 import {
   COMPOSER_MAX_VISIBLE_ROWS,
@@ -556,6 +557,9 @@ export function Composer({
             header, so the gate now covers both the way it already covered the
             todo dock. */}
         {activeSessionId && localToolsAllowed ? <TaskDock sessionId={activeSessionId} /> : null}
+        {localToolsAllowed ? (
+          <ComputerUseIndicator sessionId={activeSessionId ?? null} abort={abort} />
+        ) : null}
         {activeSessionId ? <ModeRunStatusBar sessionId={activeSessionId} /> : null}
         {planCheckpoint?.status === "pending" ? (
           <PlanApprovalBar proposal={planCheckpoint} />

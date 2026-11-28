@@ -100,7 +100,7 @@ export function renderObservation(observation: Observation): string {
   const header = [
     `Current window: ${grant.targetLabel}`,
     `Size: ${Math.round(grant.bounds.width)}x${Math.round(grant.bounds.height)}`,
-    `Steps left in this grant: ${grant.remainingBudget}`,
+    `Steps left in this grant: ${grant.remainingBudget === null ? "unlimited" : grant.remainingBudget}`,
     inspection.fidelity === "partial"
       ? "Accessibility fidelity: partial — this platform exposes only part of the real UI."
       : undefined,

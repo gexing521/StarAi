@@ -3242,6 +3242,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
     captureDesc: "Screenshots of the window being operated may be saved in the conversation.",
     captureA11yOnly: "Accessibility only",
     captureWithPixels: "Accessibility and screenshots",
+    operating: "조작 중",
     stepsLeft: "{{count}} steps left",
     stop: "Stop",
     consent: en.computerUse.consent,

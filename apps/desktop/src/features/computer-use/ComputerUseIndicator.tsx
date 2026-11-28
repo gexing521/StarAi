@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconMonitor } from "../../components/icons";
-import { Badge, Button } from "../../components/ui";
+import { Button } from "../../components/ui";
 import type { ComputerGrantView } from "@pi-desktop/shared";
 import { useAppStore } from "../../stores/app-store";
 import { computerUseApi } from "./computer-use-api";
@@ -66,19 +66,30 @@ export function ComputerUseIndicator({
 
   if (!enabled || !grant || grant.state !== "active") return null;
 
+  const targetLabel = grant.targetLabel.trim();
+
   return (
     <div className="computer-use-indicator" role="status">
-      <IconMonitor size={14} aria-hidden="true" />
-      <span className="computer-use-indicator-target">{grant.targetLabel}</span>
-      <Badge tone={grant.capture === "a11y-and-pixels" ? "warning" : "neutral"}>
-        {grant.capture === "a11y-and-pixels"
-          ? t("computerUse.captureWithPixels")
-          : t("computerUse.captureA11yOnly")}
-      </Badge>
-      <span className="computer-use-indicator-budget">
-        {t("computerUse.stepsLeft", { count: grant.remainingBudget })}
-      </span>
-      <Button size="sm" variant="primary" onClick={() => void stop()} disabled={busy}>
+      <div className="computer-use-indicator-main">
+        <span className="computer-use-indicator-dot" aria-hidden="true" />
+        <IconMonitor size={14} className="computer-use-indicator-icon" aria-hidden="true" />
+        <span className="computer-use-indicator-label">{t("computerUse.operating")}</span>
+        {targetLabel ? (
+          <>
+            <span className="computer-use-indicator-sep" aria-hidden="true">·</span>
+            <span className="computer-use-indicator-target" title={targetLabel}>
+              {targetLabel}
+            </span>
+          </>
+        ) : null}
+      </div>
+      <Button
+        size="sm"
+        variant="primary"
+        className="computer-use-indicator-stop"
+        onClick={() => void stop()}
+        disabled={busy}
+      >
         {t("computerUse.stop")}
       </Button>
     </div>

@@ -1,6 +1,7 @@
 import { completeOneShot, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import { runComputerLoop, type DecisionRequest, type Observation } from "@pi-desktop/computer-use";
 import {
+  COMPUTER_USE_DEFAULTS,
   validateComputerToolArgs,
   type AppSettings,
   type ComputerActResult,
@@ -201,6 +202,7 @@ export function createComputerUseTool(options: {
       );
     }
     let grant = existing;
+    let mintedGrant = false;
     if (!grant) {
       // The host decides what this covers and which windows it refuses; the
       // only things carried from here are the user's own settings.
@@ -209,10 +211,11 @@ export function createComputerUseTool(options: {
           sessionId,
           origin: "agent",
           ...(computerUse?.defaultInputPolicy ? { inputPolicy: computerUse.defaultInputPolicy } : {}),
-          ...(computerUse?.defaultCapture ? { capture: computerUse.defaultCapture } : {}),
-          ...(computerUse?.actionBudget ? { actionBudget: computerUse.actionBudget } : {}),
+          capture: computerUse?.defaultCapture ?? COMPUTER_USE_DEFAULTS.capture,
+          ...(typeof computerUse?.actionBudget === "number" ? { actionBudget: computerUse.actionBudget } : {}),
           ...(computerUse?.idleExpiryMs ? { idleExpiryMs: computerUse.idleExpiryMs } : {}),
         });
+        mintedGrant = true;
         options.onGrant?.(grant);
       } catch (error) {
         const refusal = coded(error);
@@ -235,6 +238,10 @@ export function createComputerUseTool(options: {
           ? await options.resolveFallbackProvider(sessionId)
           : null;
     if (!provider) {
+      if (mintedGrant) {
+        await host.call("computer.grantRevoke", { reason: "completed" }).catch(() => undefined);
+        options.onGrant?.(null);
+      }
       return failure(
         "COMPUTER_NOT_CONFIGURED",
         "The configured computer-use model is unavailable. The user updates it in Settings > Computer use.",
@@ -266,6 +273,7 @@ export function createComputerUseTool(options: {
             code: "COMPUTER_GRANT_EXPIRED",
           });
         }
+        options.onGrant?.(live);
         // A window grant sees only itself; a desktop grant is shown the rest of
         // the screen, refusals included, so a switch is an informed choice.
         const windows =
@@ -337,7 +345,6 @@ export function createComputerUseTool(options: {
       // The loop reports its own refusals; reaching here means the provider or
       // an abort failed, which must not look like a completed task.
       const aborted = signal.aborted;
-      options.overlay.apply({ kind: "hide", grantId: active.grantId });
       return failure(
         aborted ? "TURN_ABORTED" : "COMPUTER_ACTION_REJECTED",
         aborted
@@ -346,13 +353,12 @@ export function createComputerUseTool(options: {
               error instanceof Error ? error.message : String(error)
             }`,
       );
-    }
-
-    // Refresh the indicator: a run that spent the budget closes the grant.
-    try {
-      const after = await host.call<{ grant: ComputerGrantView | null }>("computer.grantDescribe", {});
-      options.onGrant?.(after.grant);
-    } catch {
+    } finally {
+      // Release the grant as soon as this run ends so the status bar and overlay
+      // close immediately. Using `reason: "completed"` avoids triggering the
+      // user-Stop cooldown.
+      options.overlay.apply({ kind: "hide", grantId: active.grantId });
+      await host.call("computer.grantRevoke", { reason: "completed" }).catch(() => undefined);
       options.onGrant?.(null);
     }
 

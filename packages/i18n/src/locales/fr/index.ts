@@ -3203,6 +3203,7 @@ sklm: {
     captureDesc: "Screenshots of the window being operated may be saved in the conversation.",
     captureA11yOnly: "Accessibility only",
     captureWithPixels: "Accessibility and screenshots",
+    operating: "En cours",
     stepsLeft: "{{count}} steps left",
     stop: "Stop",
     consent: en.computerUse.consent,

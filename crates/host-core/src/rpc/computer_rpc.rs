@@ -157,15 +157,22 @@ pub(crate) async fn handle(
                 Some(_) => return Err(invalid("inputPolicy is invalid")),
             };
             let capture = match params.get("capture").and_then(Value::as_str) {
-                Some("a11y-and-pixels") => CaptureMode::A11yAndPixels,
-                Some("a11y-only") | None => CaptureMode::A11yOnly,
+                Some("a11y-and-pixels") | None => CaptureMode::A11yAndPixels,
+                Some("a11y-only") => CaptureMode::A11yOnly,
                 Some(_) => return Err(invalid("capture is invalid")),
             };
-            let action_budget = params
-                .get("actionBudget")
-                .and_then(Value::as_u64)
-                .unwrap_or(computer::DEFAULT_ACTION_BUDGET as u64)
-                .min(computer::MAX_ACTION_BUDGET as u64) as u32;
+            let action_budget = match params.get("actionBudget") {
+                None | Some(Value::Null) => None,
+                Some(value) => {
+                    let Some(budget) = value.as_u64() else {
+                        return Err(invalid("actionBudget is invalid"));
+                    };
+                    if budget < 1 || budget > u32::MAX as u64 {
+                        return Err(invalid("actionBudget is invalid"));
+                    }
+                    Some(budget as u32)
+                }
+            };
             let idle_expiry = params
                 .get("idleExpiryMs")
                 .and_then(Value::as_u64)
@@ -388,7 +395,7 @@ pub(crate) async fn handle(
                             "remainingBudget": outcome.remaining_budget,
                         }),
                     );
-                    if outcome.remaining_budget == 0 {
+                    if outcome.remaining_budget == Some(0) {
                         st.computer_grant = None;
                     }
                     Ok(serde_json::to_value(outcome)

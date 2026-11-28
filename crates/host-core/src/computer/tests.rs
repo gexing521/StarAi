@@ -187,7 +187,7 @@ fn grant_for(desktop: &FakeDesktop, id: &str) -> Grant {
             session_id: "session-1".into(),
             input_policy: InputPolicy::ConfirmEach,
             capture: CaptureMode::A11yOnly,
-            action_budget: 3,
+            action_budget: Some(3),
             idle_expiry: Duration::from_secs(600),
         },
         Instant::now(),
@@ -206,8 +206,8 @@ fn desktop_grant(desktop: &FakeDesktop, denylist: &Denylist) -> Grant {
             target_id: None,
             session_id: "session-1".into(),
             input_policy: InputPolicy::AutonomousInScope,
-            capture: CaptureMode::A11yOnly,
-            action_budget: 3,
+            capture: CaptureMode::A11yAndPixels,
+            action_budget: None,
             idle_expiry: Duration::from_secs(600),
         },
         Instant::now(),
@@ -246,7 +246,7 @@ fn our_own_windows_are_never_targetable() {
             session_id: "session-1".into(),
             input_policy: InputPolicy::AutonomousInScope,
             capture: CaptureMode::A11yAndPixels,
-            action_budget: 10,
+            action_budget: Some(10),
             idle_expiry: Duration::from_secs(600),
         },
         Instant::now(),
@@ -273,7 +273,7 @@ fn a_renamed_self_process_is_still_refused() {
             session_id: "s".into(),
             input_policy: InputPolicy::ConfirmEach,
             capture: CaptureMode::A11yOnly,
-            action_budget: 1,
+            action_budget: Some(1),
             idle_expiry: Duration::from_secs(60),
         },
         Instant::now(),
@@ -300,7 +300,7 @@ fn built_in_credential_surfaces_cannot_be_allowlisted() {
             session_id: "s".into(),
             input_policy: InputPolicy::ConfirmEach,
             capture: CaptureMode::A11yOnly,
-            action_budget: 1,
+            action_budget: Some(1),
             idle_expiry: Duration::from_secs(60),
         },
         Instant::now(),
@@ -455,7 +455,7 @@ fn a_coordinate_action_without_a_basis_is_refused() {
 fn the_budget_closes_the_grant_and_refuses_the_next_action() {
     let desktop = FakeDesktop::new(vec![target(5, "com.example.app", "Example", "w1")]);
     let mut grant = grant_for(&desktop, "w1");
-    grant.remaining_budget = 1;
+    grant.remaining_budget = Some(1);
 
     let first = policy::act(
         &desktop,
@@ -466,7 +466,7 @@ fn the_budget_closes_the_grant_and_refuses_the_next_action() {
         Instant::now(),
     )
     .expect("first");
-    assert_eq!(first.remaining_budget, 0);
+    assert_eq!(first.remaining_budget, Some(0));
     assert_eq!(
         grant.state,
         GrantState::Expired,
@@ -536,7 +536,7 @@ fn only_one_grant_is_active_per_instance() {
             session_id: "session-2".into(),
             input_policy: InputPolicy::ConfirmEach,
             capture: CaptureMode::A11yOnly,
-            action_budget: 5,
+            action_budget: Some(5),
             idle_expiry: Duration::from_secs(600),
         },
         Instant::now(),
@@ -760,7 +760,7 @@ fn an_automatic_grant_skips_a_window_whose_tree_cannot_be_opened() {
             session_id: "s".into(),
             input_policy: InputPolicy::AutonomousInScope,
             capture: CaptureMode::A11yOnly,
-            action_budget: 3,
+            action_budget: Some(3),
             idle_expiry: Duration::from_secs(600),
         },
         Instant::now(),
@@ -787,7 +787,7 @@ fn a_desktop_grant_refuses_when_every_window_is_refused() {
             session_id: "s".into(),
             input_policy: InputPolicy::AutonomousInScope,
             capture: CaptureMode::A11yOnly,
-            action_budget: 1,
+            action_budget: Some(1),
             idle_expiry: Duration::from_secs(60),
         },
         Instant::now(),
@@ -960,10 +960,32 @@ fn a_grant_view_reports_expiry_without_persisting_it() {
     let grant = grant_for(&desktop, "w1");
     let view = grant.view(Instant::now());
     assert_eq!(view.state, GrantState::Active);
-    assert_eq!(view.remaining_budget, 3);
+    assert_eq!(view.remaining_budget, Some(3));
     assert!(
         view.expires_at > view.created_at,
         "the deadline is ahead of creation"
     );
     assert_eq!(view.target_label, "Example — Document");
+}
+
+#[test]
+fn an_unlimited_grant_never_exhausts_its_budget() {
+    let desktop = FakeDesktop::new(vec![target(5, "com.example.app", "Example", "w1")]);
+    let mut grant = desktop_grant(&desktop, &Denylist::default());
+    assert_eq!(grant.remaining_budget, None);
+    for _ in 0..60 {
+        let outcome = policy::act(
+            &desktop,
+            &mut grant,
+            &Denylist::default(),
+            None,
+            &click_uid("0.1"),
+            Instant::now(),
+        )
+        .expect("unlimited action should succeed");
+        assert_eq!(outcome.remaining_budget, None);
+        assert_eq!(grant.state, GrantState::Active);
+    }
+    assert_eq!(desktop.performed_count(), 60);
+    assert_eq!(grant.view(Instant::now()).remaining_budget, None);
 }

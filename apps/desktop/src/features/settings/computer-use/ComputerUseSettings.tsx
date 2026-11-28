@@ -159,8 +159,8 @@ export function ComputerUseSettings({
               value={value.defaultCapture ?? COMPUTER_USE_DEFAULTS.capture}
               onChange={(next) => patch({ defaultCapture: next as ComputerCaptureMode })}
               options={[
-                { id: "a11y-only", label: t("computerUse.captureA11yOnly") },
                 { id: "a11y-and-pixels", label: t("computerUse.captureWithPixels") },
+                { id: "a11y-only", label: t("computerUse.captureA11yOnly") },
               ]}
             />
           </SettingsRow>

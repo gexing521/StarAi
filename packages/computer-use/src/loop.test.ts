@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ComputerAction, ComputerCursorEvent, ComputerGrantView, ComputerNode } from "@pi-desktop/shared";
 
 import { runComputerLoop, type ComputerLoopDeps } from "./loop.js";
-import type { Observation } from "./prompt.js";
+import { renderObservation, type Observation } from "./prompt.js";
 
 function grant(overrides: Partial<ComputerGrantView> = {}): ComputerGrantView {
   return {
@@ -120,6 +120,23 @@ describe("runComputerLoop", () => {
     expect(result.outcome).toBe("step-limit");
     expect(h.acted).toHaveLength(3);
     expect(result.summary).toContain("may be unfinished");
+  });
+
+  it("runs beyond 40 steps when maxSteps is omitted and grant budget is unlimited", async () => {
+    const unlimitedObservation = observation([saveButton], {
+      grant: grant({ remainingBudget: null, capture: "a11y-and-pixels" }),
+    });
+    expect(renderObservation(unlimitedObservation)).toContain("Steps left in this grant: unlimited");
+
+    const answers = [
+      ...Array.from({ length: 45 }, () => '{"kind":"action","action":{"kind":"click","uid":"0.1#ab"}}'),
+      '{"kind":"done","summary":"finished all 45 steps"}',
+    ];
+    const h = harness(answers, { observe: () => unlimitedObservation });
+    const result = await runComputerLoop({ instruction: "complete long workflow" }, h.deps);
+    expect(result.outcome).toBe("done");
+    expect(h.acted).toHaveLength(45);
+    expect(result.summary).toContain("Dispatched 45 of 45 actions");
   });
 
   it("gives up after repeated unusable answers", async () => {

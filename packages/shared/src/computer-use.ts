@@ -43,35 +43,33 @@ export type ComputerUseSettings = {
    * here, because a settings write must not be able to remove them.
    */
   denylist?: string[];
-  /** Hard ceiling on input actions per grant; the host clamps its own bound. */
-  actionBudget?: number;
+  /** Optional ceiling on input actions per grant; omitted or null means unlimited. */
+  actionBudget?: number | null;
   /** Idle milliseconds before a grant closes itself. */
   idleExpiryMs?: number;
 };
 
 export const COMPUTER_USE_DEFAULTS = {
   inputPolicy: "autonomous-in-scope",
-  capture: "a11y-only",
-  /** One instruction rarely needs more; a runaway loop should hit this. */
-  actionBudget: 40,
+  capture: "a11y-and-pixels",
+  /** Unlimited by default; Stop and idle expiry still end a run. */
+  actionBudget: null,
   idleExpiryMs: 15 * 60_000,
-  /** Clamp for a single `Computer` call, independent of the grant budget. */
-  maxStepsPerCall: 12,
+  /** Unlimited steps per `Computer` call unless the caller sets a positive cap. */
+  maxStepsPerCall: null,
 } as const satisfies {
   inputPolicy: ComputerInputPolicy;
   capture: ComputerCaptureMode;
-  actionBudget: number;
+  actionBudget: number | null;
   idleExpiryMs: number;
-  maxStepsPerCall: number;
+  maxStepsPerCall: number | null;
 };
 
-export const COMPUTER_ACTION_BUDGET_LIMIT = 200;
 /**
  * Ceiling on one `Computer` call. The loop makes a model request per step, so
  * the default RPC timeout would cut a legitimate multi-step task short.
  */
-export const COMPUTER_CALL_TIMEOUT_MS = 10 * 60_000;
-export const COMPUTER_MAX_STEPS_LIMIT = 40;
+export const COMPUTER_CALL_TIMEOUT_MS = 30 * 60_000;
 /** Bound on the tree a single `inspect` returns, so one call cannot flood. */
 export const COMPUTER_MAX_NODES = 400;
 /**
@@ -137,12 +135,14 @@ export function validateComputerUseSettings(value: unknown): ComputerUseSettings
     if (!Array.isArray(input.denylist) || input.denylist.length > 200) return invalid();
     result.denylist = input.denylist.map((entry) => cleanId(entry));
   }
-  if (input.actionBudget !== undefined) {
+  if (input.actionBudget === null) {
+    result.actionBudget = null;
+  } else if (input.actionBudget !== undefined) {
     if (
       typeof input.actionBudget !== "number"
       || !Number.isInteger(input.actionBudget)
       || input.actionBudget < 1
-      || input.actionBudget > COMPUTER_ACTION_BUDGET_LIMIT
+      || input.actionBudget > 0xffff_ffff
     ) {
       return invalid();
     }
@@ -236,8 +236,8 @@ export type ComputerGrantView = {
   bounds: ComputerRect;
   inputPolicy: ComputerInputPolicy;
   capture: ComputerCaptureMode;
-  /** Input actions left before the grant closes itself. */
-  remainingBudget: number;
+  /** Input actions left before the grant closes itself; null means unlimited. */
+  remainingBudget: number | null;
   /** Session that owns the grant; a second session is refused, not queued. */
   sessionId: string;
   createdAt: string;
@@ -306,7 +306,7 @@ export type ComputerAction = {
 export type ComputerActResult = {
   grantId: string;
   revision: number;
-  remainingBudget: number;
+  remainingBudget: number | null;
   /** What the backend actually dispatched, for the audit trail and the log. */
   dispatched: "accessibility-action" | "window-event";
 };
@@ -382,9 +382,9 @@ export function validateComputerToolArgs(value: unknown): ComputerToolArgs {
       typeof input.maxSteps !== "number"
       || !Number.isInteger(input.maxSteps)
       || input.maxSteps < 1
-      || input.maxSteps > COMPUTER_MAX_STEPS_LIMIT
+      || input.maxSteps > 0xffff_ffff
     ) {
-      return invalid(`Computer maxSteps must be an integer between 1 and ${COMPUTER_MAX_STEPS_LIMIT}`);
+      return invalid("Computer maxSteps must be a positive integer");
     }
     args.maxSteps = input.maxSteps;
   }

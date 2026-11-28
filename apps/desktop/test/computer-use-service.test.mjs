@@ -85,8 +85,17 @@ function harness(overrides = {}) {
       if (method === "computer.grantDescribe") return { grant: current };
       if (method === "computer.grantCreate") {
         if (overrides.grantCreate) return overrides.grantCreate(params);
-        current = grantFixture({ grantId: "cug_auto" });
+        current = grantFixture({
+          grantId: "cug_auto",
+          capture: params?.capture ?? "a11y-and-pixels",
+          remainingBudget: typeof params?.actionBudget === "number" ? params.actionBudget : null,
+        });
         return current;
+      }
+      if (method === "computer.grantRevoke") {
+        const had = Boolean(current);
+        current = null;
+        return { revoked: had };
       }
       if (method === "computer.listTargets") {
         return {
@@ -196,6 +205,23 @@ test("an absent grant is minted for the session, carrying only the user's settin
   assert.equal(minted.params.capture, "a11y-and-pixels");
   assert.equal(minted.params.actionBudget, 7);
   assert.equal(published.at(0)?.grantId, "cug_auto", "the indicator is told at once");
+  assert.equal(published.at(-1), null, "the indicator clears once the run completes");
+  const revoked = h.log.find((entry) => entry.method === "computer.grantRevoke");
+  assert.deepEqual(revoked?.params, { reason: "completed" });
+});
+
+test("defaults to screenshot capture, unlimited budget, and auto-revokes on completion", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  const h = harness({ grant: null });
+  const published = [];
+  const result = await createComputerUseTool(deps(h, { onGrant: (next) => published.push(next) }))(input());
+  assert.equal(result.ok, true);
+  const minted = h.log.find((entry) => entry.method === "computer.grantCreate");
+  assert.equal(minted?.params.capture, "a11y-and-pixels");
+  assert.equal(minted?.params.actionBudget, undefined);
+  const revoked = h.log.find((entry) => entry.method === "computer.grantRevoke");
+  assert.deepEqual(revoked?.params, { reason: "completed" });
+  assert.equal(published.at(-1), null);
 });
 
 test("a user Stop refuses the automatic mint instead of restarting the run", async (t) => {

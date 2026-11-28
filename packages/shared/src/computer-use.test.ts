@@ -1,7 +1,5 @@
 import { expect, it } from "vitest";
 import {
-  COMPUTER_ACTION_BUDGET_LIMIT,
-  COMPUTER_MAX_STEPS_LIMIT,
   COMPUTER_USE_DEFAULTS,
   needsAccessibilityRequest,
   type ComputerCapabilities,
@@ -13,16 +11,24 @@ it("computerUse settings accept the minimum shape", () => {
   expect(validateComputerUseSettings({ enabled: false })).toEqual({ enabled: false });
 });
 
-it("runs are autonomous by default and still take pixels only on request", () => {
-  // ADR 0344: the switch is the consent, so an unset policy must not imply a
-  // per-step card that does not exist. Pixels stay opt-in, because they land
-  // in the transcript.
+it("runs are autonomous, unlimited, and include screenshots by default", () => {
   expect(COMPUTER_USE_DEFAULTS.inputPolicy).toBe("autonomous-in-scope");
-  expect(COMPUTER_USE_DEFAULTS.capture).toBe("a11y-only");
-  // The narrower policy stays expressible for when the card lands.
-  expect(validateComputerUseSettings({ enabled: true, defaultInputPolicy: "confirm-each" })).toEqual({
+  expect(COMPUTER_USE_DEFAULTS.capture).toBe("a11y-and-pixels");
+  expect(COMPUTER_USE_DEFAULTS.actionBudget).toBe(null);
+  expect(COMPUTER_USE_DEFAULTS.maxStepsPerCall).toBe(null);
+  // The narrower policy and accessibility-only capture stay expressible.
+  expect(
+    validateComputerUseSettings({
+      enabled: true,
+      defaultInputPolicy: "confirm-each",
+      defaultCapture: "a11y-only",
+      actionBudget: null,
+    }),
+  ).toEqual({
     enabled: true,
     defaultInputPolicy: "confirm-each",
+    defaultCapture: "a11y-only",
+    actionBudget: null,
   });
 });
 
@@ -33,13 +39,14 @@ it("computerUse settings keep an explicit model binding", () => {
     defaultInputPolicy: "autonomous-in-scope",
     defaultCapture: "a11y-and-pixels",
     denylist: ["com.apple.keychainaccess"],
-    actionBudget: 10,
+    actionBudget: 500,
     idleExpiryMs: 60_000,
   });
   expect(value.model).toEqual({ providerId: "p1", modelId: "ui-model" });
   expect(value.defaultInputPolicy).toBe("autonomous-in-scope");
   expect(value.defaultCapture).toBe("a11y-and-pixels");
   expect(value.denylist).toEqual(["com.apple.keychainaccess"]);
+  expect(value.actionBudget).toBe(500);
 });
 
 it("computerUse settings distinguish an absent binding from a cleared one", () => {
@@ -58,7 +65,7 @@ it("computerUse settings reject unknown keys and bad values", () => {
     { enabled: true, defaultCapture: "pixels" },
     { enabled: true, denylist: "com.apple" },
     { enabled: true, actionBudget: 0 },
-    { enabled: true, actionBudget: COMPUTER_ACTION_BUDGET_LIMIT + 1 },
+    { enabled: true, actionBudget: -5 },
     { enabled: true, actionBudget: 1.5 },
     { enabled: true, idleExpiryMs: 1_000 },
     [],
@@ -69,16 +76,16 @@ it("computerUse settings reject unknown keys and bad values", () => {
   }
 });
 
-it("Computer tool args require an instruction and nothing else", () => {
+it("Computer tool args require an instruction and accept arbitrary positive step bounds", () => {
   expect(validateComputerToolArgs({ instruction: "  open preferences  " })).toEqual({
     instruction: "open preferences",
   });
   expect(
-    validateComputerToolArgs({ instruction: "read it", observeOnly: true, maxSteps: 3 }),
-  ).toEqual({ instruction: "read it", maxSteps: 3, observeOnly: true });
+    validateComputerToolArgs({ instruction: "read it", observeOnly: true, maxSteps: 120 }),
+  ).toEqual({ instruction: "read it", maxSteps: 120, observeOnly: true });
 });
 
-it("Computer tool args refuse addressing, targets, and runaway step counts", () => {
+it("Computer tool args refuse addressing, targets, and invalid step counts", () => {
   for (const value of [
     { instruction: "" },
     { instruction: "   " },
@@ -87,7 +94,8 @@ it("Computer tool args refuse addressing, targets, and runaway step counts", () 
     { instruction: "click it", point: { x: 1, y: 2 } },
     { instruction: "click it", targetId: "window-9" },
     { instruction: "click it", maxSteps: 0 },
-    { instruction: "click it", maxSteps: COMPUTER_MAX_STEPS_LIMIT + 1 },
+    { instruction: "click it", maxSteps: -1 },
+    { instruction: "click it", maxSteps: 2.5 },
     { instruction: "click it", observeOnly: "yes" },
     "open preferences",
     null,

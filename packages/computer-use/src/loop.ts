@@ -12,7 +12,6 @@
  * a refusal here is final for that step.
  */
 import {
-  COMPUTER_MAX_STEPS_LIMIT,
   COMPUTER_USE_DEFAULTS,
   type ComputerAction,
   type ComputerActResult,
@@ -149,12 +148,12 @@ export async function runComputerLoop(
   deps: ComputerLoopDeps,
 ): Promise<ComputerRunResult> {
   const steps: ComputerStepRecord[] = [];
-  // The caller's own ceiling, clamped by the shared limit. The grant's action
-  // budget is enforced by the host and can cut a run shorter than this.
-  const maxSteps = Math.max(
-    1,
-    Math.min(input.maxSteps ?? COMPUTER_USE_DEFAULTS.maxStepsPerCall, COMPUTER_MAX_STEPS_LIMIT),
-  );
+  // Unlimited unless the caller explicitly provides a positive step cap.
+  // Any finite grant budget, idle expiry, refusal guards, and user Stop still apply.
+  const maxSteps =
+    input.maxSteps === undefined
+      ? COMPUTER_USE_DEFAULTS.maxStepsPerCall ?? Number.POSITIVE_INFINITY
+      : Math.max(1, Math.trunc(input.maxSteps));
   let invalidAnswers = 0;
   let lastRefusal: string | undefined;
   let repeatedRefusals = 0;

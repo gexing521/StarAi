@@ -1,4 +1,3 @@
-import { COMPUTER_MAX_STEPS_LIMIT } from "@pi-desktop/shared";
 import { Type } from "typebox";
 
 /**
@@ -19,8 +18,7 @@ export const computerUseParameters = {
   maxSteps: Type.Optional(
     Type.Integer({
       minimum: 1,
-      maximum: COMPUTER_MAX_STEPS_LIMIT,
-      description: "Upper bound on actions for this call. The grant's own budget still applies.",
+      description: "Optional upper bound on actions for this call. Omit for unlimited steps.",
     }),
   ),
   observeOnly: Type.Optional(

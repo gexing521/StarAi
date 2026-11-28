@@ -20,43 +20,54 @@ type Trail = { id: number; x: number; y: number; kind: "press" | "type" };
 export function ComputerCursor() {
   const [origin, setOrigin] = useState<ComputerRect | null>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
-  const [label, setLabel] = useState<string | null>(null);
+  const [pressing, setPressing] = useState(false);
   const [trail, setTrail] = useState<Trail[]>([]);
   const nextId = useRef(1);
+  const pressTimer = useRef<number | null>(null);
 
-  useEffect(
-    () =>
-      computerUseApi.onCursor((event: ComputerCursorEvent) => {
-        if (event.kind === "show") {
-          setOrigin(event.bounds);
-          setPoint(null);
-          setLabel(null);
-          setTrail([]);
-          return;
-        }
-        if (event.kind === "hide") {
-          setPoint(null);
-          setLabel(null);
-          setTrail([]);
-          return;
-        }
-        setPoint({ x: event.x, y: event.y });
-        if (event.kind === "move") {
-          setLabel(event.label ?? null);
-          return;
-        }
-        const id = nextId.current++;
-        setTrail((current) => [
-          ...current.slice(-3),
-          { id, x: event.x, y: event.y, kind: event.kind === "type" ? "type" : "press" },
-        ]);
-        // The ripple is a hint that something happened, not state to keep.
-        window.setTimeout(() => {
-          setTrail((current) => current.filter((item) => item.id !== id));
-        }, 600);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const off = computerUseApi.onCursor((event: ComputerCursorEvent) => {
+      if (event.kind === "show") {
+        setOrigin(event.bounds);
+        setPoint(null);
+        setPressing(false);
+        setTrail([]);
+        return;
+      }
+      if (event.kind === "hide") {
+        setPoint(null);
+        setPressing(false);
+        setTrail([]);
+        return;
+      }
+      setPoint({ x: event.x, y: event.y });
+      if (event.kind === "move") {
+        return;
+      }
+      setPressing(true);
+      if (pressTimer.current !== null) window.clearTimeout(pressTimer.current);
+      pressTimer.current = window.setTimeout(() => {
+        pressTimer.current = null;
+        setPressing(false);
+      }, 180);
+      const id = nextId.current++;
+      setTrail((current) => [
+        ...current.slice(-3),
+        { id, x: event.x, y: event.y, kind: event.kind === "type" ? "type" : "press" },
+      ]);
+      // The ripple is a hint that something happened, not state to keep.
+      window.setTimeout(() => {
+        setTrail((current) => current.filter((item) => item.id !== id));
+      }, 600);
+    });
+    return () => {
+      off();
+      if (pressTimer.current !== null) {
+        window.clearTimeout(pressTimer.current);
+        pressTimer.current = null;
+      }
+    };
+  }, []);
 
   if (!point) return null;
   // `window.screenX/Y` is the overlay window's own origin, which is how a
@@ -76,21 +87,27 @@ export function ComputerCursor() {
           style={{ left: item.x - window.screenX, top: item.y - window.screenY }}
         />
       ))}
-      <span className="computer-cursor-pointer" style={{ left, top }}>
-        <svg viewBox="0 0 24 24" width="22" height="22" role="presentation">
+      <span
+        className={`computer-cursor-pointer${pressing ? " is-pressing" : ""}`}
+        style={{ left, top }}
+      >
+        <svg viewBox="0 0 28 28" width="26" height="26" role="presentation" className="computer-cursor-svg">
+          <defs>
+            <linearGradient id="computer-cursor-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#262830" />
+              <stop offset="100%" stopColor="#0f1014" />
+            </linearGradient>
+          </defs>
           <path
-            d="M5 2.5 19 12l-6.2 1.2L16 21l-2.6 1-3.2-7.6L5 18.6Z"
-            fill="currentColor"
-            stroke="rgba(0,0,0,0.55)"
-            strokeWidth="1.2"
+            d="M5 3L5 20.2L9.4 16.2L12.4 22.7Q12.9 23.6 13.8 23.2L15 22.6Q15.9 22.2 15.4 21.3L12.5 15L18.5 15Z"
+            fill="url(#computer-cursor-fill)"
+            stroke="#ffffff"
+            strokeWidth="1.75"
+            strokeLinejoin="round"
+            strokeLinecap="round"
           />
         </svg>
       </span>
-      {label && (
-        <span className="computer-cursor-label" style={{ left, top }}>
-          {label}
-        </span>
-      )}
     </div>
   );
 }

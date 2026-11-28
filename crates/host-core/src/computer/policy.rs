@@ -12,7 +12,7 @@ use super::backend::{Desktop, Measured, RawTarget};
 use super::{
     ActResult, Action, ActionKind, Basis, CaptureMode, ComputerResult, Grant, GrantScope,
     GrantState, InputPolicy, Inspection, Node, Rect, Refusal, Target, TargetRefusal,
-    MAX_ACTION_BUDGET, MAX_IDLE_EXPIRY, MAX_NODES, MAX_TEXT_CHARS, MIN_IDLE_EXPIRY,
+    MAX_IDLE_EXPIRY, MAX_NODES, MAX_TEXT_CHARS, MIN_IDLE_EXPIRY,
 };
 
 /// Application identifiers that may never be targeted, whatever the user
@@ -144,7 +144,8 @@ pub struct GrantRequest {
     pub session_id: String,
     pub input_policy: InputPolicy,
     pub capture: CaptureMode,
-    pub action_budget: u32,
+    /// `None` means unlimited input actions for this grant.
+    pub action_budget: Option<u32>,
     pub idle_expiry: Duration,
 }
 
@@ -244,7 +245,7 @@ pub fn create_grant(
         bounds: found.bounds,
         input_policy: request.input_policy,
         capture: request.capture,
-        remaining_budget: request.action_budget.clamp(1, MAX_ACTION_BUDGET),
+        remaining_budget: request.action_budget.map(|budget| budget.max(1)),
         session_id: request.session_id,
         created_at: chrono::Utc::now().to_rfc3339(),
         last_activity: now,
@@ -484,7 +485,7 @@ pub fn validate_action(
     let kind = action
         .kind
         .ok_or_else(|| Refusal::ActionRejected("missing action kind".into()))?;
-    if kind.is_input() && grant.remaining_budget == 0 {
+    if kind.is_input() && grant.remaining_budget == Some(0) {
         return Err(Refusal::BudgetExhausted);
     }
     if action.uid.is_none() && action.point.is_none() {
@@ -607,10 +608,12 @@ pub fn act(
     // was refused: a window that rejects every action must not silently burn
     // the grant, but a dispatched action always costs one.
     if kind.is_input() {
-        grant.remaining_budget = grant.remaining_budget.saturating_sub(1);
+        if let Some(remaining) = grant.remaining_budget.as_mut() {
+            *remaining = remaining.saturating_sub(1);
+        }
     }
     grant.last_activity = now;
-    if grant.remaining_budget == 0 {
+    if grant.remaining_budget == Some(0) {
         grant.state = GrantState::Expired;
     }
     Ok(ActResult {
@@ -627,5 +630,5 @@ pub fn revoke(grant: &mut Grant, expired: bool) {
     } else {
         GrantState::Revoked
     };
-    grant.remaining_budget = 0;
+    grant.remaining_budget = Some(0);
 }
