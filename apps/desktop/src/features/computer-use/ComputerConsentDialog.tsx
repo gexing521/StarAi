@@ -72,6 +72,40 @@ function ConsentDialogSurface({
     }
   }, [finish]);
 
+  const handleRecheck = async () => {
+    if (busy || settled.current) return;
+    setBusy(true);
+    setErrorText(null);
+    try {
+      const next = await computerUseApi.capabilities();
+      if (settled.current) return;
+      setLiveCaps(next);
+      if (isOsPermissionReady(next)) {
+        await enableComputerUseSetting();
+        finish("approved");
+        return;
+      }
+      setErrorText(
+        next.applicationAccessibility === "granted"
+          ? t("computerUse.consent.backendStillMissing")
+          : t("computerUse.consent.stillNotGranted"),
+      );
+    } catch (error) {
+      if (settled.current) return;
+      const code =
+        error instanceof Error && "code" in error && typeof error.code === "string"
+          ? error.code
+          : null;
+      setErrorText(
+        code
+          ? t("computerUse.permissionRequestFailed", { code })
+          : t("computerUse.consent.recheckFailed"),
+      );
+    } finally {
+      if (!settled.current) setBusy(false);
+    }
+  };
+
   useEffect(() => {
     settled.current = false;
     setLiveCaps(request.capabilities);
@@ -228,20 +262,20 @@ function ConsentDialogSurface({
             </Badge>
           </div>
 
-          {waiting ? (
+          {waiting && !appGrantedBackendMissing && !errorText ? (
             <p className="computer-consent-note" role="status">
               {t("computerUse.consent.osPermissionWaiting")}
             </p>
           ) : null}
 
-          {appGrantedBackendMissing ? (
+          {appGrantedBackendMissing && !errorText ? (
             <p className="computer-use-status-error" role="status">
               {t("computerUse.consent.backendGrantHint")}
             </p>
           ) : null}
 
           {errorText ? (
-            <p className="computer-use-status-error" role="status">
+            <p className="computer-use-status-error" role="status" aria-live="polite">
               {errorText}
             </p>
           ) : null}
@@ -258,6 +292,18 @@ function ConsentDialogSurface({
           >
             {t("computerUse.consent.deny")}
           </Button>
+          {waiting ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                void handleApprove();
+              }}
+            >
+              {t("computerUse.consent.openSettings")}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="primary"
@@ -265,13 +311,13 @@ function ConsentDialogSurface({
             aria-busy={busy}
             onClick={() => {
               if (waiting) {
-                void recheckCapabilities();
+                void handleRecheck();
               } else {
                 void handleApprove();
               }
             }}
           >
-            {primaryLabel}
+            {busy && waiting ? t("computerUse.consent.rechecking") : primaryLabel}
           </Button>
         </div>
       </div>

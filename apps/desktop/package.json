@@ -84,6 +84,7 @@
   "build": {
     "appId": "com.starailink.desktop",
     "productName": "StarAI",
+    "afterPack": "../../scripts/after-pack-macos-adhoc-sign.mjs",
     "directories": {
       "output": "release"
     },

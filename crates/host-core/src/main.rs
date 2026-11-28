@@ -10,6 +10,8 @@ mod db;
 mod file_batches;
 mod file_resources;
 mod keyboard;
+#[cfg(target_os = "macos")]
+mod macos_runloop;
 mod mcp_servers;
 mod mode_runs;
 mod network_policy;
@@ -52,22 +54,44 @@ use crate::state::AppState;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn build_tokio_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(Into::into)
+}
+
+fn main() -> anyhow::Result<()> {
     if data_relocation::run_cli()? {
         return Ok(());
     }
     if std::env::args().any(|arg| arg == tools::INTERNAL_TOOL_RUNNER_FLAG) {
-        let exit_code = match tools::run_internal_tool_runner().await {
-            Ok(exit_code) => exit_code,
-            Err(error) => {
-                eprintln!("internal tool runner failed: {error:#}");
-                1
+        let exit_code = build_tokio_runtime()?.block_on(async {
+            match tools::run_internal_tool_runner().await {
+                Ok(exit_code) => exit_code,
+                Err(error) => {
+                    eprintln!("internal tool runner failed: {error:#}");
+                    1
+                }
             }
-        };
+        });
         std::process::exit(exit_code);
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        macos_runloop::run_with_current_run_loop(|| {
+            build_tokio_runtime()?.block_on(serve_host_core())
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        build_tokio_runtime()?.block_on(serve_host_core())
+    }
+}
+
+async fn serve_host_core() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
