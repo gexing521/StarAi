@@ -6,10 +6,11 @@ import { loadStyles } from "./helpers/styles.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-const [app, main, splash, css, english, chinese] = await Promise.all([
+const [app, main, splash, particles, css, english, chinese] = await Promise.all([
   readAppSource(),
   read("../src/main.tsx"),
   read("../src/components/StartupSplash.tsx"),
+  read("../src/components/StartupSplashParticles.tsx"),
   loadStyles(),
   read("../../../packages/i18n/src/locales/en/index.ts"),
   read("../../../packages/i18n/src/locales/zh-CN/index.ts"),
@@ -63,4 +64,12 @@ test("crash and empty-home title copy is catalog-backed in English and Chinese",
     chinese,
     /emptyTitleInProject:\s*"今天想在 \{\{project\}\} 里做点什么？"/,
   );
+});
+
+test("startup splash enforces 5-second particle formation and waiting rotation past 5s", () => {
+  assert.match(particles, /export const STARTUP_SPLASH_MIN_MS = 5_000;/);
+  assert.match(particles, /export function waitingRotationAt/);
+  assert.match(splash, /<StartupSplashParticles/);
+  assert.match(app, /STARTUP_SPLASH_MIN_MS/);
+  assert.match(css, /\.startup-splash-canvas\s*\{/);
 });

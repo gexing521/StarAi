@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { installRendererApi } from "../../capture/renderer-api";
 import { StartupAnimation } from "../../components/StartupAnimation";
 import { StartupSplash } from "../../components/StartupSplash";
+import { STARTUP_SPLASH_MIN_MS } from "../../components/StartupSplashParticles";
 import { api } from "../../lib/api";
 import { scheduledWorkspaceCache } from "../scheduled/scheduled-workspace-cache";
 import { composerSuggestion } from "../chat/composer/plugins/suggestion-bridge";
@@ -1032,8 +1033,8 @@ export function useAppShellRuntime() {
     const reduceMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const minMs = reduceMotion ? 0 : 420;
-    const exitMs = reduceMotion ? 0 : 280;
+    const minMs = reduceMotion ? 0 : STARTUP_SPLASH_MIN_MS;
+    const exitMs = reduceMotion ? 0 : 320;
     const wait = Math.max(
       0,
       minMs - (performance.now() - splashStartedAt.current),

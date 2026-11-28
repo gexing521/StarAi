@@ -54,6 +54,8 @@
 }
 
 .startup-splash-card {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -61,6 +63,15 @@
   width: min(100%, 280px);
   --window-drag-region: no-drag;
   -webkit-app-region: no-drag;
+}
+
+.startup-splash-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
 }
 
 .startup-splash-mark {
@@ -74,14 +85,45 @@
   animation: startup-mark-in var(--motion-duration-slow) var(--motion-ease-out) both;
 }
 
+.startup-splash-mark.is-particle {
+  width: 132px;
+  height: 132px;
+  background: transparent;
+  animation: none;
+}
+
+.startup-splash-mark-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.startup-splash-mark.is-particle .startup-splash-mark-fallback {
+  opacity: 0;
+}
+
 .startup-splash-copy {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
   text-align: center;
+  transition:
+    opacity var(--motion-duration-slow) var(--motion-ease-out),
+    transform var(--motion-duration-slow) var(--motion-ease-out);
   animation: startup-copy-in var(--motion-duration-slow) var(--motion-ease-out) both;
   animation-delay: 40ms;
+}
+
+.startup-splash-card.is-particle .startup-splash-copy,
+.startup-splash-card.is-particle .startup-splash-track {
+  animation: none;
+}
+
+.startup-splash-copy.is-pending,
+.startup-splash-track.is-pending {
+  opacity: 0;
+  transform: translateY(10px);
 }
 
 .startup-splash-name {
@@ -105,6 +147,9 @@
   overflow: hidden;
   border-radius: var(--radius-full);
   background: color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
+  transition:
+    opacity var(--motion-duration-slow) var(--motion-ease-out),
+    transform var(--motion-duration-slow) var(--motion-ease-out);
   animation: startup-copy-in var(--motion-duration-slow) var(--motion-ease-out) both;
   animation-delay: 80ms;
 }
