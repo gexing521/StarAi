@@ -23,6 +23,7 @@ export const IMAGE_GENERATION_SKILL_ID = "pi-desktop/imagegen";
 const IMAGE_GENERATION_SKILL_FILE = "image-generation.md";
 export const VIDEO_GENERATION_SKILL_ID = "pi-desktop/videogen";
 const VIDEO_GENERATION_SKILL_FILE = "video-generation.md";
+export const PIXEL_MV_SKILL_ID = "pi-desktop/pixel-mv";
 /** Inline visualization contract (ADR gen-ui-inline-visualization). */
 export const VISUALIZE_SKILL_ID = GEN_UI_SKILL_ID;
 const VISUALIZE_SKILL_FILE = "visualize.md";
@@ -93,7 +94,8 @@ export type BuiltinSkillInput = {
   disabledIds?: readonly string[];
   /**
    * The session runs on a remote host. Its tools write on that machine, which
-   * Electron Main cannot serve, so visualizations are not offered.
+   * Electron Main cannot serve. Local visualization and rendering resources
+   * are available only in local sessions.
    */
   remote?: boolean;
 };
@@ -101,6 +103,7 @@ export type BuiltinSkillInput = {
 const BUILTIN_SKILL_FILES = [
   [IMAGE_GENERATION_SKILL_ID, IMAGE_GENERATION_SKILL_FILE],
   [VIDEO_GENERATION_SKILL_ID, VIDEO_GENERATION_SKILL_FILE],
+  [PIXEL_MV_SKILL_ID, "pixel-mv/SKILL.md"],
   [VISUALIZE_SKILL_ID, VISUALIZE_SKILL_FILE],
   [PLUGIN_DEV_SKILL_ID, PLUGIN_DEV_SKILL_FILE],
 ] as const;
@@ -125,7 +128,7 @@ export function builtinSkillCatalog(): PluginSkillDef[] {
  */
 export function builtinSkills(input: BuiltinSkillInput): PluginSkillDef[] {
   const ids: string[] = [IMAGE_GENERATION_SKILL_ID, VIDEO_GENERATION_SKILL_ID];
-  if (!input.remote) ids.push(VISUALIZE_SKILL_ID);
+  if (!input.remote) ids.push(VISUALIZE_SKILL_ID, PIXEL_MV_SKILL_ID);
   if (isPluginWorkspace(input.workspacePath, input.pluginPaths)) ids.push(PLUGIN_DEV_SKILL_ID);
   const activeIds = new Set(ids);
   const disabled = new Set(input.disabledIds ?? []);
