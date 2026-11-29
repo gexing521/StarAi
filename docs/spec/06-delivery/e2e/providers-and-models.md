@@ -24,8 +24,8 @@ identity for Claude groups, including the captured `2.1.332` SDK CLI user agent,
 beta, Stainless, runtime, and session UUID headers. It verifies that Claude requests use
 `Accept: text/event-stream` for streaming turns and `application/json`
 otherwise, omit `Origin`, `X-StarAI-Client`,
-`X-StarAI-Version`, and `X-StarAI-Route`, and reuse one UUID until the StarAI
-session is forgotten. The same test keeps the StarAI identity for every other
+`X-StarAI-Version`, and `X-StarAI-Route`, and use the owning Desktop chat's UUID.
+Interleave two chats, reconnect, and verify each keeps its own ID. The same test keeps the StarAI identity for every other
 group, checks session refresh, and verifies a request bound to
 `claude企业组不限客户端` whose body names the enterprise group.
 
@@ -34,8 +34,8 @@ start with the versioned billing attribution and SDK identity, followed by
 the original workspace instructions and their cache controls. Decode
 `metadata.user_id` and check that its session ID matches the upstream header,
 including channels whose header override map predates session-ID forwarding. Confirm
-that the device digest stays stable across logout and app restart, while
-logout rotates the session ID. Replay the prepared request and check that
+that the device digest stays stable across logout and app restart. Calls outside
+a chat use the login-scoped fallback. Replay the prepared request and check that
 the identity appears once. Preserve the actual selected tools and their
 schemas throughout the request.
 

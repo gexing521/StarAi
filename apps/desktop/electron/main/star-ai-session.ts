@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { StarAiChatRoute } from "./star-ai-transport.ts";
 import {
   DEFAULT_STARAI_CURRENCY_CONFIG,
   isStarAiChatModel,
@@ -39,7 +40,7 @@ export class StarAiSession {
   private readonly hasCookie: () => Promise<boolean>;
   private readonly clientVersion: string;
   private readonly getInstallationId: () => Promise<string>;
-  private claudeCodeSessionId = randomUUID();
+  private unscopedSessionId = randomUUID();
 
   constructor(
     fetch: (url: string, init: RequestInit) => Promise<Response>,
@@ -60,7 +61,7 @@ export class StarAiSession {
     this.current = null;
     this.pending = null;
     this.currencyCache = null;
-    this.claudeCodeSessionId = randomUUID();
+    this.unscopedSessionId = randomUUID();
   }
 
   private request(path: string, init: RequestInit = {}, token?: string, options: RequestOptions = {}) {
@@ -259,7 +260,7 @@ export class StarAiSession {
     };
   }
 
-  async submitChat(route: {accountId: number; group: string; model: string}, body: RecordValue, signal: AbortSignal) {
+  async submitChat(route: StarAiChatRoute, body: RecordValue, signal: AbortSignal) {
     const session = await this.session();
     if (!session || session.account.id !== route.accountId) throw required();
     const claudeCode = isStarAiClaudeGroup(route.group);
@@ -270,11 +271,12 @@ export class StarAiSession {
       const installationId = await this.getInstallationId();
       if (this.current !== session) throw required();
       signal.throwIfAborted();
+      const sessionId = route.sessionId ?? this.unscopedSessionId;
       Object.assign(headers, STARAI_CLAUDE_CODE_HEADERS, {
-        "x-claude-code-session-id": this.claudeCodeSessionId,
+        "x-claude-code-session-id": sessionId,
       });
       headers.Accept = body.stream === true ? "text/event-stream" : "application/json";
-      requestBody = prepareStarAiClaudeRequest(requestBody, installationId, this.claudeCodeSessionId);
+      requestBody = prepareStarAiClaudeRequest(requestBody, installationId, sessionId);
       const prepared = prepareStarAiClaudeTools(requestBody);
       requestBody = prepared.body;
       toolNames = prepared.inbound;

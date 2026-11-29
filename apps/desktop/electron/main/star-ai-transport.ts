@@ -6,8 +6,9 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 
 type Selection = { accountId: number; group: string; models: readonly string[] };
 type ChatBody = Record<string, unknown>;
+export type StarAiChatRoute = { accountId: number; group: string; model: string; sessionId?: string };
 type SubmitChat = (
-  route: { accountId: number; group: string; model: string },
+  route: StarAiChatRoute,
   body: ChatBody,
   signal: AbortSignal,
 ) => Promise<Response>;
@@ -86,7 +87,11 @@ async function handleChat(
   if (signal.aborted) return fail(response, 401, "The local StarAI connection has changed.");
   const model = body.model;
   if (typeof model !== "string" || !scope.models.has(model)) return fail(response, 403, "Model unavailable in the selected group.");
-  const route = { accountId: scope.accountId, group: scope.group, model };
+  const route: StarAiChatRoute = { accountId: scope.accountId, group: scope.group, model };
+  const sessionId = request.headers["x-session-affinity"];
+  if (typeof sessionId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
+    route.sessionId = sessionId;
+  }
   let upstream: Response;
   try {
     upstream = await submit(route, { ...body, group: route.group }, signal);

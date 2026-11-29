@@ -220,7 +220,42 @@ test("Claude enterprise chat negotiates SSE for streaming turns and JSON otherwi
   }
 });
 
-test("Claude Code session identity rotates after the StarAI session is forgotten", async () => {
+test("Claude chats keep their own identity across interleaved turns and reconnects", async () => {
+  const chatA = "00a59ef4-55e9-4b36-a97a-a87127bb7e8a";
+  const chatB = "fa93853b-f1ae-4319-a239-078646eecc17";
+  const makeAccount = () => new StarAiSession(async (url, init) => {
+    if (url.endsWith(STARAI_REFRESH)) return sessionReply();
+    const metadata = JSON.parse(JSON.parse(init.body).metadata.user_id);
+    return Response.json({
+      header: init.headers.get("x-claude-code-session-id"),
+      metadata: metadata.session_id,
+    });
+  }, async () => true);
+  let account = makeAccount();
+  const transport = createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));
+  try {
+    const model = "claude-opus-5-5";
+    const binding = await transport.bind({ accountId: 42, group: "claude企业组", models: [model] });
+    binding.commit();
+    const send = async (chat) => {
+      const response = await fetch(binding.baseUrl + "/chat/completions", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + binding.secretValue, "Content-Type": "application/json", "x-session-affinity": chat },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: "Hello" }] }),
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { header: chat, metadata: chat });
+    };
+    await Promise.all([send(chatA), send(chatB)]);
+    await send(chatA);
+    account = makeAccount();
+    await send(chatB);
+  } finally {
+    transport.close();
+  }
+});
+
+test("Claude requests without a chat use a fallback until the StarAI session is forgotten", async () => {
   const ids = [];
   const devices = [];
   const account = new StarAiSession(async (url, init) => {

@@ -21,7 +21,7 @@
  * upstream isolate its prompt cache.
  */
 
-import { addressesPublishedVendorHost } from "@pi-desktop/shared";
+import { addressesPublishedVendorHost, isStarAiProviderId } from "@pi-desktop/shared";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { clampOpenAIPromptCacheKey } from "@earendil-works/pi-ai/api/openai-prompt-cache";
 import { isOpenCodeEndpoint } from "./opencode-session-headers.js";
@@ -56,7 +56,7 @@ export type SessionAffinityCompat = {
 };
 
 /** The provider fields that decide whether this row is the user's own endpoint. */
-export type SessionAffinityProvider = Pick<RuntimeProviderConfig, "apiStyle" | "vendorKey">;
+export type SessionAffinityProvider = Pick<RuntimeProviderConfig, "apiStyle" | "vendorKey"> & { id?: string };
 
 /**
  * Whether PI-Desktop stamps this request itself.
@@ -160,7 +160,9 @@ export function withSessionAffinityOptions(
 
   const sessionId = input.sessionId?.trim();
   let nextOptions = options;
-  if (sessionId && SESSION_AFFINITY_OPTION_HEADER_APIS.has(input.api)) {
+  // The managed loopback needs the chat ID even when pi-ai disables cache headers.
+  const managedChat = input.api === "openai-completions" && isStarAiProviderId(input.provider.id);
+  if (sessionId && (managedChat || SESSION_AFFINITY_OPTION_HEADER_APIS.has(input.api))) {
     const headers = { ...(options.headers ?? {}) };
     for (const key of Object.keys(headers)) {
       if (key.toLowerCase() === "x-session-affinity") delete headers[key];

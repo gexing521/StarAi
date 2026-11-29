@@ -324,6 +324,14 @@ describe("withSessionAffinityOptions", () => {
     expect(result.onPayload).toEqual(expect.any(Function));
   });
 
+  it("sends the managed chat ID to the loopback even with prompt caching disabled", () => {
+    const options = withSessionAffinityOptions(
+      { cacheRetention: "none", headers: { "X-Session-Affinity": "stale" } },
+      input({ provider: { ...ownGateway, id: "starai-managed-example" }, baseUrl: "http://127.0.0.1:8080/v1" }),
+    );
+    expect(options.headers).toEqual({ "x-session-affinity": "session-7" });
+  });
+
   it("adds a stable hyphenated affinity header to custom Responses options", () => {
     const options: SimpleStreamOptions = {
       temperature: 0,
