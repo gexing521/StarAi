@@ -234,7 +234,8 @@ It owns no part of the action, never receives input (it is created with mouse
 events ignored), and a failure to draw it neither blocks an action nor stands in
 for one. It is also not the source of truth for where an action landed — the
 host's re-measurement is, and the overlay follows it. The overlay closes with
-the grant.
+the grant. The underlying application remains visible around the pointer and
+its action ripple, including while the overlay loads or changes size.
 
 ## Permission flow
 

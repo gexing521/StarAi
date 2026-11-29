@@ -63,11 +63,6 @@ const PluginLauncher = React.lazy(() =>
     default: module.PluginLauncher,
   })),
 );
-const ComputerCursor = React.lazy(() =>
-  import("./features/computer-use/ComputerCursor").then((module) => ({
-    default: module.ComputerCursor,
-  })),
-);
 const LiveVoiceWidget = React.lazy(() =>
   import("./features/voice/live/LiveVoiceWidget").then((module) => ({
     default: module.LiveVoiceWidget,
@@ -76,6 +71,12 @@ const LiveVoiceWidget = React.lazy(() =>
 
 async function startRenderer(): Promise<void> {
   const root = ReactDOM.createRoot(rootContainer);
+  if (rendererSurface === "computer-cursor") {
+    // This click-through window has no app chrome, including during startup.
+    const { ComputerCursor } = await import("./features/computer-use/ComputerCursor");
+    root.render(<ComputerCursor />);
+    return;
+  }
   await i18n.use(initReactI18next).init({
     lng: "en",
     fallbackLng: "en",
@@ -112,10 +113,6 @@ async function startRenderer(): Promise<void> {
             <ErrorBoundary>
               <LiveVoiceWidget />
             </ErrorBoundary>
-          ) : rendererSurface === "computer-cursor" ? (
-            <ErrorBoundary>
-              <ComputerCursor />
-            </ErrorBoundary>
           ) : (
             <App />
           )}
@@ -127,4 +124,7 @@ async function startRenderer(): Promise<void> {
   }
 }
 
-void startRenderer().catch(showRendererError);
+void startRenderer().catch((error) => {
+  if (rendererSurface === "computer-cursor") console.error("Computer cursor failed to start", error);
+  else showRendererError(error);
+});

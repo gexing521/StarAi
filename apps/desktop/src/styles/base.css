@@ -35,6 +35,14 @@ body,
   user-select: none;
 }
 
+/* The cursor floats above another app. Its document must be clear even
+   while the renderer is loading or there is no cursor to draw. */
+html[data-surface="computer-cursor"],
+html[data-surface="computer-cursor"] body,
+html[data-surface="computer-cursor"] #root {
+  background: transparent;
+}
+
 button,
 input,
 textarea,

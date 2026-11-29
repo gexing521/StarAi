@@ -110,7 +110,34 @@ function sample(selector) {
     inkRgba: rgba(style.color),
   };
 }
-globalThis.themeSurfacesProbe = async (theme, custom) => {
+
+function checkCursorWindowBackground(failures) {
+  const html = document.documentElement;
+  const root = document.createElement("div");
+  root.id = "root";
+  document.body.append(root);
+  const themeBackground = rgba(getComputedStyle(html).getPropertyValue("--ds-bg-primary").trim());
+  try {
+    for (const element of [html, document.body, root]) {
+      const color = getComputedStyle(element).backgroundColor;
+      if (String(rgba(color)) !== String(themeBackground) || themeBackground[3] !== 255) {
+        failures.push(`Main window ${element.tagName} has unexpected background ${color}`);
+      }
+    }
+    html.dataset.surface = "computer-cursor";
+    for (const element of [html, document.body, root]) {
+      const style = getComputedStyle(element);
+      if (rgba(style.backgroundColor)[3] !== 0 || style.backgroundImage !== "none") {
+        failures.push(`Cursor window ${element.tagName} paints ${style.backgroundColor} / ${style.backgroundImage}`);
+      }
+    }
+  } finally {
+    delete html.dataset.surface;
+    root.remove();
+  }
+}
+
+globalThis.themeSurfacesProbe = async (theme, custom, cursorOnly = false) => {
   document.documentElement.dataset.theme = theme;
   document.querySelector("#custom-theme")?.remove();
   if (custom) {
@@ -121,8 +148,10 @@ globalThis.themeSurfacesProbe = async (theme, custom) => {
   }
   document.activeElement?.blur();
   await settle();
-  const values = Object.fromEntries(Object.entries(surfaces).map(([id, [selector]]) => [id, sample(selector)]));
   const failures = [];
+  checkCursorWindowBackground(failures);
+  if (cursorOnly) return { ok: failures.length === 0, theme, custom, failures };
+  const values = Object.fromEntries(Object.entries(surfaces).map(([id, [selector]]) => [id, sample(selector)]));
   for (const [id, target, selector] of [
     ["pluginFocus", ".plugins-search", ".plugins-search"],
     ["capabilityFocus", ".agent-capability-search", ".agent-capability-search-wrap"],

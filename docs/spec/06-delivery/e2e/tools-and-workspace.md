@@ -2654,6 +2654,11 @@ permission-request UI below has isolated fixture automation.
 
 ## E2E-COMPUTER-USE-window-switching-stays-inside-the-refusals
 
+- **Windows cursor visibility**: Start over a text editor and switch to its
+  smaller Save As dialog. During startup and resizing the underlying text and
+  controls stay visible. Only the cursor and its action ripple are painted.
+  After building the desktop app, run `node scripts/e2e-theme-surfaces.mjs --cursor-only`
+  to check the document backgrounds across theme changes.
 - **Preconditions**: Isolated desktop profile with an active desktop grant, two
   fixture applications, a PI-Desktop window, a window from the built-in
   credential denylist, and one fixture window that can be closed on demand.

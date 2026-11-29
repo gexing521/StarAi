@@ -12,6 +12,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const probeName = process.argv.includes("--dock-mask-only")
   ? "themeDockMaskProbe"
   : "themeSurfacesProbe";
+const cursorOnly = process.argv.includes("--cursor-only");
 const { electronBinary } = resolveElectronBinary(root);
 const temp = await mkdtemp(join(tmpdir(), "pi-theme-surfaces-"));
 try {
@@ -62,7 +63,7 @@ app.whenReady().then(async () => {
     const checks = [];
     for (const theme of ["light", "dark"]) {
       for (const custom of [false, true, false]) {
-        const result = await window.webContents.executeJavaScript("globalThis.${probeName}(" + JSON.stringify(theme) + "," + custom + ")");
+        const result = await window.webContents.executeJavaScript("globalThis.${probeName}(" + JSON.stringify(theme) + "," + custom + ",${cursorOnly})");
         checks.push(result);
         if (process.env.PI_E2E_ARTIFACT_DIR) {
           const fs = require("node:fs");
