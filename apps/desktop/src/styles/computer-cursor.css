@@ -1,0 +1,92 @@
+/*
+ * The agent's drawn cursor, in its own click-through window.
+ *
+ * Nothing here may capture input: the window already ignores mouse events, and
+ * `pointer-events: none` keeps that true even if a future change makes the
+ * window interactive by accident.
+ */
+.computer-cursor-surface {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: transparent;
+  overflow: hidden;
+}
+
+.computer-cursor-pointer {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  transform: translate(-4.5px, -4.5px);
+  transform-origin: 4.5px 4.5px;
+  transition:
+    left 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.computer-cursor-pointer.is-pressing {
+  transform: translate(-4.5px, -4.5px) scale(0.88);
+}
+
+.computer-cursor-backdrop {
+  position: absolute;
+  inset: 0;
+  clip-path: path(
+    "M 6.25 5.00 L 28.97 13.92 Q 31.2 14.8 28.85 15.28 L 19.56 17.20 Q 17.6 17.6 17.20 19.56 L 15.28 28.85 Q 14.8 31.2 13.92 28.97 L 5.00 6.25 Q 4.2 4.2 6.25 5.00 Z"
+  );
+  -webkit-backdrop-filter: blur(10px) saturate(170%);
+  backdrop-filter: blur(10px) saturate(170%);
+}
+
+.computer-cursor-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.24)) drop-shadow(0 1px 2.5px rgba(0, 0, 0, 0.18));
+}
+
+.computer-cursor-ripple {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: var(--radius-round);
+  background: rgba(99, 102, 241, 0.22);
+  border: 1.75px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.16), 0 0 12px rgba(99, 102, 241, 0.42);
+  animation: computer-cursor-ripple 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.computer-cursor-ripple-type {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(125, 211, 252, 0.92);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
+}
+
+@keyframes computer-cursor-ripple {
+  from {
+    transform: scale(0.32);
+    opacity: 0.95;
+  }
+  to {
+    transform: scale(2.45);
+    opacity: 0;
+  }
+}
+
+/* A user who asked for less motion still needs to see where it acted. */
+@media (prefers-reduced-motion: reduce) {
+  .computer-cursor-pointer {
+    transition: none;
+  }
+
+  .computer-cursor-pointer.is-pressing {
+    transform: translate(-4.5px, -4.5px);
+  }
+
+  .computer-cursor-ripple {
+    animation: none;
+    opacity: 0.85;
+  }
+}

@@ -1,0 +1,186 @@
+/*
+ * Computer-use indicator and settings status.
+ *
+ * In-flow surfaces follow the borderless tone scheme (D297): tile and raised
+ * backgrounds, no strokes. There is no target picker since ADR 0344 — the
+ * indicator is the whole live surface.
+ */
+.computer-use-indicator {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 6px 10px 6px 12px;
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-composer);
+  box-shadow: var(--ds-shadow-composer);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-compact);
+}
+
+.computer-use-indicator-main {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.computer-use-indicator-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-round);
+  background: var(--ds-success);
+  animation: computer-use-pulse 1.8s ease-in-out infinite;
+}
+
+.computer-use-indicator-icon {
+  flex: 0 0 auto;
+  color: var(--ds-text-secondary);
+}
+
+.computer-use-indicator-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--ds-text-secondary);
+}
+
+.computer-use-indicator-sep {
+  flex: 0 0 auto;
+  color: var(--ds-text-faint);
+}
+
+.computer-use-indicator-target {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-text-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.computer-use-indicator-stop {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@keyframes computer-use-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .computer-use-indicator-dot {
+    animation: none;
+  }
+}
+
+/* Permission and backend diagnostics under the platform row. */
+.computer-use-status-error {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.computer-use-platform-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.computer-use-permission-button {
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-warning) 16%, transparent);
+  color: var(--ds-warning);
+}
+
+.computer-use-permission-button:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--ds-warning) 24%, transparent);
+}
+
+.computer-consent-overlay {
+  z-index: 65;
+}
+
+.computer-consent-dialog {
+  width: min(100%, 440px);
+}
+
+.computer-consent-heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.computer-consent-heading h2 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-strong);
+  line-height: var(--leading-heading);
+}
+
+.computer-consent-heading p {
+  margin: 8px 0 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm-plus);
+  line-height: var(--leading-body);
+}
+
+.computer-consent-task {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--ds-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.computer-consent-task-label {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-muted);
+}
+
+.computer-consent-task-body {
+  font-size: var(--text-sm);
+  color: var(--ds-text-primary);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+.computer-consent-status {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.computer-consent-note {
+  margin: 12px 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  line-height: var(--leading-body);
+}
+
+.computer-consent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}

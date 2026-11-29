@@ -1,0 +1,4 @@
+provider: generic
+url: https://download.starlinkaisite.com/updates/
+useMultipleRangeRequest: false
+updaterCacheDirName: starai-desktop-updater
