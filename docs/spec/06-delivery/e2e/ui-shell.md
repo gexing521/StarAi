@@ -3579,7 +3579,9 @@ PowerShell-launched fixture; activation must not restore the native outline.
 - **Preconditions**: Pinned sessions, Recent sessions, and Projects are visible.
   Seed one pinned conversation, at least seventeen unpinned conversations, and
   an expanded project containing a conversation.
-- **Steps**: Click Load more in Recent sessions. Zoom in until the effective
+- **Steps**: Below Projects, click Load more in Recent sessions, collapse the
+  list, and expand it again. Reload while collapsed and verify the heading
+  retains that state. Zoom in until the effective
   viewport height is roughly 490 CSS px. Click a conversation in the project.
   Zoom in further until the sidebar's minimum sizes overflow the viewport.
   Scroll to the Projects list and the Settings footer, then reset zoom.

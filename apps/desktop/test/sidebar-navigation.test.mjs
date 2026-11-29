@@ -128,7 +128,7 @@ test("destination history is available through shortcuts without titlebar button
   assert.doesNotMatch(appSource, /title=\{t\("nav\.(?:back|forward)"\)\}/);
 });
 
-test("sidebar shows a bounded Recent session list before retained projects", () => {
+test("sidebar shows a bounded Recent session list after retained projects", () => {
   const newProjectAction = sidebarSource.match(
     /<div[\s\S]*?className="sidebar-list-toolbar"[\s\S]*?data-action="new-project"[\s\S]*?<\/div>/,
   )?.[0] ?? "";
@@ -145,7 +145,7 @@ test("sidebar shows a bounded Recent session list before retained projects", () 
   assert.match(standaloneSessions, /renderSessionRows\(visibleRecentSessions, \{ global: true, recent: true \}\)/);
   assert.match(standaloneSessions, /data-action="recent-sessions-load-more"/);
   assert.ok(
-    sidebarSource.indexOf('data-sidebar-session-section="temporary"') <
+    sidebarSource.indexOf('data-sidebar-session-section="temporary"') >
       sidebarSource.indexOf('data-action="new-project"'),
   );
   assert.match(

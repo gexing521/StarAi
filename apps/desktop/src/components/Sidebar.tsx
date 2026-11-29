@@ -15,7 +15,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { TooltipButton, cx } from "./ui";
+import { Button, TooltipButton, cx } from "./ui";
 
 import { portalToBody } from "../lib/portal-visibility";
 import {
@@ -79,6 +79,8 @@ import type {
 } from "../lib/sidebar-preferences";
 import {
   clampSidebarWidth,
+  loadRecentSessionsCollapsed,
+  saveRecentSessionsCollapsed,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
 } from "../lib/sidebar-preferences";
@@ -325,6 +327,7 @@ export function Sidebar({
   } = useSessionHoverCard();
   const [expandedProjectSessions, setExpandedProjectSessions] = useState<Record<string, boolean>>({});
   const [recentSessionsLimit, setRecentSessionsLimit] = useState(RECENT_SESSIONS_INITIAL_COUNT);
+  const [recentCollapsed, setRecentCollapsed] = useState(loadRecentSessionsCollapsed);
   const [draggingSessionId, setDraggingSessionId] = useState<string | null>(null);
   const [dropProjectKey, setDropProjectKey] = useState<string | null>(null);
   const [projectsDropActive, setProjectsDropActive] = useState(false);
@@ -1022,20 +1025,23 @@ export function Sidebar({
     displayProjectSort,
   ), [filtered, pinnedSessionIds, compareSessions, displayProjectSort]);
   // Flat ordered list of every visible session id — used for Shift+click range
-  // selection. Follows render order; a project session also listed under
-  // Recent keeps its first (Recent) position.
+  // selection. Duplicate rows keep their first position in sidebar order.
   const flatSessionOrder = useMemo(() => {
     const ids = new Set<string>();
     for (const s of pinnedSessions) ids.add(s.id);
-    for (const s of visibleRecentSessions) ids.add(s.id);
-    for (const entry of projectEntries) {
-      for (const s of entry.sessions) {
-        if (!pinnedSessionIds.has(s.id)) ids.add(s.id);
+    if (showProjectsSection) {
+      for (const entry of projectEntries) {
+        for (const s of entry.sessions) {
+          if (!pinnedSessionIds.has(s.id)) ids.add(s.id);
+        }
       }
+      for (const group of remoteProjectGroups) for (const session of group.sessions) ids.add(session.id);
     }
-    for (const group of remoteProjectGroups) for (const session of group.sessions) ids.add(session.id);
+    if (showSessionsSection && !recentCollapsed) {
+      for (const s of visibleRecentSessions) ids.add(s.id);
+    }
     return [...ids];
-  }, [pinnedSessions, visibleRecentSessions, projectEntries, pinnedSessionIds, remoteProjectGroups]);
+  }, [pinnedSessions, visibleRecentSessions, projectEntries, pinnedSessionIds, remoteProjectGroups, showProjectsSection, showSessionsSection, recentCollapsed]);
 
   /** Handle multi-select click on a session row. Returns true if the click was consumed by multi-select. */
   const handleMultiSelectClick = (event: React.MouseEvent, sessionId: string): boolean => {
@@ -2601,103 +2607,6 @@ export function Sidebar({
           </section>
         ) : null}
 
-        {showSessionsSection ? (
-          <section
-            className={cx("sidebar-standalone-sessions", !showProjectsSection && "is-fill")}
-            aria-labelledby="sidebar-standalone-sessions-label"
-            data-sidebar-session-section="temporary"
-          >
-            <div
-              className="sidebar-list-toolbar sidebar-list-toolbar-secondary"
-              data-sidebar-section="sessions"
-              onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                openSectionMenu("sessions", event.clientX, event.clientY);
-              }}
-              onPointerDown={(event) => {
-                // Keep native drag/text selection from eating the secondary click path.
-                if (event.button === 2) event.preventDefault();
-              }}
-            >
-              <span id="sidebar-standalone-sessions-label" className="sidebar-list-label">
-                {t("nav.recentSessions")}
-              </span>
-              <div className="sidebar-toolbar-actions">
-                {showSessionSort ? (
-                  <div className="sidebar-menu-wrap">
-                    <TooltipButton
-                      type="button"
-                      className={`sidebar-toolbar-button ${sortOpen ? "active" : ""}`}
-                      data-action="session-sort"
-                      ariaLabel={t("nav.sortSessions", { defaultValue: "Sort sessions" })}
-                      tooltip={t("nav.sortSessions", { defaultValue: "Sort sessions" })}
-                      aria-haspopup="menu"
-                      aria-expanded={sortOpen}
-                      onClick={(event) => {
-                        if (sortOpen) {
-                          closeMenus();
-                          return;
-                        }
-                        placeMenu(event);
-                        menuTriggerRef.current = event.currentTarget;
-                        setSessionMenu(null);
-                        setProjectMenu(null);
-                        setSectionMenu(null);
-                        setSortOpen(true);
-                      }}
-                    >
-                      <IconArrowUpDown size={14} />
-                    </TooltipButton>
-                  </div>
-                ) : null}
-                {showNewSession ? (
-                  <TooltipButton
-                    type="button"
-                    className="sidebar-toolbar-button"
-                    data-action="new-standalone-session"
-                    tooltip={t("nav.newTemporarySession")}
-                    ariaLabel={t("nav.newTemporarySession")}
-                    onClick={() => void createSession({ projectPath: null })}
-                  >
-                    <IconNewSession size={14} />
-                  </TooltipButton>
-                ) : null}
-              </div>
-            </div>
-            <div
-              className="sidebar-session-group-body standalone"
-              onScroll={() => {
-                if (sessionMenu || projectMenu || sectionMenu || sortOpen) closeMenus(false);
-              }}
-              onContextMenu={(event) => {
-                if ((event.target as Element).closest?.("[data-sidebar-session-row]")) return;
-                event.preventDefault();
-                event.stopPropagation();
-                openSectionMenu("sessions", event.clientX, event.clientY);
-              }}
-            >
-              {visibleRecentSessions.length > 0 ? (
-                <>
-                  {renderSessionRows(visibleRecentSessions, { global: true, recent: true })}
-                  {recentNextPageCount > 0 ? (
-                    <button
-                      type="button"
-                      className="sidebar-load-more"
-                      data-action="recent-sessions-load-more"
-                      onClick={() => setRecentSessionsLimit(nextRecentSessionsLimit)}
-                    >
-                      {t("nav.loadMoreCount", { count: recentNextPageCount })}
-                    </button>
-                  ) : null}
-                </>
-              ) : (
-                <div className="sidebar-session-empty">{t("nav.noRecentSessions")}</div>
-              )}
-            </div>
-          </section>
-        ) : null}
-
         {showProjectsSection ? (
           <>
             <div
@@ -2781,6 +2690,117 @@ export function Sidebar({
               ) : null}
             </div>
           </>
+        ) : null}
+
+        {showSessionsSection ? (
+          <section
+            className={cx("sidebar-standalone-sessions", recentCollapsed && "is-collapsed", !showProjectsSection && !recentCollapsed && "is-fill")}
+            aria-labelledby="sidebar-standalone-sessions-label"
+            data-sidebar-session-section="temporary"
+          >
+            <div
+              className="sidebar-list-toolbar sidebar-list-toolbar-secondary"
+              data-sidebar-section="sessions"
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                openSectionMenu("sessions", event.clientX, event.clientY);
+              }}
+              onPointerDown={(event) => {
+                // Keep native drag/text selection from eating the secondary click path.
+                if (event.button === 2) event.preventDefault();
+              }}
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                className="sidebar-recent-toggle"
+                id="sidebar-standalone-sessions-label"
+                aria-expanded={!recentCollapsed}
+                aria-controls="sidebar-recent-list"
+                onClick={() => {
+                  setRecentCollapsed(!recentCollapsed);
+                  saveRecentSessionsCollapsed(!recentCollapsed);
+                }}
+              >
+                <IconChevronDown size={13} className={cx("sidebar-disclosure-icon", recentCollapsed && "collapsed")} aria-hidden />
+                <span className="sidebar-list-label">{t("nav.recentSessions")}</span>
+              </Button>
+              <div className="sidebar-toolbar-actions">
+                {showSessionSort ? (
+                  <div className="sidebar-menu-wrap">
+                    <TooltipButton
+                      type="button"
+                      className={`sidebar-toolbar-button ${sortOpen ? "active" : ""}`}
+                      data-action="session-sort"
+                      ariaLabel={t("nav.sortSessions", { defaultValue: "Sort sessions" })}
+                      tooltip={t("nav.sortSessions", { defaultValue: "Sort sessions" })}
+                      aria-haspopup="menu"
+                      aria-expanded={sortOpen}
+                      onClick={(event) => {
+                        if (sortOpen) {
+                          closeMenus();
+                          return;
+                        }
+                        placeMenu(event);
+                        menuTriggerRef.current = event.currentTarget;
+                        setSessionMenu(null);
+                        setProjectMenu(null);
+                        setSectionMenu(null);
+                        setSortOpen(true);
+                      }}
+                    >
+                      <IconArrowUpDown size={14} />
+                    </TooltipButton>
+                  </div>
+                ) : null}
+                {showNewSession ? (
+                  <TooltipButton
+                    type="button"
+                    className="sidebar-toolbar-button"
+                    data-action="new-standalone-session"
+                    tooltip={t("nav.newTemporarySession")}
+                    ariaLabel={t("nav.newTemporarySession")}
+                    onClick={() => void createSession({ projectPath: null })}
+                  >
+                    <IconNewSession size={14} />
+                  </TooltipButton>
+                ) : null}
+              </div>
+            </div>
+            <div
+              className="sidebar-session-group-body standalone"
+              id="sidebar-recent-list"
+              hidden={recentCollapsed}
+              onScroll={() => {
+                if (sessionMenu || projectMenu || sectionMenu || sortOpen) closeMenus(false);
+              }}
+              onContextMenu={(event) => {
+                if ((event.target as Element).closest?.("[data-sidebar-session-row]")) return;
+                event.preventDefault();
+                event.stopPropagation();
+                openSectionMenu("sessions", event.clientX, event.clientY);
+              }}
+            >
+              {visibleRecentSessions.length > 0 ? (
+                <>
+                  {renderSessionRows(visibleRecentSessions, { global: true, recent: true })}
+                  {recentNextPageCount > 0 ? (
+                    <button
+                      type="button"
+                      className="sidebar-load-more"
+                      data-action="recent-sessions-load-more"
+                      onClick={() => setRecentSessionsLimit(nextRecentSessionsLimit)}
+                    >
+                      {t("nav.loadMoreCount", { count: recentNextPageCount })}
+                    </button>
+                  ) : null}
+                </>
+              ) : (
+                <div className="sidebar-session-empty">{t("nav.noRecentSessions")}</div>
+              )}
+            </div>
+          </section>
         ) : null}
 
         <SidebarFooter />

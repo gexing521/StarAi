@@ -31,6 +31,8 @@ const inspectSidebar = async () => {
     viewport: innerHeight,
     pinned: pinned.clientHeight,
     recent: recent.clientHeight,
+    recentExpanded: document.querySelector('[aria-controls="sidebar-recent-list"]').getAttribute("aria-expanded"),
+    recentFollowsProjects: projects.getBoundingClientRect().bottom <= document.querySelector('[aria-controls="sidebar-recent-list"]').getBoundingClientRect().top,
     recentCount: recent.querySelectorAll("[data-sidebar-session-row]").length,
     projectHeight: projects.clientHeight,
     project: pointFor('.sidebar-session-groups [data-sidebar-session-row="session-1"] .thread-item-main'),
@@ -97,6 +99,15 @@ app.whenReady().then(async () => {
   const loaded = await inspect();
   assert.equal(loaded.recentCount, 17);
   assert.ok(loaded.project, JSON.stringify(loaded));
+  assert.ok(loaded.recentFollowsProjects);
+  const toggleRecent = () => evaluate("document.querySelector('[aria-controls=sidebar-recent-list]').click()");
+  await toggleRecent();
+  const folded = await inspect();
+  assert.equal(folded.recentExpanded, "false");
+  assert.equal(folded.recent, 0);
+  assert.ok(folded.projectHeight > loaded.projectHeight);
+  await toggleRecent();
+  assert.equal((await inspect()).recentCount, 17);
 
   const compactZoom = win.getContentSize()[1] / 490;
   wc.setZoomFactor(compactZoom);
@@ -138,6 +149,20 @@ app.whenReady().then(async () => {
   const compactPins = await inspect();
   assert.ok(compactPins.pinned < roomyPins.pinned, JSON.stringify(compactPins));
   assert.ok(compactPins.project, JSON.stringify(compactPins));
+  await toggleRecent();
+  await win.loadFile(join(__dirname, "index.html"));
+  await evaluate("window.sidebarProbe.then(() => true)");
+  assert.equal((await inspect()).recentExpanded, "false");
+  await evaluate("document.querySelector('[aria-controls=sidebar-recent-list]').focus()");
+  wc.debugger.attach();
+  await wc.debugger.sendCommand("Input.dispatchKeyEvent", {
+    type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\\r",
+  });
+  await wc.debugger.sendCommand("Input.dispatchKeyEvent", {
+    type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13,
+  });
+  wc.debugger.detach();
+  assert.equal((await inspect()).recentExpanded, "true");
 }).then(() => app.exit(0), (error) => { console.error(error); app.exit(1); });
 `);
     const env = { ...process.env };
