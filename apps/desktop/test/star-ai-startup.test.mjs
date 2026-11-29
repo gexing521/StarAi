@@ -179,8 +179,16 @@ test("first sign-in selects Astra in the exact top GPT group and respects subseq
   let modelsInTopGroup = [astra, "other"];
   let saved = null;
   const chatRequests = [];
+  const loginOpened = Promise.withResolvers();
+  const finishLogin = Promise.withResolvers();
+  const flushing = Promise.withResolvers();
+  const finishFlush = Promise.withResolvers();
+  const publishing = Promise.withResolvers();
+  const finishPublish = Promise.withResolvers();
   const profile = {
-    signedIn: false, prompts: 0, cookies: { flushStore: async () => {} },
+    signedIn: false, prompts: 0,
+    onOpen() { loginOpened.resolve(); return finishLogin.promise; },
+    cookies: { flushStore() { flushing.resolve(); return finishFlush.promise; } },
     async fetch(url, init) {
       const { pathname, searchParams } = new URL(url);
       if (pathname === "/pg/chat/completions") {
@@ -205,13 +213,29 @@ test("first sign-in selects Astra in the exact top GPT group and respects subseq
     if (method === "settings.get") return {};
     if (method === "providers.starAiSelection") return { selection: saved };
     assert.equal(method, "providers.starAiConfigure");
+    publishing.resolve();
+    await finishPublish.promise;
     saved = { accountId: args.accountId, groups: args.groups, selection: args.selection };
   } };
   const account = createStarAiAccount(() => host, () => null, {
     resolveModelReleaseDate: (id) => id === "other" ? "2099-01-01" : undefined,
   });
   try {
-    const first = await account.setupOnOpen(() => true);
+    const startup = account.setupOnOpen(() => true);
+    await loginOpened.promise;
+    assert.equal(account.pendingDirectorySync(), undefined);
+    finishLogin.resolve();
+    await flushing.promise;
+    const pendingDirectory = account.pendingDirectorySync();
+    assert.ok(pendingDirectory);
+    finishFlush.resolve();
+    await publishing.promise;
+    assert.equal(account.pendingDirectorySync(), pendingDirectory);
+    assert.equal(saved, null);
+    finishPublish.resolve();
+    const first = await startup;
+    assert.deepEqual(await pendingDirectory, first);
+    assert.equal(account.pendingDirectorySync(), undefined);
     const top = saved.groups.find(group => group.id === topGroup);
     assert.deepEqual(top.chatModels, ["other", astra]);
     assert.deepEqual(first.selection, { group: topGroup, model: astra, providerId: top.providerId });

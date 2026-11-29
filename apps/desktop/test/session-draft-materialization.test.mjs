@@ -72,6 +72,68 @@ test("first prompt during New Task creation uses the same durable row", async t 
   assert.equal(f.runtime.pendingNewSessionRequests.size, 0);
 });
 
+test("first prompt in a reused empty chat waits for its inherited model to be saved", async t => {
+  const f = fixture(t);
+  let durable = { id: "empty", title: "Empty chat", mode: "agent", messageCount: 0,
+    projectPath: "/synthetic/project", updatedAt: "2026-11-02T00:00:00Z" };
+  const route = { providerId: "starai-managed-top", modelId: "gpt-6.2-astra" };
+  f.set({
+    sessions: [durable], providers: [{ id: route.providerId, enabled: true, hasSecret: true,
+      starAiGroup: { chatModels: [route.modelId] }, models: [{ id: route.modelId }] }],
+    settings: { defaultProviderId: route.providerId, defaultModelId: route.modelId },
+    acknowledgeSessionOutcome: async () => {}, restorePendingInteractive: async () => {},
+    restorePendingPlan: async () => {},
+  });
+  t.mock.method(api, "getSession", async () => ({ session: { ...durable, messages: [] } }));
+  const saving = Promise.withResolvers();
+  t.mock.method(api, "configureSession", async (_id, config) => {
+    await saving.promise;
+    durable = { ...durable, ...config };
+    return { session: durable };
+  });
+  const launches = [];
+  t.mock.method(api, "prompt", async ({ sessionId }) => {
+    launches.push({ sessionId, providerId: durable.providerId, modelId: durable.modelId });
+    return {};
+  });
+  await f.get().newSession({ projectPath: durable.projectPath });
+  assert.equal(f.get().sessions[0].providerId, route.providerId);
+  const sending = f.get().sendPrompt("first prompt");
+  f.set({ activeSessionId: "other-chat" });
+  saving.resolve();
+  assert.equal(await sending, true);
+  assert.deepEqual(launches, [{ sessionId: durable.id, ...route }]);
+});
+
+test("a refused model configuration keeps the first prompt out of the previous provider", async t => {
+  const f = fixture(t);
+  f.set({ activeSessionId: "empty", sessions: [{ id: "empty", title: "Empty chat", mode: "agent" }] });
+  const saving = Promise.withResolvers();
+  t.mock.method(api, "configureSession", async () => saving.promise);
+  const configuring = f.get().configureActiveSession({ mode: "agent", providerId: "top", modelId: "astra" });
+  const sending = f.get().sendPrompt("first prompt");
+  saving.reject(new Error("provider configuration refused"));
+  await assert.rejects(configuring, /configuration refused/);
+  assert.equal(await sending, false);
+  assert.equal(api.prompt.mock.callCount(), 0);
+});
+
+test("a failed staged model change is retained for the next send", async t => {
+  const f = fixture(t);
+  const session = { id: "chat", title: "Chat", mode: "agent", providerId: "old" };
+  const config = { mode: "agent", providerId: "top", modelId: "astra" };
+  f.set({ activeSessionId: session.id, sessions: [session], refreshSessions: async () => {} });
+  f.runtime.pendingSessionConfigurations.set(session.id, config);
+  const configure = t.mock.method(api, "configureSession", async () => { throw new Error("busy"); });
+  assert.equal(await f.get().sendPrompt("first"), false);
+  assert.equal(configure.mock.callCount(), 1);
+  assert.equal(api.prompt.mock.callCount(), 0);
+  configure.mock.mockImplementation(async () => ({ session: { ...session, ...config } }));
+  assert.equal(await f.get().sendPrompt("retry"), true);
+  assert.equal(f.get().sessions[0].providerId, "top");
+  assert.equal(api.prompt.mock.callCount(), 1);
+});
+
 test("overlapping first inputs share one creation result", async t => {
   const f = fixture(t);
   const first = f.coordination.materializeDraftSession();

@@ -97,10 +97,13 @@ export function createStarAiAccount(
 
   async function catalog(choice?: Choice): Promise<StarAiCatalog> {
     const session = await account.session().catch(async (error) => { await suspend(); throw error; });
-    const accountId = String(session?.account.id);
     let previous = await saved();
+    if (!session) {
+      if (previous || active.size) await disconnect();
+      return signedOut;
+    }
+    const accountId = String(session.account.id);
     if (previous && previous.accountId !== accountId) { await disconnect(); previous = null; }
-    if (!session) return signedOut;
     const rawGroups = await account.groups(session).catch(async (error) => { await suspend(); throw error; });
     await options?.ensureCatalogLoaded?.().catch(() => {});
     const sortOptions = options?.resolveModelReleaseDate
@@ -134,24 +137,32 @@ export function createStarAiAccount(
     return { account: session.account, groups, selection };
   }
 
+  let directorySync: Promise<StarAiCatalog> | undefined;
+  function syncDirectory(choice?: Choice, cookieFlush?: Promise<void>) {
+    // Called inside serial(). Chat can join publication without waiting on a login window.
+    directorySync = (cookieFlush ?? Promise.resolve())
+      .then(() => catalog(choice))
+      .finally(() => { directorySync = undefined; });
+    return directorySync;
+  }
+
   let pendingLogin: Promise<StarAiCatalog> | null = null;
   let manualLoginCount = 0;
   function login(canOpen?: () => boolean) {
     if (pendingLogin) return pendingLogin;
     pendingLogin = serial(async () => {
-      if (!await account.session().catch(async (error) => { await suspend(); throw error; })) {
-        if (active.size || await saved()) await disconnect();
-        await openStarAiLogin(getWindow(), partition, canOpen);
-        account.forget();
-        await partition.cookies.flushStore();
-      }
-      return catalog();
+      const current = await syncDirectory();
+      if (current.account) return current;
+      await openStarAiLogin(getWindow(), partition, canOpen);
+      account.forget();
+      return syncDirectory(undefined, partition.cookies.flushStore());
     }).finally(() => { pendingLogin = null; });
     return pendingLogin;
   }
 
   return {
-    catalog: () => serial(() => catalog()),
+    pendingDirectorySync: () => directorySync,
+    catalog: () => serial(() => syncDirectory()),
     login: () => { manualLoginCount++; return login(); },
     setupOnOpen: async (canOpen: () => boolean): Promise<StarAiCatalog | null> => {
       if (pendingLogin) return null;
@@ -170,7 +181,7 @@ export function createStarAiAccount(
       if (typeof choice?.group !== "string" || !choice.group || typeof choice.model !== "string" || !choice.model) {
         throw starAiError("INVALID_ARGUMENT", "Choose a StarAI group and model.");
       }
-      const next = await catalog({ group: choice.group, model: choice.model });
+      const next = await syncDirectory({ group: choice.group, model: choice.model });
       const { selection } = next;
       if (!selection) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
       return { providerId: selection.providerId, model: selection.model, catalog: next };

@@ -391,6 +391,7 @@ const {
 } = providerCatalogRuntime;
 
 const createdSessionLaunchRuntime = createSessionLaunchRuntime({
+  getPendingStarAiSync: () => starAi?.pendingDirectorySync(),
   getModeBundle: (mode) => currentModeBundle(modeServices.catalog, mode),
   getModeSkills: (mode) => enabledModeSkillsOrNone(modeServices.catalog, mode),
   runtimeState,

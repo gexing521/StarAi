@@ -66,6 +66,12 @@ On first sign-in, StarAI selects `gpt-6.2-astra` in the GPT service's
 `gpt顶级渠道` billing group when the signed-in account can use that pair for chat.
 If the pair is unavailable, the existing catalog fallback picks an available
 chat route. Subsequent catalog refreshes honor the user's saved selection.
+When a prompt needs a managed route while the account catalog is syncing,
+launch waits for publication. A chat using the app default then resolves its
+provider and model from the published settings. Chats with an explicit
+provider keep their binding. Custom providers can launch during account sync.
+When an empty chat inherits a model, sending waits for that chat's model
+selection to be saved. A failed save leaves the prompt available to retry.
 
 For signed-in StarAI accounts, Electron Main sends chat to
 `https://starlinkaisite.com/pg/chat/completions` with the model and group from

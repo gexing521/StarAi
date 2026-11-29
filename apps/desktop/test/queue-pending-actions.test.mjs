@@ -42,6 +42,8 @@ test("sending the first prompt derives a replaceable title instead of renaming",
     const runtime = {
       submittedComposerDrafts: new Map(),
       sessionModeSelections: new Map(),
+      sessionConfigurationFlushes: new Map(),
+      pendingSessionConfigurations: new Map(),
       sessionTranscriptCache: new Map(),
       insertOptimisticUserMessage() {},
       retractOptimisticUserMessage() {},

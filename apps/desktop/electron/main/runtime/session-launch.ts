@@ -61,6 +61,7 @@ const ErrorCodes = {
 
 export type SessionLaunchRuntimeDependencies = {
   runtimeState: RuntimeState;
+  getPendingStarAiSync?: () => Promise<unknown> | undefined;
   logger: Logger;
   userMcp: UserMcpRuntime;
   plugins: PluginRuntime;
@@ -97,6 +98,7 @@ export type SessionLaunchRuntimeDependencies = {
 
 export function createSessionLaunchRuntime({
   runtimeState,
+  getPendingStarAiSync,
   logger,
   userMcp,
   plugins,
@@ -379,12 +381,25 @@ export function createSessionLaunchRuntime({
     const commandShell = remoteWorkspace
       ? await remoteBoot!.workspaceCommandShell(remoteWorkspace.hostKey)
       : (await resolveEffectiveCommandShell()).effective!;
+    const requestedProviderId = overrides.providerId ?? session.providerId;
+    const preferredProviderId = requestedProviderId || settings.defaultProviderId;
+    const mayUseStarAi = !preferredProviderId || isStarAiProviderId(preferredProviderId);
+    if (mayUseStarAi) {
+      // Sign-in closes its window before publishing the account's routes.
+      const pending = getPendingStarAiSync?.();
+      if (pending) await pending;
+    }
     const providers = await runtimeState.host!.call<{ providers: RuntimeProvider[] }>(
       "providers.list",
       { includeDisabled: false },
     );
+    // Publication may already have finished between the caller's settings read
+    // and launch. Resolve an unpinned chat against the newly published defaults.
+    const modelDefaults = !requestedProviderId && mayUseStarAi &&
+      providers.providers.some((item) => isStarAiProviderId(item.id))
+      ? await runtimeState.host!.call<{ defaultProviderId?: string; defaultModelId?: string }>("settings.get")
+      : settings;
     for (const row of providers.providers) modelsDevCatalog.configureAccount(row);
-    const requestedProviderId = overrides.providerId ?? session.providerId;
     const extensionAgentKey = requestedProviderId
       ? trustedExtensionAgentKeyFromProviderId(requestedProviderId)
       : undefined;
@@ -399,7 +414,7 @@ export function createSessionLaunchRuntime({
       : requestedProviderId
         ? providers.providers.find((item) => item.id === requestedProviderId && item.enabled !== false)!
         :
-        providers.providers.find((item) => item.id === settings.defaultProviderId) ||
+        providers.providers.find((item) => item.id === modelDefaults.defaultProviderId) ||
         providers.providers.find(
           (item) => item.hasSecret || item.hasOauth || item.authKind === "none",
         ) ||
@@ -429,8 +444,8 @@ export function createSessionLaunchRuntime({
       : (provider.id === requestedProviderId
         ? overrides.modelId ?? session.modelId
         : undefined) ||
-      (provider.id === settings.defaultProviderId
-        ? settings.defaultModelId
+      (provider.id === modelDefaults.defaultProviderId
+        ? modelDefaults.defaultModelId
         : undefined) ||
       provider.models?.[0]?.id ||
       provider.defaultModelId;

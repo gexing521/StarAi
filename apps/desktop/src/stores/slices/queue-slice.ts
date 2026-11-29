@@ -407,6 +407,17 @@ export function createQueueSlice({
           materializedKey = key;
         }
         if (!sessionId) throw new Error(i18n.t("errors.noActiveSession"));
+        // Reusing an empty chat can display its inherited model while the
+        // host is still saving the binding. A launch reads the durable row.
+        while (!get().runningSessions[sessionId]) {
+          const applying = runtime.sessionConfigurationFlushes.get(sessionId);
+          const staged = runtime.pendingSessionConfigurations.get(sessionId);
+          if (!applying && !staged) break;
+          await (applying ?? flushPendingSessionConfiguration(sessionId));
+          // Failed background flushes retain the rejected configuration.
+          if (staged && runtime.pendingSessionConfigurations.get(sessionId) === staged &&
+              !runtime.sessionConfigurationFlushes.has(sessionId)) return false;
+        }
         if (get().pendingPlans[sessionId]?.status === "pending") return false;
         if (get().runningSessions[sessionId]) {
           // Native Pi children have no Desktop prompt queue. Reject the send

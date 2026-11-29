@@ -10,6 +10,13 @@ check the group name, multiplier and selection indicator in both themes.
 Choose a different default, refresh the catalog and verify the choice persists.
 Repeat first sign-in with a catalog missing the preferred pair and verify the
 existing fallback uses an available chat route.
+Delay the signed-in catalog response and send the first prompt as soon as the
+login window closes. Release the response and verify the prompt starts once
+with the published default, without reopening the model picker. Repeat with a
+session pinned to a removed group and verify it requires a new selection.
+Reuse an empty chat, delay saving its inherited model, and send immediately.
+Switch chats while saving and verify the prompt starts in the original chat
+with the displayed model. If saving fails, verify the draft can be retried.
 
 ## E2E-provider-refresh-remote-identity
 

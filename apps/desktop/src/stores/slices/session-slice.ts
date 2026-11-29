@@ -676,6 +676,11 @@ export function createSessionSlice({
                 providerId: pin.providerId,
                 modelId: pin.modelId,
                 thinkingLevel: selected.thinkingLevel,
+              }).catch((error) => {
+                get().showToast(error instanceof Error ? error.message : String(error), {
+                  variant: "error",
+                });
+                void get().refreshSessions();
               });
             } else {
               // The active-session branch reports a refused write through its
