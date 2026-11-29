@@ -9,7 +9,7 @@ import test from "node:test";
 import { build } from "esbuild";
 import { resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
 
-test("the account picker restores the automatic default, switches the same model to another group on selection and signs out", {
+test("the account picker opens on the top-tier GPT default, switches the same model to another group on selection and signs out", {
   skip: process.platform === "linux" && !process.env.DISPLAY ? "Electron requires a display" : false,
 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "star-ai-onboarding-"));
@@ -48,7 +48,7 @@ test("the account picker restores the automatic default, switches the same model
     });
     const result = stdout.split("\n").find(line => line.startsWith("STARAI_PROBE "));
     assert.deepEqual(JSON.parse(result.slice("STARAI_PROBE ".length)), [
-      "login", { group: "gpt ultra fast", model: "gpt-4o" }, "logout",
+      "login", { group: "gpt ultra fast", model: "gpt-6.2-astra" }, "logout",
     ]);
   } finally {
     await rm(dir, { recursive: true, force: true });

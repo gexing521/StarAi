@@ -16,8 +16,8 @@ import "../../src/styles/service-setup.css";
 let catalog: StarAiCatalog = { account: null, groups: [], selection: null };
 const fastDescription = "实际倍率0.375-模型默认为Ultra fast 8倍计价8倍速度";
 const grants = [
-  { id: "gpt满血渠道", label: "gpt满血渠道", ratio: 0.25, chatModels: ["gpt-4o"], models: ["gpt-4o"] },
-  { id: "gpt ultra fast", label: "gpt ultra fast", ratio: 3, description: fastDescription, chatModels: ["gpt-4o", "claude-sonnet"], models: ["gpt-4o", "claude-sonnet", "gpt-image-1"] },
+  { id: "gpt顶级渠道", label: "gpt顶级渠道", ratio: 0.25, chatModels: ["gpt-6.2-astra"], models: ["gpt-6.2-astra"] },
+  { id: "gpt ultra fast", label: "gpt ultra fast", ratio: 3, description: fastDescription, chatModels: ["gpt-6.2-astra", "claude-sonnet"], models: ["gpt-6.2-astra", "claude-sonnet", "gpt-image-1"] },
   { id: "视频生成组", label: "视频生成组", chatModels: [], models: ["text-embedding-3-small", "gpt-image-1"] },
 ];
 let failNextCatalog = false;
@@ -31,8 +31,8 @@ Object.assign(window, { piDesktop: {
       case IPC.invoke.starAiLogin:
         calls.push("login");
         catalog = { account: { id: 1, name: "Test account" }, groups: grants,
-          selection: { group: grants[0].id, model: "gpt-4o", providerId: "starai-managed-base" } };
-        Object.assign(settings, { defaultProviderId: "starai-managed-base", defaultModelId: "gpt-4o" });
+          selection: { group: grants[0].id, model: "gpt-6.2-astra", providerId: "starai-managed-base" } };
+        Object.assign(settings, { defaultProviderId: "starai-managed-base", defaultModelId: "gpt-6.2-astra" });
         return { ok: true, data: catalog };
       case IPC.invoke.starAiCatalog:
         if (failNextCatalog) {
@@ -89,12 +89,16 @@ async function probe() {
   );
   await until(() => document.querySelector('[data-surface="startup-guide"][data-step="model"]'));
   await click("button", "Sign in to StarAI");
-  await until(() => document.querySelector('button[aria-label="Model"]')?.textContent === "gpt-4o"
+  await until(() => document.querySelector('button[aria-label="Model"]')?.textContent === "gpt-6.2-astra"
     && [...document.querySelectorAll(".settings-row-detail")].some((entry) => entry.textContent === "Current default"));
   if (document.querySelector('button[data-service="media"]')) {
     throw new Error("View-only media service card should not appear in model picker");
   }
-  await click('button[data-service="gpt"]');
+  const selectedService = document.querySelector('button[data-service="gpt"][aria-checked="true"]');
+  const selectedGroup = document.querySelector('button[aria-label="Model group"]');
+  if (!selectedService || !selectedGroup?.textContent?.includes("gpt顶级渠道")) {
+    throw new Error("Sign-in must restore the catalog's GPT service and top-tier group");
+  }
   await click('button[aria-label="Model group"]');
   if ([...document.querySelectorAll('[role="option"]')].some((entry) => entry.textContent?.includes("视频生成组"))) {
     throw new Error("GPT service contains a media group");
@@ -112,15 +116,15 @@ async function probe() {
   }
   const headings = [...document.querySelectorAll(".provider-service-group")].map((entry) => entry.textContent);
   if (headings.length !== 1 || headings[0] !== "gpt ultra fast") throw new Error("Model list is split by model name instead of site group");
-  await click('[role="option"]', "gpt-4o");
-  await until(() => settings.defaultProviderId === "starai-managed-gpt ultra fast" && settings.defaultModelId === "gpt-4o"
+  await click('[role="option"]', "gpt-6.2-astra");
+  await until(() => settings.defaultProviderId === "starai-managed-gpt ultra fast" && settings.defaultModelId === "gpt-6.2-astra"
     && [...document.querySelectorAll(".settings-row-detail")].some((entry) => entry.textContent === "Current default"));
   if (document.querySelector('button[data-service="media"]')) throw new Error("Activation retained a removed group");
   failNextCatalog = true;
   await click('button[aria-label="Refresh groups and models"]');
   await until(() => document.querySelector('[role="alert"]') && !document.querySelector('button[data-service]'));
   await click('button[aria-label="Refresh groups and models"]');
-  await until(() => document.querySelector('button[aria-label="Model"]')?.textContent === "gpt-4o");
+  await until(() => document.querySelector('button[aria-label="Model"]')?.textContent === "gpt-6.2-astra");
   await click("button", "Sign out");
   await until(() => [...document.querySelectorAll("button")].some((entry) => !entry.disabled && entry.innerText === "Sign in to StarAI"));
   return calls;

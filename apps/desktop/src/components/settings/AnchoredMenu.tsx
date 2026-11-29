@@ -116,6 +116,12 @@ export function AnchoredMenu({
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // A customizable select opens in Chromium's top layer. Keep its
+      // native Escape action and dismiss this surface on the next Escape.
+      if (menuRef.current?.querySelector("select:open")) {
+        event.stopPropagation();
+        return;
+      }
       // Capture + stop so a parent overlay (add-provider dialog) does not
       // close on the same Escape that dismisses this menu.
       event.preventDefault();

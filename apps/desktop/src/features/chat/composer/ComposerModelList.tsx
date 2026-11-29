@@ -1,8 +1,8 @@
 import { formatTokenCount, type ModelInfo, type ProviderPublic, type StarAiService } from "@pi-desktop/shared";
 import type { TFunction } from "i18next";
-import type { CSSProperties, RefObject } from "react";
+import { createElement, type CSSProperties, type RefObject } from "react";
 import { IconCheck, IconEye, IconSearch, IconSettings, IconSparkles, IconX } from "../../../components/icons";
-import { HelpIcon, Select, TooltipButton } from "../../../components/ui";
+import { Button, HelpIcon, Select, TooltipButton } from "../../../components/ui";
 import {
   chatRowSelectable,
   composerModelBadges,
@@ -199,12 +199,20 @@ export function ComposerModelList({
       {!!serviceGroups.length && <div className="composer-service-group">
         <label className="composer-service-group-label">
           <span>{t("starAi:group")}</span>
-          <Select className="composer-service-group-select" value={selectedGroup?.provider.id ?? ""}
+          <Select className="composer-service-group-select" value={selectedGroup?.provider.id ?? ""} aria-label={t("starAi:group")}
             onChange={event => selectGroup(event.target.value)}>
-            <option value="" disabled>{t("starAi:chooseGroup")}</option>
+            <Button variant="ghost" tabIndex={-1} className="composer-service-group-value">
+              {createElement("selectedcontent")}
+            </Button>
+            <option value="" disabled hidden>{t("starAi:chooseGroup")}</option>
             {serviceGroups.map(group => {
               const ratio = starAiGroupRatioLabel(group.provider.starAiGroup?.ratio, t("starAi:autoRatio"));
-              return <option key={group.provider.id} value={group.provider.id}>{[group.providerDisplayName, ratio].filter(Boolean).join(" · ")}</option>;
+              return (
+                <option key={group.provider.id} value={group.provider.id} title={group.providerDisplayName}>
+                  <span className="composer-service-group-name">{group.providerDisplayName}</span>
+                  {ratio && <> <span className="composer-service-group-ratio">{ratio}</span></>}
+                </option>
+              );
             })}
           </Select>
         </label>

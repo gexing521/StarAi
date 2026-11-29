@@ -124,6 +124,7 @@ export function createStarAiAccount(
     const choiceAvailable = selection !== null;
     selection ??= find(routes.find((group) => group.providerId === settings.defaultProviderId), settings.defaultModelId);
     selection ??= find(byGroup(previous?.selection?.group), previous?.selection?.model);
+    if (!previous?.selection) selection ??= find(byGroup("gpt顶级渠道"), "gpt-6.2-astra");
     for (const group of [byGroup(previous?.selection?.group), byGroup("default"), ...routes]) {
       selection ??= find(group, group?.chatModels?.[0]);
     }

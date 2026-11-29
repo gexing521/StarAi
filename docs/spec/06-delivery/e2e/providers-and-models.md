@@ -1,5 +1,16 @@
 # E2E Scenarios: Providers and Models
 
+## E2E-StarAI-first-login-group
+
+Sign in with empty settings and an account that offers `gpt-6.2-astra` in
+`gpt顶级渠道` and another group. Verify the default binding and the first chat
+request use the top-tier group. Open the composer model picker and verify GPT,
+the group and the model are selected. Switch groups with the keyboard and
+check the group name, multiplier and selection indicator in both themes.
+Choose a different default, refresh the catalog and verify the choice persists.
+Repeat first sign-in with a catalog missing the preferred pair and verify the
+existing fallback uses an available chat route.
+
 ## E2E-provider-refresh-remote-identity
 
 Render the normal Composer toolbar for an active remote session that denies Stop/local tools, then refresh providers while session inventory omits the Host. Verify the remote identity and capability restrictions remain, and the Stop control remains disabled. Return an authoritative summary and verify its updated capabilities replace the retained value. Coverage: `provider-refresh-remote-identity.test.mjs`, remote project regressions and `scripts/e2e-provider-refresh-remote-identity.mjs` with production ComposerToolbar/useAppStore in Electron.

@@ -172,6 +172,70 @@ test("returning to the app resumes a sign-in deferred before its window opened",
   }
 });
 
+test("first sign-in selects Astra in the exact top GPT group and respects subsequent choices and entitlements", async () => {
+  const topGroup = "gpt顶级渠道";
+  const astra = "gpt-6.2-astra";
+  const groups = ["default", topGroup];
+  let modelsInTopGroup = [astra, "other"];
+  let saved = null;
+  const chatRequests = [];
+  const profile = {
+    signedIn: false, prompts: 0, cookies: { flushStore: async () => {} },
+    async fetch(url, init) {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname === "/pg/chat/completions") {
+        const { group, model } = JSON.parse(init.body);
+        chatRequests.push({ group, model });
+        return Response.json({ ok: true });
+      }
+      if (pathname === "/api/user/auth/refresh") return Response.json({ success: true, data: {
+        access_token: "fixture", access_expires_at: Date.now() / 1000 + 900,
+        user: { id: 1, username: "Example" }, session: { sid: "fixture" },
+      } });
+      if (pathname === "/api/user/self/groups") return Response.json({ success: true, data: { default: {}, [topGroup]: {} } });
+      if (pathname === "/api/pricing") return Response.json({ success: true, vendors: [],
+        data: [astra, "other"].map(model_name => ({ model_name, enable_groups: groups })),
+      });
+      assert.equal(pathname, "/api/user/models");
+      return Response.json({ success: true, data: searchParams.get("group") === topGroup ? modelsInTopGroup : [astra, "other"] });
+    },
+  };
+  setPartition(profile);
+  const host = { async call(method, args) {
+    if (method === "settings.get") return {};
+    if (method === "providers.starAiSelection") return { selection: saved };
+    assert.equal(method, "providers.starAiConfigure");
+    saved = { accountId: args.accountId, groups: args.groups, selection: args.selection };
+  } };
+  const account = createStarAiAccount(() => host, () => null, {
+    resolveModelReleaseDate: (id) => id === "other" ? "2099-01-01" : undefined,
+  });
+  try {
+    const first = await account.setupOnOpen(() => true);
+    const top = saved.groups.find(group => group.id === topGroup);
+    assert.deepEqual(top.chatModels, ["other", astra]);
+    assert.deepEqual(first.selection, { group: topGroup, model: astra, providerId: top.providerId });
+    assert.deepEqual(first.selection, saved.selection);
+    const response = await fetch(top.baseUrl + "/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + top.secretValue, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: first.selection.model, messages: [{ role: "user", content: "Hello" }] }),
+    });
+    assert.equal(response.status, 200);
+    await response.json();
+    assert.deepEqual(chatRequests, [{ group: topGroup, model: astra }]);
+
+    const choice = await account.activate({ group: "default", model: astra });
+    assert.deepEqual((await account.catalog()).selection, choice.catalog.selection);
+    assert.equal(choice.catalog.selection.group, "default");
+
+    saved = null;
+    modelsInTopGroup = ["other"];
+    const restricted = await account.login();
+    assert.deepEqual([restricted.selection.group, restricted.selection.model], ["default", "other"]);
+  } finally { account.close(); }
+});
+
 test("a single login configures every group, routes repeated models and preserves defaults", async () => {
   let snapshot = null;
   let settings = { defaultProviderId: "custom", defaultModelId: "my-chat" };

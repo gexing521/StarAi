@@ -62,6 +62,11 @@ Protocol profiles (MVP):
 5. `bedrock` (if enabled by runtime support)
 6. `custom_http` (advanced/experimental later)
 
+On first sign-in, StarAI selects `gpt-6.2-astra` in the GPT service's
+`gpt顶级渠道` billing group when the signed-in account can use that pair for chat.
+If the pair is unavailable, the existing catalog fallback picks an available
+chat route. Subsequent catalog refreshes honor the user's saved selection.
+
 For signed-in StarAI accounts, Electron Main sends chat to
 `https://starlinkaisite.com/pg/chat/completions` with the model and group from
 the bound account route. Generic groups identify the app with `User-Agent:

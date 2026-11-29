@@ -17,6 +17,8 @@ test("shared anchored menus keep keyboard focus contained", async () => {
   // Opening focuses the current option, so Enter re-confirms the default
   // instead of committing whichever service happens to be listed first.
   assert.match(menuSource, /aria-selected="true"\]:not\(\[disabled\]\)/);
+  // The native picker consumes the first Escape without closing the parent.
+  assert.match(menuSource, /if \(menuRef\.current\?\.querySelector\("select:open"\)\) \{\s*event\.stopPropagation\(\);\s*return;/);
   // Closing hands focus back to the trigger rather than dropping it on <body>.
   assert.match(menuSource, /anchorRef\?\.current \?\? triggerRef\.current/);
   assert.match(menuSource, /\?\.focus\(\)/);

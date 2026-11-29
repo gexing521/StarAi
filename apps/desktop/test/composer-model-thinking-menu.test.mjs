@@ -31,6 +31,13 @@ test("Composer uses one searchable model menu with a source rail", () => {
   assert.match(stylesSource, /\.composer-model-body\[data-rail\] \.composer-model-list,[\s\S]*?height: min\(264px, calc\(var\(--model-pane-rows, 8\) \* 30px \+ 4px\)\)/);
 });
 
+test("billing groups keep native selection and render the rate separately in the open and closed control", () => {
+  assert.match(listSource, /<Select className="composer-service-group-select"/);
+  assert.match(listSource, /createElement\("selectedcontent"\)/);
+  assert.match(listSource, /className="composer-service-group-ratio">\{ratio\}/);
+  assert.match(stylesSource, /\.composer-service-group-select::picker\(select\)\s*\{[^}]*appearance: base-select/);
+});
+
 test("the source rail and pane move with the selection instead of snapping", () => {
   // The marker follows the active row even when a long name spans several lines.
   assert.match(listSource, /className="composer-model-rail-indicator"/);
@@ -67,7 +74,7 @@ test("switching models adopts the target default without resetting same-model ov
   assert.match(modelMenuSource, /const selectedSameModel =\s*activeSessionId &&\s*candidate\.id === provider\?\.id &&\s*sameComposerModelId\(modelId \?\? "", nextModelId\);/);
   assert.match(
     modelMenuSource,
-    /const nextThinkingLevel = selectedSameModel\s*\?\s*thinkingLevelForProvider\(nextModelProvider, thinkingLevel\)[\s\S]*?initialThinkingLevelForBinding\(\s*nextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*\)[\s\S]*?initialThinkingLevelForUnmatchedModel\(\s*nextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*\)/,
+    /const nextThinkingLevel = selectedSameModel\s*\?\s*thinkingLevelForProvider\(nextModelProvider, thinkingLevel\)[\s\S]*?initialThinkingLevelForBinding\(\s*effectiveNextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*\)[\s\S]*?initialThinkingLevelForUnmatchedModel\(\s*effectiveNextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*\)/,
   );
 });
 test("the menu root carries the reasoning slider itself", () => {
