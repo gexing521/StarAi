@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for a new stable StarAI desktop release
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target

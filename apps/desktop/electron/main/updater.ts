@@ -1,11 +1,11 @@
 /**
- * App auto-update via electron-updater against GitHub Releases.
+ * App updates from the packaged electron-updater feed.
  *
- * The feed (latest*.yml + installers) is attached to each GitHub Release by
- * .github/workflows/release.yml. Discovery always tracks the latest stable
+ * The StarAI download CDN serves latest*.yml and versioned installers.
+ * Discovery always tracks the latest stable
  * release (`allowPrerelease = false`) so RC installs still graduate to newer
  * stables. Delivery mode per install:
- *  - Windows NSIS / Linux AppImage / packaged macOS → full in-app flow: silent
+ *  - Windows NSIS / Linux AppImage / Developer ID macOS → full in-app flow: silent
  *    background download, "restart to update" prompt, install-on-quit fallback.
  *  - Windows ZIP / legacy portable (`piDistribution = "zip"` or
  *    `PORTABLE_EXECUTABLE_FILE`) → notify + link. The
@@ -26,14 +26,11 @@ import type { AppUpdater, UpdateInfo, ProgressInfo } from "electron-updater";
 import {
   formatChangelogNotes,
   GITHUB_LATEST_RELEASE_API,
-  GITHUB_RELEASES_URL,
-  GITHUB_REPO_URL,
   IPC,
   type UpdatePreference,
   type UpdateState,
 } from "@pi-desktop/shared";
 import type { Logger } from "./logger";
-import { parseAllowedExternalUrl } from "./safe-open-external";
 import {
   defaultUpdateCacheBasePath,
   relocateUpdateCacheBasePath,
@@ -75,7 +72,17 @@ function createRelocatedUpdater(
   return platform === "win32" ? new RelocatedNsisUpdater(baseCachePath) : null;
 }
 
-export const RELEASES_URL = GITHUB_RELEASES_URL;
+export const RELEASES_URL = "https://starlinkaisite.com/download";
+
+function packagedUpdateProvider(resourcesPath: string | undefined): string | undefined {
+  if (!resourcesPath) return undefined;
+  try {
+    const config = readFileSync(join(resourcesPath, "app-update.yml"), "utf8");
+    return /^provider:[ \t]*(["']?)(github|generic)\1[ \t]*\r?$/m.exec(config)?.[2];
+  } catch {
+    return undefined;
+  }
+}
 
 function parseSemverParts(raw: string): { core: number[]; pre: Array<number | string> } | null {
   const cleaned = raw.trim().replace(/^v/i, "").split("+")[0] ?? "";
@@ -163,6 +170,8 @@ export type UpdaterOptions = {
   platform?: NodeJS.Platform;
   isPackaged?: boolean;
   distribution?: WindowsDistribution;
+  resourcesPath?: string;
+  appPath?: string;
   fetchImpl?: typeof fetch;
 };
 
@@ -174,6 +183,7 @@ export class AppUpdaterController {
   private readonly isPackaged: boolean;
   private readonly env: NodeJS.ProcessEnv;
   private readonly distribution?: WindowsDistribution;
+  private readonly legacyGitHubFeed: boolean;
   private readonly defaultPreference: UpdatePreference;
   private readonly automaticSupported: boolean;
   private readonly readUpdateSettings?: () => Promise<UpdaterSettings>;
@@ -212,30 +222,19 @@ export class AppUpdaterController {
   private readonly fetchImpl: typeof fetch;
   private readonly cacheMaintenance: UpdateCacheMaintenance;
 
-  private readPackagedDistribution(
-    isPackaged: boolean,
-  ): WindowsDistribution | undefined {
-    if (!isPackaged) return undefined;
+  private readPackagedMetadata(appPath: string): { distribution?: WindowsDistribution; developerId: boolean } {
     try {
-      const packageJson = JSON.parse(
-        readFileSync(join(app.getAppPath(), "package.json"), "utf8"),
-      ) as unknown;
-      if (typeof packageJson !== "object" || packageJson === null) {
-        return undefined;
-      }
-      const distribution = (packageJson as Record<string, unknown>)
-        .piDistribution;
-      return distribution === "installed" || distribution === "zip" || distribution === "portable"
-        ? distribution
-        : undefined;
+      const metadata = JSON.parse(readFileSync(join(appPath, "package.json"), "utf8"));
+      const dist = metadata.piDistribution;
+      return {
+        distribution: dist === "installed" || dist === "zip" || dist === "portable" ? dist : undefined,
+        developerId: metadata.piMacUpdateSigning === "developer-id",
+      };
     } catch (error) {
-      this.logger.app(
-        "updater",
-        "warn",
-        "packaged distribution metadata unavailable",
-        { data: { detail: String(error) } },
-      );
-      return undefined;
+      this.logger.app("updater", "warn", "packaged update metadata unavailable", {
+        data: { detail: String(error) },
+      });
+      return { developerId: false };
     }
   }
 
@@ -245,27 +244,26 @@ export class AppUpdaterController {
     this.getLocale = options.getLocale ?? (() => "en");
     const platform = options.platform ?? process.platform;
     const isPackaged = options.isPackaged ?? app.isPackaged;
-    const distribution =
-      options.distribution ??
-      (platform === "win32"
-        ? this.readPackagedDistribution(isPackaged)
-        : undefined);
+    const metadata = isPackaged && (platform === "win32" || platform === "darwin")
+      ? this.readPackagedMetadata(options.appPath ?? app.getAppPath())
+      : undefined;
+    const distribution = options.distribution ?? metadata?.distribution;
+    const resourcesPath = options.resourcesPath ?? process.resourcesPath;
+    const provider = isPackaged ? packagedUpdateProvider(resourcesPath) : undefined;
+    this.legacyGitHubFeed = provider === "github";
     this.platform = platform;
     this.isPackaged = isPackaged;
     this.env = process.env;
     this.distribution = distribution;
-    this.defaultPreference = resolveDefaultUpdatePreference(
-      platform,
-      isPackaged,
-      this.env,
-      distribution,
+    // Squirrel.Mac requires the installed bundle and update to have the same
+    // signing identity. Only the Developer ID release lane sets this marker.
+    this.automaticSupported = supportsAutomaticUpdates(platform, isPackaged, this.env)
+      && (platform !== "darwin" || metadata?.developerId === true);
+    this.defaultPreference = resolveEffectiveUpdatePreference(
+      resolveDefaultUpdatePreference(platform, isPackaged, this.env, distribution),
+      this.automaticSupported,
     );
     this.preference = this.defaultPreference;
-    this.automaticSupported = supportsAutomaticUpdates(
-      platform,
-      isPackaged,
-      this.env,
-    );
     this.readUpdateSettings = options.readUpdateSettings;
     this.persistLastNotifiedVersion = options.persistLastNotifiedVersion;
     this.persistDismissedVersion = options.persistDismissedVersion;
@@ -302,6 +300,11 @@ export class AppUpdaterController {
       );
     }
     this.autoUpdater = options.autoUpdater ?? relocated ?? autoUpdater;
+    if (platform === "darwin" && provider === "generic" && !this.automaticSupported) {
+      // Manual releases may be newer than the latest signed Squirrel ZIP.
+      this.autoUpdater.channel = "manual";
+      this.autoUpdater.allowDowngrade = false;
+    }
     this.fetchImpl =
       options.fetchImpl ??
       ((input, init) =>
@@ -309,7 +312,7 @@ export class AppUpdaterController {
           ? net.fetch(String(input), init)
           : fetch(input, init));
     this.cacheMaintenance = new UpdateCacheMaintenance({
-      resourcesPath: process.resourcesPath,
+      resourcesPath,
       activeBasePath,
       legacyBasePath,
       logger: this.logger,
@@ -714,17 +717,13 @@ export class AppUpdaterController {
         void this.persistDismissedVersionInOrder(null);
       }
       const dismissed = this.dismissedVersion === latestVersion;
-      const htmlUrl =
-        typeof payload.html_url === "string" && payload.html_url.startsWith(`${GITHUB_REPO_URL}/`)
-          ? payload.html_url
-          : RELEASES_URL;
       const bodyNotes = typeof payload.body === "string" && payload.body.trim() ? payload.body.trim() : undefined;
       this.setState({
         mode: "manual",
         status: "available",
         availableVersion: latestVersion,
         releaseNotes: this.notesFor(latestVersion) ?? bodyNotes,
-        releasesUrl: htmlUrl,
+        releasesUrl: RELEASES_URL,
         progressPercent: undefined,
         dismissed,
         manualReminder: dismissed ? false : this.manualReminderFor(latestVersion),
@@ -761,7 +760,7 @@ export class AppUpdaterController {
     const timeoutMs = this.manualRequested
       ? MANUAL_CHECK_TIMEOUT_MS
       : AUTO_CHECK_TIMEOUT_MS;
-    this.suppressRecoverableAutoError = true;
+    this.suppressRecoverableAutoError = this.legacyGitHubFeed;
     try {
       // Fire-and-forget relative to boot: callers must not await this from the
       // first-window path. The race only bounds *our* wait; electron-updater
@@ -774,7 +773,7 @@ export class AppUpdaterController {
       await raceWithTimeout(checkPromise, timeoutMs, "update check");
     } catch (error) {
       this.suppressRecoverableAutoError = false;
-      if (isRecoverableFeedMissingError(error)) {
+      if (this.legacyGitHubFeed && isRecoverableFeedMissingError(error)) {
         try {
           return await this.checkGitHubReleaseFallback(timeoutMs);
         } catch (fallbackError) {
@@ -855,19 +854,11 @@ export class AppUpdaterController {
   }
 
   async openReleases(): Promise<void> {
-    const candidate =
-      this.state.releasesUrl &&
-      (this.state.releasesUrl === GITHUB_REPO_URL ||
-        this.state.releasesUrl.startsWith(`${GITHUB_REPO_URL}/`))
-        ? this.state.releasesUrl
-        : RELEASES_URL;
-    const url = parseAllowedExternalUrl(candidate);
-    if (!url) throw new Error("DISALLOWED_EXTERNAL_URL");
-    await shell.openExternal(url);
+    await shell.openExternal(RELEASES_URL);
   }
 
   /**
-   * Schedule background GitHub feed checks. Never await this from boot: the
+   * Schedule background update feed checks. Never await this from boot: the
    * first check is delayed and time-bounded so a hung feed cannot block the
    * first window or pin the updater on `checking`.
    */

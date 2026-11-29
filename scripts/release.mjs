@@ -27,7 +27,7 @@
  * Pushing the tag triggers .github/workflows/release.yml, which builds the
  * macOS / Windows / Linux installers and publishes them to a GitHub Release:
  *
- *   git push origin <branch> v<version>
+ *   git push origin main v<version>
  */
 import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -43,6 +43,12 @@ if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
   console.error(
     "Usage: node scripts/release.mjs <version> [--tag] [--skip-docs-check]   expected a stable version such as 0.24.1",
   );
+  process.exit(1);
+}
+
+const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+if (doTag && git("branch", "--show-current") !== "main") {
+  console.error("Create the official release tag on main after merging the verified version.");
   process.exit(1);
 }
 
@@ -101,9 +107,7 @@ if (!skipDocsCheck) {
   }
 }
 
-const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 const tag = `v${version}`;
-const branch = git("rev-parse", "--abbrev-ref", "HEAD");
 
 /**
  * Where `tag` already exists: "locally", "on origin", or null. A local-only
@@ -161,7 +165,7 @@ if (doTag) {
     console.log(`Nothing to commit; tagging current HEAD as ${tag}.`);
   }
   git("tag", tag);
-  console.log(`\nTagged ${tag}. Publish with:\n  git push origin ${branch} ${tag}`);
+  console.log(`\nTagged ${tag}. Publish with:\n  git push origin main ${tag}`);
 } else if (changed.length > 0) {
-  console.log(`\nNext steps:\n  git commit -m "chore(release): ${tag}" -- ${changed.join(" ")}\n  git tag ${tag}\n  git push origin ${branch} ${tag}`);
+  console.log(`\nNext steps:\n  git commit -m "chore(release): ${tag}" -- ${changed.join(" ")}\n  # Merge the verified version into main, then run on main:\n  node scripts/release.mjs ${version} --tag`);
 }

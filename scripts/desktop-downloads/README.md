@@ -1,0 +1,19 @@
+# StarAI desktop download origin
+
+The website links to `https://starlinkaisite.com/download`. Installers and range requests go directly to `https://download.starlinkaisite.com` on the personal server. Its HTTPS origin stores immutable package objects on disk and serves them with Nginx. No cloud bucket or public write API is needed.
+
+## Publish
+
+The first release can be imported from an isolated directory containing the electron-builder output for the same version and commit. Include the Windows NSIS installer, its blockmap and latest.yml. Include the Mac DMG, ZIP, both blockmaps and latest-mac.yml for Mac downloads. Keep Linux update manifests with their referenced files when publishing Linux. The importer validates file sizes, SHA-512 hashes, and differential blockmaps before switching the active feeds and page. Each released version is immutable; rebuilds need a higher version.
+
+On the Ubuntu origin with python3-yaml installed, run:
+
+```sh
+sudo -u starai-download python3 /opt/starai-download/publish.py /path/to/incoming /srv/starai-download 0.0.1 --mac-mode manual
+```
+
+Future stable tags from main run the release workflow. The origin timer checks the public GitHub release every 15 minutes, verifies the release asset digests and imports the new version. It does not need a GitHub token or a deployment key. An import failure keeps the previous release available. Check `journalctl -u starai-download-sync.service` and disk space when an import fails.
+
+Mac manual builds check manual-mac.yml. Only a Developer ID build from the signed CI lane may advance latest-mac.yml. Previously released objects remain available for differential updates. Do not automatically remove earlier versions. To roll back discovery and downloads, atomically replace the current symlink with a link to a previously verified versions/<version> snapshot and pause the sync timer before investigating. Clients that have already installed a newer version require a subsequent higher version.
+
+The original test builds of 0.0.1 used GitHub discovery. Users of those builds install the website package once to adopt this origin, even though the first version number is unchanged.

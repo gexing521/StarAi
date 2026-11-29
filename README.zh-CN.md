@@ -22,7 +22,7 @@
 
 <br />
 
-**[立即下载](https://github.com/gexing521/StarAi/releases/latest)** ·
+**[立即下载](https://starlinkaisite.com/download)** ·
 [使用文档](https://pi-docs.aiuo.net/) ·
 [插件开发](docs/plugin-development.md) ·
 [界面预览](docs/guide/screenshots.md) ·
@@ -563,7 +563,7 @@ Agent / Plan / Goal
 
 <div align="center">
 
-### [下载 StarAI →](https://github.com/gexing521/StarAi/releases/latest)
+### [下载 StarAI →](https://starlinkaisite.com/download)
 
 **macOS · Windows · Linux**
 
@@ -578,7 +578,7 @@ Agent / Plan / Goal
 | Windows  | x64           | 安装程序 / `.zip`                       |
 | Linux    | x64 / ARM64   | `.AppImage` / `.deb` / `.rpm` / `.asar` |
 
-macOS Release 使用 Developer ID 签名并经过 Apple Notarization。
+当前版本的安装包以官网下载页为准。Mac 用户可在 StarAI 中检查更新，再从官网下载新版。
 
 <details>
 <summary><strong>Linux Compatibility</strong></summary>
@@ -755,7 +755,7 @@ PI-Desktop 使用 **GNU Lesser General Public License v3.0**。
 
 <br />
 
-**[立即下载](https://github.com/gexing521/StarAi/releases/latest)** ·
+**[立即下载](https://starlinkaisite.com/download)** ·
 [Documentation](https://pi-docs.aiuo.net/) ·
 [Build a Plugin](docs/plugin-development.md)
 

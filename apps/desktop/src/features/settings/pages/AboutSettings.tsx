@@ -57,14 +57,14 @@ export function AboutSettings({
           </Button>
         </SettingsRow>
         <SettingsRow
-          title={t("repository", { ns: "starAi" })}
-          description={GITHUB_REPO}
+          title={t("updates.title")}
+          description="starlinkaisite.com/download"
         >
           <Button
             variant="secondary"
             onClick={() => void api.updatesOpenReleases().catch(() => undefined)}
           >
-            {t("openReleases", { ns: "starAi" })}
+            {t("updates.viewRelease")}
           </Button>
         </SettingsRow>
         <SettingsRow

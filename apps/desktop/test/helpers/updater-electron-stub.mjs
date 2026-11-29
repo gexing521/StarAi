@@ -4,4 +4,6 @@ export const app = {
   isPackaged: false,
 };
 
+export const net = { fetch: globalThis.fetch };
+
 export const shell = { openExternal: async () => undefined };

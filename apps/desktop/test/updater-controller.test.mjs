@@ -56,7 +56,7 @@ function createController({ updater, settings = {}, persist = async () => {} }) 
     logger,
     send: (channel, payload) => sent.push({ channel, payload }),
     currentVersion: "0.16.0",
-    platform: "darwin",
+    platform: "win32",
     isPackaged: true,
     autoUpdater: updater,
     readUpdateSettings: async () => settings,

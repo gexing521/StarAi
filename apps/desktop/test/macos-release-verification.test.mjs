@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,19 +15,19 @@ const notarizeScript = new URL(
   import.meta.url,
 );
 
-const SIGNING_IDENTITY = "Developer ID Application: XingYu Liu (DUV63RKYTW)";
-const SIGNING_IDENTITY_NAME = "XingYu Liu (DUV63RKYTW)";
+const SIGNING_IDENTITY = "Developer ID Application: Fixture Developer (TEAM123456)";
+const SIGNING_IDENTITY_NAME = "Fixture Developer (TEAM123456)";
 const SUBMISSION_ID = "11111111-2222-3333-4444-555555555555";
 const NOTARY_ENV = {
   APPLE_ID: "release@example.com",
   APPLE_APP_SPECIFIC_PASSWORD: "app-specific-password",
-  APPLE_TEAM_ID: "DUV63RKYTW",
+  APPLE_TEAM_ID: "TEAM123456",
 };
 
 async function writeSignedAppFixture(release) {
-  const app = join(release, "mac-arm64", "PI-Desktop.app");
+  const app = join(release, "mac-arm64", "StarAI.app");
   const hostCore = join(app, "Contents", "Resources", "bin", "pi-desktop-host-core");
-  const dmg = join(release, "PI-Desktop-0.14.2-arm64.dmg");
+  const dmg = join(release, "StarAI-0.14.2-arm64.dmg");
   await mkdir(join(app, "Contents", "Resources", "bin"), { recursive: true });
   await writeFile(hostCore, "fixture");
   await writeFile(dmg, "fixture");
@@ -34,7 +35,7 @@ async function writeSignedAppFixture(release) {
 }
 
 async function writeDmgFixture(release) {
-  const dmg = join(release, "PI-Desktop-0.15.1-beta.3-arm64.dmg");
+  const dmg = join(release, "StarAI-0.15.1-beta.3-arm64.dmg");
   await mkdir(release, { recursive: true });
   await writeFile(dmg, "fixture");
   return dmg;
@@ -101,7 +102,7 @@ exit 0
 }
 
 function runNotarize(release, bin, log, extraEnv = {}) {
-  return spawnSync("bash", [notarizeScript.pathname, release], {
+  return spawnSync("bash", [fileURLToPath(notarizeScript), release], {
     encoding: "utf8",
     env: {
       ...process.env,
@@ -252,7 +253,7 @@ test("the notarization step fails closed without team-scoped credentials", async
   const missing = { ...process.env, ...NOTARY_ENV, NOTARY_LOG: log };
   delete missing.APPLE_ID;
   delete missing.APPLE_APP_SPECIFIC_PASSWORD;
-  const missingResult = spawnSync("bash", [notarizeScript.pathname, release], {
+  const missingResult = spawnSync("bash", [fileURLToPath(notarizeScript), release], {
     encoding: "utf8",
     env: missing,
   });
@@ -266,7 +267,7 @@ test("the notarization step fails closed without team-scoped credentials", async
     APPLE_TEAM_ID: "WRONGTEAMID",
   });
   assert.equal(wrongTeam.status, 1);
-  assert.match(wrongTeam.stderr, /APPLE_TEAM_ID must be DUV63RKYTW/);
+  assert.match(wrongTeam.stderr, /APPLE_TEAM_ID must be a 10-character/);
 
   assert.equal(
     await readFile(log, "utf8").catch(() => ""),
@@ -286,7 +287,7 @@ test("macOS release verification requires a notarized Developer ID app and DMG",
   await mkdir(bin, { recursive: true });
   await writeFile(
     join(bin, "codesign"),
-    `#!/usr/bin/env bash\nif [[ "$*" == *"-dv"* ]]; then echo 'Authority=${SIGNING_IDENTITY}' >&2; echo 'flags=0x10000(runtime)' >&2; fi\nexit 0\n`,
+    `#!/usr/bin/env bash\nif [[ "$*" == *"-dv"* ]]; then echo 'Authority=${SIGNING_IDENTITY}' >&2; echo 'TeamIdentifier=TEAM123456' >&2; echo 'flags=0x10000(runtime)' >&2; fi\nexit 0\n`,
   );
   await writeFile(
     join(bin, "spctl"),
@@ -302,10 +303,11 @@ test("macOS release verification requires a notarized Developer ID app and DMG",
 
   // The local lane passes the bare common name; the script must still match the
   // prefixed Authority line codesign prints.
-  const result = spawnSync("bash", [verifyScript.pathname, release], {
+  const result = spawnSync("bash", [fileURLToPath(verifyScript), release], {
     encoding: "utf8",
     env: {
       ...process.env,
+      ...NOTARY_ENV,
       MAC_SIGNING_IDENTITY: SIGNING_IDENTITY_NAME,
       PATH: `${bin}:${process.env.PATH}`,
       STAPLER_LOG: staplerLog,
@@ -316,7 +318,7 @@ test("macOS release verification requires a notarized Developer ID app and DMG",
 
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.match(result.stdout, /Notarized Developer ID/);
-  assert.match(result.stdout, /PI-Desktop-0\.14\.2-arm64\.dmg/);
+  assert.match(result.stdout, /StarAI-0\.14\.2-arm64\.dmg/);
   assert.match(result.stdout, /host-core sidecar/);
   assert.equal(
     await readFile(staplerLog, "utf8"),
@@ -334,7 +336,7 @@ test("macOS release verification rejects a Developer ID app without notarization
   await mkdir(bin, { recursive: true });
   await writeFile(
     join(bin, "codesign"),
-    `#!/usr/bin/env bash\nif [[ "$*" == *"-dv"* ]]; then echo 'Authority=${SIGNING_IDENTITY}' >&2; fi\n`,
+    `#!/usr/bin/env bash\nif [[ "$*" == *"-dv"* ]]; then echo 'Authority=${SIGNING_IDENTITY}' >&2; echo 'TeamIdentifier=TEAM123456' >&2; fi\n`,
   );
   await writeFile(
     join(bin, "spctl"),
@@ -345,9 +347,9 @@ test("macOS release verification rejects a Developer ID app without notarization
     ["codesign", "spctl", "xcrun"].map((name) => chmod(join(bin, name), 0o755)),
   );
 
-  const result = spawnSync("bash", [verifyScript.pathname, release], {
+  const result = spawnSync("bash", [fileURLToPath(verifyScript), release], {
     encoding: "utf8",
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    env: { ...process.env, ...NOTARY_ENV, PATH: `${bin}:${process.env.PATH}` },
   });
 
   assert.equal(result.status, 1);
@@ -364,7 +366,7 @@ test("macOS release verification accepts the prefixed identity form", async (t) 
   await mkdir(bin, { recursive: true });
   await writeFile(
     join(bin, "codesign"),
-    `#!/usr/bin/env bash\nif [[ "$*" == *"-dv"* ]]; then echo 'Authority=${SIGNING_IDENTITY}' >&2; echo 'flags=0x10000(runtime)' >&2; fi\n`,
+    `#!/usr/bin/env bash\nif [[ "$*" == *"-dv"* ]]; then echo 'Authority=${SIGNING_IDENTITY}' >&2; echo 'TeamIdentifier=TEAM123456' >&2; echo 'flags=0x10000(runtime)' >&2; fi\n`,
   );
   await writeFile(
     join(bin, "spctl"),
@@ -375,10 +377,11 @@ test("macOS release verification accepts the prefixed identity form", async (t) 
     ["codesign", "spctl", "xcrun"].map((name) => chmod(join(bin, name), 0o755)),
   );
 
-  const result = spawnSync("bash", [verifyScript.pathname, release], {
+  const result = spawnSync("bash", [fileURLToPath(verifyScript), release], {
     encoding: "utf8",
     env: {
       ...process.env,
+      ...NOTARY_ENV,
       MAC_SIGNING_IDENTITY: SIGNING_IDENTITY,
       PATH: `${bin}:${process.env.PATH}`,
     },
@@ -408,10 +411,11 @@ test("macOS release verification rejects a different signing identity", async (t
     ["codesign", "spctl", "xcrun"].map((name) => chmod(join(bin, name), 0o755)),
   );
 
-  const result = spawnSync("bash", [verifyScript.pathname, release], {
+  const result = spawnSync("bash", [fileURLToPath(verifyScript), release], {
     encoding: "utf8",
     env: {
       ...process.env,
+      ...NOTARY_ENV,
       MAC_SIGNING_IDENTITY: SIGNING_IDENTITY_NAME,
       PATH: `${bin}:${process.env.PATH}`,
     },

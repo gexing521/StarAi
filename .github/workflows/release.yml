@@ -4,7 +4,7 @@
 # The easiest way to cut a release:
 #
 #   node scripts/release.mjs 0.2.0 --tag   # bump versions + commit + create tag v0.2.0
-#   git push origin <branch> v0.2.0        # push → this workflow builds & publishes
+#   git push origin main v0.2.0        # push → this workflow builds & publishes
 #
 # Builds installers for every platform defined in the electron-builder config
 # (macOS dmg/zip arm64 and x64, Windows NSIS and portable ZIP x64, Linux
@@ -12,8 +12,9 @@
 # with its native pi-desktop-host-core Rust sidecar. The Linux app.asar is also
 # exported as a system-Electron repackaging asset, and all outputs — with their
 # electron-updater latest*.yml feeds — are published to the GitHub Release
-# (D126/D285/D364/D603). macOS tag artifacts are Developer ID-signed, notarized, and
-# stapled before upload (D450 / ADR 0289).
+# (D126/D285/D364/D603). macOS tag builds default to ad-hoc, manual installation.
+# Set MACOS_RELEASE_MODE=signed to publish Developer ID-signed, notarized and
+# stapled macOS artifacts that support in-app installation.
 #
 # It also builds the headless `pi-host` bundle for both Linux architectures the
 # desktop publishes and publishes each as
@@ -30,9 +31,9 @@ on:
   workflow_dispatch:
     inputs:
       sign_macos:
-        description: 'Sign and notarize macOS artifacts (default true; set false only for unsigned debug artifacts)'
+        description: 'Sign and notarize the macOS test build using the configured Developer ID'
         required: false
-        default: true
+        default: false
         type: boolean
 
 # Least privilege by default; only the publish job needs to write the release.
@@ -52,6 +53,26 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate the macOS release mode
+        if: github.event_name == 'push'
+        env:
+          MACOS_RELEASE_MODE: ${{ vars.MACOS_RELEASE_MODE || 'manual' }}
+        run: |
+          case "$MACOS_RELEASE_MODE" in
+            manual|signed) ;;
+            *) echo "::error::MACOS_RELEASE_MODE must be manual or signed."; exit 1 ;;
+          esac
+
+      - name: Verify tagged commit belongs to the release branch
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main || {
+            echo "::error::Only commits merged into main can be released."
+            exit 1
+          }
 
       - uses: pnpm/action-setup@v6
 
@@ -86,8 +107,7 @@ jobs:
     name: Build ${{ matrix.name }}
     needs: verify
     env:
-      # Tag pushes always sign. workflow_dispatch signs unless explicitly disabled.
-      MACOS_SIGN_RELEASE: ${{ github.event_name != 'workflow_dispatch' || inputs.sign_macos == true }}
+      MACOS_SIGN_RELEASE: ${{ (github.event_name == 'push' && vars.MACOS_RELEASE_MODE == 'signed') || (github.event_name == 'workflow_dispatch' && inputs.sign_macos) }}
     strategy:
       fail-fast: false
       matrix:
@@ -215,16 +235,22 @@ jobs:
         # aligned with the runner selected by this matrix entry.
         run: pnpm --filter @pi-desktop/desktop run ${{ matrix.dist }} -- --${{ matrix.arch }}
 
-      - name: Package unsigned macOS installer
+      - name: Package ad-hoc macOS installer
         if: matrix.platform == 'macos' && env.MACOS_SIGN_RELEASE != 'true'
         env:
-          # Debug-only lane: workflow_dispatch with sign_macos=false.
+          # The afterPack hook seals this build for manual installation.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           set -euo pipefail
           # Artifact names are defined in apps/desktop/package.json: the mac
           # pattern labels ZIPs, and the dmg target pattern labels DMGs.
           pnpm --filter @pi-desktop/desktop run dist:mac -- --${{ matrix.arch }}
+          shopt -s nullglob
+          apps=(apps/desktop/release/mac*/StarAI.app)
+          [[ ${#apps[@]} -eq 1 ]]
+          codesign --verify --deep --strict "${apps[0]}"
+          signature="$(codesign -dv --verbose=4 "${apps[0]}" 2>&1)"
+          grep -Fxq "Signature=adhoc" <<< "$signature"
 
       - name: Diagnose macOS signing environment
         # Records the runner baseline (system, codesign, identities, keychain,
@@ -255,24 +281,16 @@ jobs:
             echo "::error::Add them under Settings → Secrets and variables → Actions. See docs/spec/06-delivery/06-release-runbook.md."
             exit 1
           fi
-          if [[ "${APPLE_TEAM_ID}" != "DUV63RKYTW" ]]; then
-            echo "::error::APPLE_TEAM_ID must be DUV63RKYTW (XingYu Liu Developer ID team)."
-            exit 1
-          fi
 
       - name: Package signed and notarized macOS installer
         if: matrix.platform == 'macos' && env.MACOS_SIGN_RELEASE == 'true'
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          # electron-builder rejects the "Developer ID Application:" prefix on
-          # identity names and resolves the certificate itself, so CSC_NAME
-          # carries the bare common name only.
-          CSC_NAME: "XingYu Liu (DUV63RKYTW)"
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # electron-builder prints one "signing PI-Desktop.app" line and then
+          # electron-builder prints one "signing StarAI.app" line and then
           # goes quiet: @electron/osx-sign walks Contents and codesigns every
           # Mach-O serially, builder-util silently retries a failing pass up to
           # three times, and @electron/notarize zips, uploads, and waits for
@@ -303,7 +321,7 @@ jobs:
           node scripts/macos-signing-watchdog.mjs \
             --label "dist:mac-${{ matrix.arch }}" \
             -- pnpm --filter @pi-desktop/desktop run dist:mac -- --${{ matrix.arch }} \
-              -c.mac.forceCodeSigning=true \
+              -c.extraMetadata.piMacUpdateSigning=developer-id -c.mac.forceCodeSigning=true \
               -c.mac.notarize=true
 
       - name: Analyze the packaged macOS app bundle
@@ -335,7 +353,11 @@ jobs:
 
       - name: Verify signed and notarized macOS installer
         if: matrix.platform == 'macos' && env.MACOS_SIGN_RELEASE == 'true'
-        run: scripts/verify-macos-release.sh apps/desktop/release
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          scripts/verify-macos-release.sh apps/desktop/release
+          node scripts/refresh-stapled-dmg-feed.mjs apps/desktop/release
 
       - name: Verify Linux host-core glibc floor
         if: matrix.platform == 'linux'
@@ -366,16 +388,16 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          expected_dmg=(apps/desktop/release/PI-Desktop-*-${{ matrix.arch }}.dmg)
-          expected_dmg_blockmap=(apps/desktop/release/PI-Desktop-*-${{ matrix.arch }}.dmg.blockmap)
-          expected_zip=(apps/desktop/release/PI-Desktop-*-${{ matrix.arch }}-mac.zip)
-          expected_zip_blockmap=(apps/desktop/release/PI-Desktop-*-${{ matrix.arch }}-mac.zip.blockmap)
+          expected_dmg=(apps/desktop/release/StarAI-*-${{ matrix.arch }}.dmg)
+          expected_dmg_blockmap=(apps/desktop/release/StarAI-*-${{ matrix.arch }}.dmg.blockmap)
+          expected_zip=(apps/desktop/release/StarAI-*-${{ matrix.arch }}-mac.zip)
+          expected_zip_blockmap=(apps/desktop/release/StarAI-*-${{ matrix.arch }}-mac.zip.blockmap)
           if [[ "${#expected_dmg[@]}" -ne 1 || "${#expected_dmg_blockmap[@]}" -ne 1 || "${#expected_zip[@]}" -ne 1 || "${#expected_zip_blockmap[@]}" -ne 1 ]]; then
             echo "::error::Expected exactly one ${{ matrix.arch }} DMG, DMG blockmap, ZIP, and ZIP blockmap."
             printf '%s\n' apps/desktop/release/* || true
             exit 1
           fi
-          for artifact in apps/desktop/release/PI-Desktop-*; do
+          for artifact in apps/desktop/release/StarAI-*; do
             case "$artifact" in
               *-${{ matrix.arch }}.dmg|*-${{ matrix.arch }}.dmg.blockmap|*-${{ matrix.arch }}-mac.zip|*-${{ matrix.arch }}-mac.zip.blockmap) ;;
               *)
@@ -514,7 +536,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [build, pi-host-bundle]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -560,6 +582,21 @@ jobs:
           File.write("latest-mac.yml", merged.to_yaml)
           RUBY
           rm latest-mac-arm64.yml latest-mac-x64.yml
+
+      - name: Describe the desktop download origin release
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          MAC_MODE: ${{ vars.MACOS_RELEASE_MODE || 'manual' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          tag = os.environ["RELEASE_TAG"]
+          mode = os.environ["MAC_MODE"]
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) or mode not in ("manual", "signed"):
+              raise SystemExit("Invalid stable release tag or Mac signing mode")
+          pathlib.Path("dist/desktop-origin.json").write_text(json.dumps({"version":tag[1:], "macMode":mode}) + "\n")
+          PY
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

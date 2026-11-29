@@ -1,0 +1,16 @@
+[Unit]
+Description=Import published StarAI desktop updates
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=starai-download
+Group=starai-download
+UMask=0022
+ExecStart=/usr/bin/python3 /opt/starai-download/sync.py /srv/starai-download
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/starai-download

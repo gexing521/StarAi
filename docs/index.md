@@ -9,7 +9,7 @@ hero:
   actions:
     - theme: brand
       text: Download
-      link: https://github.com/vastsa/PI-Desktop/releases/latest
+      link: https://starlinkaisite.com/download
     - theme: alt
       text: Documentation
       link: /guide/

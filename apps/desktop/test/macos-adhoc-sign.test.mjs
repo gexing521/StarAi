@@ -87,4 +87,15 @@ test("shouldAdhocSignMacApp signs local unsigned macOS builds and skips CI/real-
     false,
     "machines with a valid Developer ID certificate must use electron-builder signing",
   );
+
+  assert.equal(
+    shouldAdhocSignMacApp({
+      platform: "darwin",
+      electronPlatformName: "darwin",
+      env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" },
+      validIdentitiesOutput: '"Developer ID Application: Example Corp (TEAMID1234)"',
+    }),
+    true,
+    "manual releases must be sealed when certificate discovery is disabled",
+  );
 });

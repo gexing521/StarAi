@@ -21,7 +21,7 @@ Local-first · Model-agnostic · Plugin-powered · macOS / Windows / Linux
 
 <br />
 
-**[Download](https://github.com/gexing521/StarAi/releases/latest)** ·
+**[Download](https://starlinkaisite.com/download)** ·
 [Documentation](https://pi-docs.aiuo.net/) ·
 [Build a Plugin](docs/plugin-development.md) ·
 [Screenshots](docs/guide/screenshots.md) ·
@@ -562,7 +562,7 @@ Agent / Plan / Goal
 
 <div align="center">
 
-### [Download StarAI →](https://github.com/gexing521/StarAi/releases/latest)
+### [Download StarAI →](https://starlinkaisite.com/download)
 
 **macOS · Windows · Linux**
 
@@ -577,7 +577,7 @@ Agent / Plan / Goal
 | Windows  | x64           | Installer / `.zip`                      |
 | Linux    | x64 / ARM64   | `.AppImage` / `.deb` / `.rpm` / `.asar` |
 
-macOS releases are signed with a Developer ID certificate and notarized by Apple.
+The download page lists the packages available for the current release. Mac users can check for updates in StarAI and download the new version there.
 
 <details>
 <summary><strong>Linux Compatibility</strong></summary>
@@ -754,7 +754,7 @@ See [LICENSE](LICENSE) for details.
 
 <br />
 
-**[Download](https://github.com/gexing521/StarAi/releases/latest)** ·
+**[Download](https://starlinkaisite.com/download)** ·
 [Documentation](https://pi-docs.aiuo.net/) ·
 [Build a Plugin](docs/plugin-development.md)
 

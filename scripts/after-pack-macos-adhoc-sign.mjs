@@ -42,7 +42,7 @@ export function shouldAdhocSignMacApp({
   if (env.CSC_LINK || env.CSC_NAME || env.APPLE_ID) {
     return false;
   }
-  if (REAL_SIGNING_IDENTITY_PATTERN.test(validIdentitiesOutput)) {
+  if (env.CSC_IDENTITY_AUTO_DISCOVERY !== "false" && REAL_SIGNING_IDENTITY_PATTERN.test(validIdentitiesOutput)) {
     return false;
   }
   return true;

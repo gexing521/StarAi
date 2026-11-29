@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { GenericProvider } from "electron-updater/out/providers/GenericProvider.js";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import {
   buildBugReportUrl,
-  GITHUB_RELEASES_URL,
   GITHUB_REPO,
 } from "@pi-desktop/shared";
 
 const electronStub = "data:text/javascript," + encodeURIComponent(`
   export const app = { isPackaged: true, getAppPath: () => process.cwd() };
   export const net = { fetch: globalThis.fetch };
-  export const shell = { openExternal: async () => {} };
+  export const opened = [];
+  export const shell = { openExternal: async (url) => opened.push(url) };
 `);
 const updaterStub = "data:text/javascript," + encodeURIComponent(`
   export default { NsisUpdater: class {}, autoUpdater: {} };
@@ -32,14 +36,14 @@ const {
   compareReleaseVersions,
   RELEASES_URL,
 } = await import("../electron/main/updater.ts");
+const { opened } = await import(electronStub);
 hooks.deregister();
 
 const noopLogger = { app: () => {} };
 
 test("StarAI repo metadata and feedback links point to gexing521/StarAi", () => {
   assert.equal(GITHUB_REPO, "gexing521/StarAi");
-  assert.equal(RELEASES_URL, "https://github.com/gexing521/StarAi/releases");
-  assert.equal(GITHUB_RELEASES_URL, RELEASES_URL);
+  assert.equal(RELEASES_URL, "https://starlinkaisite.com/download");
   const url = new URL(
     buildBugReportUrl({
       version: "0.24.0-beta.5",
@@ -61,27 +65,37 @@ test("compareReleaseVersions orders stable releases above beta prereleases", () 
   assert.ok(compareReleaseVersions("0.23.0", "0.24.0-beta.5") < 0);
 });
 
-test("updater falls back to GitHub Releases API when feed manifest is absent", async () => {
-  const makeAutoUpdater = () => {
-    const emitter = new EventEmitter();
-    return Object.assign(emitter, {
-      autoDownload: false,
-      autoInstallOnAppQuit: false,
-      allowPrerelease: false,
-      logger: null,
-      checkForUpdates: async () => {
-        emitter.emit("checking-for-update");
-        const err = new Error("No published versions on GitHub (404)");
-        emitter.emit("error", err);
-        throw err;
-      },
-      downloadUpdate: async () => [],
-      quitAndInstall: () => {},
-    });
-  };
+function makeAutoUpdater() {
+  const emitter = new EventEmitter();
+  return Object.assign(emitter, {
+    autoDownload: false,
+    autoInstallOnAppQuit: false,
+    allowPrerelease: false,
+    logger: null,
+    checkForUpdates: async () => {
+      emitter.emit("checking-for-update");
+      const err = new Error("No published versions on GitHub (404)");
+      emitter.emit("error", err);
+      throw err;
+    },
+    downloadUpdate: async () => [],
+    quitAndInstall: () => {},
+  });
+}
 
+async function profile(t, config, metadata = {}) {
+  const path = await mkdtemp(join(tmpdir(), "starai-feed-test-"));
+  t.after(() => rm(path, { recursive: true, force: true }));
+  await writeFile(join(path, "app-update.yml"), config);
+  await writeFile(join(path, "package.json"), JSON.stringify(metadata));
+  return { appPath: path, resourcesPath: path };
+}
+
+test("legacy GitHub feeds retain the Releases API fallback for missing manifests", async (t) => {
+  const paths = await profile(t, "provider: github\n");
   // Case 1: repo has 0 releases (404) -> cleanly reports up-to-date
   const upToDateController = new AppUpdaterController({
+    ...paths,
     logger: noopLogger,
     send: () => {},
     currentVersion: "0.24.0-beta.5",
@@ -96,6 +110,7 @@ test("updater falls back to GitHub Releases API when feed manifest is absent", a
 
   // Case 2: repo has newer stable release v0.25.0 -> reports available + release URL
   const availableController = new AppUpdaterController({
+    ...paths,
     logger: noopLogger,
     send: () => {},
     currentVersion: "0.24.0-beta.5",
@@ -115,7 +130,64 @@ test("updater falls back to GitHub Releases API when feed manifest is absent", a
   assert.equal(state2.availableVersion, "0.25.0");
   assert.equal(
     state2.releasesUrl,
-    "https://github.com/gexing521/StarAi/releases/tag/v0.25.0",
+    RELEASES_URL,
   );
   assert.equal(state2.mode, "manual");
+});
+
+
+test("a missing CDN manifest reports a feed error and keeps manual recovery on the website", async (t) => {
+  const config = await readFile(new URL("../resources/app-update.yml", import.meta.url), "utf8");
+  const controller = new AppUpdaterController({
+    ...await profile(t, config), logger: noopLogger, send() {},
+    currentVersion: "0.0.1", platform: "win32", isPackaged: true,
+    autoUpdater: makeAutoUpdater(), fetchImpl: () => assert.fail("unexpected GitHub fallback"),
+  });
+  await assert.rejects(controller.check({ manual: true }), /404/);
+  assert.equal(controller.getState().status, "error");
+  await controller.openReleases();
+  assert.equal(opened.at(-1), "https://starlinkaisite.com/download");
+  controller.dispose();
+});
+
+test("only Developer ID releases offer in-place installation on macOS", async (t) => {
+  for (const signed of [false, true]) {
+    const paths = await profile(t, "provider: generic\n", signed ? { piMacUpdateSigning: "developer-id" } : {});
+    const updater = makeAutoUpdater();
+    const base = "https://download.starlinkaisite.com/updates/";
+    const provider = new GenericProvider({ provider: "generic", url: base }, updater, { platform: "darwin" });
+    const file = signed ? "StarAI-0.0.2-arm64-mac.zip" : "StarAI-0.0.2-arm64.dmg";
+    let manifest;
+    provider.httpRequest = async (url) => {
+      manifest = url.href;
+      return "version: 0.0.2\nfiles:\n  - url: " + file + "\n    sha512: fixture";
+    };
+    updater.checkForUpdates = async () => {
+      const info = await provider.getLatestVersion();
+      assert.equal(provider.resolveFiles(info)[0].url.href, base + file);
+      updater.emit("update-available", info);
+      return null;
+    };
+    const controller = new AppUpdaterController({
+      ...paths, logger: noopLogger, send() {}, currentVersion: "0.0.1",
+      platform: "darwin", isPackaged: true, autoUpdater: updater,
+      readUpdateSettings: async () => ({ updatePreference: "automatic" }),
+    });
+    await controller.check();
+    controller.setPreference("automatic");
+    assert.equal(manifest, base + (signed ? "latest-mac.yml" : "manual-mac.yml"));
+    assert.equal(updater.channel, signed ? undefined : "manual");
+    if (!signed) assert.equal(updater.allowDowngrade, false);
+    assert.equal(controller.getState().automaticSupported, signed);
+    assert.equal(controller.getState().mode, signed ? "in-app" : "manual");
+    assert.equal(controller.getState().availableVersion, "0.0.2");
+    assert.equal(updater.autoDownload, signed);
+    assert.equal(updater.autoInstallOnAppQuit, signed);
+    if (!signed) {
+      assert.equal(controller.getState().manualReminder, true);
+      await assert.rejects(controller.download(), /not supported/);
+      assert.throws(() => controller.install(), /no downloaded update/);
+    }
+    controller.dispose();
+  }
 });
