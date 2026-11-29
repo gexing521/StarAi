@@ -9,6 +9,7 @@ truth. This script preserves that file and emits:
   apps/desktop/build/icon.ico       - multi-size Windows application icon
   apps/desktop/build/icon.png       - 512px Windows/Linux package icon
   apps/desktop/build/tray-icon-mac.png - transparent macOS template icon
+  apps/desktop/build/tray-icon-win.ico - full-color Windows notification icon
 
 Run: python3 scripts/make-icon.py
 """
@@ -16,7 +17,9 @@ Run: python3 scripts/make-icon.py
 from __future__ import annotations
 
 from collections import deque
+from io import BytesIO
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 
@@ -27,6 +30,33 @@ BUILD = ROOT / "apps" / "desktop" / "build"
 SOURCE = BUILD / "icon_1024.png"
 
 BASE = 1024
+
+
+def save_windows_icon(path: Path, small: Image.Image, large: Image.Image) -> None:
+    """Encode native-size Explorer icons with alpha and a DWORD-aligned AND mask."""
+    sizes = (16, 20, 24, 28, 32, 40, 48, 64, 128, 256)
+    entries = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
+    pixels = bytearray()
+    data_start = 6 + 16 * len(sizes)
+    for n in sizes:
+        frame = (small if n < 64 else large).resize((n, n), Image.LANCZOS)
+        if n == 256:
+            stream = BytesIO()
+            frame.save(stream, "PNG")
+            data = stream.getvalue()
+        else:
+            # ICO DIBs stack a bottom-up BGRA bitmap above its 1-bit mask.
+            # A set mask bit hides a fully transparent pixel on legacy shell paths.
+            bgra = frame.tobytes("raw", "BGRA", 0, -1)
+            mask = frame.getchannel("A").point(lambda a: 255 if a == 0 else 0, "1")
+            mask_stride = ((n + 31) // 32) * 4
+            and_mask = mask.tobytes("raw", "1", mask_stride, -1)
+            header = struct.pack("<IiiHHIIiiII", 40, n, n * 2, 1, 32, 0, len(bgra), 0, 0, 0, 0)
+            data = header + bgra + and_mask
+        size_byte = 0 if n == 256 else n
+        entries.extend(struct.pack("<BBBBHHII", size_byte, size_byte, 0, 0, 1, 32, len(data), data_start + len(pixels)))
+        pixels.extend(data)
+    path.write_bytes(entries + pixels)
 
 
 def main() -> None:
@@ -42,18 +72,6 @@ def main() -> None:
 
     BUILD.mkdir(parents=True, exist_ok=True)
     windows_icon = BUILD / "icon.ico"
-    master.save(
-        windows_icon,
-        format="ICO",
-        sizes=[
-            (16, 16),
-            (32, 32),
-            (48, 48),
-            (64, 64),
-            (128, 128),
-            (256, 256),
-        ],
-    )
     package_icon = BUILD / "icon.png"
     master.resize((512, 512), Image.LANCZOS).save(package_icon)
 
@@ -128,6 +146,17 @@ def main() -> None:
         raise ValueError("canonical logo does not contain a central StarAI mark")
     bw = mark_bounds[2] - mark_bounds[0]
     bh = mark_bounds[3] - mark_bounds[1]
+    # The notification area has only 16 logical pixels. Keep the colored
+    # emblem and its highlights, with transparent corners instead of a tile.
+    color_mark = master.crop(mark_bounds)
+    color_mark.putalpha(tray_alpha.crop(mark_bounds))
+    side = max(bw, bh)
+    windows_tray = Image.new("RGBA", (side, side))
+    windows_tray.paste(color_mark, ((side - bw) // 2, (side - bh) // 2))
+    windows_tray_path = BUILD / "tray-icon-win.ico"
+    save_windows_icon(windows_tray_path, windows_tray, windows_tray)
+    save_windows_icon(windows_icon, windows_tray, master)
+
     scale = 768.0 / max(bw, bh)
     target_w = max(1, int(round(bw * scale)))
     target_h = max(1, int(round(bh * scale)))
@@ -154,6 +183,7 @@ def main() -> None:
         print(f"wrote {windows_icon}")
         print(f"wrote {package_icon}")
         print(f"wrote {tray_icon_mac_path}")
+        print(f"wrote {windows_tray_path}")
         print("skipped icon.icns (iconutil is unavailable)")
         return
 
@@ -165,6 +195,7 @@ def main() -> None:
     print(f"wrote {windows_icon}")
     print(f"wrote {package_icon}")
     print(f"wrote {tray_icon_mac_path}")
+    print(f"wrote {windows_tray_path}")
     print(f"wrote {icns}")
 
 

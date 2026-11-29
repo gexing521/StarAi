@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getModuleDirectory } from "../module-path";
 import {
+  APP_ID,
   APP_NAME,
   builtinWindowBackground,
   encodeStartupAnimationArgument,
@@ -221,6 +222,7 @@ export async function createWindow({
     process.platform,
     process.getSystemVersion(),
   );
+  const iconPath = windowsIconPath();
   windowState.mainWindow = new BrowserWindow({
     ...(restoredBounds ?? { width: 1200, height: 800 }),
     minWidth: initialMinWidth,
@@ -260,11 +262,7 @@ export async function createWindow({
             initialWindowBackground,
           ),
         }),
-    ...(process.platform === "win32"
-      ? {
-          icon: windowsIconPath(),
-        }
-      : {}),
+    ...(iconPath && { icon: iconPath }),
     webPreferences: {
       preload: join(getModuleDirectory(import.meta.url), "../preload/index.cjs"),
       contextIsolation: true,
@@ -285,6 +283,11 @@ export async function createWindow({
     },
   });
   const window = windowState.mainWindow;
+  if (iconPath && app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) {
+    // Explorer can resolve the taskbar group independently of the window's
+    // HICON. Use the install's stable icon path before the first window show.
+    window.setAppDetails({ appId: APP_ID, appIconPath: iconPath, appIconIndex: 0 });
+  }
   installEditableContextMenu(window);
   installMaximizedWindowGuard(window, process.platform);
   const setNativeMinimumSize = (width: number, height: number) => {

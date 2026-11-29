@@ -250,6 +250,10 @@
         {
           "from": "build/icon.ico",
           "to": "app-icon.ico"
+        },
+        {
+          "from": "build/tray-icon-win.ico",
+          "to": "tray-icon-win.ico"
         }
       ]
     },

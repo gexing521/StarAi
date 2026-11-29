@@ -56,7 +56,13 @@ test("Windows packages pin StarAI executable and shortcut names", () => {
   assert.equal(packageJson.build.nsis.shortcutName, "StarAI");
 });
 
-test("Windows packages and windows use the canonical PI-Desktop icon", () => {
+test("Windows packages include the notification-area icon at the path used by the tray", () => {
+  const tray = packageJson.build.win.extraResources.find((resource) => resource.to === "tray-icon-win.ico");
+  assert.equal(tray?.from, "build/tray-icon-win.ico");
+  assert.match(brandingSource, /join\(resourceRoot, "tray-icon-win\.ico"\)/);
+});
+
+test("Windows packages, running windows and taskbar groups use the StarAI icon", () => {
   assert.equal(packageJson.build.win.icon, "build/icon.ico");
   assert.deepEqual(
     packageJson.build.win.extraResources.find((resource) => resource.to === "app-icon.ico"),
@@ -68,11 +74,12 @@ test("Windows packages and windows use the canonical PI-Desktop icon", () => {
   assert.deepEqual([...windowsIcon.subarray(0, 4)], [0, 0, 1, 0]);
   assert.ok(windowsIcon.readUInt16LE(4) >= 4, "ICO must contain multiple sizes");
   assert.match(iconScriptSource, /windows_icon = BUILD \/ "icon\.ico"/);
-  assert.match(iconScriptSource, /format="ICO"/);
   assert.match(windowSource, /function windowsIconPath\(\)/);
   assert.match(windowSource, /app\.isPackaged\s*\n?\s*\?\s*process\.resourcesPath/);
   assert.match(windowSource, /app-icon\.ico/);
-  assert.match(windowSource, /icon: windowsIconPath\(\)/);
+  assert.match(windowSource, /const iconPath = windowsIconPath\(\)/);
+  assert.match(windowSource, /icon: iconPath/);
+  assert.match(windowSource, /window\.setAppDetails\(\{ appId: APP_ID, appIconPath: iconPath, appIconIndex: 0 \}\)/);
 });
 
 test("Linux packages align the desktop entry with the Wayland app identity", () => {

@@ -133,11 +133,10 @@ Codex as a visual reference. The identity contract is deliberately small:
   name, version, and canonical icon; no stock Electron name or icon is visible.
   Development launches use a generated branded host bundle because AppKit
   reads this identity from the host bundle rather than Electron runtime APIs.
-- On Windows, Electron Main registers the canonical `net.aiuo.pi-desktop`
-  AppUserModelID before readiness. The runtime ID, packaged executable name,
-  and NSIS shortcut identity stay aligned so native notifications,
-  notification settings, and taskbar groups identify the app as `PI-Desktop`
-  rather than Electron.
+- On Windows, Electron Main registers the `com.starailink.desktop`
+  AppUserModelID before readiness. The installed window and the NSIS shortcut
+  use this identity for the StarAI taskbar group. Small shell icons and the
+  notification-area icon show the colored star on a transparent background.
 - The empty-home hero uses a 100px `HomeMascotLogo` GIF: an eight-frame waving
   mascot compiled from the supplied light and dark action sets, with a short
   idle hold on the first frame. CSS selects the pair from

@@ -147,6 +147,10 @@ export function createApplicationLifecycle({
     const resourceRoot = app.isPackaged
       ? process.resourcesPath
       : join(app.getAppPath(), "build");
+    if (process.platform === "win32") {
+      const path = join(resourceRoot, "tray-icon-win.ico");
+      return existsSync(path) ? path : null;
+    }
     const candidates =
       process.platform === "darwin"
         ? [
@@ -267,7 +271,9 @@ export function createApplicationLifecycle({
       });
       return;
     }
-    const icon = source.resize({
+    // A file-backed ICO lets Electron request the native frame for Windows'
+    // current tray size. Resizing first flattens it to a single bitmap.
+    const icon = process.platform === "win32" ? source : source.resize({
       width: process.platform === "darwin" ? 18 : 16,
       height: process.platform === "darwin" ? 18 : 16,
     });

@@ -555,6 +555,10 @@
 
 ## E2E-143: Close behavior is asked once and stays configurable (D230)
 
+- **Windows shell icons**: Launch the NSIS-installed StarAI app from its
+  Start menu shortcut. Check its running and pinned taskbar button, then
+  close to the notification area and reopen it there. At 100% and 150%
+  display scaling, each location should show a recognizable colored star.
 - **Preconditions**: Windows/Linux run with a clean data dir (no
   `close-behavior.json`); the main window is visible; Settings → System is
   reachable. macOS is excluded: it keeps the native Dock lifecycle.
