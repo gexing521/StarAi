@@ -11,6 +11,7 @@
  * around a sub-second boot, and the slowest realistic backend answer is the
  * main↔service RPC ceiling. See `STARTUP_STALLED_MS`.
  */
+import { APP_NAME } from "@pi-desktop/shared/protocol";
 
 /** Boot phases the window reports while it still has no initial state. */
 export type StartupPhase = "starting" | "slow" | "stalled";
@@ -120,7 +121,7 @@ export type StartupDiagnosticsInput = {
 export function buildStartupDiagnostics(input: StartupDiagnosticsInput): string {
   const seconds = Math.round(input.elapsedMs / 1000);
   const lines = [
-    "PI-Desktop startup diagnostics",
+    `${APP_NAME} startup diagnostics`,
     `phase: ${input.phase}`,
     `waited: ${seconds}s`,
     `platform: ${input.platform}`,

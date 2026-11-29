@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
+  APP_NAME,
   isUserSuppliedHostname,
   type McpOAuthLoginErrorCode,
   type McpOAuthLoginEvent,
@@ -340,7 +341,7 @@ export class McpOAuthManager {
     registrationEndpoint: string,
     redirectUris: string | string[],
     trustedUrl?: string,
-    clientName = "PI-Desktop",
+    clientName: string = APP_NAME,
   ): Promise<{ clientId: string; clientSecret?: string }> {
     assertTlsProtectedUrl(registrationEndpoint, "registration_endpoint", trustedUrl);
     const uris = Array.isArray(redirectUris) ? redirectUris : [redirectUris];
@@ -640,7 +641,7 @@ export class McpOAuthManager {
             res.end(
               this.renderHtml(
                 true,
-                "Authorization successful! You can close this tab and return to PI-Desktop.",
+                `Authorization successful! You can close this tab and return to ${APP_NAME}.`,
               ),
             );
 

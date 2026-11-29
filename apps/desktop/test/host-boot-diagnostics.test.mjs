@@ -47,6 +47,7 @@ test("the schema error keeps both numbers and is recognised in every shape", () 
   assert.equal(error.code, DB_SCHEMA_TOO_NEW_STATUS);
   assert.match(error.message, /schema 14/);
   assert.match(error.message, /supports 13/);
+  assert.match(error.message, /version of StarAI/);
   assert.deepEqual(schemaTooNewOf(error), { found: 14, supported: 13 });
   assert.deepEqual(
     schemaTooNewOf({ code: DB_SCHEMA_TOO_NEW_STATUS, found: 9, supported: 8 }),

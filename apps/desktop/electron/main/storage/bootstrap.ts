@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { catalogs, resolveLocale } from "@pi-desktop/i18n";
+import { APP_NAME } from "@pi-desktop/shared/protocol";
 import type { StorageProgress } from "@pi-desktop/shared";
 import { resolveHostBinary } from "../host-process";
 import { clearCaches, migrateFiles, removeBackups } from "./files";
@@ -39,7 +40,7 @@ export async function prepareStorage(defaultData: string, overridden: boolean): 
       const canRecoverMissingDefault = missingData && hasPersistedPreferences && !preferences.pending;
       const canResumeEmptyInstallMigration = missingData && !missingBrowser && preferences.pending?.kind === "migrate";
       if (!isDefaultStorage || !(isFirstLaunch || canRecoverMissingDefault || canResumeEmptyInstallMigration)) {
-        throw new Error("The selected storage directory is unavailable. Reconnect its drive before starting PI-Desktop.");
+        throw new Error(`The selected storage directory is unavailable. Reconnect its drive before starting ${APP_NAME}.`);
       }
       if (canRecoverMissingDefault) {
         const recovered = await recoverMissingDefaultStorage(file, defaults, preferences);

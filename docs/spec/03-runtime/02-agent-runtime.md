@@ -1607,6 +1607,9 @@ gains no affinity header or body key.
 
 ## 7. System prompt composition
 
+The default desktop assistant introduces itself as StarAI. Agent, Plan and Goal
+share the same persona, including a user-defined replacement from `SYSTEM.md`.
+
 ```text
 [base product prompt in English]
 + [operating-state prompt: agent/plan/goal]
@@ -1911,7 +1914,7 @@ out-of-root files are skipped. The global file and the combined project
 entries have independent 32 KiB UTF-8 budgets, so an oversized global file
 never removes project instructions. A file that exceeds its remaining budget is
 cut on a UTF-8 character boundary and followed by a
-`[PI-Desktop truncated <source>: loaded the first <n> of <total> bytes; ...]`
+`[StarAI truncated <source>: loaded the first <n> of <total> bytes; ...]`
 notice; project files after a truncated one are not loaded. Source paths are
 labelled under `# Project instructions`.
 The sidecar never reads workspace instructions directly. A changed root chain

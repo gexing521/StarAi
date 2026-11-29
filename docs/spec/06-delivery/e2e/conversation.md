@@ -5038,6 +5038,13 @@ While a checkpoint estimate supplies context occupancy, use its recorded provide
 
 While the parent is revalidating, invoke sidebar forkSession and complete the Host response. The child becomes active/retained and selectingSessionId clears. If a newer selection supersedes a reply fork, its selection remains. Cover existing running-parent transcript and fork-error paths through session-fork-running.test.mjs.
 
+## E2E-STARAI-ASSISTANT-IDENTITY
+
+Open a new temporary session with the default persona and send a greeting.
+Inspect the outgoing system instructions and tool descriptions. The persona
+identifies the assistant as StarAI in Agent, Plan and Goal modes. Repeat with
+a custom `SYSTEM.md` and verify its persona takes precedence in each mode.
+
 ## E2E-ISSUE-1926-scratch-prefix
 
 Build two actual runtimes with identical configuration and different scratch directories. Their leading runtime system sections match; each trailing context retains its own path. Check PowerShell/POSIX guidance and custom system prompt behavior. Coverage: runtime.test.ts. No paid provider requests or cache-hit claims.

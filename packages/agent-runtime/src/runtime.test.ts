@@ -1622,14 +1622,13 @@ describe("custom system prompt files (issue #542)", () => {
     return (runtime as any).agent.state.systemPrompt as string;
   }
 
-  it("replaces only the persona, keeping operational rules", async () => {
-    const runtime = createRuntime({
-      customSystemPrompt: { replace: persona },
-    });
+  it.each(["agent", "plan", "goal"] as const)("replaces only the persona in %s mode, keeping operational rules", async (mode) => {
+    const runtime = createRuntime({ mode, customSystemPrompt: { replace: persona } });
+    runtime.setMode(mode, builtinModeDefinition(mode));
     const prompt = promptOf(runtime);
 
     expect(prompt).toContain(persona);
-    expect(prompt).not.toContain("You are PI-Desktop");
+    expect(prompt).not.toContain("You are StarAI");
     // Operational rules from the default prompt must survive the replacement.
     expect(prompt).toContain("Complete the requested work and relevant checks");
     expect(prompt).toContain("Before each tool batch, briefly state its purpose");
@@ -1637,7 +1636,8 @@ describe("custom system prompt files (issue #542)", () => {
     expect(prompt).toContain("do not use ranges or GitHub #L anchors");
     expect(prompt).toContain("Do not wrap links in backticks or use file://, vscode://, or https://");
     expect(prompt).toContain("Editing workflow: inside the advertised workspace");
-    expect(prompt).toContain("You are operating in Agent mode.");
+    expect(prompt).toContain(`You are operating in ${mode[0]!.toUpperCase()}${mode.slice(1)} mode.`);
+    expect(prompt).not.toContain("PI-Desktop");
 
     await runtime.dispose();
   });
@@ -1652,10 +1652,10 @@ describe("custom system prompt files (issue #542)", () => {
     const prompt = promptOf(runtime);
 
     expect(prompt).toContain(appendix);
-    expect(prompt).toContain("You are PI-Desktop");
+    expect(prompt).toContain("You are StarAI");
     expect(prompt).toContain("Run unit tests.");
     expect(prompt.indexOf(appendix)).toBeGreaterThan(
-      prompt.indexOf("You are PI-Desktop"),
+      prompt.indexOf("You are StarAI"),
     );
     expect(prompt.indexOf("Run unit tests.")).toBeGreaterThan(
       prompt.indexOf(appendix),
@@ -1672,18 +1672,20 @@ describe("custom system prompt files (issue #542)", () => {
 
     expect(prompt).toContain(persona);
     expect(prompt).toContain(appendix);
-    expect(prompt).not.toContain("You are PI-Desktop");
+    expect(prompt).not.toContain("You are StarAI");
 
     await runtime.dispose();
   });
 
-  it("keeps the default prompt without custom files", async () => {
-    const runtime = createRuntime();
+  it.each(["agent", "plan", "goal"] as const)("uses the StarAI persona in builtin %s mode without custom files", async (mode) => {
+    const runtime = createRuntime({ mode });
+    runtime.setMode(mode, builtinModeDefinition(mode));
     const prompt = promptOf(runtime);
 
-    expect(prompt).toContain("You are PI-Desktop");
+    expect(prompt).toContain("You are StarAI");
     expect(prompt).toContain("File references: when citing a real local file, use a Markdown link");
     expect(prompt).not.toContain("MARKER-XYZ-123");
+    expect(prompt).not.toContain("PI-Desktop");
 
     await runtime.dispose();
   });
