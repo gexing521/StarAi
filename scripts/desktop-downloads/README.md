@@ -1,6 +1,6 @@
 # StarAI desktop download origin
 
-The website links to `https://starlinkaisite.com/download`. Installers and range requests go directly to `https://download.starlinkaisite.com` on the personal server. Its HTTPS origin stores immutable package objects on disk and serves them with Nginx. No cloud bucket or public write API is needed.
+The homepage links directly to `https://download.starlinkaisite.com/windows-x64` and `https://download.starlinkaisite.com/macos-arm64`. Each URL redirects to the corresponding versioned installer in the active `current` snapshot. Keep the Nginx redirect filenames in sync with the NSIS and DMG artifact names in `apps/desktop/package.json`. The full download list remains at `https://starlinkaisite.com/download`. Installers and range requests are served by Nginx from immutable package objects on the personal server.
 
 ## Publish
 
