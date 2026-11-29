@@ -513,6 +513,50 @@ test("StarAI transport distinguishes unreachable network errors from explicit re
   }
 });
 
+test("StarAI chat errors preserve explicit relay policy refusals without exposing diagnostic text", async () => {
+  const requestId = "20300102030405123456789abcd1234AbCd1234";
+  const headers = { "X-Oneapi-Request-Id": requestId };
+  const marker = "content_policy_violation";
+  const privateText = "private diagnostic";
+  let upstream;
+  const transport = createStarAiTransport(async () => upstream);
+  try {
+    const route = await transport.bind({ accountId: 42, group: "test", models: ["test"] });
+    route.commit();
+    const call = () => fetch(`${route.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${route.secretValue}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "test", messages: [] }),
+    });
+    for (const [status, error] of [
+      [400, { type: "invalid_request_error", message: `${marker}，${privateText}` }],
+      [400, { type: marker, message: privateText }],
+      [403, { code: marker, message: privateText }],
+    ]) {
+      upstream = Response.json({ error }, { status, headers });
+      const response = await call();
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), {
+        error: { code: marker, message: `The model refused to complete the request due to content policy. Request ID: ${requestId}` },
+      });
+    }
+    for (const invalid of [
+      Response.json({ error: { message: `unknown request field: ${marker}` } }, { status: 400, headers }),
+      Response.json({ error: { code: marker, message: "x".repeat(32 * 1024) } }, { status: 400, headers }),
+      new Response("{invalid", { status: 400, headers: { ...headers, "Content-Type": "application/json" } }),
+    ]) {
+      upstream = invalid;
+      const response = await call();
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), {
+        error: { message: `StarAI chat request failed (HTTP 400). Request ID: ${requestId}` },
+      });
+    }
+  } finally {
+    transport.close();
+  }
+});
+
 test("StarAI chat errors expose the relay request ID without forwarding upstream diagnostics", async () => {
   const requestId = "20300102030405123456789abcd1234AbCd1234";
   let reportedId = requestId;

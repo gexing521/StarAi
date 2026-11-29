@@ -87,6 +87,51 @@ describe("Pi 1.5 adapters through Desktop provider binding", () => {
     expect(messages[2]?.content).toHaveLength(2);
   });
 
+  it.each([
+    ["starai-managed-example", "claude企业组", true],
+    ["starai-managed-example", "GPT", false],
+    ["third-party", "claude企业组", false],
+  ] as const)("preserves image ownership on the managed Claude relay (%s, %s)", async (id, name, inline) => {
+    const provider: RuntimeProviderConfig = {
+      id, name, modelId: "fixture", apiKey: "fixture", baseUrl: "https://fixture.invalid/v1",
+      supportsReasoning: false, supportedThinkingLevels: ["off"],
+      modelConfig: { ...genericModelConfig("fixture", "https://fixture.invalid/v1"), input: ["text", "image"] },
+    };
+    const model = buildProviderModel(provider);
+    const image = (data: string) => ({ type: "image" as const, mimeType: "image/png", data });
+    const toolImage = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
+    const text = (value: string) => ({ type: "text" as const, text: value });
+    const messages: Message[] = [
+      { role: "user", content: "Read both files", timestamp: 1 },
+      { role: "assistant", api: model.api, provider: model.provider, model: model.id,
+        content: ["first", "second"].map(id => ({ type: "toolCall", id, name: "Read", arguments: { path: id } })),
+        usage, stopReason: "toolUse", timestamp: 2 },
+      { role: "toolResult", toolName: "Read", toolCallId: "first", isError: false, timestamp: 3,
+        content: [image("YQ=="), text("caption")] },
+      { role: "toolResult", toolName: "Read", toolCallId: "second", isError: false, timestamp: 4,
+        content: [image("Yg==")] },
+      { role: "user", content: [text("Attached image(s) from tool result:"), image("Yw==")], timestamp: 5 },
+    ];
+    let wire: Array<{ role: string; tool_call_id?: string; content: unknown }> = [];
+    await createProviderModels(provider, model).streamSimple(model, { messages }, {
+      maxRetries: 0,
+      fetch: async (_url, init) => {
+        wire = JSON.parse(String(init?.body)).messages;
+        return new Response('data: [DONE]\n\n', { headers: { "content-type": "text/event-stream" } });
+      },
+    }).result();
+    const toolMessages = wire.filter(message => message.role === "tool");
+    expect(toolMessages.map(message => message.tool_call_id)).toEqual(["first", "second"]);
+    expect(toolMessages.map(message => message.content)).toEqual(inline
+      ? [[toolImage("YQ=="), text("caption")], [toolImage("Yg==")]]
+      : ["caption", "(see attached image)"]);
+    expect(wire.filter(message => message.role === "user")).toHaveLength(inline ? 2 : 3);
+    expect(wire.at(-1)?.content).toEqual([
+      text("Attached image(s) from tool result:"),
+      { type: "image_url", image_url: { url: "data:image/png;base64,Yw==" } },
+    ]);
+  });
+
   it("delivers thinking before text when a proxy combines both in one stream chunk", async () => {
     const provider: RuntimeProviderConfig = {
       id: "proxy-account", name: "Fixture", modelId: "fixture", apiKey: "fixture",

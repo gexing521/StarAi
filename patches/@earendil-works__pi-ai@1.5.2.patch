@@ -350,7 +350,7 @@ index e64cc029276fdb45c8ebf6d16a7d9573df223798..e805097358d6231db75ae1471884f5d2
          const effort = options.reasoningEffort === "none"
              ? model.thinkingLevelMap?.off === undefined
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
-index c1b6038c2220633a8caf710288a8f6e6301f7a28..2b6e6d5a48731a37812cd42740156fe8fe0fd2e8 100644
+index c1b6038c2220633a8caf710288a8f6e6301f7a28..bf4a2c71b0bf5b2b5e0be4212015de8e8626981c 100644
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
 @@ -1037,21 +1037,27 @@ export function convertMessages(model, context, compat, options) {
@@ -387,7 +387,35 @@ index c1b6038c2220633a8caf710288a8f6e6301f7a28..2b6e6d5a48731a37812cd42740156fe8
              }
              params.push(assistantMsg);
          }
-@@ -1119,6 +1125,49 @@ export function convertMessages(model, context, compat, options) {
+@@ -1080,14 +1086,19 @@ export function convertMessages(model, context, compat, options) {
+                 }
+                 params.push(toolResultMsg);
+                 if (hasImages && model.input.includes("image")) {
+-                    for (const block of toolMsg.content) {
+-                        if (isImageContentBlock(block)) {
+-                            imageBlocks.push({
+-                                type: "image_url",
+-                                image_url: {
+-                                    url: `data:${block.mimeType};base64,${block.data}`,
+-                                },
+-                            });
++                    if (compat.usesClaudeToolResultImages) {
++                        toolResultMsg.content = toolMsg.content.map(block => isImageContentBlock(block)
++                            ? { type: "image", source: { type: "base64", media_type: block.mimeType, data: block.data } }
++                            : { type: "text", text: sanitizeSurrogates(block.text) });
++                    }
++                    else {
++                        for (const block of toolMsg.content) {
++                            if (isImageContentBlock(block)) {
++                                imageBlocks.push({
++                                    type: "image_url",
++                                    image_url: { url: `data:${block.mimeType};base64,${block.data}` },
++                                });
++                            }
+                         }
+                     }
+                 }
+@@ -1119,6 +1130,49 @@ export function convertMessages(model, context, compat, options) {
          }
          lastRole = msg.role;
      }
@@ -437,7 +465,14 @@ index c1b6038c2220633a8caf710288a8f6e6301f7a28..2b6e6d5a48731a37812cd42740156fe8
      return params;
  }
  function convertTools(tools, compat) {
-@@ -1271,6 +1320,9 @@ function detectCompat(model) {
+@@ -1265,12 +1319,16 @@ function detectCompat(model) {
+         supportsUsageInStreaming: true,
+         supportsFinishReason: true,
+         maxTokensField: useMaxTokens ? "max_tokens" : "max_completion_tokens",
++        usesClaudeToolResultImages: false,
+         requiresToolResultName: false,
+         requiresAssistantAfterToolResult: false,
+         requiresNonNullAssistantContent: false,
          requiresToolsWithToolHistory: false,
          requiresThinkingAsText: false,
          requiresReasoningContentOnAssistantMessages: isDeepSeek,
@@ -447,7 +482,15 @@ index c1b6038c2220633a8caf710288a8f6e6301f7a28..2b6e6d5a48731a37812cd42740156fe8
          thinkingFormat: isDeepSeek
              ? "deepseek"
              : isZai
-@@ -1326,6 +1378,8 @@ function getCompat(model) {
+@@ -1319,6 +1377,7 @@ function getCompat(model) {
+         supportsUsageInStreaming: model.compat.supportsUsageInStreaming ?? detected.supportsUsageInStreaming,
+         supportsFinishReason: model.compat.supportsFinishReason ?? detected.supportsFinishReason,
+         maxTokensField: model.compat.maxTokensField ?? detected.maxTokensField,
++        usesClaudeToolResultImages: model.compat.usesClaudeToolResultImages ?? detected.usesClaudeToolResultImages,
+         requiresToolResultName: model.compat.requiresToolResultName ?? detected.requiresToolResultName,
+         requiresAssistantAfterToolResult: model.compat.requiresAssistantAfterToolResult ?? detected.requiresAssistantAfterToolResult,
+         requiresNonNullAssistantContent: model.compat.requiresNonNullAssistantContent ?? detected.requiresNonNullAssistantContent,
+@@ -1326,6 +1385,8 @@ function getCompat(model) {
          requiresThinkingAsText: model.compat.requiresThinkingAsText ?? detected.requiresThinkingAsText,
          requiresReasoningContentOnAssistantMessages: model.compat.requiresReasoningContentOnAssistantMessages ??
              detected.requiresReasoningContentOnAssistantMessages,
@@ -965,10 +1008,17 @@ index a45b61643634b192fb41453b8869e1be3eaab658..19867491db5facf83b034f967e3d8192
  //# sourceMappingURL=index.js.map
 \ No newline at end of file
 diff --git a/dist/providers/compat-schema.d.ts b/dist/providers/compat-schema.d.ts
-index 5305046223864cac3aa1b86d129b7eac2b60d6a1..dae03b94fc47fcde2345c4b466ca374badbbd046 100644
+index 5305046223864cac3aa1b86d129b7eac2b60d6a1..1be0f8c24db507571d0ed2b703e8bc0e7ed3f3ba 100644
 --- a/dist/providers/compat-schema.d.ts
 +++ b/dist/providers/compat-schema.d.ts
-@@ -73,6 +73,7 @@ export declare const OpenAICompletionsCompatSchema: import("@earendil-works/pi-s
+@@ -67,12 +67,14 @@ export declare const OpenAICompletionsCompatSchema: import("@earendil-works/pi-s
+     supportsUsageInStreaming?: boolean | undefined;
+     supportsFinishReason?: boolean | undefined;
+     maxTokensField?: "max_completion_tokens" | "max_tokens" | undefined;
++    usesClaudeToolResultImages?: boolean | undefined;
+     requiresToolResultName?: boolean | undefined;
+     requiresAssistantAfterToolResult?: boolean | undefined;
+     requiresNonNullAssistantContent?: boolean | undefined;
      requiresToolsWithToolHistory?: boolean | undefined;
      requiresThinkingAsText?: boolean | undefined;
      requiresReasoningContentOnAssistantMessages?: boolean | undefined;
@@ -976,7 +1026,14 @@ index 5305046223864cac3aa1b86d129b7eac2b60d6a1..dae03b94fc47fcde2345c4b466ca374b
      thinkingFormat?: "ant-ling" | "baseten" | "chat-template" | "deepseek" | "openai" | "openrouter" | "qwen" | "qwen-chat-template" | "string-thinking" | "together" | "zai" | undefined;
      chatTemplateKwargs?: Record<string, string | number | boolean | {
          $var: "thinking.budget" | "thinking.effort" | "thinking.enabled";
-@@ -205,6 +206,7 @@ export declare const CompatSchemasByApi: {
+@@ -199,12 +201,14 @@ export declare const CompatSchemasByApi: {
+         supportsUsageInStreaming?: boolean | undefined;
+         supportsFinishReason?: boolean | undefined;
+         maxTokensField?: "max_completion_tokens" | "max_tokens" | undefined;
++        usesClaudeToolResultImages?: boolean | undefined;
+         requiresToolResultName?: boolean | undefined;
+         requiresAssistantAfterToolResult?: boolean | undefined;
+         requiresNonNullAssistantContent?: boolean | undefined;
          requiresToolsWithToolHistory?: boolean | undefined;
          requiresThinkingAsText?: boolean | undefined;
          requiresReasoningContentOnAssistantMessages?: boolean | undefined;
@@ -984,7 +1041,14 @@ index 5305046223864cac3aa1b86d129b7eac2b60d6a1..dae03b94fc47fcde2345c4b466ca374b
          thinkingFormat?: "ant-ling" | "baseten" | "chat-template" | "deepseek" | "openai" | "openrouter" | "qwen" | "qwen-chat-template" | "string-thinking" | "together" | "zai" | undefined;
          chatTemplateKwargs?: Record<string, string | number | boolean | {
              $var: "thinking.budget" | "thinking.effort" | "thinking.enabled";
-@@ -367,6 +369,7 @@ export declare const ProviderCompatSchema: import("@earendil-works/pi-schema").S
+@@ -361,12 +365,14 @@ export declare const ProviderCompatSchema: import("@earendil-works/pi-schema").S
+     supportsUsageInStreaming?: boolean | undefined;
+     supportsFinishReason?: boolean | undefined;
+     maxTokensField?: "max_completion_tokens" | "max_tokens" | undefined;
++    usesClaudeToolResultImages?: boolean | undefined;
+     requiresToolResultName?: boolean | undefined;
+     requiresAssistantAfterToolResult?: boolean | undefined;
+     requiresNonNullAssistantContent?: boolean | undefined;
      requiresToolsWithToolHistory?: boolean | undefined;
      requiresThinkingAsText?: boolean | undefined;
      requiresReasoningContentOnAssistantMessages?: boolean | undefined;
@@ -993,7 +1057,7 @@ index 5305046223864cac3aa1b86d129b7eac2b60d6a1..dae03b94fc47fcde2345c4b466ca374b
      chatTemplateKwargs?: Record<string, string | number | boolean | {
          $var: "thinking.budget" | "thinking.effort" | "thinking.enabled";
 diff --git a/dist/providers/compat-schema.js b/dist/providers/compat-schema.js
-index f90e7b193997a6dd8f82434a88e573899f60f3a6..ead467a23fe6502869a204dd30c1825f183aba28 100644
+index f90e7b193997a6dd8f82434a88e573899f60f3a6..6ae6e732258e493c78aafdd7844a46ee74c946ea 100644
 --- a/dist/providers/compat-schema.js
 +++ b/dist/providers/compat-schema.js
 @@ -114,6 +114,9 @@ function optionalPromptCacheKeyMode(options) {
@@ -1006,6 +1070,14 @@ index f90e7b193997a6dd8f82434a88e573899f60f3a6..ead467a23fe6502869a204dd30c1825f
      supportsStore: opt(bool({
          description: "Whether the provider supports the store field. Default: auto-detected from URL.",
      })),
+@@ -134,6 +137,7 @@ const OpenAICompletionsCompatProperties = {
+     maxTokensField: opt(union([stringLiteral("max_completion_tokens"), stringLiteral("max_tokens")], {
+         description: "Which field to use for max tokens. Default: auto-detected from URL.",
+     })),
++    usesClaudeToolResultImages: opt(bool({ description: "Whether the relay forwards Claude-native image blocks nested in tool results. Default: false." })),
+     requiresToolResultName: opt(bool({ description: "Whether tool results require the name field. Default: auto-detected from URL." })),
+     requiresAssistantAfterToolResult: opt(bool({
+         description: "Whether a user message after tool results requires an assistant message in between. Default: auto-detected from URL.",
 diff --git a/dist/providers/data/deepseek.json b/dist/providers/data/deepseek.json
 index 1443bb592b2913ba09579f3f555a2b09456e63cf..5fc0625778014863aa267ac5186db2cdf356d789 100644
 --- a/dist/providers/data/deepseek.json
