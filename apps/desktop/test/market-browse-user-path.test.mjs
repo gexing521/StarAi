@@ -137,9 +137,10 @@ window.marketProbe = async () => {
   check(!document.querySelector(".plugins-pager"), "a pager must not render");
 
   // Scrolling to the end loads the remaining pages on its own, in order.
-  for (let i = 0; i < 4 && cards().length < 60; i++) {
+  while (cards().length < 60) {
+    const previous = cards().length;
     await scrollEnd();
-    await until(() => !document.querySelector(".plugins-load-more button[disabled]"), "next page did not settle");
+    await until(() => cards().length > previous, "next page did not append");
   }
   await until(() => cards().length === 60, "pages did not append: " + cards().length);
   check(new Set(cards()).size === 60, "a plugin appeared twice");
@@ -154,9 +155,11 @@ window.marketProbe = async () => {
   await until(() => lastCall().sort === "name" && settled(), "name sort not requested");
   await scrollEnd();
   await until(() => browseCalls.some((c) => c.sort === "name" && c.page === 2), "name page two not requested");
+  // The sentinel may still be visible after switching sorts: arm the error
+  // before page one renders, not after an automatic page-two request.
+  failNext = (c) => c.sort === "popular" && c.page === 2;
   await click(byText(".plugins-sort-btn", label("sortPopular")), "popular sort missing");
-  await until(() => lastCall().sort === "popular" && lastCall().page === 1 && settled(), "popular not requested");
-  check(lastCall().page === 1 || browseCalls.at(-2)?.page === 1, "sorting must restart the list");
+  await until(() => pages((c) => c.sort === "popular")[0] === 1 && cards()[1] === "Plugin 2" && settled(), "popular first page did not render");
   // Popular is Plugin 1, 2, 3… in order; any name-sorted card from the stale
   // page would break that run.
   const popularRun = () => cards().every((name, i) => name === "Plugin " + (i + 1));
@@ -166,7 +169,6 @@ window.marketProbe = async () => {
   check(popularRun(), "a stale next page joined the new list: " + cards().slice(0, 30).join(","));
 
   // A failed page pauses automatic loading until the user retries.
-  failNext = (c) => c.sort === "popular" && c.page === 2;
   await scrollEnd();
   const retry = () => byText(".plugins-load-more button", label("loadMoreRetry"));
   await until(() => retry(), "retry did not appear");
@@ -176,6 +178,7 @@ window.marketProbe = async () => {
   check(browseCalls.length === before, "a failed page must not be retried on its own");
   await click(retry(), "retry unavailable");
   await until(() => cards().length >= 48, "retry did not load the page");
+  check(pages((c) => c.sort === "popular").slice(0, 3).join() === "1,2,2", "retry must request the failed page");
 
   await click(byText(".plugins-sort-btn", label("sortRecommended")), "recommended missing");
   const writing = [...document.querySelectorAll(".plugins-filter")].find((n) => n.textContent.startsWith("Writing"));

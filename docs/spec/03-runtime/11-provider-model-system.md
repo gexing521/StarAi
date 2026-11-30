@@ -207,14 +207,16 @@ Every replayed assistant row carries one reasoning field, named after the
 newest row with real reasoning; real reasoning under another name is moved to
 it, so only rows with no reasoning are filled, and a leading echo of the
 placeholder in stored thinking is neither shown nor replayed (D677, #1945).
-Relay rows set `supportsReasoningEffort: false` because DeepSeek-family relays
+Custom relay rows default to `supportsReasoningEffort: false` because DeepSeek-family relays
 were reported rejecting the generic OpenAI `reasoning_effort` field (#1664).
 Official `deepseek.com` rows leave the flag to pi-ai, which sends
 `reasoning_effort` (low / high / max) next to `thinking: {type: "enabled"}` as
 DeepSeek documents, so the selected thinking level reaches the wire (#1821,
-D672). An explicit per-model `supportsReasoningEffort` selection (`send` or
-`omit`) still overrides this automatic rule on either kind of row. The overlay
-does not change `thinkingFormat`.
+D672). StarAI-managed DeepSeek rows use the same two wire fields for models
+with a published effort ladder. V4 Flash and Pro use low, high and max when
+catalog metadata is missing. The managed picker uses the actual effort values,
+so a catalog toggle cannot add a synthetic medium level. An explicit per-model
+`supportsReasoningEffort` selection overrides the automatic effort flag.
 
 Anthropic Messages requests set `forceAdaptiveThinking: true` when the
 models.dev record publishes a reasoning `effort` option and no

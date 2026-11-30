@@ -64,7 +64,7 @@ app.whenReady().then(async()=>{
       await click();
       const opened=await probe('snapshot()');
       const selections=[];
-      for(const level of ['low','high','omit']){
+      for(const level of ['low','high','max']){
         await click(level);
         const selected=await probe('snapshot()');
         selections.push(selected);
@@ -101,12 +101,12 @@ app.whenReady().then(async()=>{
     await probe('settle()');
     if((await hoverSnapshot()).tick!==-1)
       result.failures.push('Hover remained after leaving slider');
-    await click('omit');
+    await click('low');
     await probe('focusRange()');
     window.webContents.sendInputEvent({type:'keyDown',keyCode:'Right'});
     window.webContents.sendInputEvent({type:'keyUp',keyCode:'Right'});
     await probe('settle()');
-    if((await probe('snapshot()')).level!=='off' || !(await probe('motionState()')).focused)
+    if((await probe('snapshot()')).level!=='medium' || !(await probe('motionState()')).focused)
       result.failures.push('Native keyboard selection or input focus was lost');
     const dragStart=await probe('railTarget(1)');
     const dragEnd=await probe('railTarget(3)');
@@ -116,7 +116,7 @@ app.whenReady().then(async()=>{
     await probe('frame()');
     result.drag=await probe('motionState()');
     result.drag.selection=await probe('snapshot()');
-    if(!result.drag.dragging || result.drag.animations!==0 || Math.abs(result.drag.gap)>0.6 || (await probe('snapshot()')).level!=='high')
+    if(!result.drag.dragging || result.drag.animations!==0 || Math.abs(result.drag.gap)>0.6 || (await probe('snapshot()')).level!=='xhigh')
       result.failures.push('Native drag did not follow the pointer immediately');
     window.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...dragEnd});
     await probe('settle()');
@@ -127,7 +127,7 @@ app.whenReady().then(async()=>{
     await window.webContents.executeJavaScript("document.querySelectorAll('.composer-thinking-tick')[0].click()");
     await probe('frame()');
     result.reduced=await probe('motionState()');
-    if(result.reduced.animations!==0 || Math.abs(result.reduced.gap)>0.6 || (await probe('snapshot()')).level!=='omit') result.failures.push('Reduced motion selection did not update immediately');
+    if(result.reduced.animations!==0 || Math.abs(result.reduced.gap)>0.6 || (await probe('snapshot()')).level!=='low') result.failures.push('Reduced motion selection did not update immediately');
     await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[]});
     window.webContents.debugger.detach();
     result.ok=result.failures.length===0;

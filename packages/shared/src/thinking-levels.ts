@@ -14,38 +14,29 @@ export function canonicalThinkingLevel(level: SessionThinkingLevel): ThinkingLev
   return level === "omit" ? "off" : level;
 }
 
-/** Composer menu: do-not-send first, then the binding's enabled canonical levels. */
+/** Only enabled reasoning efforts are selectable in a chat. */
 export function sessionThinkingMenuLevels(
   available: readonly ThinkingLevel[] | undefined,
-): SessionThinkingLevel[] {
-  if (!available || available.length === 0) return ["off"];
-  return ["omit", ...available];
+): ThinkingLevel[] {
+  return available?.filter((level) => level !== "off") ?? [];
 }
 
-function enablesReasoning(levels: readonly ThinkingLevel[] | undefined): boolean {
-  return Boolean(levels?.some((level) => level !== "off"));
+export const bindingDefaultThinkingMenuLevels = sessionThinkingMenuLevels;
+
+/** Older sessions may store off or omit. Resolve them using the same default as a new chat. */
+export function resolveSessionThinkingLevel(
+  stored: SessionThinkingLevel | null | undefined,
+  available: readonly ThinkingLevel[] | undefined,
+): ThinkingLevel {
+  const requested = !stored || stored === "off" || stored === "omit" ? DEFAULT_THINKING_LEVEL : stored;
+  return nearestSupportedThinkingLevel(requested, sessionThinkingMenuLevels(available));
 }
 
-/**
- * Settings default picker: `omit` first when the binding enables any
- * reasoning level. Capability chips stay canonical.
- */
-export function bindingDefaultThinkingMenuLevels(
-  enabled: readonly ThinkingLevel[] | undefined,
-): SessionThinkingLevel[] {
-  const levels = enabled?.length ? [...enabled] : [];
-  if (!enablesReasoning(levels)) return levels.length > 0 ? levels : ["off"];
-  return ["omit", ...levels];
-}
-
-/** Keep a stored default when it is still a legal picker value. */
 export function resolveBindingDefaultThinkingLevel(
   stored: SessionThinkingLevel | null | undefined,
   enabled: readonly ThinkingLevel[] | undefined,
-): SessionThinkingLevel | null {
-  const choices = bindingDefaultThinkingMenuLevels(enabled);
-  if (stored && choices.includes(stored)) return stored;
-  return enabled?.[0] ?? null;
+): ThinkingLevel | null {
+  return enabled?.length ? resolveSessionThinkingLevel(stored, enabled) : null;
 }
 
 export function highestSupportedThinkingLevel(
@@ -90,32 +81,12 @@ export function nearestSupportedThinkingLevel(
 
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = "high";
 
-function initialThinkingLevelForBindingInternal(
-  binding: ThinkingLevelBindingSource | null | undefined,
-  fallbackLevels?: readonly ThinkingLevel[],
-): SessionThinkingLevel {
-  const enabled = binding?.thinkingLevels ?? fallbackLevels;
-  const stored = binding?.defaultThinkingLevel;
-  if (stored === "omit") return enablesReasoning(enabled) ? "omit" : "off";
-  if (stored != null) return nearestSupportedThinkingLevel(stored, enabled);
-  if (!enablesReasoning(enabled)) return "off";
-  return nearestSupportedThinkingLevel(DEFAULT_THINKING_LEVEL, enabled);
-}
-
-/**
- * Thinking level a new draft or session starts at for a known model binding.
- *
- * Prefer the stored default when it is still enabled, including `omit` on a
- * reasoning binding. Otherwise clamp that default onto the enabled ladder.
- * With no stored default, default to `high` (or the nearest supported reasoning
- * level when `high` is unavailable) so reasoning models start consistently at
- * `high`.
- */
+/** Use a model's configured effort, falling back to high on its enabled ladder. */
 export function initialThinkingLevelForBinding(
   binding: ThinkingLevelBindingSource | null | undefined,
   fallbackLevels?: readonly ThinkingLevel[],
 ): SessionThinkingLevel {
-  return initialThinkingLevelForBindingInternal(binding, fallbackLevels);
+  return resolveSessionThinkingLevel(binding?.defaultThinkingLevel, binding?.thinkingLevels ?? fallbackLevels);
 }
 
 /**
@@ -131,7 +102,7 @@ export function initialThinkingLevelForUnmatchedModel(
 ): SessionThinkingLevel {
   // An empty generic seed is not an explicit restriction. The same effective
   // ladder is used by Composer and runtime; non-empty bindings still win.
-  return initialThinkingLevelForBindingInternal({
+  return initialThinkingLevelForBinding({
     ...binding,
     thinkingLevels: binding?.thinkingLevels?.length
       ? binding.thinkingLevels

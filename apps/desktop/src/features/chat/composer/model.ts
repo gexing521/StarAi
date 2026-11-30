@@ -11,6 +11,7 @@ import {
   isSessionThinkingLevel,
   isStarAiProviderId,
   PERMISSION_MODES,
+  resolveSessionThinkingLevel,
   sessionThinkingMenuLevels,
 } from "@pi-desktop/shared";
 import { sameComposerModelId } from "../../../lib/composer-models.ts";
@@ -93,20 +94,7 @@ export function thinkingLevelForProvider(
   provider: ProviderPublic | null | undefined,
   current: SessionThinkingLevel,
 ): SessionThinkingLevel {
-  const available = providerThinkingLevels(provider);
-  if (!provider?.supportsReasoning) return "off";
-  if (current === "omit") return "omit";
-  if (available.includes(current)) return current;
-  const requestedIndex = THINKING_LEVELS.indexOf(current);
-  for (let index = requestedIndex; index < THINKING_LEVELS.length; index += 1) {
-    const candidate = THINKING_LEVELS[index];
-    if (available.includes(candidate)) return candidate;
-  }
-  for (let index = requestedIndex - 1; index >= 0; index -= 1) {
-    const candidate = THINKING_LEVELS[index];
-    if (available.includes(candidate)) return candidate;
-  }
-  return "off";
+  return resolveSessionThinkingLevel(current, providerThinkingLevels(provider));
 }
 
 /**

@@ -45,7 +45,14 @@ test('select bar, inspect a delegate, navigate and stop from the overflow roster
   try {
     await build({stdin:{contents:fixture,resolveDir:join(root,'apps/desktop/src'),loader:'tsx'},bundle:true,jsx:'automatic',format:'esm',outfile:join(temp,'fixture.js'),define:{'process.env.NODE_ENV':'"production"'}});
     await writeFile(join(temp,'index.html'), '<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; style-src \'self\' \'unsafe-inline\'"><link rel="stylesheet" href="fixture.css"><div id="root"></div><script type="module" src="fixture.js"></script>');
-    await writeFile(join(temp,'main.cjs'),`const {app,BrowserWindow}=require('electron');app.setPath('userData',require('node:path').join(__dirname,'profile'));app.whenReady().then(async()=>{const w=new BrowserWindow({show:false,webPreferences:{backgroundThrottling:false}});w.webContents.on('console-message',e=>console.error(e.message));w.show();w.focus();await w.loadFile(require('node:path').join(__dirname,'index.html'));await w.webContents.executeJavaScript('window.probe()');console.log('PASS presence');app.exit(0)}).catch(e=>{console.error(e);app.exit(1)});`);
+    await writeFile(join(temp,'main.cjs'),`const {app,BrowserWindow}=require('electron');app.setPath('userData',require('node:path').join(__dirname,'profile'));app.whenReady().then(async()=>{
+      const w=new BrowserWindow({show:false,webPreferences:{backgroundThrottling:false}});
+      w.webContents.on('console-message',e=>console.error(e.message));
+      await w.loadFile(require('node:path').join(__dirname,'index.html'));
+      w.webContents.debugger.attach();
+      await w.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+      await w.webContents.executeJavaScript('window.probe()');console.log('PASS presence');app.exit(0)
+    }).catch(e=>{console.error(e);app.exit(1)});`);
     const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
     const {stdout}=await promisify(execFile)(resolveElectronBinary(root).electronBinary,[join(temp,'main.cjs')],{env,timeout:30000});
     assert.match(stdout,/PASS presence/);

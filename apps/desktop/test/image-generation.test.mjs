@@ -142,9 +142,9 @@ test("the default imagegen skill is discoverable and loads in an ordinary sessio
   const body = loadBuiltinSkillBody("pi-desktop/imagegen").body;
   assert.match(body, /GenerateImages/);
   assert.match(body, /previous result path/);
-  assert.match(body, /Do not retry/);
+  assert.match(body, /Do not automatically retry failed or timed-out items/i);
   assert.match(body, /desktop renders successful images directly from the tool result/i);
-  assert.match(body, /Do not repeat those result paths as Markdown image links/i);
+  assert.match(body, /Do not repeat result paths as Markdown image links/i);
   assert.equal(loadBuiltinSkillBody("../../outside"), null);
 });
 

@@ -2,31 +2,31 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createInstance } from "i18next";
-import type { SessionThinkingLevel } from "@pi-desktop/shared";
+import { sessionThinkingMenuLevels, type SessionThinkingLevel } from "@pi-desktop/shared";
 import { ComposerModelPicker } from "../../apps/desktop/src/features/chat/composer/ComposerModelPicker";
 import type { useComposerModelMenu } from "../../apps/desktop/src/features/chat/composer/hooks/useComposerModelMenu";
 import "./thinking-slider-motion";
 
 const i18n = createInstance();
-const levels: SessionThinkingLevel[] = ["omit", "off", "low", "high", "max"];
+const levels = sessionThinkingMenuLevels(["off", "low", "medium", "high", "xhigh", "max"]);
 const noop = () => {};
 const host = document.createElement("div");
 document.body.append(host);
 const root = createRoot(host);
 
 function Fixture({ width, crowded, model }: { width: number; crowded: boolean; model: string }) {
-  const [level, setLevel] = useState<SessionThinkingLevel>("omit");
+  const [level, setLevel] = useState<SessionThinkingLevel>("high");
   const [open, setOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const controller: ReturnType<typeof useComposerModelMenu> = {
     open, setOpen, sections: [], activeSection: null, sectionStep: 0, selectSection: noop, showSectionRail: false, paneRows: 0, searching: false, query: "", setQuery: noop,
     modelHighlight: -1, setModelHighlight: noop,
-    thinkingHighlight: -1, setThinkingHighlight: noop,
+    serviceGroups: [], selectedGroup: null, selectGroup: noop,
     modelSearchRef: searchRef, modelListRef: listRef,
-    thinkingListRef: listRef, modelGroups: [], recentEntries: [], flatModels: [],
+    modelGroups: [], recentEntries: [], flatModels: [],
     thinkingMenuLevels: levels,
-    selectModel: async () => {}, selectThinkingLevel: async () => {},
+    selectModel: async () => {},
     commitThinkingLevel: async (next) => { setLevel(next); return true; },
     onMenuKeyDown: noop, controlsBlocked: false,
   };
@@ -166,6 +166,11 @@ globalThis.composerThinkingLayoutProbe = async () => {
     await settle();
     const menu = element(".composer-model-thinking-menu");
     await waitForMenuToSettle(menu);
+    const labels = Array.from(menu.querySelectorAll(".composer-thinking-tick"), (tick) => tick.textContent);
+    if (labels.includes("off") || labels.includes("omit") ||
+        element(".composer-thinking-range").getAttribute("aria-valuetext") !== "high") {
+      failures.push("Reasoning picker exposed a disabled effort or did not start at high");
+    }
     const initialMenuRect = menu.getBoundingClientRect();
     const initialLeft = initialMenuRect.left;
     const initialTop = initialMenuRect.top;
@@ -174,7 +179,7 @@ globalThis.composerThinkingLayoutProbe = async () => {
     if (Math.abs(initialMenuRect.right - initialTriggerRect.right) > 0.05) {
       failures.push(`${index}: opened menu did not align its right edge to the trigger (${initialMenuRect.right - initialTriggerRect.right}px)`);
     }
-    for (const level of ["low", "omit", "high", "max", "off", "low"]) {
+    for (const level of ["low", "medium", "high", "max", "xhigh", "low"]) {
       const tick = [...document.querySelectorAll<HTMLButtonElement>(".composer-thinking-tick")]
         .find((button) => button.textContent === level);
       if (!tick) throw new Error(`Missing stop ${level}`);

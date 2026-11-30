@@ -26,7 +26,7 @@ const { isImageOnlyChatModel } = await import("@pi-desktop/shared");
 const { planImageGenerationDefaults } = await import(
   "../src/components/settings/image-generation-default.ts"
 );
-const { providerServesChatModels } = await import(
+const { defaultModelOptions: chatModelOptions, providerServesChatModels } = await import(
   "../src/components/settings/default-model.ts"
 );
 
@@ -58,6 +58,7 @@ const runAfterSaved = async (over = {}) => {
     isImageOnlyChatModel,
     planImageGenerationDefaults,
     providerServesChatModels,
+    chatModelOptions,
     // The pre-save candidates memo: deliberately stale so the callback can
     // only answer correctly from the post-save bindings it writes.
     imageGenerationCandidates: over.imageGenerationCandidates ?? [],
@@ -75,7 +76,9 @@ const runAfterSaved = async (over = {}) => {
       },
     },
     useAppStore: { setState() {} },
-    showToast() {},
+    showToast(message, options) {
+      if (options.variant === "error") assert.fail(message);
+    },
     t: (key) => key,
     setSetupFor() {},
     setCopyDraft() {},

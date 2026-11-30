@@ -20,6 +20,12 @@ Reuse an empty chat, delay saving its inherited model, and send immediately.
 Switch chats while saving and verify the prompt starts in the original chat
 with the displayed model. If saving fails, verify the draft can be retried.
 
+With a managed binding whose stored thinking levels are empty, launch GPT and
+Claude chats with a saved effort of `high` and then `max`. Capture the outgoing
+Chat Completions body on a local test transport and verify `reasoning_effort`
+matches each selection. Repeat with an explicit off-only binding and verify
+the request omits the field.
+
 ## E2E-provider-refresh-remote-identity
 
 Render the normal Composer toolbar for an active remote session that denies Stop/local tools, then refresh providers while session inventory omits the Host. Verify the remote identity and capability restrictions remain, and the Stop control remains disabled. Return an authoritative summary and verify its updated capabilities replace the retained value. Coverage: `provider-refresh-remote-identity.test.mjs`, remote project regressions and `scripts/e2e-provider-refresh-remote-identity.mjs` with production ComposerToolbar/useAppStore in Electron.
@@ -839,7 +845,11 @@ with only Host API controlled. Running-turn configuration remains queued.
   is moved there rather than replaced by the placeholder, which only fills rows
   with no reasoning at all (D677). The thinking panel and replayed history
   never show a leading echo of the placeholder as reasoning.
-  Relay requests omit the generic OpenAI `reasoning_effort` field because
+  In a StarAI-managed group, start sessions with `deepseek-v4.1-flash` and
+  `deepseek-v4-pro`. Capture the initial request using a local transport.
+  A new session sends `thinking.type="enabled"` with `reasoning_effort="high"`.
+  Selecting low or max sends that value on the next request.
+  Custom relay requests omit the generic OpenAI `reasoning_effort` field because
   relays were reported rejecting it (#1664). Official `api.deepseek.com`
   requests send `thinking: {type: "enabled"}` together with the selected
   `reasoning_effort` (#1821).
@@ -2148,20 +2158,15 @@ with only Host API controlled. Running-turn configuration remains queued.
 - **Milestone**: M6+
 - **Status**: Documented; full desktop journey has not been run.
 
-## E2E-203a: Session thinking omit sends no provider override
+## E2E-203a: Chat reasoning defaults to high
 
 - **Preconditions**: A configured reasoning model is selected in Composer.
-- **Steps**: 1) Open the model × reasoning menu and confirm `omit` is the first
-  reasoning option, followed by the binding's enabled canonical levels.
-  2) Choose `omit` and confirm the chip shows `omit` and the session stores
-  `thinkingLevel: omit`. 3) Send a turn and inspect the outbound request.
-  4) Choose explicit `off` and send again. 5) In Settings → Model configuration,
-  expand the same model's Advanced row and confirm the default picker lists
-  `omit` first; save `omit` as the default and start a new session.
-- **Expected**: `omit` persists and the request has no thinking/reasoning field.
-  Explicit `off` still serializes a disable. A non-reasoning model keeps an
-  `off`-only menu. A new session whose binding default is `omit` starts at
-  `omit`.
+- **Steps**: Open the model picker for a new chat. Verify the reasoning slider
+  offers only active levels and selects `high` when supported. Repeat with
+  older chats saved as `off` and `omit`, then select another supported effort.
+- **Expected**: The effective selection matches the outbound request on each
+  turn. A model without `high` uses its nearest supported active level. A
+  model with no active reasoning level has no slider or effort override.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `03-runtime/02-agent-runtime.md`, `03-runtime/13-model-catalog-and-selection.md`,
   ADR 0295 / D456

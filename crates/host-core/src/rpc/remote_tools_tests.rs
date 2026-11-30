@@ -35,6 +35,21 @@ async fn create(
     .unwrap();
     (path, session["session"]["id"].as_str().unwrap().to_string())
 }
+
+async fn require_approval(
+    state: &Arc<Mutex<AppState>>,
+    tx: &mpsc::UnboundedSender<String>,
+    id: &str,
+) {
+    handle_request(
+        state.clone(),
+        "session.configure",
+        json!({"id":id,"mode":"agent","permissionMode":"ask"}),
+        tx.clone(),
+    )
+    .await
+    .unwrap();
+}
 #[tokio::test]
 async fn remote_project_uses_local_lifecycle_without_probing_remote_directory() {
     let (dir, state, tx, _rx) = fixture();
@@ -156,6 +171,7 @@ async fn remote_read_dispatch_is_local_approval_then_relay_never_local_runner() 
 async fn denied_remote_write_and_cancelled_read_never_run_locally() {
     let (_dir, state, tx, mut rx) = fixture();
     let (_path, id) = create(&state, &tx).await;
+    require_approval(&state, &tx, &id).await;
     let pending_state = state.clone();
     let pending_tx = tx.clone();
     let pending_id = id.clone();
@@ -296,6 +312,7 @@ async fn remote_group_binding_names_and_memory_survive_reopen() {
 async fn approved_remote_write_is_dispatched_only_after_local_permission_resolution() {
     let (_dir, state, tx, mut rx) = fixture();
     let (_path, id) = create(&state, &tx).await;
+    require_approval(&state, &tx, &id).await;
     let pending_state = state.clone();
     let pending_tx = tx.clone();
     let pending_id = id.clone();

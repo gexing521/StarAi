@@ -2712,6 +2712,8 @@ fn a_valid_id_cannot_take_over_a_legacy_plugin_stored_under_its_sanitized_name()
 
     // Restart on the new build.
     let mut mgr = PluginManager::new(dir.path(), MarketChannel::Official, None);
+    // Startup can refresh bundled metadata; rejected installs must not mutate this state.
+    let registry = fs::read_to_string(&registry_path).unwrap();
     let ids = |mgr: &PluginManager| -> Vec<String> {
         mgr.list()
             .into_iter()

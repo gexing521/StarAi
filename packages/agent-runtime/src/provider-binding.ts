@@ -377,6 +377,8 @@ export function buildProviderModel(
     baseUrl,
   });
   const deepseekCompat = deepseekRequestCompat({
+    providerId: provider.id,
+    reasoningOptions: catalogModel.reasoningOptions,
     vendorKey: provider.vendorKey,
     baseUrl,
     modelId: provider.modelId,

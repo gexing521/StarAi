@@ -344,16 +344,10 @@ test("Windows/Linux explicit minimize paths use the native taskbar", () => {
     from: "build/icon.png",
     to: "tray-icon.png",
   });
-  assert.deepEqual(packageJson.build.mac.extraResources, [
-    {
-      from: "../../target/release/pi-desktop-host-core",
-      to: "bin/pi-desktop-host-core",
-    },
-    {
-      from: "build/tray-icon-mac.png",
-      to: "tray-icon-mac.png",
-    },
-  ]);
+  assert.deepEqual(packageJson.build.mac.extraResources.find(({ to }) => to === "tray-icon-mac.png"), {
+    from: "build/tray-icon-mac.png",
+    to: "tray-icon-mac.png",
+  });
   assert.match(iconScriptSource, /tray-icon-mac\.png/);
   assert.match(iconScriptSource, /ImageChops\.multiply/);
 });
@@ -413,13 +407,20 @@ test("desktop packaging builds the native host before every local target", () =>
       `${name} must build the native host before the packaging command`,
     );
   }
-  assert.ok(
-    packageJson.build.win.extraResources.some(
-      ({ to }) => to === "bin/pi-desktop-host-core.exe",
-    ),
-  );
-  assert.equal(packageJson.build.linux.extraResources[0].to, "bin/pi-desktop-host-core");
-  assert.equal(packageJson.build.mac.extraResources[0].to, "bin/pi-desktop-host-core");
+  for (const platform of ["win", "linux", "mac"]) {
+    const binary = platform === "win" ? "pi-desktop-host-core.exe" : "pi-desktop-host-core";
+    const resources = packageJson.build[platform].extraResources;
+    assert.deepEqual(resources.find(({ to }) => to === `bin/${binary}`), {
+      from: `../../target/release/${binary}`,
+      to: `bin/${binary}`,
+    });
+    if (platform !== "linux") {
+      assert.deepEqual(resources.find(({ to }) => to === "app-update.yml"), {
+        from: "resources/app-update.yml",
+        to: "app-update.yml",
+      });
+    }
+  }
   assert.match(iconScriptSource, /package_icon = BUILD \/ "icon\.png"/);
   assert.match(iconScriptSource, /shutil\.which\("iconutil"\)/);
 });
