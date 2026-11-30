@@ -245,26 +245,13 @@ Each session stores:
 - `modelId`
 - `thinkingLevel` (`off|minimal|low|medium|high|xhigh|max|omit`)
 
-Changing model or thinking level mid-session affects subsequent turns only.
-The stored thinking preference survives restart. An explicit switch to a
-different provider/model in Composer resets `thinkingLevel` to the target
-binding's `defaultThinkingLevel`, clamped to its enabled levels; if unset, it
-uses the normal new-session fallback. Selecting the already-active
-provider/model preserves a manually selected level. The effective request
-level remains clamped against the selected model binding's enabled levels at
-execution time, except `omit`, which is preserved on a reasoning model and
-sends no thinking override. An empty binding or a binding containing only
-`off` resolves to `off`.
-
-For a newly created session or explicit model switch, the renderer resolves the
-selected (or app-default) model's `ModelBinding`. A catalog-matched reasoning
-model starts at that binding's `defaultThinkingLevel` (`omit` is preserved;
-other values are clamped onto the enabled levels); when the default is unset it
-falls back to the highest enabled level. An unmatched model starts at `off`
-unless its binding stores an explicit default, while its Composer ladder stays
-available for manual opt-in. Changing a default in Settings does not rewrite
-existing sessions; an existing session keeps its stored choice until a
-different model is explicitly selected.
+Changing the model or effort affects subsequent turns. Composer offers only
+active effort levels supported by the selected model. A new chat or model
+switch uses the binding's explicit active default, or `high` when unset.
+Existing chats retain their selected active effort. Legacy `off` and `omit`
+choices resolve to `high` in both Composer and session launch. If the target
+level is unavailable, use the nearest supported active effort. A model with
+no active effort runs with reasoning disabled and has no slider.
 
 Unpinned sessions still advertise that inherited default model's reasoning
 capability on session list/get/create/fork/configure. Enrichment does not pin

@@ -66,13 +66,13 @@ describe("initialThinkingLevelForBinding", () => {
     expect(initialThinkingLevelForBinding(undefined, ["low", "medium"])).toBe("medium");
   });
 
-  it("honors an explicit off default and empty bindings", () => {
+  it("uses the nearest active effort for a legacy off default and handles empty bindings", () => {
     expect(
       initialThinkingLevelForBinding({
         thinkingLevels: ["off", "low"],
         defaultThinkingLevel: "off",
       }),
-    ).toBe("off");
+    ).toBe("low");
     expect(
       initialThinkingLevelForBinding({
         thinkingLevels: [],
@@ -100,7 +100,7 @@ describe("initialThinkingLevelForUnmatchedModel", () => {
     for (const defaultThinkingLevel of [null, "off", "high", "omit"] as const) {
       expect(initialThinkingLevelForUnmatchedModel({
         thinkingLevels: [], defaultThinkingLevel,
-      }, ["off"])).toBe(defaultThinkingLevel ?? "high");
+      }, ["off"])).toBe("high");
     }
     expect(initialThinkingLevelForUnmatchedModel({
       thinkingLevels: ["off"], defaultThinkingLevel: "high",
@@ -148,26 +148,26 @@ describe("session thinking omit", () => {
     expect(isSessionThinkingLevel("omit")).toBe(true);
     expect(isSessionThinkingLevel("high")).toBe(true);
     expect(isSessionThinkingLevel("turbo")).toBe(false);
-    expect(sessionThinkingMenuLevels(["low", "high"])).toEqual(["omit", "low", "high"]);
-    expect(sessionThinkingMenuLevels([])).toEqual(["off"]);
+    expect(sessionThinkingMenuLevels(["off", "low", "high"])).toEqual(["low", "high"]);
+    expect(sessionThinkingMenuLevels([])).toEqual([]);
     expect(canonicalThinkingLevel("omit")).toBe("off");
     expect(canonicalThinkingLevel("high")).toBe("high");
   });
 
-  it("offers omit as a Settings default on a reasoning binding", () => {
-    expect(bindingDefaultThinkingMenuLevels(["low", "high"])).toEqual(["omit", "low", "high"]);
-    expect(bindingDefaultThinkingMenuLevels(["high"])).toEqual(["omit", "high"]);
-    expect(bindingDefaultThinkingMenuLevels(["off"])).toEqual(["off"]);
-    expect(bindingDefaultThinkingMenuLevels([])).toEqual(["off"]);
-    expect(resolveBindingDefaultThinkingLevel("omit", ["low", "high"])).toBe("omit");
+  it("offers active efforts and defaults legacy and unset selections to high", () => {
+    expect(bindingDefaultThinkingMenuLevels(["low", "high"])).toEqual(["low", "high"]);
+    expect(bindingDefaultThinkingMenuLevels(["high"])).toEqual(["high"]);
+    expect(bindingDefaultThinkingMenuLevels(["off"])).toEqual([]);
+    expect(bindingDefaultThinkingMenuLevels([])).toEqual([]);
+    expect(resolveBindingDefaultThinkingLevel("omit", ["low", "high"])).toBe("high");
     expect(resolveBindingDefaultThinkingLevel("omit", ["off"])).toBe("off");
-    expect(resolveBindingDefaultThinkingLevel(null, ["low", "high"])).toBe("low");
+    expect(resolveBindingDefaultThinkingLevel(null, ["low", "high"])).toBe("high");
     expect(
       initialThinkingLevelForBinding({
         thinkingLevels: ["low", "high"],
         defaultThinkingLevel: "omit",
       }),
-    ).toBe("omit");
+    ).toBe("high");
     expect(
       initialThinkingLevelForBinding({
         thinkingLevels: ["off"],

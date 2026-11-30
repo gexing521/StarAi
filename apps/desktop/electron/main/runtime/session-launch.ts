@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import { sessionSubagents } from "./mode-subagents";
 import {
   capabilitiesFromModelConfig,
-  clampThinkingLevel,
   loadCustomSystemPrompt,
   loadInstructionChain,
   loadSubagentDefinitions,
@@ -29,6 +28,7 @@ import {
   type ModelInfo,
   modelWireIdsEqual,
   normalizeMode,
+  resolveSessionThinkingLevel,
   type Risk,
   type SessionThinkingLevel,
   ErrorCodes as SharedErrorCodes,
@@ -528,14 +528,14 @@ export function createSessionLaunchRuntime({
       });
     }
     const thinkingCapabilities = capabilitiesFromModelConfig(modelConfig);
-    const thinkingLevel = clampThinkingLevel(
-      thinkingCapabilities,
+    const thinkingLevel = resolveSessionThinkingLevel(
       normalizeThinkingLevel(
         overrides.thinkingLevel ??
           (provider.id === requestedProviderId ? session.thinkingLevel : undefined) ??
           storedModel?.defaultThinkingLevel ??
-          (thinkingCapabilities.supportsReasoning ? "high" : "off"),
+          "high",
       ),
+      thinkingCapabilities.supportsReasoning ? thinkingCapabilities.supportedThinkingLevels : [],
     );
     const projectPath =
       typeof session.projectPath === "string" && session.projectPath.trim()

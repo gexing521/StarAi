@@ -8,6 +8,7 @@ import {
   contextCompactionMark,
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
+  isStarAiProviderId,
   normalizeMode,
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
@@ -304,14 +305,17 @@ export function createSessionCoordination({
           sameComposerModelId(candidate.modelId, inherited.modelId ?? ""),
         )
       : undefined;
+    const thinkingBinding = isStarAiProviderId(defaultProvider?.id) && !inheritedBinding?.thinkingLevels.length
+      ? undefined
+      : inheritedBinding;
     const defaultThinkingLevel = catalogModel?.catalogSource === "models.dev"
       ? initialThinkingLevelForBinding(
-          inheritedBinding,
-          defaultProvider?.supportedThinkingLevels,
+          thinkingBinding,
+          catalogModel?.supportedThinkingLevels ?? defaultProvider?.supportedThinkingLevels,
         )
       : initialThinkingLevelForUnmatchedModel(
-          inheritedBinding,
-          defaultProvider?.supportedThinkingLevels,
+          thinkingBinding,
+          catalogModel?.supportedThinkingLevels ?? defaultProvider?.supportedThinkingLevels,
         );
     const previousSessionId = state.activeSessionId;
     revealEmptyCreatingSession(active);
@@ -320,7 +324,9 @@ export function createSessionCoordination({
       created = await api.createSession({
         title: untitledTaskTitle(),
         mode: draftConfig?.mode ?? normalizeMode(settings?.defaultMode),
-        thinkingLevel: draftConfig?.thinkingLevel ?? defaultThinkingLevel,
+        thinkingLevel: draftConfig?.thinkingLevel && draftConfig.thinkingLevel !== "off" && draftConfig.thinkingLevel !== "omit"
+          ? draftConfig.thinkingLevel
+          : defaultThinkingLevel,
         permissionMode: draftConfig?.permissionMode,
         ...(draftConfig?.fastMode ? { fastMode: true } : {}),
         providerId: inherited.providerId,

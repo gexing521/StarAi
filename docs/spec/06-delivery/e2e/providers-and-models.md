@@ -2154,20 +2154,15 @@ with only Host API controlled. Running-turn configuration remains queued.
 - **Milestone**: M6+
 - **Status**: Documented; full desktop journey has not been run.
 
-## E2E-203a: Session thinking omit sends no provider override
+## E2E-203a: Chat reasoning defaults to high
 
 - **Preconditions**: A configured reasoning model is selected in Composer.
-- **Steps**: 1) Open the model × reasoning menu and confirm `omit` is the first
-  reasoning option, followed by the binding's enabled canonical levels.
-  2) Choose `omit` and confirm the chip shows `omit` and the session stores
-  `thinkingLevel: omit`. 3) Send a turn and inspect the outbound request.
-  4) Choose explicit `off` and send again. 5) In Settings → Model configuration,
-  expand the same model's Advanced row and confirm the default picker lists
-  `omit` first; save `omit` as the default and start a new session.
-- **Expected**: `omit` persists and the request has no thinking/reasoning field.
-  Explicit `off` still serializes a disable. A non-reasoning model keeps an
-  `off`-only menu. A new session whose binding default is `omit` starts at
-  `omit`.
+- **Steps**: Open the model picker for a new chat. Verify the reasoning slider
+  offers only active levels and selects `high` when supported. Repeat with
+  older chats saved as `off` and `omit`, then select another supported effort.
+- **Expected**: The effective selection matches the outbound request on each
+  turn. A model without `high` uses its nearest supported active level. A
+  model with no active reasoning level has no slider or effort override.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `03-runtime/02-agent-runtime.md`, `03-runtime/13-model-catalog-and-selection.md`,
   ADR 0295 / D456

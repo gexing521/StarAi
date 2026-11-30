@@ -108,12 +108,15 @@ test("managed accounts inherit published effort levels in outgoing chat requests
       const target = { ...provider, providerId: provider.id };
       const { state, launch } = launchFixture(undefined, catalog);
       state.providers = [provider];
-      for (const level of ["high", "max", "off"]) {
-        if (level === "off") {
+      for (const [stored, expected, offOnly] of [
+        [undefined, "high"], ["off", "high"], ["omit", "high"], ["high", "high"],
+        ["max", "max"], ["off", "off", true],
+      ]) {
+        if (offOnly) {
           state.providers = [{ ...provider, models: [{ ...binding, thinkingLevels: ["off"] }] }];
         }
-        const { sidecarParams } = await launch({ providerId: provider.id, modelId, thinkingLevel: level });
-        assert.equal(sidecarParams.thinkingLevel, level);
+        const { sidecarParams } = await launch({ providerId: provider.id, modelId, thinkingLevel: stored });
+        assert.equal(sidecarParams.thinkingLevel, expected);
         const model = buildProviderModel(sidecarParams.provider);
         let payload;
         await createProviderModels(sidecarParams.provider, model).streamSimple(model, {
@@ -126,7 +129,7 @@ test("managed accounts inherit published effort levels in outgoing chat requests
           },
         }).result();
         assert.ok(payload, "the request reached the transport");
-        assert.equal(payload.reasoning_effort, level === "off" ? undefined : level);
+        assert.equal(payload.reasoning_effort, offOnly ? undefined : expected);
       }
       assert.deepEqual(binding.thinkingLevels, []);
       const custom = { ...provider, id: "custom-endpoint" };
