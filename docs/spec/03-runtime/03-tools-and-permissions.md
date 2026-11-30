@@ -511,6 +511,9 @@ type ReviewChange = {
 
 - The renderer persists and displays this record with the tool message; it
   does not recompute Review from Git, `HEAD`, or the current dirty tree.
+- The model receives the successful file operation's receipt (including its
+  path and edit tag). Review metadata and diff hunks stay in the transcript
+  details. Restoring a historical tool result applies the same rule.
 - Failed, denied, sensitive, and unresolvable writes have no `review` record.
   Bash and external applications are not capture sources. Workspace paths remain
   relative; other targets retain absolute identity and display as `.../basename`.

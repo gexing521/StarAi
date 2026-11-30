@@ -173,6 +173,7 @@ import {
   usageToPi,
 } from "./agent-messages.js";
 import {
+  fileMutationReceipt,
   hostContentBlockText,
   restoredToolResultContent,
 } from "./tool-result-content.js";
@@ -1779,7 +1780,7 @@ export function toolResultFromUi(
   timestamp: number,
 ): ToolResultMessage {
   const raw: unknown = m.toolResult;
-  const blocks = restoredToolResultContent(raw);
+  const blocks = restoredToolResultContent(m);
   const interrupted = m.toolStatus === "running";
   const rawRecord: Record<string, unknown> | undefined = isRecord(raw)
     ? raw
@@ -4152,7 +4153,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             imageCount: imageBlocks.length,
           };
         } else {
-          text = JSON.stringify(rawContent, null, 2);
+          const receipt = result.ok && !result.isError && PATH_MUTATING_TOOLS.has(toolName)
+            ? fileMutationReceipt(rawContent)
+            : undefined;
+          text = JSON.stringify(receipt ?? rawContent, null, 2);
         }
         if (!result.ok) this.failedHostToolCalls.add(toolCallId);
         // A visualization fragment gets one cheap static check in its Write

@@ -46,6 +46,9 @@ journeys cover successful reads, saves and directory browsing.
   read dispatch, ordered results, prompt isolation, mixed Read/Write dispatch,
   a successful real-tag Edit, differently named hard-link Read/Write in both
   source orders, individual review rollback and simultaneous ask-mode approvals.
+  Inspect the next provider request for the Write and Edit receipts. The
+  Write names its file, and both receipts omit the review snapshot. The host
+  still uses the snapshot to roll back the individual write.
   File symbolic links run where the OS grants creation; otherwise record an
   explicit skip and retain hard-link coverage. This is dispatch/content evidence,
   not a production throughput or Electron UI measurement.

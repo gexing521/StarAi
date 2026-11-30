@@ -446,7 +446,7 @@ function truncateSeededMessages(
 
 function toolResultFromUi(m: UiMessage, timestamp: number): ToolResultMessage {
   const raw = m.toolResult;
-  const blocks = restoredToolResultContent(raw);
+  const blocks = restoredToolResultContent(m);
   if (blocks.length === 0) {
     blocks.push({
       type: "text",
