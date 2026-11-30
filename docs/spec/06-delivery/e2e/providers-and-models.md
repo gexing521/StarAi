@@ -1399,6 +1399,10 @@ with only Host API controlled. Running-turn configuration remains queued.
     `PROVIDER_ERROR`. Both carry `retryAttempt: 10`. Available details include
     phase, stream timing, and provider status, without credentials or an
     unrestricted provider body.
+  - With a StarAI relay session check returning `AUTH_SERVICE_BUSY` (503),
+    verify retry in the same chat and preservation of the request ID. Follow
+    that response with a refusal circuit breaker (400). The turn stops and
+    the error asks the user to start a new conversation.
   - The 503 fixture waits for the server's `Retry-After` instead of the client
     backoff. Non-429 server and fallback waits are capped at 8 seconds.
   - A pre-stream 400/422 with the `(no body)` marker gets one silent repair

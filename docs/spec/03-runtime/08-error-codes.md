@@ -454,6 +454,13 @@ structured abort or the fixed phrases `Request aborted`, `The operation was
 aborted`, and `Turn aborted`; connection-abort wording such as `software
 caused connection abort` stays retriable `NETWORK_ERROR`, and `stream aborted`
 stays retriable `STREAM_FAILED`. A request-setup or post-response
+StarAI session verification can return HTTP 503 with `AUTH_SERVICE_BUSY`
+before model dispatch. Desktop classifies this as retryable `STARAI_AUTH_BUSY`
+and honors the relay's delay within the existing provider retry budget. A
+session refusal circuit breaker returns terminal `STARAI_SESSION_REFUSAL`
+and prompts the user to start a new conversation. Both errors keep the
+validated relay request ID and expose only the sanitized message.
+
 `PROVIDER_RATE_LIMITED` uses the shared runtime budget: ten retries after the
 initial attempt, with setup and stream failures counting together. Non-429
 transient failures — `STREAM_FAILED`, `NETWORK_ERROR`, `TIMEOUT`, and retryable
