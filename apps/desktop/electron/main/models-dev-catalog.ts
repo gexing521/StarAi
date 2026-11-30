@@ -1402,6 +1402,24 @@ function borrowedModel(entries: readonly ModelsDevModel[]): ModelsDevModel | und
   };
 }
 
+/** Managed groups store an empty ladder to inherit the published model's levels. */
+export function bindingWithCatalogThinkingLevels(
+  providerId: string | undefined,
+  binding: ModelBinding,
+  model: ModelConfig,
+): ModelBinding {
+  if (
+    isStarAiProviderId(providerId) &&
+    binding.thinkingLevels.length === 0 &&
+    model.source !== "generic" &&
+    model.reasoning &&
+    model.supportedThinkingLevels?.length
+  ) {
+    return { ...binding, thinkingLevels: [...model.supportedThinkingLevels] };
+  }
+  return binding;
+}
+
 export class ModelsDevCatalog {
   private providers = new Map<string, ModelsDevProvider>();
   private lookupIndex: ModelsDevLookupIndex | undefined;
@@ -1573,7 +1591,8 @@ export class ModelsDevCatalog {
     if (isStarAiProviderId(input.providerId) && binding.contextWindowSource === "user") {
       baseline = { ...baseline, catalogContextWindow: binding.contextWindow };
     }
-    const limits = resolveBindingLimits(baseline, binding);
+    const effectiveBinding = bindingWithCatalogThinkingLevels(input.providerId, binding, baseline);
+    const limits = resolveBindingLimits(baseline, effectiveBinding);
     return modelConfigWithBinding(limits.catalogConfig, limits.binding);
   }
 

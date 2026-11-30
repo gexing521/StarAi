@@ -20,6 +20,12 @@ Reuse an empty chat, delay saving its inherited model, and send immediately.
 Switch chats while saving and verify the prompt starts in the original chat
 with the displayed model. If saving fails, verify the draft can be retried.
 
+With a managed binding whose stored thinking levels are empty, launch GPT and
+Claude chats with a saved effort of `high` and then `max`. Capture the outgoing
+Chat Completions body on a local test transport and verify `reasoning_effort`
+matches each selection. Repeat with an explicit off-only binding and verify
+the request omits the field.
+
 ## E2E-provider-refresh-remote-identity
 
 Render the normal Composer toolbar for an active remote session that denies Stop/local tools, then refresh providers while session inventory omits the Host. Verify the remote identity and capability restrictions remain, and the Stop control remains disabled. Return an authoritative summary and verify its updated capabilities replace the retained value. Coverage: `provider-refresh-remote-identity.test.mjs`, remote project regressions and `scripts/e2e-provider-refresh-remote-identity.mjs` with production ComposerToolbar/useAppStore in Electron.
