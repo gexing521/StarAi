@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { StarAiRequestObserver } from "./star-ai-request-capture.ts";
 import type { StarAiChatRoute } from "./star-ai-transport.ts";
 import {
   DEFAULT_STARAI_CURRENCY_CONFIG,
@@ -31,6 +32,15 @@ const record = (value: unknown): RecordValue =>
 const invalid = () => starAiError("STARAI_INVALID_RESPONSE", "StarAI returned an invalid response.");
 const required = () => starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
 
+async function observeChatResponse(
+  observe: StarAiRequestObserver, route: StarAiChatRoute, body: RecordValue, serializedBody: string, response: Response,
+) {
+  await observe(route, () => ({
+    body, requestBytes: Buffer.byteLength(serializedBody), status: response.status,
+    contentType: response.headers.get("Content-Type"), requestId: response.headers.get("X-Oneapi-Request-Id"),
+  }));
+}
+
 export class StarAiSession {
   private current: AccountSession | null = null;
   private pending: Promise<AccountSession | null> | null = null;
@@ -40,6 +50,7 @@ export class StarAiSession {
   private readonly hasCookie: () => Promise<boolean>;
   private readonly clientVersion: string;
   private readonly getInstallationId: () => Promise<string>;
+  private readonly observeRequest?: StarAiRequestObserver;
   private unscopedSessionId = randomUUID();
 
   constructor(
@@ -47,6 +58,7 @@ export class StarAiSession {
     hasCookie: () => Promise<boolean>,
     clientVersion?: string,
     getInstallationId?: () => Promise<string>,
+    observeRequest?: StarAiRequestObserver,
   ) {
     this.fetch = fetch;
     this.hasCookie = hasCookie;
@@ -54,6 +66,7 @@ export class StarAiSession {
     this.clientVersion = trimmed ? trimmed : DEFAULT_CLIENT_VERSION;
     const installationId = randomUUID();
     this.getInstallationId = getInstallationId ?? (() => Promise.resolve(installationId));
+    this.observeRequest = observeRequest;
   }
 
   forget() {
@@ -283,11 +296,16 @@ export class StarAiSession {
     } else if (body.stream === true) {
       headers.Accept = "text/event-stream";
     }
+    const serializedBody = JSON.stringify(requestBody);
     const result = await this.request("/pg/chat/completions", {
       method: "POST", headers, signal,
-      body: JSON.stringify(requestBody),
+      body: serializedBody,
     }, session.token, { includeStarAiHeaders: !claudeCode });
     if (result.status === 401 && this.current === session) this.current = null;
+    if (this.observeRequest) {
+      // Diagnostics must neither delay the response stream nor fail its caller.
+      void observeChatResponse(this.observeRequest, route, requestBody, serializedBody, result).catch(() => {});
+    }
     return restoreStarAiClaudeTools(result, toolNames);
   }
 
