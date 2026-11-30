@@ -28,33 +28,37 @@ import { ModelSelectionPanes } from "./apps/desktop/src/components/settings/Mode
 import { composerModelsForProvider } from "./apps/desktop/src/lib/composer-models";
 const i18n = createInstance();
 await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
-const bindings = [{ id: "custom-chat", contextWindow: 128000, maxTokens: 8192, thinkingLevels: [] }];
 let selected = [];
-function Fixture() {
+function Fixture({ bindings }) {
   const [images, setImages] = useState([]);
   return <ModelSelectionPanes listTitle="Fixture models" discovery={{ status: "ready", models: [] }}
     selection={{ rows: [], models: bindings, publishedLevelsById: new Map(), bindingsToPersist: bindings, setModels() {} }}
     imageModelIds={images} onImageModelChange={(id, checked) => { selected = checked ? [id] : []; setImages(selected); }} />;
 }
 const root = createRoot(document.getElementById("root"));
-flushSync(() => root.render(<I18nextProvider i18n={i18n}><Fixture /></I18nextProvider>));
 const assert = (value, message) => { if (!value) throw new Error(message); };
 const advanced = () => document.querySelector(".provider-chosen-advanced-toggle");
 const click = (node) => flushSync(() => node.click());
 const row = () => document.querySelector(".provider-chosen-row-head");
-click(advanced());
 const hint = i18n.t("settings.imageModelChatExclusionHint");
-assert(document.querySelector('[aria-label="' + hint + '"]'), "Missing explanation before marking");
-assert(hint.includes("chat") && hint.includes("image input"), "Explanation must distinguish generation from input");
-click(document.querySelector('[aria-label="' + i18n.t("settings.setImageModel") + '"]'));
-click(advanced());
-assert(row().textContent.includes(i18n.t("settings.imageModelSelected")), "Collapsed row must disclose the image role");
-const provider = { id: "fixture", models: bindings };
-assert(composerModelsForProvider(provider, [], selected.map(modelId => ({ providerId: provider.id, modelId }))).length === 0, "Saved marking must exclude chat");
-click(advanced());
-click(document.querySelector('input[aria-label="' + i18n.t("settings.imageModelSelected") + '"]'));
-assert(!row().textContent.includes(i18n.t("settings.imageModelSelected")), "Unmark must remove the badge");
-assert(composerModelsForProvider(provider, [], []).length === 1, "Unmark restores chat eligibility");
+for (const [id, eligibleWhenMarked] of [["gpt-image-1", false], ["custom-chat", true]]) {
+  selected = [];
+  const bindings = [{ id, contextWindow: 128000, maxTokens: 8192, thinkingLevels: [] }];
+  const provider = { id: "fixture", models: bindings };
+  const chatEligible = () => composerModelsForProvider(provider, [], selected.map(modelId => ({ providerId: provider.id, modelId }))).some(model => model.modelId === id);
+  flushSync(() => root.render(<I18nextProvider i18n={i18n}><Fixture key={id} bindings={bindings} /></I18nextProvider>));
+  click(advanced());
+  assert(document.querySelector('[aria-label="' + hint + '"]'), "Missing explanation before marking");
+  assert(hint.includes("chat") && hint.includes("image input"), "Explanation must distinguish generation from input");
+  click(document.querySelector('[aria-label="' + i18n.t("settings.setImageModel") + '"]'));
+  click(advanced());
+  assert(row().textContent.includes(i18n.t("settings.imageModelSelected")), "Collapsed row must disclose the image role");
+  assert(selected[0] === id && chatEligible() === eligibleWhenMarked, "Incorrect chat eligibility after marking " + id);
+  click(advanced());
+  click(document.querySelector('input[aria-label="' + i18n.t("settings.imageModelSelected") + '"]'));
+  assert(!row().textContent.includes(i18n.t("settings.imageModelSelected")), "Unmark must remove the badge");
+  assert(selected.length === 0 && chatEligible(), "Unmark must leave the model chat-eligible: " + id);
+}
 window.probe = { ok: true, hint, selected };
 ` },
       outfile: join(temp, "renderer.js"), bundle: true, platform: "browser", format: "esm", jsx: "automatic",

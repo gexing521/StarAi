@@ -336,7 +336,10 @@ test("model configuration lists AI services and vendor accounts together", () =>
   // One list (D625): nothing filters OAuth rows out, and no second section.
   assert.doesNotMatch(providersSource, /authKind !== OAUTH_AUTH_KIND/);
   assert.doesNotMatch(providersSource, /VendorAccountsSection/);
-  assert.match(providersSource, /<ServiceList\s+providers=\{providers\}/);
+  // StarAI-managed routes belong to the account card, not the editable list.
+  assert.match(providersSource, /<StarAiAccountCard\s*\/>/);
+  assert.match(providersSource, /manualProviders = useMemo\(\(\) => providers\.filter\(\(provider\) => !isStarAiProviderId\(provider\.id\)\)/);
+  assert.match(providersSource, /<ServiceList\s+providers=\{manualProviders\}/);
   // Readiness (a key, an OAuth account, or a no-auth provider) now lives in the
   // shared helper, so the page must delegate to it instead of re-inlining the
   // rule next to a second copy that can drift from the picker.

@@ -336,7 +336,7 @@ export function useComposerModelMenu({
    */
   const commitThinkingLevel = (level: SessionThinkingLevel) => {
     const queue = thinkingQueueRef.current;
-    if (!queue) return Promise.resolve(false);
+    if (!queue || level === "omit" || !thinkingMenuLevels.includes(level)) return Promise.resolve(false);
     return queue.commit(level);
   };
 

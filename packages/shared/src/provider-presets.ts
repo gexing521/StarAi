@@ -1,6 +1,8 @@
 /** Shared identifiers and connection defaults for first-class provider presets. */
 
 import type { CatalogApiStyle, DiscoveryStyle } from "./model-catalog.js";
+import { THINKING_LEVELS, type ModelReasoningOption, type ThinkingLevel } from "./types/models.js";
+import { isStarAiProviderId } from "./types/providers.js";
 
 export const OPENCODE_GO_API_STYLE = "opencode_go" as const;
 export const OPENCODE_GO_NAME = "OpenCode Go";
@@ -578,32 +580,50 @@ export function withoutReasoningReplayPlaceholder(thinking: string): string {
   return thinking.replace(ECHOED_REASONING_REPLAY_PLACEHOLDER, "");
 }
 
+type DeepSeekModel = {
+  providerId?: string;
+  modelId?: string;
+  family?: string;
+  reasoningOptions?: readonly ModelReasoningOption[];
+};
+
+/** The managed relay accepts DeepSeek's native thinking toggle and effort together. */
+export function starAiDeepSeekEffortLevels(input: DeepSeekModel): ThinkingLevel[] | undefined {
+  if (!isStarAiProviderId(input.providerId) || !isDeepSeekReasoningReplay(input)) return undefined;
+  if (input.reasoningOptions?.length) {
+    const efforts = input.reasoningOptions.flatMap(option => option.type === "effort" ? option.values ?? [] : []);
+    const levels = THINKING_LEVELS.filter(level => level !== "off" && efforts.includes(level));
+    return levels.length ? levels : undefined;
+  }
+  // The site's V4 Flash and Pro IDs may arrive before their catalog records.
+  if (/(?:^|\/)deepseek-v4(?:[.-]\d+)?-(?:flash|pro)(?:$|-\d{4,8}$)/i.test(input.modelId ?? "")) {
+    return ["low", "high", "max"];
+  }
+  return undefined;
+}
+
 export type DeepSeekRequestCompat = {
   requiresReasoningContentOnAssistantMessages: true;
-  /**
-   * Relays reported rejecting the OpenAI-style `reasoning_effort` field
-   * (#1664), so it is suppressed off `deepseek.com`. Official endpoints
-   * document it next to `thinking` and keep pi-ai's detection (#1821).
-   */
-  supportsReasoningEffort?: false;
+  supportsReasoningEffort?: boolean;
+  thinkingFormat?: "deepseek";
   /** When set, missing reasoning is filled with {@link DEEPSEEK_REASONING_REPLAY_PLACEHOLDER}. */
   requiresNonEmptyReasoningReplay?: true;
 };
 
 /** pi-ai Completions flags for DeepSeek-family reasoning replay. */
-export function deepseekRequestCompat(input: {
+export function deepseekRequestCompat(input: DeepSeekModel & {
   vendorKey?: string;
   baseUrl?: string;
-  modelId?: string;
-  family?: string;
 }): DeepSeekRequestCompat | undefined {
   if (!isDeepSeekReasoningReplay(input)) return undefined;
   if (isOfficialDeepSeekEndpoint(input)) {
     return { requiresReasoningContentOnAssistantMessages: true };
   }
+  const managedEffort = Boolean(starAiDeepSeekEffortLevels(input));
   return {
     requiresReasoningContentOnAssistantMessages: true,
-    supportsReasoningEffort: false,
+    supportsReasoningEffort: managedEffort,
+    ...(managedEffort ? { thinkingFormat: "deepseek" as const } : {}),
     requiresNonEmptyReasoningReplay: true,
   };
 }

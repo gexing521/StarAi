@@ -1720,7 +1720,10 @@ near-zero duration. A folded group keeps its rows mounted, `aria-hidden`, and
   temporary scope and from retained, non-archived projects, newest
   `updatedAt` first. A project conversation therefore appears both in Recent
   and in its project group, so it stays visible while that project is folded;
-  a temporary conversation appears only in Recent. Recent sits below the
+  temporary conversations also appear in a permanent Temporary chat group.
+  The composer project selector moves an idle local conversation between open
+  projects or back to Temporary chat without replacing the conversation.
+  Recent sits below the
   project list and above Settings. Its heading toggles the list and restores
   the last expanded or collapsed state on reload. It starts expanded with seven
   rows and a trailing Load more button appends ten more per click. With Projects
@@ -2192,7 +2195,7 @@ Single message render — either user (plaintext) or assistant (markdown streami
   percentage and omits the redundant `Context` label; the leading figure
   (ring arc, percentage, token label, popover heading, tooltip, and
   `aria-label`) follows `settings.contextUsageDisplay` — `"remaining"`
-  (default) or `"used"` — so the ring fills by `remainingRatio` or
+  or `"used"` (default) — so the ring fills by `remainingRatio` or
   `usedRatio` accordingly. Low capacity changes the semantic color based
   on remaining capacity (remaining ≤ 25 % warning, ≤ 10 % critical)
   regardless of display mode, without making color the only signal.

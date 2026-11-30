@@ -3308,6 +3308,8 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     PROVIDER_SECRET_MISSING: "Kullanmadan önce bu AI servisi için bir API anahtarı ekleyin.",
     PROTOCOL_MISMATCH: "Uygulama bileşenleri senkron değil. Uygulamayı yeniden kurun veya derleyin.",
     PROVIDER_UNAUTHORIZED: "API anahtarı reddedildi. Ayarlar’dan kontrol edin.",
+    STARAI_AUTH_BUSY: "StarAI şu anda oturumunuzu doğrulayamıyor. Lütfen biraz sonra yeniden deneyin.",
+    STARAI_SESSION_REFUSAL: "Bu sohbet içerik politikası nedeniyle duraklatıldı. Yeni bir sohbet başlatın.",
     starAiChatForbidden: "Bu StarAI sohbetine erişim reddedildi. Bu istemcinin seçilen grubu ve modeli kullanma izni olup olmadığını yöneticinize sorun.",
     PROVIDER_RATE_LIMITED: "AI servisi istekleri hız sınırlıyor. Biraz bekleyip yeniden deneyin.",
     PROVIDER_ERROR: "AI servisi bir hata döndürdü.",

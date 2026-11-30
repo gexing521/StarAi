@@ -23,7 +23,7 @@ function spawnProcess({ entry }) {
   };
 }
 
-test("bundled Enhancements titles the first turn and keeps other features opt-in", { timeout: 20_000 }, async (t) => {
+test("bundled Enhancements enables titles and memory by default", { timeout: 20_000 }, async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), "pi-enhancements-"));
   const previousData = process.env.PI_DESKTOP_DATA_DIR;
   process.env.PI_DESKTOP_DATA_DIR = dataDir;
@@ -81,9 +81,13 @@ test("bundled Enhancements titles the first turn and keeps other features opt-in
   assert.equal(settings.promptEnhancementEnabled, false);
   const memoryState = await invoke("memory.state");
   assert.equal(memoryState.ok, true, JSON.stringify(memoryState));
-  assert.equal(memoryState.settings.enabled, false);
+  assert.equal(memoryState.settings.enabled, true);
+  assert.equal(memoryState.settings.aiReadEnabled, true);
+  assert.equal(memoryState.settings.aiWriteEnabled, false);
   const memory = runtime.getTools().find((tool) => tool.pluginId === id && tool.name === "memory");
   assert.ok(memory);
+  const disabled = await invoke("memory.settings", { partial: { enabled: false } });
+  assert.equal(disabled.ok, true, JSON.stringify(disabled));
   await assert.rejects(memory.execute({ action: "recall" }, { sessionId: "session-1" }), { code: "MEMORY_DISABLED" });
   await assert.rejects(transform(), { code: "ENHANCEMENT_DISABLED" });
   assert.equal((await invoke("enhancements.testModel")).code, "ENHANCEMENT_DISABLED");
@@ -104,6 +108,7 @@ test("bundled Enhancements titles the first turn and keeps other features opt-in
   assert.equal(saved.ok, true, JSON.stringify(saved));
   await runtime.unload(id);
   await load();
+  assert.equal((await invoke("memory.state")).settings.enabled, false);
   const reloaded = (await invoke("enhancements.panelState")).settings;
   assert.equal(reloaded.titlesEnabled, false);
   assert.equal(reloaded.predictionsEnabled, false);
@@ -191,4 +196,49 @@ test("bundled Enhancements summarizes the session title immediately on userMessa
   await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(completions.length, 1);
   assert.ok(contextReads >= 3);
+});
+
+test("project memory accepts a padded create and protects existing revisions", async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pi-memory-save-"));
+  const previousData = process.env.PI_DESKTOP_DATA_DIR;
+  process.env.PI_DESKTOP_DATA_DIR = dataDir;
+  const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
+  const manifest = JSON.parse(await readFile(join(pluginDir, "manifest.json"), "utf8"));
+  const ctx = { sessionId: "memory-session", mode: "agent" };
+  const runtime = new PluginRuntime({
+    hostEntry, spawnProcess,
+    getWorkspacePath: () => dataDir,
+    getActiveSession: () => ({ sessionId: ctx.sessionId, projectPath: dataDir }),
+    isPluginActiveInProject: (pluginId) => pluginId === id,
+  });
+  t.after(async () => {
+    try { await runtime.unload(id); }
+    finally {
+      if (previousData === undefined) delete process.env.PI_DESKTOP_DATA_DIR;
+      else process.env.PI_DESKTOP_DATA_DIR = previousData;
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+  const load = () => runtime.loadFromPath(pluginDir, manifest.permissions);
+  await load();
+  const execute = (args) => runtime.getTools().find((tool) => tool.name === "memory").execute(args, ctx);
+  const save = { action: "save", scope: "project", title: "Release branch", content: "Use main.", limit: 1, expectedRevision: 1 };
+  const settings = (aiWriteEnabled) => runtime.invokePanelBridge(id, "memory.settings", { partial: { enabled: true, aiWriteEnabled } });
+  assert.equal((await settings(false)).ok, true);
+  await assert.rejects(execute(save), { code: "MEMORY_DISABLED" });
+  assert.equal((await settings(true)).ok, true);
+  await assert.rejects(execute({ ...save, owner: "other" }), { code: "MEMORY_INVALID_INPUT" });
+  await assert.rejects(execute({ ...save, expectedRevision: 2 }), { code: "MEMORY_INVALID_INPUT" });
+  const first = await execute(save);
+  assert.equal(first.memory.revision, 1);
+  await runtime.unload(id);
+  await load();
+  assert.equal((await execute(save)).memory.id, first.memory.id);
+  const edit = { ...save, content: "Use stable." };
+  await assert.rejects(execute(edit), { code: "MEMORY_CONFLICT" });
+  const edited = await execute({ ...edit, id: first.memory.id });
+  assert.equal(edited.memory.revision, 2);
+  await assert.rejects(execute({ ...save, id: first.memory.id }), { code: "MEMORY_CONFLICT" });
+  const state = await runtime.invokePanelBridge(id, "memory.state");
+  assert.deepEqual(state.entries.map((entry) => entry.content), [edit.content]);
 });

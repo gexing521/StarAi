@@ -121,7 +121,7 @@ const previewTarget = loadModule("../src/hooks/use-preview-target.ts", {
       },
       fsResolveRef: async (ref) => {
         calls.resolved.push(ref);
-        return { match: nextMatch };
+        return typeof nextMatch === "function" ? nextMatch(ref) : { match: nextMatch };
       },
     },
   },
@@ -196,17 +196,36 @@ function projectMatch(overrides = {}) {
  * right-click would have offered. Both run inside a render, so no side effect
  * fires while React is rendering.
  */
-async function openWithDestination(path, destination) {
+async function openWithDestination(path, destination, writtenFiles = []) {
   let open = null;
   function Harness() {
     open = previewTarget.useOpenChatFileRef();
     return null;
   }
-  renderToStaticMarkup(React.createElement(Harness));
+  renderToStaticMarkup(React.createElement(previewTarget.TurnWrittenFiles.Provider, { value: writtenFiles }, React.createElement(Harness)));
   assert.equal(typeof open, "function", "the hook returned a click handler");
   open(path, undefined, undefined, { destination });
   await flush();
 }
+
+test("a missing scratch link opens the exact file recorded in this turn, not a basename match", async () => {
+  const root = `/data/scratch/${state.activeSessionId}`;
+  const ref = "/data/scratch/00000000-0000-4000-8000-000000000001/bird.html";
+  const path = `${root}/bird.html`;
+  const written = { root, path: "bird.html", status: "added", state: "active" };
+  const resolve = candidate => ({ match: candidate === path ? {
+    root: "scratch", absolutePath: path, relativePath: "bird.html", sessionScratch: true,
+  } : null });
+  reset(resolve);
+  await openWithDestination(ref, "default-browser", [written]);
+  assert.equal(calls.defaultBrowsers[0]?.[0], path);
+  for (const records of [[], [{ ...written, path: "nested/bird.html" }], [{ ...written, state: "rolledBack" }], [written, { ...written, status: "deleted" }]]) {
+    reset(resolve);
+    await openWithDestination(ref, "default-browser", records);
+    assert.deepEqual(calls.resolved, [ref]);
+    assert.deepEqual(calls.defaultBrowsers, []);
+  }
+});
 
 test("the HTML menu exposes three open destinations as one submenu", () => {
   reset(projectMatch());

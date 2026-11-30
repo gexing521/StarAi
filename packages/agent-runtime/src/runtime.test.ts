@@ -4068,6 +4068,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Write",
       "Glob",
       "Grep",
+      "GenerateImages",
+      "GenerateVideo",
       "asktool",
       "Skill",
       // Goal runs as a staged mode the user selects; EnterGoalMode is gone.
@@ -7143,7 +7145,8 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     const runtime = createRuntime({ onEvent: vi.fn() });
     runtime.setInfiniteProviderRetry(true);
     const claim = (runtime as any).claimProviderRetry.bind(runtime);
-    const transient = classifyAgentError("fetch failed");
+    expect(claim(classifyAgentError("fetch failed"), "request")).toBeUndefined();
+    const transient = classifyAgentError("502: Bad Gateway");
     const rateLimited = classifyAgentError("429: too many requests");
 
     for (let attempt = 1; attempt <= PROVIDER_TRANSIENT_MAX_RETRIES + 2; attempt += 1) {
@@ -7158,7 +7161,8 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
   it("keeps the bounded retry policy when infinite mode is disabled", async () => {
     const runtime = createRuntime({ onEvent: vi.fn() });
     const claim = (runtime as any).claimProviderRetry.bind(runtime);
-    const transient = classifyAgentError("fetch failed");
+    expect(claim(classifyAgentError("fetch failed"), "request")).toBeUndefined();
+    const transient = classifyAgentError("502: Bad Gateway");
     for (let attempt = 1; attempt <= PROVIDER_TRANSIENT_MAX_RETRIES; attempt += 1) {
       expect(claim(transient, "request")).toBe(attempt);
     }

@@ -608,5 +608,6 @@ jobs:
           # Windows NSIS and Linux AppImage; macOS and Windows ZIP remain
           # manual-delivery by product policy).
           files: dist/*
-          generate_release_notes: true
+          body: ${{ github.ref_name == 'v0.0.2' && '优化若干bug' || '' }}
+          generate_release_notes: ${{ github.ref_name != 'v0.0.2' }}
           prerelease: ${{ contains(github.ref_name, '-') }}

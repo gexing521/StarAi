@@ -42,6 +42,17 @@ test("a new StarAI chat uses the configured group even when a recent chat used t
     recentModels: [standard],
   };
   assert.deepEqual(inheritedSessionModelBinding(state), premium);
+  const sessions = [
+    { ...premium, updatedAt: "2026-01-01" },
+    { ...standard, updatedAt: "2026-01-03" },
+    { ...premium, updatedAt: "2026-01-02" },
+    { ...premium, updatedAt: "2026-01-04", scheduledRun: true },
+    { ...premium, updatedAt: "2026-01-05", source: "remote" },
+  ];
+  const history = { ...state, recentModels: [premium], sessions };
+  assert.deepEqual(inheritedSessionModelBinding(history), standard);
+  assert.deepEqual(inheritedSessionModelBinding({ ...history, draft: premium }), premium);
+  assert.deepEqual(inheritedSessionModelBinding({ ...history, providers: state.providers.slice(1) }), premium);
   const unverified = state.providers.map(({ starAiGroup, ...legacy }) => legacy);
   assert.deepEqual(inheritedSessionModelBinding({ ...state, providers: unverified }), {});
   const mediaOnly = state.providers.map(provider => ({ ...provider, starAiGroup: { chatModels: [] } }));

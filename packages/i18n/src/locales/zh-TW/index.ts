@@ -3318,6 +3318,8 @@ sklm: {
     PROVIDER_SECRET_MISSING: "請先為此 AI 服務新增 API 金鑰。",
     PROTOCOL_MISMATCH: "應用元件版本不一致，請重新安裝或重新構建。",
     PROVIDER_UNAUTHORIZED: "API 金鑰被拒絕，請在設定中檢查。",
+    STARAI_AUTH_BUSY: "StarAI 暫時無法驗證登入狀態，請稍後在目前的對話中重試。",
+    STARAI_SESSION_REFUSAL: "目前的對話因多次觸發內容政策而暫停，請開啟新對話。",
     starAiChatForbidden: "StarAI 對話請求遭拒。請聯絡管理員，確認目前的用戶端是否有權使用所選群組和模型。",
     PROVIDER_RATE_LIMITED: "AI 服務觸發了限流，請稍後再試。",
     PROVIDER_ERROR: "AI 服務返回了錯誤。",

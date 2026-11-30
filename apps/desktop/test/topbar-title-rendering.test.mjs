@@ -56,7 +56,12 @@ async function withTopbar(work) {
       );
     };
 
-    return await work({ render });
+    const { ComposerProjectPicker } = await server.ssrLoadModule("/src/features/chat/composer/ComposerProjectPicker.tsx");
+    const renderPicker = (state) => {
+      Object.assign(useAppStore.getInitialState(), state);
+      return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(ComposerProjectPicker)));
+    };
+    return await work({ render, renderPicker });
   } finally {
     await server.close();
   }
@@ -227,4 +232,15 @@ test("the crumb keeps the top bar's quiet type scale and six-pixel rhythm", asyn
     /\.conversation-topbar \.ct-sep \{[\s\S]*?color: var\(--ds-border-strong\);/,
   );
   assert.match(source, /<IconFolder size=\{12\} aria-hidden \/>/);
+});
+
+test("composer offers project reassignment for idle local tasks, including temporary ones", async () => {
+  await withTopbar(async ({ renderPicker }) => {
+    const state = { activeSessionId: "task", sessions: [{ id: "task", projectPath: null }], runningSessions: {} };
+    assert.match(renderPicker(state), /data-action="composer-project"/);
+    assert.match(renderPicker(state), /class="icon-btn mode-chip /);
+    assert.ok(renderPicker(state).includes(catalogs.en.project.noProject));
+    assert.match(renderPicker({ ...state, sessions: [{ id: "task", projectPath: "/work/alpha" }] }), />alpha<\/span>/);
+    assert.equal(renderPicker({ ...state, runningSessions: { task: true } }), "");
+  });
 });

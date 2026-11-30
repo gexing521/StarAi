@@ -205,7 +205,7 @@ merging the verified source. The verification job checks the commit is part of
 `origin/main`. Each build runner checks the tag against the desktop version.
 
 The public download origin imports verified packages from the release. See
-[the origin runbook](../../../scripts/desktop-downloads/README.md) for the
+[the origin runbook](https://github.com/gexing521/StarAi/blob/main/scripts/desktop-downloads/README.md) for the
 initial import, immutable object layout, cache behavior and rollback.
 
 On every platform, the release preparation step starts the locked Rust host

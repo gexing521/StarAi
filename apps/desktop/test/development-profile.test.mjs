@@ -37,7 +37,7 @@ test("a development build owns a different data directory than the shipped app",
   // the split can only have moved the development side.
   assert.equal(INSTALLATION_DATA_DIR_NAME, ".pi-desktop");
   assert.equal(DEVELOPMENT_DATA_DIR_NAME, ".pi-desktop-dev");
-  assert.equal(DEVELOPMENT_INSTALLATION_NAME, "PI-Desktop Dev");
+  assert.equal(DEVELOPMENT_INSTALLATION_NAME, "StarAI Dev");
 });
 
 test("PI_DESKTOP_DATA_DIR still overrides either profile", () => {
@@ -130,7 +130,9 @@ test("a development build takes its own userData before the single-instance lock
 });
 
 test("main resolves one data directory and publishes it to everything below", () => {
-  assert.match(installationSource, /const defaultDataDir = desktopDataDir\(isDevelopmentBuild\);/);
+  assert.match(installationSource,
+    /const defaultDataDir = isStarAiPreview && !process\.env\.PI_DESKTOP_DATA_DIR\?\.trim\(\)\s*\? join\(homedir\(\), "\.starai-desktop"\)\s*: desktopDataDir\(isDevelopmentBuild\);/,
+  );
   assert.match(entrySource, /prepareStorage\(defaultDataDir, !singleInstanceRequired\)/);
   assert.match(indexSource, /const storage = getStorageBootstrap\(\);/);
   assert.match(indexSource, /const dataDir = storage\.preferences\.roots\.data;/);

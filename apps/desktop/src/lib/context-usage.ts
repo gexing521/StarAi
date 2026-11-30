@@ -193,11 +193,11 @@ export function composerContextUsage(inspector: {
 
 /**
  * Which figure the composer ring and its summary lead with (D398). Absent or
- * unrecognised values keep the remaining-capacity default, so a persisted
+ * unrecognised values use the used-capacity default, so a persisted
  * typo never blanks the trigger.
  */
 export function resolveContextUsageDisplay(value: unknown): ContextUsageDisplay {
-  return value === "used" ? "used" : "remaining";
+  return value === "remaining" ? "remaining" : "used";
 }
 
 export type ContextUsageView = {

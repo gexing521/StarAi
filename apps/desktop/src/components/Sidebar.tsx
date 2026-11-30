@@ -81,6 +81,8 @@ import {
   clampSidebarWidth,
   loadRecentSessionsCollapsed,
   saveRecentSessionsCollapsed,
+  loadTemporarySessionsCollapsed,
+  saveTemporarySessionsCollapsed,
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
 } from "../lib/sidebar-preferences";
@@ -328,6 +330,7 @@ export function Sidebar({
   const [expandedProjectSessions, setExpandedProjectSessions] = useState<Record<string, boolean>>({});
   const [recentSessionsLimit, setRecentSessionsLimit] = useState(RECENT_SESSIONS_INITIAL_COUNT);
   const [recentCollapsed, setRecentCollapsed] = useState(loadRecentSessionsCollapsed);
+  const [temporaryCollapsed, setTemporaryCollapsed] = useState(loadTemporarySessionsCollapsed);
   const [draggingSessionId, setDraggingSessionId] = useState<string | null>(null);
   const [dropProjectKey, setDropProjectKey] = useState<string | null>(null);
   const [projectsDropActive, setProjectsDropActive] = useState(false);
@@ -1004,6 +1007,10 @@ export function Sidebar({
       .sort(compareSessions),
     [filtered, compareSessions],
   );
+  const unpinnedTemporarySessions = useMemo(
+    () => temporarySessions.filter((session) => !pinnedSessionIds.has(session.id)),
+    [temporarySessions, pinnedSessionIds],
+  );
   // Recent sessions: temporary chats plus every session shown under a retained
   // project, so a project's newest work stays visible while it is folded.
   const recentSessions = useMemo(
@@ -1035,13 +1042,16 @@ export function Sidebar({
           if (!pinnedSessionIds.has(s.id)) ids.add(s.id);
         }
       }
+      if (!temporaryCollapsed) {
+        for (const session of unpinnedTemporarySessions) ids.add(session.id);
+      }
       for (const group of remoteProjectGroups) for (const session of group.sessions) ids.add(session.id);
     }
     if (showSessionsSection && !recentCollapsed) {
       for (const s of visibleRecentSessions) ids.add(s.id);
     }
     return [...ids];
-  }, [pinnedSessions, visibleRecentSessions, projectEntries, pinnedSessionIds, remoteProjectGroups, showProjectsSection, showSessionsSection, recentCollapsed]);
+  }, [pinnedSessions, visibleRecentSessions, projectEntries, pinnedSessionIds, unpinnedTemporarySessions, temporaryCollapsed, remoteProjectGroups, showProjectsSection, showSessionsSection, recentCollapsed]);
 
   /** Handle multi-select click on a session row. Returns true if the click was consumed by multi-select. */
   const handleMultiSelectClick = (event: React.MouseEvent, sessionId: string): boolean => {
@@ -2670,6 +2680,51 @@ export function Sidebar({
                   </div>
                 </section>
               )}
+              <section className="sidebar-session-group" aria-labelledby="sidebar-temporary-label">
+                <div className="sidebar-session-group-header">
+                  <button
+                    type="button"
+                    id="sidebar-temporary-label"
+                    className="sidebar-session-group-title"
+                    aria-expanded={!temporaryCollapsed}
+                    aria-controls="sidebar-temporary-list"
+                    onClick={() => {
+                      setTemporaryCollapsed(!temporaryCollapsed);
+                      saveTemporarySessionsCollapsed(!temporaryCollapsed);
+                    }}
+                  >
+                    <IconChevronDown size={13} className={cx("sidebar-disclosure-icon", temporaryCollapsed && "collapsed")} aria-hidden />
+                    <IconFolder size={13} aria-hidden />
+                    <span>{t("nav.temporarySessions")}</span>
+                  </button>
+                  {showProjectNewTask ? (
+                    <TooltipButton
+                      type="button"
+                      className="sidebar-session-group-add"
+                      tooltip={t("nav.newTemporarySession")}
+                      ariaLabel={t("nav.newTemporarySession")}
+                      onClick={() => void createSession({ projectPath: null })}
+                    >
+                      <IconNewSession size={13} />
+                    </TooltipButton>
+                  ) : null}
+                </div>
+                <div
+                  id="sidebar-temporary-list"
+                  className={cx("sidebar-session-group-body project", temporaryCollapsed && "collapsed")}
+                  aria-hidden={temporaryCollapsed}
+                  inert={temporaryCollapsed ? true : undefined}
+                >
+                  <div className="sidebar-session-group-clip">
+                    <div className="sidebar-session-group-list">
+                      {unpinnedTemporarySessions.length ? renderSessionRows(unpinnedTemporarySessions, {
+                        temporary: true,
+                        showLastReplyDate: settings?.sidebarSessionTime === true,
+                      }) : <div className="sidebar-session-empty">{t("nav.noTemporarySessions")}</div>}
+                    </div>
+                  </div>
+                </div>
+              </section>
               {remoteProjectGroups.length > 0 ? (
                 <>
                   {/* Host-owned groups read as their own section, the same way

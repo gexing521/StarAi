@@ -2,7 +2,7 @@ import { readMainSource } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -52,11 +52,13 @@ async function launchInstallation(t, { override, development = false, managed = 
   const calls = []; const storageCalls = [];
   let finishStorage;
   const storageReady = new Promise((resolve) => { finishStorage = resolve; });
+  let appName = development ? "Electron" : "StarAI";
   const harness = {
     bootCount: 0,
     app: {
       isPackaged: !development,
-      setName: (name) => calls.push(["name", name]),
+      getName: () => appName,
+      setName(name) { appName = name; calls.push(["name", name]); },
       getPath: () => join(root, "appData"),
       setPath: (...args) => calls.push(["path", ...args]),
       setAppUserModelId: () => {},
@@ -143,6 +145,7 @@ test("managed relaunch clears the published root before locking and scheduling s
   assert.equal(value.installation.singleInstanceRequired, true);
   assert.equal(value.installation.hasSingleInstanceLock, true);
   assert.equal(value.calls.filter(([kind]) => kind === "lock").length, 1);
+  assert.equal(value.installation.defaultDataDir, join(homedir(), ".starai-desktop"));
   assert.deepEqual(value.storageCalls, [[value.installation.defaultDataDir, false]]);
   assert.equal(value.harness.bootCount, 0, "runtime must wait for storage preparation");
   value.finishStorage();
@@ -175,6 +178,6 @@ test("development installation applies its separate profile before requesting th
   const pathIndex = value.calls.findIndex(([kind, path]) => kind === "path" && path === "userData");
   const lockIndex = value.calls.findIndex(([kind]) => kind === "lock");
   assert.ok(pathIndex > 0 && pathIndex < lockIndex);
-  assert.equal(value.calls[pathIndex][2].endsWith("PI-Desktop Dev"), true);
+  assert.equal(value.calls[pathIndex][2], join(value.harness.app.getPath("appData"), "StarAI Dev"));
   assert.equal(value.installation.defaultDataDir.endsWith(".pi-desktop-dev"), true);
 });

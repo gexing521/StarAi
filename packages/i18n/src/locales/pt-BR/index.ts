@@ -3246,6 +3246,8 @@ export const ptBR = {
     PROVIDER_SECRET_MISSING: "Adicione uma chave de API para este provedor de IA antes de usá-lo.",
     PROTOCOL_MISMATCH: "Os componentes do aplicativo estão fora de sincronia. Reinstale ou recompile o aplicativo.",
     PROVIDER_UNAUTHORIZED: "A chave de API foi rejeitada. Verifique-a em Configurações.",
+    STARAI_AUTH_BUSY: "O StarAI não consegue verificar sua sessão no momento. Tente novamente em instantes.",
+    STARAI_SESSION_REFUSAL: "Esta conversa foi pausada pela política de conteúdo. Inicie uma nova conversa.",
     starAiChatForbidden: "O acesso a esta conversa do StarAI foi negado. Consulte a administração para saber se este cliente pode usar o grupo e o modelo selecionados.",
     PROVIDER_RATE_LIMITED: "O provedor de IA está limitando o número de solicitações. Aguarde um momento e tente novamente.",
     PROVIDER_ERROR: "O provedor de IA retornou um erro.",

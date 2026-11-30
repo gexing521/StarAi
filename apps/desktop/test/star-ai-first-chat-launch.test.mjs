@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { buildProviderModel, createProviderModels } from "../../../packages/agent-runtime/dist/provider-binding.js";
+import { requestThinkingLevel } from "../../../packages/agent-runtime/dist/thinking-level.js";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createSessionLaunchRuntime } = await import("../electron/main/runtime/session-launch.ts");
@@ -13,7 +16,9 @@ const provider = (id) => ({
   models: [{ id: "gpt-6.2-sol", thinkingLevels: [] }, { id: model, thinkingLevels: [] }],
 });
 
-function launchFixture(getPendingStarAiSync) {
+function launchFixture(getPendingStarAiSync, modelsDevCatalog = {
+  configureAccount() {}, ensureLoaded: async () => {}, findModel: () => undefined,
+}) {
   const state = { providers: [], defaults: {} };
   const shell = { id: "cmd", label: "Command Prompt", dialect: "cmd", available: true, isDefault: true };
   const host = {
@@ -23,7 +28,7 @@ function launchFixture(getPendingStarAiSync) {
         case "commandShells.list": return { configuredId: "cmd", effective: shell, fallback: false, choices: [shell] };
         case "settings.get": return state.defaults;
         case "providers.list": return { providers: state.providers };
-        case "providers.getSecret": return {};
+        case "providers.getSecret": return { value: "fixture" };
         case "skills.active": return { skills: [] };
         case "agents.active": return { subagents: [] };
         case "skills.disabledBuiltins":
@@ -38,10 +43,10 @@ function launchFixture(getPendingStarAiSync) {
     logger: { app() {} }, userMcp: { setRecords() {}, toolsForProject: async () => [] },
     plugins: { listLoaded: () => [], getSkills: () => [], getTools: () => [], getAgentExtensions: () => [] },
     sessionProjects: new Map(), dataDir: "", vendorOAuth: {},
-    modelsDevCatalog: { configureAccount() {}, ensureLoaded: async () => {}, findModel: () => undefined },
+    modelsDevCatalog,
     getWorkspacePath: () => null, pluginActiveInProject: () => true,
     bindingForModel: (row, id) => row.models.find((m) => m.id === id),
-    effectiveSubagentModelConfig: () => ({}), normalizeThinkingLevel: () => "off",
+    effectiveSubagentModelConfig: () => ({}), normalizeThinkingLevel: (level) => level ?? "off",
   });
   return { state, launch: (session = {}, settings = {}) => runtime.resolveAgentRuntimeLaunch("first-chat", session, settings) };
 }
@@ -85,4 +90,65 @@ test("a managed pin removed from the published groups requires a new selection",
   const { state, launch } = launchFixture(() => Promise.resolve());
   state.providers = [provider(other)];
   await assert.rejects(launch({ providerId: top, modelId: model }), { errorCode: "MODEL_NOT_CONFIGURED" });
+});
+
+test("managed accounts inherit published effort levels in outgoing chat requests", async (t) => {
+  const { ModelsDevCatalog } = await import("../electron/main/models-dev-catalog.ts");
+  const catalogPath = fileURLToPath(new URL("../resources/models.dev/api.json", import.meta.url));
+  const catalog = new ModelsDevCatalog({ catalogPath });
+  assert.equal(await catalog.ensureLoaded(), true);
+
+  for (const modelId of ["gpt-6.2-astra", "claude-haiku-5-5", "deepseek-v4.1-flash", "deepseek-v4-pro"]) {
+    await t.test(modelId, async () => {
+      const binding = { id: modelId, thinkingLevels: [] };
+      const provider = {
+        id: "starai-managed-test", name: "StarAI", vendorKey: "custom", apiStyle: "chat_completions",
+        baseUrl: "http://127.0.0.1:1/v1", authKind: "api_key", modelId, models: [binding],
+      };
+      const target = { ...provider, providerId: provider.id };
+      const { state, launch } = launchFixture(undefined, catalog);
+      state.providers = [provider];
+      for (const [stored, expected, offOnly] of [
+        [undefined, "high"], ["off", "high"], ["omit", "high"], ["high", "high"],
+        ["low", "low"], ["max", "max"], ["off", "off", true],
+      ]) {
+        if (offOnly) {
+          state.providers = [{ ...provider, models: [{ ...binding, thinkingLevels: ["off"] }] }];
+        }
+        const { sidecarParams } = await launch({ providerId: provider.id, modelId, thinkingLevel: stored });
+        assert.equal(sidecarParams.thinkingLevel, expected);
+        if (modelId.startsWith("deepseek-") && !offOnly) {
+          assert.deepEqual(sidecarParams.provider.supportedThinkingLevels.filter(level => level !== "off"),
+            ["low", "high", "max"]);
+        }
+        const model = buildProviderModel(sidecarParams.provider);
+        let payload;
+        await createProviderModels(sidecarParams.provider, model).streamSimple(model, {
+          messages: [{ role: "user", content: "Test", timestamp: 1 }],
+        }, {
+          reasoning: requestThinkingLevel(model, sidecarParams.thinkingLevel), maxRetries: 0,
+          fetch: async (_url, init) => {
+            payload = JSON.parse(init.body);
+            return new Response("data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+          },
+        }).result();
+        assert.ok(payload, "the request reached the transport");
+        assert.equal(payload.reasoning_effort, offOnly ? undefined : expected);
+        if (modelId.startsWith("deepseek-") && !offOnly) {
+          assert.deepEqual(payload.thinking, { type: "enabled" });
+        }
+      }
+      assert.deepEqual(binding.thinkingLevels, []);
+      const custom = { ...provider, id: "custom-endpoint" };
+      catalog.configureAccount(custom);
+      const customModel = catalog.modelConfigFor({ ...target, providerId: custom.id });
+      if (modelId.startsWith("deepseek-")) {
+        state.providers = [custom];
+        const { sidecarParams } = await launch({ providerId: custom.id, modelId, thinkingLevel: "high" });
+        assert.equal(buildProviderModel(sidecarParams.provider).compat.supportsReasoningEffort, false);
+      } else {
+        assert.equal(customModel.reasoning, false);
+      }
+    });
+  }
 });

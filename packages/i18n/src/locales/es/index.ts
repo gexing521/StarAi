@@ -3276,6 +3276,8 @@ sklm: {
     "PROVIDER_SECRET_MISSING": "Agregue una clave API para este proveedor de IA antes de usarlo.",
     "PROTOCOL_MISMATCH": "Los componentes de la aplicación no están sincronizados. Reinstale o reconstruya la aplicación.",
     "PROVIDER_UNAUTHORIZED": "La clave API fue rechazada. Compruébalo en Configuración.",
+    STARAI_AUTH_BUSY: "StarAI no puede verificar tu sesión en este momento. Vuelve a intentarlo en breve.",
+    STARAI_SESSION_REFUSAL: "Esta conversación se ha pausado por las políticas de contenido. Inicia una conversación nueva.",
     starAiChatForbidden: "Se ha denegado el acceso a este chat de StarAI. Consulta con tu administrador si este cliente puede usar el grupo y el modelo seleccionados.",
     "PROVIDER_RATE_LIMITED": "El proveedor de IA limita la velocidad de las solicitudes. Espere un momento y vuelva a intentarlo.",
     "PROVIDER_ERROR": "El proveedor de IA devolvió un error.",

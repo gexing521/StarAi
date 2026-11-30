@@ -24,6 +24,7 @@ import {
 import { resolveBindingLimits } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
 import {
+  bindingWithCatalogThinkingLevels,
   catalogModelConfigFor,
   type ModelsDevCatalog,
 } from "../models-dev-catalog";
@@ -101,18 +102,7 @@ export function createProviderCatalogRuntime({
         ...(next.maxTokens === 8_192 ? { maxTokens: STARAI_FALLBACK_MAX_TOKENS } : {}),
       };
     }
-    if (
-      next.thinkingLevels.length === 0 &&
-      catalogConfig.source !== "generic" &&
-      catalogConfig.reasoning &&
-      catalogConfig.supportedThinkingLevels?.length
-    ) {
-      next = {
-        ...next,
-        thinkingLevels: [...catalogConfig.supportedThinkingLevels],
-      };
-    }
-    return next;
+    return bindingWithCatalogThinkingLevels(providerId, next, catalogConfig);
   };
 
   const modelsDevModelFor = (provider: RuntimeProvider, modelId: string) =>

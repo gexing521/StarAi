@@ -4,7 +4,7 @@ import type { SessionSummary } from "@pi-desktop/shared";
 import { listSwitcherProjects, normalizeProjectPath } from "../lib/sidebar-preferences";
 import { useAppStore } from "../stores/app-store";
 import { AnchoredMenu } from "./settings/AnchoredMenu";
-import { IconChat, IconCheck, IconFolder } from "./icons";
+import { IconChat, IconCheck, IconChevronDown, IconFolder } from "./icons";
 import { cx } from "./ui";
 
 type Target = { key: string; name: string; path: string | null };
@@ -20,10 +20,12 @@ const TEMPORARY_KEY = "temporary";
 export function ConversationProjectMenu({
   session,
   project,
+  toolbar = false,
 }: {
   session: SessionSummary;
   /** Display name of the session's project, or null for a temporary one. */
-  project: string | null;
+  project?: string | null;
+  toolbar?: boolean;
 }) {
   const { t } = useTranslation();
   const openProjectPaths = useAppStore((state) => state.openProjectPaths);
@@ -44,10 +46,11 @@ export function ConversationProjectMenu({
       .map((entry) => ({ key: entry.key, name: entry.name, path: entry.path })),
   ], [openProjectPaths, openProjects, workspace, projectMeta, projectSort, t]);
 
-  const label = project ?? t("project.noProject");
-  const separator = <span className="ct-sep" aria-hidden>/</span>;
+  const label = project || targets.find((target) => target.key === currentKey)?.name || session.projectPath?.split(/[\\/]/).filter(Boolean).pop() || t("project.noProject");
+  const separator = !toolbar && <span className="ct-sep" aria-hidden>/</span>;
   const movable = !running && !session.worktree && session.source !== "pi-native";
   if (!movable) {
+    if (toolbar) return null;
     return project ? (
       <>
         <span className="ct-project">
@@ -90,21 +93,23 @@ export function ConversationProjectMenu({
       label={t("nav.moveToProject")}
       role="menu"
       align="start"
-      side="bottom"
+      side={toolbar ? "top" : "bottom"}
       trigger={(ref) => (
         <button
           ref={ref}
           type="button"
-          className={cx("ct-project", "ct-project-trigger", !project && "is-temporary")}
-          data-action="conversation-project"
+          className={cx(toolbar ? "icon-btn mode-chip max-w-40 [&>svg]:shrink-0" : "ct-project ct-project-trigger", !session.projectPath && "is-temporary")}
+          data-action={toolbar ? "composer-project" : "conversation-project"}
+          title={`${t("nav.moveToProject")}: ${label}`}
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label={`${t("nav.moveToProject")}: ${label}`}
           disabled={busy}
           onClick={() => setOpen((value) => !value)}
         >
-          {project ? <IconFolder size={12} aria-hidden /> : <IconChat size={12} aria-hidden />}
-          <span className="ct-project-name">{label}</span>
+          {session.projectPath ? <IconFolder size={12} aria-hidden /> : <IconChat size={12} aria-hidden />}
+          <span className={toolbar ? "text-sm" : "ct-project-name"}>{label}</span>
+          {toolbar && <IconChevronDown size={12} aria-hidden />}
         </button>
       )}
     >

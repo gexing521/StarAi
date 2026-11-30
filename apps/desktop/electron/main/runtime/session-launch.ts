@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import { sessionSubagents } from "./mode-subagents";
 import {
   capabilitiesFromModelConfig,
-  clampThinkingLevel,
   loadCustomSystemPrompt,
   loadInstructionChain,
   loadSubagentDefinitions,
@@ -29,6 +28,7 @@ import {
   type ModelInfo,
   modelWireIdsEqual,
   normalizeMode,
+  resolveSessionThinkingLevel,
   type Risk,
   type SessionThinkingLevel,
   ErrorCodes as SharedErrorCodes,
@@ -40,6 +40,7 @@ import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
 import { builtinSkills, effectiveDisabledBuiltinSkills, VISUALIZE_SKILL_ID } from "../builtin-skills";
 import type { Logger } from "../logger";
 import {
+  bindingWithCatalogThinkingLevels,
   catalogModelConfigFor,
   type ModelsDevCatalog,
 } from "../models-dev-catalog";
@@ -494,20 +495,11 @@ export function createSessionLaunchRuntime({
             ...(storedModel.maxTokens === 8_192 ? { maxTokens: 64_000 } : {}),
           }
         : storedModel;
-    const effectiveStoredModel =
-      starAiStoredModel &&
-      isStarAiProviderId(provider.id) &&
-      starAiStoredModel.thinkingLevels.length === 0 &&
-      catalogModelConfig.source !== "generic" &&
-      catalogModelConfig.reasoning &&
-      catalogModelConfig.supportedThinkingLevels?.length
-        ? {
-            ...starAiStoredModel,
-            thinkingLevels: [...catalogModelConfig.supportedThinkingLevels],
-          }
-        : starAiStoredModel;
-    const boundModelConfig = effectiveStoredModel
-      ? modelConfigWithBinding(catalogModelConfig, effectiveStoredModel)
+    const boundModelConfig = starAiStoredModel
+      ? modelConfigWithBinding(
+          catalogModelConfig,
+          bindingWithCatalogThinkingLevels(provider.id, starAiStoredModel, catalogModelConfig),
+        )
       : catalogModelConfig;
     // The saved endpoint can serve a different window from the published model.
     // Follow its discovered value for catalog-owned bindings, like the inspector.
@@ -536,14 +528,14 @@ export function createSessionLaunchRuntime({
       });
     }
     const thinkingCapabilities = capabilitiesFromModelConfig(modelConfig);
-    const thinkingLevel = clampThinkingLevel(
-      thinkingCapabilities,
+    const thinkingLevel = resolveSessionThinkingLevel(
       normalizeThinkingLevel(
         overrides.thinkingLevel ??
           (provider.id === requestedProviderId ? session.thinkingLevel : undefined) ??
           storedModel?.defaultThinkingLevel ??
-          (thinkingCapabilities.supportsReasoning ? "high" : "off"),
+          "high",
       ),
+      thinkingCapabilities.supportsReasoning ? thinkingCapabilities.supportedThinkingLevels : [],
     );
     const projectPath =
       typeof session.projectPath === "string" && session.projectPath.trim()

@@ -3,6 +3,7 @@ import {
   NAMED_ENDPOINT_PRESETS,
   addressesPublishedVendorHost,
   deepseekRequestCompat,
+  starAiDeepSeekEffortLevels,
   DEEPSEEK_REASONING_REPLAY_PLACEHOLDER,
   isDeepSeekReasoningReplay,
   isMistralEndpoint,
@@ -110,6 +111,21 @@ describe("DeepSeek reasoning replay", () => {
       deepseekRequestCompat({ baseUrl: "https://gw.example.test/v1", modelId: "deepseek-v4.1-flash" })
         ?.supportsReasoningEffort,
     ).toBe(false);
+  });
+
+  it("uses published effort levels for new managed DeepSeek models and aliases", () => {
+    const future = {
+      providerId: "starai-managed-domestic", modelId: "site-alias", family: "DeepSeek",
+      reasoningOptions: [{ type: "toggle" }, { type: "effort", values: ["max", "none", "low", "high"] }],
+    };
+    expect(starAiDeepSeekEffortLevels(future)).toEqual(["low", "high", "max"]);
+    expect(deepseekRequestCompat(future)).toMatchObject({
+      supportsReasoningEffort: true, thinkingFormat: "deepseek", requiresNonEmptyReasoningReplay: true,
+    });
+    expect(starAiDeepSeekEffortLevels({ ...future, providerId: "custom" })).toBeUndefined();
+    expect(starAiDeepSeekEffortLevels({
+      ...future, modelId: "deepseek-v4-pro", reasoningOptions: [{ type: "toggle" }],
+    })).toBeUndefined();
   });
 
   it("does not treat a relay URL containing deepseek.com as an official host", () => {
