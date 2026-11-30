@@ -10,6 +10,7 @@ import {
 } from "@pi-desktop/shared";
 import { type AppState, useAppStore } from "../../../stores/app-store";
 import { ComposerModePicker } from "./ComposerModePicker";
+import { ComposerProjectPicker } from "./ComposerProjectPicker";
 import { modeErrorMessage } from "../../modes/mode-run-model";
 import { ComposerPermissionPicker } from "./ComposerPermissionPicker";
 import { ContextUsageInspector } from "../../../components/ContextUsageInspector";
@@ -185,6 +186,7 @@ export function ComposerToolbar({
                   });
                 }
           }} />
+        {localToolsAllowed && <ComposerProjectPicker />}
         {localToolsAllowed ? <ComposerControlSlots side="left" /> : null}
       </div>
 

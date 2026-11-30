@@ -3368,6 +3368,8 @@ sklm: {
     PROVIDER_SECRET_MISSING: "请先为此 AI 服务添加 API 密钥。",
     PROTOCOL_MISMATCH: "应用组件版本不一致，请重新安装或重新构建。",
     PROVIDER_UNAUTHORIZED: "API 密钥被拒绝，请在设置中检查。",
+    STARAI_AUTH_BUSY: "StarAI 暂时无法验证登录状态，请稍后在当前对话重试。",
+    STARAI_SESSION_REFUSAL: "当前对话因连续触发内容策略已暂停，请新建对话。",
     starAiChatForbidden: "StarAI 对话请求被拒绝。请联系管理员，确认当前客户端是否有权使用所选分组和模型。",
     PROVIDER_RATE_LIMITED: "站点好像有点完犊子，等一下下 (´；ω；｀)",
     PROVIDER_ERROR: "站点好像有点完犊子，等一下下 (´；ω；｀)",

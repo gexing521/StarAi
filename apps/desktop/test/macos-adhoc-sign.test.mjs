@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shouldAdhocSignMacApp } from "../../../scripts/after-pack-macos-adhoc-sign.mjs";
+import { shouldAdhocSignMacApp } from "../build/after-pack-macos-adhoc-sign.mjs";
 
 test("shouldAdhocSignMacApp signs local unsigned macOS builds and skips CI/real-cert/non-macOS builds", () => {
   assert.equal(

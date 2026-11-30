@@ -33,14 +33,14 @@ function fail(response: ServerResponse, status: number, message: string, code?: 
   response.end(JSON.stringify({ error: { message, code } }));
 }
 
-/** Only a known refusal marker may cross the loopback boundary. Relay diagnostics can contain secrets. */
-async function isRelayPolicyRefusal(upstream: Response, signal: AbortSignal): Promise<boolean> {
+/** Only allowlisted error categories cross the loopback boundary, never raw relay diagnostics. */
+async function readRelayFailure(upstream: Response, signal: AbortSignal): Promise<"busy" | "session-refusal" | "refusal" | undefined> {
   const mime = upstream.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   const maxBytes = 16 * 1024;
-  if ((upstream.status !== 400 && upstream.status !== 403) || mime !== "application/json" ||
+  if (![400, 403, 503].includes(upstream.status) || mime !== "application/json" ||
       Number(upstream.headers.get("content-length")) > maxBytes || !upstream.body) {
     await upstream.body?.cancel().catch(() => {});
-    return false;
+    return undefined;
   }
   const stream = Readable.fromWeb(upstream.body as NodeReadableStream<Uint8Array>, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(2_000)]),
@@ -50,14 +50,25 @@ async function isRelayPolicyRefusal(upstream: Response, signal: AbortSignal): Pr
     let size = 0;
     for await (const chunk of stream) {
       size += chunk.length;
-      if (size > maxBytes) return false;
+      if (size > maxBytes) return undefined;
       chunks.push(chunk);
     }
-    const error = JSON.parse(Buffer.concat(chunks, size).toString("utf8"))?.error;
-    return error?.code === "content_policy_violation" || error?.type === "content_policy_violation" ||
-      (typeof error?.message === "string" && /^content_policy_violation(?:$|[\s,，:：])/.test(error.message));
+    const body = JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
+    if (upstream.status === 503) {
+      return body?.code === "AUTH_SERVICE_BUSY" ? "busy" : undefined;
+    }
+    const error = body?.error;
+    if (typeof error?.message === "string" &&
+        /^(?:invalid_request_error · )?(?:当前会话连续触发上游安全\/合规拒绝并已熔断|Session tripped refusal circuit breaker\b)/.test(error.message)) {
+      return "session-refusal";
+    }
+    if (error?.code === "content_policy_violation" || error?.type === "content_policy_violation" ||
+      (typeof error?.message === "string" && /^content_policy_violation(?:$|[\s,，:：])/.test(error.message))) {
+      return "refusal";
+    }
+    return undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -146,9 +157,17 @@ async function handleChat(
     const status = upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502;
     const requestId = upstream.headers.get("X-Oneapi-Request-Id");
     const trace = requestId && /^\d{23}[A-Za-z0-9]{16}$/.test(requestId) ? ` Request ID: ${requestId}` : "";
-    const refusal = await isRelayPolicyRefusal(upstream, signal);
+    const failure = await readRelayFailure(upstream, signal);
     if (signal.aborted) return fail(response, 401, "The local StarAI connection has changed.");
-    if (refusal) {
+    if (failure === "busy") {
+      const delay = upstream.headers.get("retry-after");
+      if (delay && /^\d{1,3}$/.test(delay)) response.setHeader("Retry-After", delay);
+      return fail(response, status, `StarAI session verification is temporarily busy.${trace}`, "STARAI_AUTH_BUSY");
+    }
+    if (failure === "session-refusal") {
+      return fail(response, status, `StarAI conversation paused by content policy. Start a new conversation.${trace}`, "STARAI_SESSION_REFUSAL");
+    }
+    if (failure === "refusal") {
       return fail(response, status, `The model refused to complete the request due to content policy.${trace}`, "content_policy_violation");
     }
     return fail(response, status, `StarAI chat request failed (HTTP ${status}).${trace}`);

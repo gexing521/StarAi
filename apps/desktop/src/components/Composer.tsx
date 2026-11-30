@@ -349,6 +349,7 @@ export function Composer({
   const recentModels = useAppStore((s) => s.recentModels);
   const selectedModel = remoteSession ? { providerId: activeSession?.providerId, modelId: activeSession?.modelId } : inheritedSessionModelBinding({
     draft: activeSession ?? draftConfiguration,
+    sessions: activeSession ? undefined : sessions,
     settings,
     providers,
     recentModels,

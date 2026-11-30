@@ -256,7 +256,7 @@ test("first sign-in selects Astra in the exact top GPT group and respects subseq
     saved = null;
     modelsInTopGroup = ["other"];
     const restricted = await account.login();
-    assert.deepEqual([restricted.selection.group, restricted.selection.model], ["default", "other"]);
+    assert.deepEqual([restricted.selection.group, restricted.selection.model], [topGroup, "other"]);
   } finally { account.close(); }
 });
 

@@ -53,7 +53,7 @@ const LIMITS = Object.freeze({
   proposals: 20,
   fileBytes: 4 * 1024 * 1024,
 });
-const DEFAULTS = Object.freeze({ enabled: false, userEnabled: true, projectEnabled: true, aiReadEnabled: true, aiWriteEnabled: false });
+const DEFAULTS = Object.freeze({ enabled: true, userEnabled: true, projectEnabled: true, aiReadEnabled: true, aiWriteEnabled: false });
 
 function fail(code, message) {
   throw Object.assign(new Error(message), { code: `MEMORY_${code}` });

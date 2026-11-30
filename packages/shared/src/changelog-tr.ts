@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.2",
+    highlights: [
+      "Yeni sohbetler son konuşmanın grubunu ve modelini kullanır. Mesaj kutusundan proje değiştirebilirsiniz.",
+      "Yerel bellek varsayılan olarak açıktır. Yapay zekânın yazması için izin gerekir ve kayıtlı tercihler korunur.",
+    ],
+  },
+  {
     version: "0.0.1",
     date: "2026-11-26",
     highlights: [

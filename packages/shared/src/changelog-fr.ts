@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.2",
+    highlights: [
+      "Les nouvelles conversations reprennent le groupe et le modèle de la dernière conversation. Changez de projet depuis la zone de saisie.",
+      "La mémoire locale est activée par défaut. L’IA a toujours besoin de votre autorisation pour y écrire et vos préférences sont conservées.",
+    ],
+  },
+  {
     version: "0.0.1",
     date: "2026-11-26",
     highlights: [

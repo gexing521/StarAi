@@ -9,7 +9,9 @@ the group and the model are selected. Switch groups with the keyboard and
 check the group name, multiplier and selection indicator in both themes.
 Choose a different default, refresh the catalog and verify the choice persists.
 Repeat first sign-in with a catalog missing the preferred pair and verify the
-existing fallback uses an available chat route.
+first chat stays in the top group if it has another chat model. Start a new
+chat after using a different group; verify its composer and first request
+use the most recently updated local conversation's group and model.
 Delay the signed-in catalog response and send the first prompt as soon as the
 login window closes. Release the response and verify the prompt starts once
 with the published default, without reopening the model picker. Repeat with a
@@ -1218,7 +1220,8 @@ with only Host API controlled. Running-turn configuration remains queued.
   - Opening the context usage inspector after a checkpoint shows one line with
     the compaction count and the newest summary's token estimate; before any
     checkpoint that line is absent.
-  - The context usage indicator exposes the same localized remaining-context
+  - With no saved readout preference the indicator shows used context. Select
+    Remaining and verify that both modes expose the same localized
     summary on hover and keyboard focus, and its tooltip remains visible above
     the home/docked composer without clipping.
   - At the hard boundary a durable checkpoint is created before the next model
@@ -1399,6 +1402,10 @@ with only Host API controlled. Running-turn configuration remains queued.
     `PROVIDER_ERROR`. Both carry `retryAttempt: 10`. Available details include
     phase, stream timing, and provider status, without credentials or an
     unrestricted provider body.
+  - With a StarAI relay session check returning `AUTH_SERVICE_BUSY` (503),
+    verify retry in the same chat and preservation of the request ID. Follow
+    that response with a refusal circuit breaker (400). The turn stops and
+    the error asks the user to start a new conversation.
   - The 503 fixture waits for the server's `Retry-After` instead of the client
     backoff. Non-429 server and fallback waits are capped at 8 seconds.
   - A pre-stream 400/422 with the `(no body)` marker gets one silent repair

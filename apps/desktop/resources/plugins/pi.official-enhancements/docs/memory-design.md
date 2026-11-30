@@ -91,7 +91,7 @@ always-present core memory blocks.
   selected. The panel carries its displayed project context on mutations; stale
   contexts are refused. Asynchronous host reads are checked again before use.
 - Master enablement, two level switches, AI reads, and AI writes are distinct
-  booleans. The master and AI writes default off. Successful switch changes
+  booleans. Memory and AI recall default on; AI writes default off. Saved choices take precedence. Successful switch changes
   apply to all following operations in the serialized queue.
 - Disabled memory remains editable in the manager. Switching off stops future
   tool reads/writes; it cannot retract text already returned into a transcript.
@@ -228,6 +228,11 @@ Representative scenarios:
    states, independent switches, save errors, context clearing, unavailable
    levels, late response rejection, missing grant guidance, EN/zh-CN locale
    changes, text escaping, and listener cleanup.
+9. Send a new project save with `limit: 1`, `expectedRevision: 1`, and empty
+   `id` and `query` placeholders. Restart the plugin and repeat the call. One
+   active record remains. A nonempty `query` is rejected as recall-only.
+   Changing the body under the same title with those arguments requires
+   recalling the record and supplying its ID and current revision.
 
 Live installed-plugin/provider behavior is a separate manual acceptance step:
 load this folder or its built package in PI, grant `agent.tool.register`, enable

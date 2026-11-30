@@ -137,7 +137,12 @@ function createMemoryService(api) {
       return publicEntry(updated);
     }
 
-    if (args.expectedRevision !== undefined) fail("INVALID_INPUT", "A revision requires a memory ID.");
+    // Some providers fill optional integer fields with their schema minimum.
+    // An initial revision without an ID can create or repeat, never replace.
+    const initialRevision = source === "ai" && args.expectedRevision === 1;
+    if (args.expectedRevision !== undefined && !initialRevision) {
+      fail("INVALID_INPUT", "To edit a memory, recall it and supply its ID and current revision.");
+    }
     const content = contentText(args.content, args.scope);
     const title = titleText(args.title);
     const key = normalizeKey(title);
@@ -148,6 +153,10 @@ function createMemoryService(api) {
     const sameKey = key ? owned.filter((entry) => normalizeKey(entry.title) === key) : [];
     const identical = owned.find((entry) => entry.content === content);
     if (identical && (!key || sameKey.some((entry) => entry.id === identical.id))) return publicEntry(identical);
+
+    if (initialRevision && sameKey.length > 0) {
+      fail("CONFLICT", "This title already exists. Recall it and supply its ID and current revision to edit it.");
+    }
 
     const totalChars = owned.reduce((sum, entry) => sum + entry.content.length, 0);
     if (owned.length >= limits.entries || totalChars + content.length > limits.totalChars) {
@@ -277,11 +286,20 @@ function createMemoryService(api) {
     execute: (args, ctx) => serial(async () => {
       fields(args, ["action", "scope", "query", "limit", "content", "title", "id", "expectedRevision"]);
       if (!["recall", "save", "delete"].includes(args.action)) fail("INVALID_INPUT", "Unknown memory action.");
+      if (args.action === "save") {
+        // Some providers populate optional string fields with empty placeholders.
+        if (args.query !== undefined && args.query !== "") {
+          fail("INVALID_INPUT", "The query field is for recall only; omit it when saving a memory.");
+        }
+        args = { ...args };
+        delete args.query;
+        if (args.id === "") delete args.id;
+      }
       const read = args.action === "recall";
       fields(args, read
         ? ["action", "scope", "query", "limit"]
         : args.action === "save"
-          ? ["action", "scope", "content", "title", "id", "expectedRevision"]
+          ? ["action", "scope", "content", "title", "id", "expectedRevision", "limit"]
           : ["action", "scope", "id", "expectedRevision"]);
       const bound = await context(ctx ?? {});
       const data = await store.read();

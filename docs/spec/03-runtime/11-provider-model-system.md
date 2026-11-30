@@ -64,7 +64,7 @@ Protocol profiles (MVP):
 
 On first sign-in, StarAI selects `gpt-6.2-astra` in the GPT service's
 `gpt顶级渠道` billing group when the signed-in account can use that pair for chat.
-If the pair is unavailable, the existing catalog fallback picks an available
+If Astra is unavailable, it prefers another chat model in the same group before trying another
 chat route. Subsequent catalog refreshes honor the user's saved selection.
 When a prompt needs a managed route while the account catalog is syncing,
 launch waits for publication. A chat using the app default then resolves its

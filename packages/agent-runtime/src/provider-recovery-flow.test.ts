@@ -17,7 +17,7 @@ const provider: RuntimeProviderConfig = {
 };
 
 type Failure = "network" | "gateway-502" | "rate-limit" | "stream";
-type Step = Failure | "tool" | "success" | "stall" | "empty" | "refusal" | "silent-thinking";
+type Step = Failure | "auth-busy" | "session-refusal" | "tool" | "success" | "stall" | "empty" | "refusal" | "silent-thinking";
 
 /** Real provider adapter and agent loop; replace only fetch and the host edge. */
 function fixture(steps: Step[], retryAfterMs = 1) {
@@ -43,6 +43,12 @@ function fixture(steps: Step[], retryAfterMs = 1) {
       });
     }
     if (step === "network") throw new TypeError("fetch failed");
+    if (step === "auth-busy") return Response.json({ error: {
+      code: "STARAI_AUTH_BUSY", message: "StarAI session verification is temporarily busy.",
+    } }, { status: 503, headers: { "Retry-After": "2" } });
+    if (step === "session-refusal") return Response.json({ error: {
+      code: "STARAI_SESSION_REFUSAL", message: "StarAI conversation paused by content policy. Start a new conversation.",
+    } }, { status: 400 });
     if (step === "gateway-502")
       return new Response("Bad Gateway", { status: 502 });
     if (step === "empty")
@@ -383,6 +389,20 @@ describe("provider recovery through real agent loops (#699)", () => {
             e.event.status.activity.error?.code === "EMPTY_MODEL_RESPONSE",
         ),
       ).toBe(false);
+    } finally {
+      await f.runtime.dispose();
+    }
+  });
+
+  it("recovers a busy session check and stops on a session refusal", async () => {
+    vi.useFakeTimers();
+    const f = fixture(["auth-busy", "session-refusal", "success"]);
+    try {
+      await settle(f.runtime.prompt("Report."));
+      expect(f.requests()).toBe(2);
+      expect(f.events.filter(e => e.event.type === "error").map(e => e.event)).toMatchObject([
+        { type: "error", error: { code: "STARAI_SESSION_REFUSAL", retriable: false } },
+      ]);
     } finally {
       await f.runtime.dispose();
     }

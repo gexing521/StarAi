@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.2",
+    highlights: [
+      "新对话沿用最近会话的分组和模型，可直接在输入栏切换项目。",
+      "本地记忆默认开启，AI 写入仍需单独授权，已保存的偏好保持不变。",
+    ],
+  },
+  {
     version: "0.0.1",
     date: "2026-11-26",
     highlights: [

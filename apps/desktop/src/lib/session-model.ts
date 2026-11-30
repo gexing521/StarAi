@@ -70,12 +70,14 @@ export function inheritedSessionModelBinding({
   settings,
   providers,
   recentModels = [],
+  sessions = [],
   discovered,
 }: {
   draft?: SessionModelRef | null;
   settings?: SessionModelSettings | null;
   providers: readonly SessionModelProvider[];
   recentModels?: readonly RecentModel[];
+  sessions?: readonly (SessionModelRef & { updatedAt: string; scheduledRun?: boolean; source?: string })[];
   discovered?: readonly ModelInfo[];
 }): SessionModelRef {
   if (draft?.providerId && draft.modelId) {
@@ -94,7 +96,18 @@ export function inheritedSessionModelBinding({
   const preferred = isStarAiProviderId(settings?.defaultProviderId)
     ? [...defaults, ...recentModels]
     : [...recentModels, ...defaults];
-  const inherited = [...preferred, ...fallbackCandidates].find(entry =>
+  let newestTime = -Infinity;
+  let latest: RecentModel | undefined;
+  for (const session of sessions) {
+    if (session.scheduledRun || (session.source && session.source !== "desktop")) continue;
+    const time = Date.parse(session.updatedAt);
+    if (time > newestTime) {
+      newestTime = time;
+      latest = session.providerId && session.modelId
+        ? { providerId: session.providerId, modelId: session.modelId } : undefined;
+    }
+  }
+  const inherited = [...(latest ? [latest] : []), ...preferred, ...fallbackCandidates].find(entry =>
     availableRecentModels([entry], providers, settings, discovered).length > 0,
   );
   const providerId = draft?.providerId ?? inherited?.providerId;

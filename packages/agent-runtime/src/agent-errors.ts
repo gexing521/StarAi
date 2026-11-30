@@ -682,6 +682,16 @@ export function classifyAgentError(err: unknown): ClassifiedAgentError {
     return result("PROVIDER_ERROR", false);
   }
 
+  // SDK adapters may preserve only the sanitized loopback message.
+  if (providerCode === ErrorCodes.STARAI_AUTH_BUSY ||
+      rawMessage.includes("StarAI session verification is temporarily busy.")) {
+    return result(ErrorCodes.STARAI_AUTH_BUSY, true);
+  }
+  if (providerCode === ErrorCodes.STARAI_SESSION_REFUSAL ||
+      rawMessage.includes("StarAI conversation paused by content policy.")) {
+    return result(ErrorCodes.STARAI_SESSION_REFUSAL, false);
+  }
+
   // Content/safety policy refusal from the model or upstream gateway. Probed
   // before the status table and generic stream fallbacks so an HTTP 200 SSE
   // refusal or gateway-wrapped refusal surfaces clearly without retrying.

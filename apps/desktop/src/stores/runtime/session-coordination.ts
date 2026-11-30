@@ -287,6 +287,7 @@ export function createSessionCoordination({
         : state.draftConfiguration;
     const inherited = inheritedSessionModelBinding({
       draft: draftConfig,
+      sessions: state.sessions,
       settings,
       providers: state.providers,
       recentModels: state.recentModels,

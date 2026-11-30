@@ -40,6 +40,7 @@ export async function toggleSessionFastMode(): Promise<void> {
   const enabled = target?.fastMode !== true;
   const selected = inheritedSessionModelBinding({
     draft: target,
+    sessions: activeSession ? undefined : store.sessions,
     settings: store.settings,
     providers: store.providers,
     recentModels: store.recentModels,

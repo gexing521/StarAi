@@ -540,6 +540,27 @@ test("StarAI chat errors preserve explicit relay policy refusals without exposin
         error: { code: marker, message: `The model refused to complete the request due to content policy. Request ID: ${requestId}` },
       });
     }
+    for (const error of [
+      { type: "invalid_request_error", message: "invalid_request_error · 当前会话连续触发上游安全/合规拒绝并已熔断，private diagnostic" },
+      { code: marker, message: "Session tripped refusal circuit breaker. Start a new conversation." },
+    ]) {
+      upstream = Response.json({ error }, { status: 400, headers });
+      const response = await call();
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { error: {
+        code: "STARAI_SESSION_REFUSAL",
+        message: `StarAI conversation paused by content policy. Start a new conversation. Request ID: ${requestId}`,
+      } });
+    }
+    upstream = Response.json({ success: false, code: "AUTH_SERVICE_BUSY", message: privateText },
+      { status: 503, headers: { ...headers, "Retry-After": "2" } });
+    const busy = await call();
+    assert.equal(busy.status, 503);
+    assert.equal(busy.headers.get("Retry-After"), "2");
+    assert.deepEqual(await busy.json(), { error: {
+      code: "STARAI_AUTH_BUSY",
+      message: `StarAI session verification is temporarily busy. Request ID: ${requestId}`,
+    } });
     for (const invalid of [
       Response.json({ error: { message: `unknown request field: ${marker}` } }, { status: 400, headers }),
       Response.json({ error: { code: marker, message: "x".repeat(32 * 1024) } }, { status: 400, headers }),

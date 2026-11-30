@@ -50,6 +50,13 @@ async function renderSidebar() {
   ));
   return {
     calls,
+    showTemporaryChats() {
+      useAppStore.setState({
+        sessions: sessions.map((session, index) => index < 2
+          ? { ...session, projectPath: undefined }
+          : session),
+      });
+    },
     showMorePins() {
       const pins = [sessions[0], ...sessions.slice(-6)];
       useAppStore.setState({
