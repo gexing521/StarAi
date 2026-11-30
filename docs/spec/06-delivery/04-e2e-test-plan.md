@@ -437,3 +437,10 @@ This test plan spec is accepted when:
 - [ ] AI update rules are documented and cross-linked to workflow spec.
 - [ ] Environment requirements match baseline (native macOS arm64/Intel x64,
   clean profile).
+
+### Temporary conversation artifact links
+
+Write `bird.html` in a temporary conversation and click a final-answer link
+that differs only in its scratch session ID. When the linked file is missing,
+the preview must open this turn's recorded file. Without a corresponding write,
+or with only a same-named file in another directory, report the missing link.

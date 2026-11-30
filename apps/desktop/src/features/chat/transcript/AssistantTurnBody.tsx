@@ -22,6 +22,7 @@ import { AssistantTurnParts } from "./AssistantTurnParts";
 import { TurnProcess } from "./TurnProcess";
 import { getAssistantTurnSummary, reuseReferences } from "../../../lib/transcript-summary";
 import { reviewChangeFromMessage } from "../../../lib/workspace-review";
+import { TurnWrittenFiles } from "../../../hooks/use-preview-target";
 
 /** A command beside the activity groups, inside the outer process. */
 const StandaloneRunRow = memo(function StandaloneRunRow({
@@ -64,6 +65,7 @@ export const AssistantTurnBody = memo(function AssistantTurnBody({
   const toolsRef = useRef(summary.tools);
   const tools = reuseReferences(toolsRef.current, summary.tools);
   toolsRef.current = tools;
+  const writtenFiles = useMemo(() => tools.flatMap(message => reviewChangeFromMessage(message) ?? []), [tools]);
   // Delegation status/timing depends on actual tool messages, never on thinking
   // or text and never on a Task's attached child transcript identity.
   const delegationItems = useMemo(() => tools.map((message) => ({ kind: "tool" as const, message })), [tools]);
@@ -145,7 +147,9 @@ export const AssistantTurnBody = memo(function AssistantTurnBody({
       ) : null}
       {/* The answer stays outside the process disclosure: it is what the turn
           produced, not part of what it did. */}
-      <AssistantTurnParts parts={responses} {...partContext} />
+      <TurnWrittenFiles.Provider value={writtenFiles}>
+        <AssistantTurnParts parts={responses} {...partContext} />
+      </TurnWrittenFiles.Provider>
       {generatedImages}
       {generatedVideos}
     </>

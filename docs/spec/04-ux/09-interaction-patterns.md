@@ -1584,7 +1584,10 @@ Project drag/drop follows these patterns:
   `pi.file-manager` work-panel view (the host `file:` tab when that view is not
   available), a session-scratch or attachment file in the host `file:` tab, and
   an unpositioned `.html`/`.htm` page from any project folder or the current
-  session's scratch directory in the side browser. HTML navigation uses the
+  session's scratch directory in the side browser. If an assistant answer names
+  a missing scratch file with a stale session ID, retry only the identical relative
+  path recorded by an active mutation in that turn's own scratch directory.
+  Existing links and access restrictions take precedence. HTML navigation uses the
   resolved absolute path after file-reference resolution checks its roots.
   No project is required to open a scratch artifact. Missing workspace state
   is normalized consistently across asynchronous session-change guards.

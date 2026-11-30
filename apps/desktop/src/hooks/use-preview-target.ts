@@ -1,7 +1,8 @@
 import { useChatSessionCapability } from "./use-chat-session-capability";
 import { sessionAllows } from "../lib/remote-session-safety";
 import { useSlotSessionId } from "../plugins/renderer-slots/use-slots";
-import { useCallback } from "react";
+import { createContext, useCallback, useContext } from "react";
+import type { ReviewChange } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
 import { isActiveInProject } from "@pi-desktop/shared";
 import { useAppStore } from "../stores/app-store";
@@ -14,6 +15,23 @@ import {
   fileManagerPluginTab,
   hasPluginView,
 } from "../lib/work-panel-tabs";
+
+export const TurnWrittenFiles = createContext<readonly ReviewChange[]>([]);
+
+// Repair only a stale scratch session component, never a basename or a different directory.
+function recordedScratchFile(ref: string, owner: string | undefined, changes: readonly ReviewChange[]) {
+  const parts = /^(.*\/scratch\/)\b([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\/(.+)$/i.exec(ref.replaceAll("\\", "/"));
+  if (!parts || !owner || parts[2] === owner || parts[3].split("/").some(p => !p || p === "." || p === "..")) return null;
+  const root = parts[1] + owner;
+  const path = `${root}/${parts[3]}`;
+  for (let i = changes.length - 1; i >= 0; i--) {
+    const change = changes[i];
+    if (change.state !== "active" || change.root?.replaceAll("\\", "/") !== root) continue;
+    const written = change.path.replaceAll("\\", "/");
+    if (written === parts[3] || written === path) return change.status === "deleted" ? null : path;
+  }
+  return null;
+}
 
 /**
  * Open one target the transcript named.
@@ -168,6 +186,7 @@ async function ensureFileManagerView(workspacePath: string | null): Promise<bool
 }
 
 function useResolveChatFileRef() {
+  const writtenFiles = useContext(TurnWrittenFiles);
   const paneSessionId = useSlotSessionId();
   const { t } = useTranslation();
   const workspacePath = useAppStore((s) => s.workspace?.path ?? null);
@@ -195,6 +214,13 @@ function useResolveChatFileRef() {
       let result;
       try {
         result = await api.fsResolveRef(anchored ?? raw, ownerId, options);
+        if (!result.match && !result.reason && writtenFiles.length) {
+          const candidate = recordedScratchFile(raw, ownerId, writtenFiles);
+          if (candidate) {
+            const retry = await api.fsResolveRef(candidate, ownerId);
+            if (retry.match?.sessionScratch && retry.match.target !== "directory") result = retry;
+          }
+        }
       } catch {
         showToast(t("chat.fileRefLookupFailed"), { variant: "error" });
         return null;
@@ -236,7 +262,7 @@ function useResolveChatFileRef() {
         ...(match.target ? { target: match.target } : {}),
       };
     },
-    [paneSessionId, sessionId, showToast, t, workspacePath],
+    [paneSessionId, sessionId, showToast, t, workspacePath, writtenFiles],
   );
 }
 
