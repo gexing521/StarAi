@@ -23,7 +23,7 @@ function spawnProcess({ entry }) {
   };
 }
 
-test("bundled Enhancements titles the first turn and keeps other features opt-in", { timeout: 20_000 }, async (t) => {
+test("bundled Enhancements enables titles and memory by default", { timeout: 20_000 }, async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), "pi-enhancements-"));
   const previousData = process.env.PI_DESKTOP_DATA_DIR;
   process.env.PI_DESKTOP_DATA_DIR = dataDir;
@@ -81,9 +81,13 @@ test("bundled Enhancements titles the first turn and keeps other features opt-in
   assert.equal(settings.promptEnhancementEnabled, false);
   const memoryState = await invoke("memory.state");
   assert.equal(memoryState.ok, true, JSON.stringify(memoryState));
-  assert.equal(memoryState.settings.enabled, false);
+  assert.equal(memoryState.settings.enabled, true);
+  assert.equal(memoryState.settings.aiReadEnabled, true);
+  assert.equal(memoryState.settings.aiWriteEnabled, false);
   const memory = runtime.getTools().find((tool) => tool.pluginId === id && tool.name === "memory");
   assert.ok(memory);
+  const disabled = await invoke("memory.settings", { partial: { enabled: false } });
+  assert.equal(disabled.ok, true, JSON.stringify(disabled));
   await assert.rejects(memory.execute({ action: "recall" }, { sessionId: "session-1" }), { code: "MEMORY_DISABLED" });
   await assert.rejects(transform(), { code: "ENHANCEMENT_DISABLED" });
   assert.equal((await invoke("enhancements.testModel")).code, "ENHANCEMENT_DISABLED");
@@ -104,6 +108,7 @@ test("bundled Enhancements titles the first turn and keeps other features opt-in
   assert.equal(saved.ok, true, JSON.stringify(saved));
   await runtime.unload(id);
   await load();
+  assert.equal((await invoke("memory.state")).settings.enabled, false);
   const reloaded = (await invoke("enhancements.panelState")).settings;
   assert.equal(reloaded.titlesEnabled, false);
   assert.equal(reloaded.predictionsEnabled, false);

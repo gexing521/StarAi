@@ -91,7 +91,7 @@ always-present core memory blocks.
   selected. The panel carries its displayed project context on mutations; stale
   contexts are refused. Asynchronous host reads are checked again before use.
 - Master enablement, two level switches, AI reads, and AI writes are distinct
-  booleans. The master and AI writes default off. Successful switch changes
+  booleans. Memory and AI recall default on; AI writes default off. Saved choices take precedence. Successful switch changes
   apply to all following operations in the serialized queue.
 - Disabled memory remains editable in the manager. Switching off stops future
   tool reads/writes; it cannot retract text already returned into a transcript.

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.2",
+    highlights: [
+      "새 대화는 최근 대화의 그룹과 모델을 사용합니다. 입력창에서 프로젝트를 전환할 수 있습니다.",
+      "로컬 메모리는 기본으로 켜집니다. AI가 메모리를 쓰려면 별도 권한이 필요하며 기존 설정은 유지됩니다.",
+    ],
+  },
+  {
     version: "0.0.1",
     date: "2026-11-26",
     highlights: [
