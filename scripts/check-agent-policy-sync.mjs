@@ -56,6 +56,8 @@ const claude = claudeRaw ? normalize(claudeRaw) : "";
 // Claude Code mirror. Prefer stable wording over section titles.
 /** @type {{ id: string, anyOf: string[] }[]} */
 const REQUIRED_ANCHORS = [
+  { id: "fork-master", anyOf: ["develop directly on `master`."] },
+  { id: "company-branches", anyOf: ["`src` projects directory use independent development branches"] },
   {
     id: "worktree-isolation",
     anyOf: ["1 request = 1 branch + 1 dedicated worktree"],

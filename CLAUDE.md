@@ -1,6 +1,12 @@
 # CLAUDE.md
 
-Policy-Sync: 2026-11-24.1
+Policy-Sync: 2026-11-30.1
+
+## Fork workflow (takes precedence)
+
+Enterprise relay and personal projects, including this StarAI fork, develop directly on `master`. Validate the change, then commit and push to `origin/master`. The task branch, dedicated worktree and PR integration steps below apply to upstream contributions, not ordinary fork development. All applicable testing, security and data protection requirements still apply.
+
+Company repositories under the company's `src` projects directory use independent development branches and their own integration rules. A `src` folder inside this repository does not change its classification.
 
 Instructions for Claude Code CLI and Claude Cowork on PI-Desktop.
 
