@@ -202,6 +202,28 @@ Use one `traceId` per user-visible action when possible:
 
 Renderer, Electron, host, and agent should propagate these identifiers.
 
+### Managed chat request diagnostics
+
+For a local reproduction, arm the next desktop launch with
+`node scripts/arm-starai-request-capture.mjs --model <model> --data-dir <profile>`.
+Use `--session <uuid>` to limit capture to one conversation. The one-shot
+marker is consumed at startup. The running process writes its PID, model
+and expiry to `<profile>/diagnostics/starai-requests/<run-id>/ready.json`.
+An ordinary launch creates no diagnostic directory.
+
+For the selected model, the same directory receives a numbered JSON file at
+response headers. Each records the relay request ID, HTTP status, response
+MIME and the byte count of the actual desktop-to-relay JSON body. Its
+ordered message summaries can be compared with the local transcript using
+text lengths, SHA-256 fingerprints and tool call references. Text, media,
+identity metadata, credentials and private reasoning stay out of the files.
+HTTP 200 records describe the response headers only. The stream continues
+directly to its original consumer.
+
+Capture ends on the first matching HTTP 400, the 64th matching response,
+process exit or expiry (up to one hour). The files stay on the device in a
+private run directory that can be deleted after investigation.
+
 ## 7a. Functional duration metadata
 
 The application still preserves bounded duration metadata needed by product

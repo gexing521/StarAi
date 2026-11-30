@@ -59,6 +59,7 @@ import { getStorageBootstrap } from "./storage/bootstrap";
 import { createPlanUiProbe } from "./plan-ui-probe";
 import { registerIpcHandlers } from "./ipc/register";
 import { createStarAiAccount, type StarAiAccount } from "./star-ai-account";
+import { createStarAiRequestCapture } from "./star-ai-request-capture";
 import { watchStarAiStartup } from "./star-ai-startup";
 import { createVoiceService } from "./voice-service";
 import { MicrophoneLeaseRegistry } from "./live-voice/microphone-lease";
@@ -987,6 +988,7 @@ const localApps: LocalAppCatalog = {
 let starAi: StarAiAccount | undefined;
 function registerIpc() {
   const account = createStarAiAccount(getHost, getMainWindow, {
+    observeRequest: createStarAiRequestCapture(dataDir),
     ensureCatalogLoaded: () => modelsDevCatalog.ensureLoaded(),
     resolveModelReleaseDate: (modelId) => {
       const model = modelsDevCatalog.findModel({ vendorKey: "custom", modelId });
