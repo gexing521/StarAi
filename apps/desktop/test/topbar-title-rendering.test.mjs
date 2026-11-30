@@ -238,6 +238,7 @@ test("composer offers project reassignment for idle local tasks, including tempo
   await withTopbar(async ({ renderPicker }) => {
     const state = { activeSessionId: "task", sessions: [{ id: "task", projectPath: null }], runningSessions: {} };
     assert.match(renderPicker(state), /data-action="composer-project"/);
+    assert.match(renderPicker(state), /class="icon-btn mode-chip /);
     assert.ok(renderPicker(state).includes(catalogs.en.project.noProject));
     assert.match(renderPicker({ ...state, sessions: [{ id: "task", projectPath: "/work/alpha" }] }), />alpha<\/span>/);
     assert.equal(renderPicker({ ...state, runningSessions: { task: true } }), "");

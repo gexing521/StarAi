@@ -98,7 +98,7 @@ export function ConversationProjectMenu({
         <button
           ref={ref}
           type="button"
-          className={cx("ct-project", "ct-project-trigger", !session.projectPath && "is-temporary")}
+          className={cx(toolbar ? "icon-btn mode-chip max-w-40 [&>svg]:shrink-0" : "ct-project ct-project-trigger", !session.projectPath && "is-temporary")}
           data-action={toolbar ? "composer-project" : "conversation-project"}
           title={`${t("nav.moveToProject")}: ${label}`}
           aria-haspopup="menu"
@@ -108,7 +108,7 @@ export function ConversationProjectMenu({
           onClick={() => setOpen((value) => !value)}
         >
           {session.projectPath ? <IconFolder size={12} aria-hidden /> : <IconChat size={12} aria-hidden />}
-          <span className="ct-project-name">{label}</span>
+          <span className={toolbar ? "text-sm" : "ct-project-name"}>{label}</span>
           {toolbar && <IconChevronDown size={12} aria-hidden />}
         </button>
       )}
