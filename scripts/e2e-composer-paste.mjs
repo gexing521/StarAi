@@ -50,6 +50,7 @@ try {
   });
   await build({
     entryPoints: {
+      preload: join(root, "apps/desktop/electron/preload/index.ts"),
       writer: join(root, "apps/desktop/electron/main/composer-paste.ts"),
       directories: join(root, "apps/desktop/electron/main/composer-clipboard-directories.ts"),
       references: join(root, "apps/desktop/electron/main/composer-file-references.ts"),
@@ -63,6 +64,7 @@ try {
     bundle: true,
     platform: "node",
     format: "cjs",
+    external: ["electron"],
   });
   await writeFile(
     join(temp, "native-image.png"),
@@ -72,9 +74,10 @@ try {
     ),
   );
   await writeFile(join(temp, "native notes.txt"), "native file bytes");
+  await writeFile(join(temp, "歌曲 - Test_1.lrc"), "[00:00.00]fixture");
   if (fileReferencesOnly) {
     await mkdir(join(temp, "reference-project"));
-    const file = await open(join(temp, "large reference.bin"), "w");
+    const file = await open(join(temp, "歌曲 - Test_1.mp3"), "w");
     await file.truncate(64 * 1024 * 1024 + 1);
     await file.close();
   }
@@ -104,6 +107,7 @@ const { readOpenableFile, readOpenableImage, resolveRealOpenablePath } = require
 const { openableMp4Path } = require("./video.cjs");
 app.setPath("userData", path.join(__dirname, "profile"));
 const saved = [];
+const importedBatches = [];
 const history = [];
 const opened = [];
 const revealedFolders = [];
@@ -113,7 +117,7 @@ let directoryPastePending = true;
 let referencePrompts = 0;
 ipcMain.handle("pi-desktop/composer/readClipboardDirectories", async (event) => {
   if (process.argv.includes("--file-references-only")) {
-    const paths = ["large reference.bin", "native-image.png", "native notes.txt"].map(name => path.join(__dirname, name));
+    const paths = selectedPaths;
     const clipboard = { readBuffer: format => Buffer.from(format === "text/uri-list"
       ? paths.map(source => pathToFileURL(source).href).join("\\r\\n") : "") };
     const data = await readComposerClipboardDirectories(clipboard,
@@ -133,35 +137,44 @@ ipcMain.handle("pi-desktop/composer/readClipboardDirectories", async (event) => 
     () => [path.join(__dirname, "copied folder")]));
   return { ok: true, data };
 });
-if (process.argv.includes("--file-references-only") || process.argv.includes("--file-references-history-check")) {
-  ipcMain.handle("pi-desktop/composer/importFiles", async (event, input) => {
-    assert.equal(input.reference, true);
-    assert.equal(input.sessionId, "paste-a");
-    const files = await pasteComposerClipboardFiles(__dirname, input.sessionId,
-      path.join(__dirname, "reference-project"), consumeComposerPickerSelection(input.token, event.sender.id));
-    assert.equal(files[0].size, 67108865);
-    // Native image files are copied like picker imports instead of becoming live references (#2529).
-    assert.equal(files[1].kind, "image");
-    assert.equal(files[1].localReference, undefined);
-    assert(files[1].path.startsWith(path.join(__dirname, "scratch", input.sessionId) + path.sep));
-    // Simulate a source edit after registration, before the user sends the draft.
-    await fs.writeFile(path.join(__dirname, "large reference.bin"), "changed");
-    return { ok: true, data: { files } };
+const localProject = process.argv.includes("--file-references-only") || process.argv.includes("--file-references-history-check")
+  ? path.join(__dirname, "reference-project") : undefined;
+const selectedPaths = ["歌曲 - Test_1.mp3", "native-image.png", "歌曲 - Test_1.lrc"].map(name => path.join(__dirname, name));
+ipcMain.handle("pi-desktop/preload/registerDroppedFiles", (event, paths) => ({
+  ok: true, data: rememberComposerPickerSelection(paths, event.sender.id),
+}));
+ipcMain.handle("pi-desktop/composer/importFiles", async (event, input) => {
+  assert.equal(input.reference, true);
+  const paths = consumeComposerPickerSelection(input.token, event.sender.id);
+  const project = input.sessionId === "paste-b" ? null : localProject;
+  const files = await pasteComposerClipboardFiles(__dirname, input.sessionId, project, paths);
+  importedBatches.push(files);
+  return { ok: true, data: { files } };
+});
+if (localProject) {
+  ipcMain.handle("pi-desktop/composer/pickFiles", event => {
+    return { ok: true, data: { canceled: false, token: rememberComposerPickerSelection(selectedPaths, event.sender.id) } };
   });
   ipcMain.handle("pi-desktop/agent/prompt", async (_event, input) => {
     assert.equal(input.attachments.length, 3);
+    // Sending re-stats the reference even if the source changed after attachment.
+    await fs.writeFile(path.join(__dirname, "歌曲 - Test_1.mp3"), "changed");
     const prepared = await preparePromptAttachments(__dirname, input.sessionId,
       path.join(__dirname, "reference-project"), input.attachments, true, input.content);
     const image = prepared.find(item => item.message.name === "native-image.png");
     assert(image?.message.kind === "image" && image.inlineData, "native image file must reach the model as image bytes");
     assert(prepared.filter(item => item !== image).every(item => item.message.kind === "file" && !item.inlineData));
-    const large = prepared.find(item => item.message.name === "large reference.bin");
+    const large = prepared.find(item => item.message.name === "歌曲 - Test_1.mp3");
     assert.equal(large.message.size, 7);
     const context = appendPromptFallbackPaths(input.content, prepared);
     assert(context.includes("7 bytes"));
     assert(context.includes(large.fallbackPath));
-    assert.equal(saved.length, 0, "disk references must not invoke the byte writer");
-    assert.equal((await fs.readdir(path.join(__dirname, "composer-file-references"))).length, 2);
+    assert(saved.every(entry => entry.files.every(file => file.name === "virtual.txt")),
+      "disk references must not invoke the renderer byte writer");
+    for (const reference of input.attachments) {
+      assert(reference.localReference);
+      await fs.access(path.join(__dirname, "composer-file-references", reference.localReference + ".json"));
+    }
     referencePrompts++;
     return { ok: true, data: { accepted: true, turnId: "reference-turn" } };
   });
@@ -261,7 +274,7 @@ app.whenReady().then(async () => {
         saved.length = 0;
         // A never-shown window throttles animation frames; the probe waits on them.
         const window = new BrowserWindow({ show: true, webPreferences: {
-          preload: ${JSON.stringify(join(root, "apps/desktop/out/preload/index.cjs"))},
+          preload: path.join(__dirname, "preload.cjs"),
           sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
         } });
         window.webContents.on("console-message", (event) => console.error(event.message));
@@ -291,7 +304,7 @@ app.whenReady().then(async () => {
   if (process.argv.includes("--history-check")) {
     try {
       const window = new BrowserWindow({ show: true, webPreferences: {
-        preload: ${JSON.stringify(join(root, "apps/desktop/out/preload/index.cjs"))},
+        preload: path.join(__dirname, "preload.cjs"),
         sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
       } });
       window.webContents.on("console-message", (event) => {
@@ -319,7 +332,7 @@ app.whenReady().then(async () => {
   await fs.writeFile(path.join(__dirname, "attachments", "a".repeat(64)), Buffer.alloc(512 * 1024 + 1));
   await fs.writeFile(path.join(__dirname, "attachments", "b".repeat(64)), Buffer.from([0, 1, 2, 0]));
   const window = new BrowserWindow({ show: true, webPreferences: {
-    preload: ${JSON.stringify(join(root, "apps/desktop/out/preload/index.cjs"))},
+    preload: path.join(__dirname, "preload.cjs"),
     sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
   } });
   window.webContents.on("console-message", (event) => console.error(event.message));
@@ -328,9 +341,8 @@ app.whenReady().then(async () => {
     window.webContents.debugger.attach("1.3");
     const { root } = await window.webContents.debugger.sendCommand("DOM.getDocument");
     const { nodeId } = await window.webContents.debugger.sendCommand("DOM.querySelector", { nodeId: root.nodeId, selector: "#native-files" });
-    await window.webContents.debugger.sendCommand("DOM.setFileInputFiles", { nodeId, files: (process.argv.includes("--file-references-only") || process.argv.includes("--file-references-history-check")
-      ? ["large reference.bin", "native-image.png", "native notes.txt"] : ["native-image.png", "native notes.txt"])
-      .map(name => path.join(__dirname, name)) });
+    await window.webContents.debugger.sendCommand("DOM.setFileInputFiles", { nodeId, files: localProject
+      ? selectedPaths : ["native-image.png", "native notes.txt"].map(name => path.join(__dirname, name)) });
     window.webContents.on("console-message", async (event) => {
       if (!event.message.startsWith("PI_PREVIEW_KEY:")) return;
       const key = event.message.slice("PI_PREVIEW_KEY:".length);
@@ -361,16 +373,16 @@ app.whenReady().then(async () => {
     const result = await window.webContents.executeJavaScript("globalThis.composerPasteProbe(" + process.argv.includes("--screenshot-only") + "," + process.argv.includes("--file-references-only") + "," + JSON.stringify(path.join(__dirname, "reference-project")) + "," + process.argv.includes("--file-references-history-check") + ")");
     assert.equal(result.ok, true, JSON.stringify(result));
     if (process.argv.includes("--file-references-only") || process.argv.includes("--file-references-history-check")) {
-      assert.equal(saved.length, 0);
+      assert.equal(saved.length, process.argv.includes("--file-references-history-check") ? 0 : 1);
       assert.equal(referencePrompts, 1);
       console.log("COMPOSER_PASTE_PROBE " + JSON.stringify(result));
       app.quit();
       return;
     }
     if (process.argv.includes("--screenshot-only")) {
-      assert.equal(saved.length, 2);
+      assert.equal(saved.length, 1);
       assert.deepEqual(saved[0].mimeTypes, ["image/png"]);
-      assert.deepEqual(saved[1].mimeTypes, ["image/png"]);
+      assert.deepEqual(importedBatches.map(files => files.map(file => file.kind)), [["image"]]);
       assert.equal(revealedFolders.length, 1);
       console.log("COMPOSER_PASTE_PROBE " + JSON.stringify({ ...result, scratchBytesVerified: true }));
       app.quit();
@@ -382,9 +394,16 @@ app.whenReady().then(async () => {
     assert.equal(await fs.realpath(opened[0]), await fs.realpath(path.join(__dirname, "attachments", "a".repeat(64))));
     assert.equal(await fs.realpath(opened[1]), await fs.realpath(path.join(__dirname, "attachments", "b".repeat(64))));
     assert.equal(opened[2], saved.find(entry => entry.mimeTypes.includes("video/mp4"))?.files[0].path);
-    const mimeSets = saved.map((entry) => entry.mimeTypes.join("+"));
+    const importedFiles = importedBatches.flat();
+    for (const file of importedFiles) {
+      assert(!file.localReference && file.path.startsWith(path.join(__dirname, "scratch") + path.sep));
+      const original = path.join(__dirname, file.kind === "image" ? "native-image.png" : "native notes.txt");
+      assert.deepEqual(await fs.readFile(file.path), await fs.readFile(original));
+    }
+    const mimeSets = [...saved.map(entry => entry.mimeTypes.join("+")),
+      ...importedBatches.map(files => files.map(file => file.mimeType).join("+"))];
     assert.equal(
-      saved.length,
+      mimeSets.length,
       6,
       "unexpected scratch writes (large text, MP4, image-only, native image, empty image-only, native files): " + JSON.stringify(mimeSets),
     );

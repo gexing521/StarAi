@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
-import { splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
+import { fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
 import ts from "typescript";
 import { getExtraMessageAttachments } from "../src/features/chat/transcript/extra-attachments.ts";
 import { isRemoteSession, safeSessionSummary, sessionAllows } from "../src/lib/remote-session-safety.ts";
@@ -24,7 +24,7 @@ const TooltipButton = ({ children, ariaLabel, tooltip, ...props }) =>
   React.createElement("button", { ...props, "aria-label": ariaLabel ?? tooltip }, children);
 const shared = {
   CopyButton: ({ label }) => React.createElement("button", { "aria-label": label }),
-  FileRefChip: () => null,
+  FileRefChip: ({ name, path }) => React.createElement("span", { "data-file": name, "data-path": path }),
   LinkifiedText: ({ text }) => text,
   MessageAttachmentImage: ({ attachment }) =>
     React.createElement("span", { "data-image": attachment.name }),
@@ -61,7 +61,7 @@ function loadComponent(name, extras = {}) {
     "./ActionBarSlots": { ActionSlotSide: () => null },
     "../../../plugins/renderer-slots/slot-message": { slotMessage: () => undefined },
     // The row renders the user's own order through the shared placement helper.
-    "@pi-desktop/shared": { splitComposerDirectoryPrompt, splitInlineContent },
+    "@pi-desktop/shared": { fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent },
     ...extras,
   };
   const module = { exports: {} };
@@ -191,4 +191,20 @@ test("an @agent turn shows the typed text with the named delegate chipped (ADR 0
   });
   assert.doesNotMatch(forged, /chat-command-chip/);
   assert.match(forged, /look explorer here/);
+});
+
+test("an attached source file keeps its name, click target and position alongside a Skill mention", () => {
+  const path = "/project/Mix A (final).lrc";
+  const marker = '@"' + path + '"';
+  const command = marker + " /skill:local/mv";
+  const markup = render({
+    ...userMessage,
+    command,
+    content: "Use the Skill tool.\n" + command,
+    skillMentions: [{ start: marker.length + 1, end: command.length, id: "local/mv" }],
+    attachments: [{ kind: "file", name: "Mix A (final).lrc", ref: path, localReference: "selection", inlinePath: marker }],
+  });
+  assert.equal(markup.match(/data-file="Mix A \(final\)\.lrc"/g)?.length, 1);
+  assert.ok(markup.indexOf('data-path="' + path + '"') < markup.indexOf('title="local/mv"'));
+  assert.doesNotMatch(markup, /data-image=/);
 });

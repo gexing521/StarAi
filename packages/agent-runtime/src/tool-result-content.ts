@@ -8,6 +8,7 @@
  */
 
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
+import type { UiMessage } from "@pi-desktop/shared";
 import { isRecord } from "./agent-messages.js";
 
 /**
@@ -35,6 +36,30 @@ export function hostContentBlockText(block: unknown): string | undefined {
     return `[resource link] ${name}${block.uri}`;
   }
   return undefined;
+}
+
+/** The renderer keeps the full review in details. The model uses the remaining receipt. */
+export function fileMutationReceipt(value: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(value) || !isRecord(value.review)) {
+    return undefined;
+  }
+  const { review: _review, ...receipt } = value;
+  return receipt;
+}
+
+function restoreMutationText(text: string): string {
+  if (!text.startsWith("{") || !text.includes('"review"')) return text;
+  // A visualization check follows the old serialized host result after a
+  // blank line. Preserve it independently of the JSON indentation.
+  const boundary = text.indexOf("\n\n");
+  const end = boundary < 0 ? text.length : boundary;
+  try {
+    const receipt = fileMutationReceipt(JSON.parse(text.slice(0, end)));
+    if (receipt) return JSON.stringify(receipt, null, 2) + text.slice(end);
+  } catch {
+    // Keep arbitrary tool text and partially recorded diagnostics verbatim.
+  }
+  return text;
 }
 
 function safeJson(value: unknown): string {
@@ -74,8 +99,12 @@ function appendContentBlocks(
  * stays on image blocks. Anything else present becomes JSON text.
  */
 export function restoredToolResultContent(
-  raw: unknown,
+  row: UiMessage,
 ): ToolResultMessage["content"] {
+  const raw = row.toolResult;
+  const successMutation = (row.toolName === "Write" || row.toolName === "Edit")
+    && (row.toolStatus === "success" || (row.toolStatus === undefined && row.status === "complete"))
+    && !row.isError && !(isRecord(raw) && (raw.isError === true || raw.ok === false));
   const blocks: ToolResultMessage["content"] = [];
   const rawBlocks =
     isRecord(raw) && Array.isArray(raw.content) ? raw.content : undefined;
@@ -106,7 +135,17 @@ export function restoredToolResultContent(
         }
       }
     } else {
-      blocks.push({ type: "text", text: safeJson(raw) });
+      // Some older rows contain just { details: hostResult }.
+      const details = successMutation ? fileMutationReceipt(rawObject?.details) : undefined;
+      const result = details ? { ...rawObject, details } : raw;
+      const receipt = successMutation ? fileMutationReceipt(result) : undefined;
+      blocks.push({ type: "text", text: safeJson(receipt ?? result) });
+    }
+  }
+  // Older releases also stored the full host receipt as model-visible JSON.
+  if (successMutation) {
+    for (const block of blocks) {
+      if (block.type === "text") block.text = restoreMutationText(block.text);
     }
   }
   return blocks;

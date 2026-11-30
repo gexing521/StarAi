@@ -46,6 +46,9 @@ journeys cover successful reads, saves and directory browsing.
   read dispatch, ordered results, prompt isolation, mixed Read/Write dispatch,
   a successful real-tag Edit, differently named hard-link Read/Write in both
   source orders, individual review rollback and simultaneous ask-mode approvals.
+  Inspect the next provider request for the Write and Edit receipts. The
+  Write names its file, and both receipts omit the review snapshot. The host
+  still uses the snapshot to roll back the individual write.
   File symbolic links run where the OS grants creation; otherwise record an
   explicit skip and retain hard-link coverage. This is dispatch/content evidence,
   not a production throughput or Electron UI measurement.
@@ -1468,7 +1471,7 @@ journeys cover successful reads, saves and directory browsing.
   candidate and record its revision; PR integration validation follows the
   authoritative `AGENTS.md` workflow without merging into local main first.
 
-## E2E-102h: Composer picker imports files into session scratch
+## E2E-102h: Composer picker references selected source files
 
 - **Preconditions**: The app is running with a home or Agent composer and a
   durable session. The native picker can select a text file and an image outside
@@ -1482,26 +1485,23 @@ journeys cover successful reads, saves and directory browsing.
 - **Expected**: While the native picker or its renderer import is in flight,
   repeated `+` clicks are ignored. While the native picker is open, the main
   process rejects duplicate picker requests instead of opening another dialog.
-  The native picker returns a short-lived one-shot token, never a
-  source absolute path, and the selections are copied into
-  `<data_dir>/scratch/<sessionId>/pasted/` before they enter the draft. The app
-  classifies each selected item from its MIME/extension metadata, so the same
-  picker handles both regular files and images. Chips show sanitized leaf names
-  while prompt attachments reference only the copied paths; the workspace is
-  unchanged. The agent can call `Read` on the text fixture, and a
-  vision-capable model receives the image as an image block. Durable messages
-  retain metadata and refs only, never the source absolute path or binary bytes.
-  The file picker does not offer directory selection; missing files,
-  expired/replayed tokens, and oversized files return a visible IPC error and
-  write nothing.
+  The native picker returns a short-lived, sender-bound, one-shot token.
+  Importing that token returns original names and canonical source paths in
+  local sessions. File chips keep those names, including spaces. The agent
+  can call `Read` on a selected text file, including one larger than the byte
+  import limit. A vision-capable model receives an eligible raster image as
+  an image block. The durable message refers to its content-addressed snapshot.
+  The file picker excludes directories. Missing sources and expired or replayed
+  tokens fail visibly.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md` §13c,
   `03-runtime/04-data-storage.md`, `04-ux/08-component-spec.md` §11.7–11.8,
   ADR 0059, ADR 0101, ADR 0218
 - **Acceptance**: B (model config), C (conversation & stream), E (tools &
   permissions), F (persistence), Security, Quality
 - **Milestone**: M5
-- **Status**: Unit-covered (`apps/desktop/test/composer-paste-files.test.mjs`);
-  provider/UI journey Draft (run only in a capable environment when this surface changes)
+- **Status**: Covered by `composer-file-references.test.mjs` and the picker
+  fixture in `node scripts/e2e-composer-paste.mjs --file-references-only`.
+  The fixture supplies the native selection and checks the prepared prompt.
 
 ## E2E-102i: Composer accepts native file and folder drops
 
@@ -1512,11 +1512,12 @@ journeys cover successful reads, saves and directory browsing.
   outline, then drop it. 2) Drag the folder into the same draft. 3) Repeat with
   a mixed file/folder selection while the caret is between existing text. 4)
   Inspect the draft, remove the file chip, and send the prompt. 5) Inspect the
-  saved scratch file and the persisted user message.
+  selected source path and the persisted user message.
 - **Expected**: File-system drag-over prevents the browser default and marks
-  the whole Composer shell without layout movement. Regular files are saved
-  through the existing bounded session-scratch bridge and appear as removable
-  leaf-name chips; folders are not read, copied, or traversed, and their full
+  the whole Composer shell without layout movement. Regular disk files use
+  main-registered source references and appear as removable leaf-name chips.
+  Browser-generated files without a native path use bounded scratch imports.
+  Folders are not read, copied, or traversed, and their full
   native paths appear at the caret as `@<path>/` literal directory references.
   Mixed drops preserve OS order, retain surrounding text, and restore the
   caret after asynchronous file saving. Sending keeps the file's existing
@@ -1527,8 +1528,8 @@ journeys cover successful reads, saves and directory browsing.
   `03-runtime/01-ipc-protocol.md` §13c, ADR 0059, ADR 0070, ADR 0222
 - **Acceptance**: C (conversation & stream), F (persistence), Quality
 - **Milestone**: M5
-- **Status**: Unit-covered (`apps/desktop/test/composer-drag-drop.test.mjs`);
-  full desktop gesture journey Draft (run only in a capable environment when this surface changes)
+- **Status**: Covered by `composer-drag-drop.test.mjs` and the mixed
+  disk-backed and virtual file drop in the Electron composer fixture.
 
 ## E2E-102a: Composer file reference results show leaf names with full relative paths
 

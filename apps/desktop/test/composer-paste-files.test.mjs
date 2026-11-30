@@ -35,7 +35,7 @@ test("composer converts oversized text paste and materializes clipboard files", 
   assert.match(composer, /sourceValue\.slice\(0, selectionStart\) \+/);
   assert.match(composer, /writeComposerDraft\(sessionId, \{/);
   assert.match(composer, /if \(isLargeTextPaste \|\| files\.length \|\| nativeFilePaste\) \{/);
-  assert.match(composer, /file\.arrayBuffer\(\)/);
+  assert.match(composer, /importComposerTransferFiles\(sessionId, files, api\)/);
   assert.match(
     composer,
     /createFileReference\(file\.path, file\.name, sessionId, \{[\s\S]*kind: file\.kind/,
@@ -127,7 +127,7 @@ test("picker attachments materialize a session before importing paths", () => {
     composer,
     /const sessionId = sourceSessionId \?\? \(await materializeDraftSession\(\)\)/,
   );
-  assert.match(composer, /api\.importFiles\(\s*sessionId,\s*result\.token\s*\)/);
+  assert.match(composer, /api\.importFiles\(\s*sessionId,\s*result\.token,\s*true\)/);
   assert.match(
     composer,
     /createFileReference\(file\.path, file\.name, sessionId, \{[\s\S]*kind: file\.kind/,

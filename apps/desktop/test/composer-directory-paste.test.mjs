@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { importComposerTransferFiles } from "../src/lib/composer-drop.ts";
 import ts from "typescript";
 import { FILE_LINES_CLIPBOARD_TYPE } from "@pi-desktop/shared";
 
@@ -40,7 +41,7 @@ function harness(native, { files = [], text = "", items = [], paused, sourceSess
   };
   let sequence = 0;
   const environment = {
-    module: { exports: {} }, Array, TextEncoder, crypto, FILE_LINES_CLIPBOARD_TYPE,
+    module: { exports: {} }, Array, TextEncoder, crypto, FILE_LINES_CLIPBOARD_TYPE, importComposerTransferFiles,
     context: () => context, ...context, draft: context, isInputBlocked: false,
     setPasting() {}, readEditorValue: editor => editor.textContent,
     editorSelectionRange: () => ({ start: 7, end: 7 }),

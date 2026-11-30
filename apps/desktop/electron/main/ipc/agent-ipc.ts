@@ -1,3 +1,4 @@
+import { composerReferenceProject } from "../composer-file-references";
 import { backgroundContinuationOrigin, backgroundCompletionMessage } from "../runtime/background-continuations";
 import { expandMcpInvocation } from "../composer-mcp";
 import { IPC, ErrorCodes, compactionRecordId, composeMentionPrompt, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@pi-desktop/shared";
@@ -159,7 +160,7 @@ export function registerAgentIpc({
     const context = await sidecar.call<{ projectPath?: string; remoteWorkspace?: unknown; supportsVision: boolean }>(
       "agent.steeringContext", { sessionId: req.sessionId, expectedTurnId: req.expectedTurnId },
     );
-    const localProjectPath = context.remoteWorkspace ? undefined : context.projectPath;
+    const localProjectPath = composerReferenceProject(context);
     const mcpExpansion = /^\/mcp:\S/.test(req.content)
       ? expandMcpInvocation(
           req.content,
@@ -512,9 +513,7 @@ export function registerAgentIpc({
       preparedAttachments = await preparePromptAttachments(
         dataDir,
         req.sessionId,
-        !session.remoteWorkspace && typeof session.projectPath === "string" && session.projectPath.trim()
-          ? session.projectPath.trim()
-          : undefined,
+        composerReferenceProject(session),
         req.attachments ?? [],
         supportsVision,
         // The text the durable message will hold: an image chip the Composer

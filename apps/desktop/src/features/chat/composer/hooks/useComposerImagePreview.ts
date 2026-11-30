@@ -52,7 +52,7 @@ export function useComposerImagePreview({
     };
     publish();
     for (const reference of images) {
-      void api.fsReadImageDataUrl(reference.path, reference.mimeType, sessionId ?? undefined).then(
+      void api.fsReadImageDataUrl(reference.path, reference.mimeType, sessionId, reference.localReference).then(
         (result) => {
           sources.set(reference.id, result.kind === "image" && result.dataUrl
             ? { status: "ready", src: result.dataUrl }
@@ -66,7 +66,7 @@ export function useComposerImagePreview({
       );
     }
     return () => { current = false; };
-  }, [images, workspaceRoot, generation]);
+  }, [images, workspaceRoot, sessionId, generation]);
 
   const sources = loaded?.images === images && loaded.workspaceRoot === workspaceRoot
     ? loaded.sources : undefined;

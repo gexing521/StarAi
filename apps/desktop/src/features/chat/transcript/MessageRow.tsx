@@ -8,8 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { UiMessage } from "@pi-desktop/shared";
-import { splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
+import type { MessageAttachment, UiMessage } from "@pi-desktop/shared";
+import { fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
 import { DirectoryReferenceCard } from "../DirectoryReferenceCard";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { sessionAllows } from "../../../lib/remote-session-safety";
@@ -41,12 +41,38 @@ import {
 import { getExtraMessageAttachments } from "./extra-attachments";
 import { directionAttr } from "../../../lib/text-direction";
 
+function InlineAttachment({ attachment, onOpen }: {
+  attachment: MessageAttachment;
+  onOpen: ReturnType<typeof useOpenChatFileRef>;
+}) {
+  return attachment.kind === "image" ? (
+    <MessageAttachmentImage attachment={attachment} onOpenFile={onOpen} inline />
+  ) : (
+    <FileRefChip
+      name={attachment.lineRange ? fileLineLabel(attachment.name, attachment.lineRange) : attachment.name}
+      path={attachment.ref}
+      line={attachment.lineRange?.start}
+      kind="file"
+      mimeType={attachment.mimeType}
+      onOpen={onOpen}
+    />
+  );
+}
+
 /**
  * The typed form of a Skill or `@agent` invocation (ADR 0346): each validated
  * mention is a chip, and the text around it stays text.
  */
 function MentionInvocationText({ message }: { message: UiMessage }) {
   const command = message.command ?? "";
+  const openFile = useOpenChatFileRef();
+  const attachments = message.attachments?.filter(isRenderableAttachment) ?? [];
+  const renderText = (text: string, offset: number) =>
+    splitInlineContent(text, attachments).parts.map(part => part.kind === "text" ? (
+      <LinkifiedText key={offset + part.start} text={part.text} attachments={attachments} sourceOffset={offset + part.start} />
+    ) : (
+      <InlineAttachment key={offset + part.start} attachment={part.attachment} onOpen={openFile} />
+    ));
   const mentions = [
     ...(message.skillMentions ?? []).map((mention) => ({ ...mention, sigil: "/", title: mention.id, agent: false })),
     ...(message.agentMentions ?? []).map((mention) => ({ ...mention, sigil: "@", title: `@${mention.name}`, agent: true })),
@@ -61,10 +87,10 @@ function MentionInvocationText({ message }: { message: UiMessage }) {
       mention.end > command.length ||
       !command.slice(mention.start, mention.end).startsWith(mention.sigil)
     ) {
-      return <LinkifiedText text={command} attachments={message.attachments} />;
+      return <>{renderText(command, 0)}</>;
     }
     if (mention.start > cursor) {
-      parts.push(<LinkifiedText key={`text-${cursor}`} text={command.slice(cursor, mention.start)} attachments={message.attachments} />);
+      parts.push(...renderText(command.slice(cursor, mention.start), cursor));
     }
     parts.push(
       <code
@@ -79,7 +105,7 @@ function MentionInvocationText({ message }: { message: UiMessage }) {
     cursor = mention.end;
   }
   if (cursor < command.length) {
-    parts.push(<LinkifiedText key={`text-${cursor}`} text={command.slice(cursor)} attachments={message.attachments} />);
+    parts.push(...renderText(command.slice(cursor), cursor));
   }
   return <>{parts}</>;
 }
@@ -145,7 +171,7 @@ export const MessageRow = memo(function MessageRow({
   // The user's own order: an image chip the draft named inline renders between
   // the text runs it sat between, exactly where the Composer showed it.
   const userContentParts = useMemo(
-    () => splitInlineContent(directories.text, message.attachments ?? []).parts,
+    () => splitInlineContent(directories.text, message.attachments?.filter(isRenderableAttachment) ?? []).parts,
     [message.attachments, directories.text],
   );
   // #2388: a Persian/Arabic paragraph opening with an English word must keep
@@ -167,12 +193,7 @@ export const MessageRow = memo(function MessageRow({
       sourceOffset={part.start}
     />
   ) : (
-    <MessageAttachmentImage
-      key={`${keyPrefix}-${index}`}
-      attachment={part.attachment}
-      onOpenFile={openFileRef}
-      inline
-    />
+    <InlineAttachment key={`${keyPrefix}-${index}`} attachment={part.attachment} onOpen={openFileRef} />
   );
   // Group the existing inline runs inside actual paragraph boxes. This gives
   // each paragraph its own base direction and alignment without moving chips
@@ -391,7 +412,10 @@ export const MessageRow = memo(function MessageRow({
                           </code>
                         )}
                         {userContentParts
-                          .filter((part) => part.kind === "attachment")
+                          .filter((part) => part.kind === "attachment" && !(
+                            (message.skillMentions?.length || message.agentMentions?.length) &&
+                            part.attachment.inlinePath && message.command?.includes(part.attachment.inlinePath)
+                          ))
                           .map((part, index) => renderContentPart(part, index, "inline"))}
                       </>
                     ) : (
