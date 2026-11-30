@@ -286,6 +286,15 @@ function createMemoryService(api) {
     execute: (args, ctx) => serial(async () => {
       fields(args, ["action", "scope", "query", "limit", "content", "title", "id", "expectedRevision"]);
       if (!["recall", "save", "delete"].includes(args.action)) fail("INVALID_INPUT", "Unknown memory action.");
+      if (args.action === "save") {
+        // Some providers populate optional string fields with empty placeholders.
+        if (args.query !== undefined && args.query !== "") {
+          fail("INVALID_INPUT", "The query field is for recall only; omit it when saving a memory.");
+        }
+        args = { ...args };
+        delete args.query;
+        if (args.id === "") delete args.id;
+      }
       const read = args.action === "recall";
       fields(args, read
         ? ["action", "scope", "query", "limit"]

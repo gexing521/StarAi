@@ -228,8 +228,9 @@ Representative scenarios:
    states, independent switches, save errors, context clearing, unavailable
    levels, late response rejection, missing grant guidance, EN/zh-CN locale
    changes, text escaping, and listener cleanup.
-9. Send a new project save with `limit: 1` and `expectedRevision: 1` and no
-   ID. Restart the plugin and repeat the call. One active record remains.
+9. Send a new project save with `limit: 1`, `expectedRevision: 1`, and empty
+   `id` and `query` placeholders. Restart the plugin and repeat the call. One
+   active record remains. A nonempty `query` is rejected as recall-only.
    Changing the body under the same title with those arguments requires
    recalling the record and supplying its ID and current revision.
 
