@@ -355,24 +355,21 @@ session gets a scratch directory outside the workspace:
 <data_dir>/scratch/<sessionId>/
 ```
 
-Native disk-file pastes retain main-registered live paths and byte sizes; they
-do not copy or read file contents. Native image files within the import bounds
-are the exception: they are copied into session scratch like picker imports so
-vision models receive the image. Subsequent reads of referenced files use
-normal tool permissions. See [local file references](../../adr/composer-local-file-references.md).
+In a local session, files added with the picker, a drop, or a native clipboard
+paste retain their source paths, names and sizes. A reference belongs to the
+project or, without a project, to the originating session. Tools read those
+files under normal permissions. Eligible raster images can be previewed from
+the selected source. At dispatch, main saves their bytes to the
+content-addressed attachment store for replay and applies the model's effective
+vision capability and image limits. Other files, including SVGs and oversized
+images, reach the model by path. See [local file references](../../adr/composer-local-file-references.md).
 
-Generated clipboard files and images pasted into the composer are materialized by
-Electron main below `<data_dir>/scratch/<sessionId>/pasted/` before their
-paths and metadata are captured as transient composer references. At dispatch,
-main validates the source against the session scratch/project roots. Images are
-also copied into the content-addressed `<data_dir>/attachments/<sha256>` store;
-the effective model capability applies the published image input plus the
-configured binding's `supportsImages` override. Eligible images receive image
-blocks when that effective capability is enabled, while unknown/custom models
-without an explicit override, disabled image input, and oversized images
-receive `@` fallback paths. They use the same session lifecycle as other
-scratch data and do not enter the workspace, artifacts, or the persisted prompt
-as binary content.
+Images pasted as bitmaps, generated clipboard files and recognized disposable
+screenshot files are staged under `<data_dir>/scratch/<sessionId>/pasted/`.
+This lets a staged screenshot survive deletion of its temporary source before
+sending. A remote session stages local file selections within the byte limits.
+Scratch data follows the session lifecycle and binary data stays outside the
+persisted prompt.
 
 - **Addressing.** In a project session, the model addresses scratch by absolute
   path only; the path is advertised in the system prompt, relative tool paths

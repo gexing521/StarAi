@@ -3333,48 +3333,40 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Milestone**: M5
 - **Status**: Unit-covered (`runtime.test.ts`); full provider/UI journey Draft
 
-## E2E-COMPOSER-local-file-references: Native file paste keeps paths and sizes
+## E2E-COMPOSER-local-file-references: Native file selections keep paths and sizes
 
 - **Preconditions**: Local project and synthetic disk files, including a sparse
   64 MiB + 1 byte file outside the project, a small text file and an image.
-- **Steps**: Copy each file in the OS file manager and paste into Composer;
-  also paste a mixed file/folder selection. Remove a card, switch sessions,
-  restore input history, queue a prompt and restart before delivery. Modify,
-  move, delete or replace a source with a symlink before sending. Separately
-  paste a screenshot and a large text selection.
-- **Expected**: Native disk files retain original paths and exact byte sizes;
-  removable inline cards show human-readable size. No source contents cross
-  paste IPC or enter scratch/content-addressed snapshots. Small and large
-  non-image disk files use the same reference flow. Native raster image files
-  within the import bounds (for example a screenshot tool's temporary PNG) are
-  copied into session scratch, attach as image chips and reach vision models as
-  image bytes even after the source is deleted; oversized images and SVGs keep
-  the reference flow. Screenshots and generated text retain their existing
-  scratch/image behavior. Dispatch refreshes size, preserves metadata
-  through messages and model history, and clearly rejects unavailable or
-  redirected sources. Forged ids/paths, another project and remote contexts are
-  refused. Agent reads use normal permissions; referencing an external file does
-  not grant access. Metadata-only input history restores the live path and size.
+- **Steps**: Add files with the picker, drag them from the file manager, or
+  paste them. Also paste a mixed file/folder selection and repeat without a
+  project. Remove a card, switch sessions, restore input history, queue a
+  prompt and restart before delivery. Modify, move, delete or redirect a source
+  before sending. Separately paste a screenshot and a large text selection.
+- **Expected**: Native disk files retain original paths and byte sizes, even
+  outside the project. Small and large non-image files follow the same path
+  without an import-time copy. Eligible raster images retain their sources
+  while composing and reach vision models from a durable snapshot taken on
+  send. SVGs and images over the admission limits use file references.
+  Bitmap-only screenshots, disposable screenshot files and generated text
+  retain their scratch behavior. Dispatch refreshes file size and rejects
+  unavailable or redirected sources. A projectless reference is usable only
+  in its originating local session. Another project or a remote session
+  cannot reuse the reference.
 - **Targeted coverage**: `composer-file-references.test.mjs`,
   `composer-directory-paste.test.mjs`, `composer-clipboard-directories.test.mjs`,
-  draft/history tests and the host attachment roundtrip test. Native clipboard
-  gestures and full provider delivery require a separate desktop E2E run.
+  draft/history tests and the host attachment roundtrip test.
 - **Electron coverage**: `node scripts/e2e-composer-paste.mjs --file-references-only`
-  drives real React hooks, native disk-backed `File` objects, preload IPC,
-  selection tokens, reference registration, prompt preparation and Composer
-  history. A sparse 64 MiB + 1 byte source and a small file outside the project
-  retain size cards without renderer byte reads or scratch writes, while a
-  native PNG in the same selection is imported to scratch and prepared as inline
-  image data. The fixture
-  edits the large source before send and verifies refreshed size in model context.
-  A second Electron process recalls the stored metadata and dispatches through
-  the persisted reference records. Native clipboard metadata and provider
-  delivery are controlled external boundaries; this is not a manual Finder gesture
-  or a live external provider call. Full paste coverage also verifies restoring
-  the actual pre-preview focus target, including Chromium's editing-host focus.
-  Restore the saved selection before focusing the original control so selection
-  updates cannot steal its final focus. Stale session/project previews restore
-  neither focus nor selection (`composer-image-preview-focus.test.mjs`).
+  exercises the three entry points through the React hooks and preload bridge.
+  A sparse 64 MiB + 1 byte file outside the project stays a live reference.
+  The fixture changes the file before sending, checks its refreshed size,
+  verifies that a stable raster image reaches prompt preparation as inline
+  image data, and recalls the stored metadata in a second Electron process.
+  The test controls native selection and provider delivery. Full paste
+  coverage also verifies restoring the actual pre-preview focus target,
+  including Chromium's editing-host focus. Restore the saved selection before
+  focusing the original control so selection updates cannot steal its final
+  focus. Stale session/project previews restore neither focus nor selection
+  (`composer-image-preview-focus.test.mjs`).
 - **Native pasteboard coverage (macOS)**: `pnpm test:e2e:composer-paste-image-file`
   runs the built Desktop with a real Host, agent sidecar and preload IPC, writes
   a temporary PNG outside the project to the general pasteboard as a file URL

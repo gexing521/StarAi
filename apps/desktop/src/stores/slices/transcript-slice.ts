@@ -143,31 +143,18 @@ export function createTranscriptSlice({
         (message) => message.id === messageId,
       );
       if (userIndex < 0 || state.messages[userIndex].role !== "user") return false;
-      if (
-        !prompt &&
-        !(attachments ?? state.messages[userIndex].attachments)?.length
-      ) {
+      const messageAttachments = attachments ?? state.messages[userIndex].attachments;
+      if (!prompt && !messageAttachments?.length) {
         return false;
       }
-      const promptAttachments = promptAttachmentsFromMessage(
-        attachments ?? state.messages[userIndex].attachments,
-      );
+      const promptAttachments = promptAttachmentsFromMessage(messageAttachments);
       const kept = state.messages.slice(0, userIndex);
       const truncateFromMessageId = state.messages[userIndex].id;
-      const optimisticMessage = optimisticUserMessage(
-        crypto.randomUUID(),
-        prompt,
-        (attachments ?? state.messages[userIndex].attachments ?? [])
-          // A session reference re-resolves from its link text on send; it is
-          // not an optimistic file reference.
-          .filter(isRenderableAttachment)
-          .map((attachment) => ({
-            path: attachment.ref,
-            name: attachment.name,
-            kind: attachment.kind,
-            mimeType: attachment.mimeType,
-          })),
-      );
+      const optimisticMessage = {
+        ...optimisticUserMessage(crypto.randomUUID(), prompt),
+        // Stored images retain their original chip position and their durable blob ref.
+        attachments: messageAttachments?.filter(isRenderableAttachment),
+      };
 
       set((current) => ({
         messages: [...kept, optimisticMessage],

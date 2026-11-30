@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   composerDropItems,
   hasComposerFileDrag,
+  importComposerTransferFiles,
 } from "../src/lib/composer-drop.ts";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
@@ -35,6 +36,33 @@ function transfer(items) {
   };
 }
 
+test("a mixed transfer registers original disk files and copies only pathless bytes in input order", async () => {
+  const song = new File([], "Mix A.mp3");
+  const cover = new File([], "Mix A.png", { type: "image/png" });
+  const snapshot = new File(["clipboard pixels"], "Screenshot.png", { type: "image/png" });
+  const native = [song, cover];
+  for (const file of native) file.arrayBuffer = () => assert.fail("disk bytes were read in the renderer");
+  const files = await importComposerTransferFiles("session", [song, snapshot, cover], {
+    getDroppedFilePath: file => native.includes(file) ? "/project/" + file.name : null,
+    async getDroppedFileToken(files) {
+      assert.deepEqual(files, native);
+      return "selection";
+    },
+    async importFiles(session, token, preferReference) {
+      assert.deepEqual([session, token, preferReference], ["session", "selection", true]);
+      return { files: native.map(file => ({ path: "/project/" + file.name, name: file.name, localReference: "ref" })) };
+    },
+    async pasteFiles(session, payload) {
+      assert.equal(session, "session");
+      assert.equal(payload.length, 1);
+      assert.equal(new TextDecoder().decode(payload[0].data), "clipboard pixels");
+      return { files: [{ path: "/scratch/Screenshot.png", name: snapshot.name }] };
+    },
+  });
+  assert.deepEqual(files.map(file => file.path), ["/project/Mix A.mp3", "/scratch/Screenshot.png", "/project/Mix A.png"]);
+  assert.deepEqual(files.map(file => file.localReference), ["ref", undefined, "ref"]);
+});
+
 test("native drops preserve mixed file/folder order and identify directories", () => {
   const file = droppedFile("notes.txt");
   const folder = droppedFile("source", "application/x-directory");
@@ -52,6 +80,16 @@ test("native drops preserve mixed file/folder order and identify directories", (
       { path: "/Users/lan/project/source", isDirectory: true },
     ],
   );
+});
+
+test("a failed native selection does not silently convert disk files to byte attachments", async () => {
+  const file = new File([], "track.mp3");
+  await assert.rejects(importComposerTransferFiles("session", [file], {
+    getDroppedFilePath: () => "/project/track.mp3",
+    getDroppedFileToken: async () => null,
+    importFiles: () => assert.fail("missing native selection"),
+    pasteFiles: () => assert.fail("unexpected byte fallback"),
+  }), /register the selected files/);
 });
 
 test("native drop normalization does not duplicate DataTransfer files", () => {

@@ -43,11 +43,11 @@ export type ComposerPasteFile = {
 
 /** One pasted item: an original disk-file reference or a materialized payload. */
 export type ComposerPastedFile = {
-  /** Durable main-owned selection record; contents are read only through tools. */
+  /** Main-owned record for a selected source file, including eligible vision inputs. */
   localReference?: string;
   /** Canonical original path for references, or a unique session scratch path. */
   path: string;
-  /** Sanitized original leaf name used only for compact composer display. */
+  /** Leaf name displayed in the composer. */
   name: string;
   kind: "image" | "file";
   mimeType: string;

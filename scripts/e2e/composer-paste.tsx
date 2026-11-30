@@ -105,7 +105,8 @@ function Fixture({ sessionId, t, workspacePath }: { sessionId: string; t: TFunct
   });
   return (
     <div className="composer-stack">
-      <div className="composer-shell">
+      <div className="composer-shell" onDrop={attachments.onComposerDrop}>
+      <button id="fixture-pick-files" onClick={() => { pastePending = attachments.pickAndAttach(); }}>+</button>
       <ComposerInput
         imagePreview={draft.imagePreview}
         directoryReferences={draft.activeFileReferences.filter((reference) => reference.kind === "directory")}
@@ -289,18 +290,65 @@ globalThis.composerPasteProbe = async (screenshotOnly = false, fileReferencesOnl
         const files = Array.from((document.getElementById("native-files") as HTMLInputElement).files!);
         assert(files.length === 3 && files.every(file => api.getDroppedFilePath(file)), "native reference File paths missing");
         for (const file of files) file.arrayBuffer = () => { throw new Error("disk file bytes were read by the renderer"); };
+        const checkRegistered = (expected: File[], method: string, sessionId = "paste-a") => {
+          const refs = controller.snapshotReferences(sessionId);
+          assert(refs.length === expected.length, method + " lost an attachment");
+          for (const [index, file] of expected.entries()) {
+            const reference = refs[index];
+            const source = api.getDroppedFilePath(file);
+            assert(reference.name === file.name, method + " changed the filename or attachment order");
+            if (source) {
+              assert(reference.localReference && reference.path.endsWith(file.name) && !/[\\/]scratch[\\/]/.test(reference.path),
+                method + " must reference the selected disk file");
+            } else {
+              assert(!reference.localReference && /[\\/]scratch[\\/]/.test(reference.path), method + " must stage virtual file bytes");
+            }
+          }
+        };
+        const clearInput = async () => {
+          flushSync(() => controller.applyEditorDraft(prefix, [], prefix.length));
+          await new Promise(requestAnimationFrame);
+        };
+        flushSync(() => host.querySelector<HTMLButtonElement>("#fixture-pick-files")!.click());
+        await pastePending;
+        await new Promise(requestAnimationFrame);
+        checkRegistered(files, "picker");
+        await clearInput();
+        const virtual = new File(["virtual-only"], "virtual.txt", { type: "text/plain" });
+        const dropped = [files[2], virtual, files[1], files[0]];
+        const data = new DataTransfer();
+        for (const file of dropped) data.items.add(file);
+        const drop = new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true });
+        flushSync(() => controller.ref.current!.dispatchEvent(drop));
+        assert(drop.defaultPrevented, "drop was not handled");
+        const deadline = performance.now() + 5000;
+        while (controller.snapshotReferences("paste-a").length !== dropped.length && performance.now() < deadline) {
+          await new Promise(requestAnimationFrame);
+        }
+        checkRegistered(dropped, "drop");
+        await clearInput();
+        useAppStore.setState({ workspace: null });
+        render("paste-b");
+        flushSync(() => host.querySelector<HTMLButtonElement>("#fixture-pick-files")!.click());
+        await pastePending;
+        await new Promise(requestAnimationFrame);
+        checkRegistered(files, "local session without a project", "paste-b");
+        useAppStore.setState({ workspace: { path: referenceProject, name: "Reference fixture" } as AppState["workspace"] });
+        render("paste-a", referenceProject);
+        await new Promise(requestAnimationFrame);
         await dispatchPaste(controller.ref.current!, "", files);
+        checkRegistered(files, "native paste");
       }
       const snapshot = controller.draftSnapshot(readEditorValue(controller.ref.current!));
       const matchesSnapshot = (candidate: ComposerDraftSnapshot | undefined) => candidate !== undefined &&
         candidate.text === snapshot.text && candidate.fileReferences.length === snapshot.fileReferences.length &&
         candidate.fileReferences.every((file, index) => sameDraftFileReference(file, snapshot.fileReferences[index]));
       assert(snapshot.fileReferences.length === 3, "native file-only selection did not attach every file");
-      const large = snapshot.fileReferences.find(file => file.name === "large reference.bin")!;
+      const large = snapshot.fileReferences.find(file => file.name === "歌曲 - Test_1.mp3")!;
       assert(large?.size === 67108865 && large.localReference && !large.path.includes("/scratch/"), "large file lost its original path, size or selection id");
       assert(controller.ref.current!.textContent?.includes("64 MiB"), "file card did not display its size");
       const image = snapshot.fileReferences.find(file => file.name === "native-image.png");
-      assert(image?.kind === "image" && !image.localReference && /[\\/]scratch[\\/]/.test(image.path), "native image file was not imported as an image attachment");
+      assert(image?.kind === "image" && image.localReference && !/[\\/]scratch[\\/]/.test(image.path), "native image must retain its path and remain a vision attachment");
       flushSync(() => root.render(null));
       render("paste-a", referenceProject);
       await new Promise(requestAnimationFrame);
@@ -1280,6 +1328,8 @@ globalThis.composerHistoryProbe = async (phase) => {
       } as unknown as AppState;
       const queueRuntime = {
         beginNavigationIntent: () => 1,
+        pendingSessionConfigurations: new Map(),
+        sessionConfigurationFlushes: new Map(),
         sessionModeSelections: new Map(),
         submittedComposerDrafts: new Map(),
         sessionTranscriptCache: new Map(),

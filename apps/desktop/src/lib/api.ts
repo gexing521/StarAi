@@ -364,6 +364,7 @@ declare global {
       startupAnimation?: StartupAnimationDescriptor | null;
       /** Resolve a native dropped File to its source path. */
       getDroppedFilePath?: (file: File) => string | null;
+      getDroppedFileToken?: (files: File[]) => Promise<string | null>;
     };
   }
 }
@@ -1165,6 +1166,8 @@ export const api = {
   readClipboardDirectories: () => invoke<ClipboardDirectoryPaste | null>(IPC.invoke.composerReadClipboardDirectories),
   getDroppedFilePath: (file: File) =>
     window.piDesktop?.getDroppedFilePath?.(file) ?? null,
+  getDroppedFileToken: async (files: File[]) =>
+    window.piDesktop?.getDroppedFileToken?.(files) ?? null,
   pickPhotos: () =>
     invoke<{ token: string | null; canceled?: boolean }>(IPC.invoke.composerPickPhotos),
   importFiles: (sessionId: string, token: string, reference = false) =>
@@ -1779,11 +1782,12 @@ export const api = {
       ...(mimeType ? { mimeType } : {}),
       ...(sessionId ? { sessionId } : {}),
     }),
-  fsReadImageDataUrl: (ref: string, mimeType?: string, sessionId?: string) =>
+  fsReadImageDataUrl: (ref: string, mimeType?: string, sessionId?: string, localReference?: string) =>
     invoke<FsImageDataUrlResult>(IPC.invoke.fsReadImageDataUrl, {
       ref,
       ...(mimeType ? { mimeType } : {}),
       ...(sessionId ? { sessionId } : {}),
+      ...(localReference ? { localReference } : {}),
     }),
   fsReveal: (path: string, sessionId?: string) => invoke(IPC.invoke.fsReveal, { path, ...(sessionId ? { sessionId } : {}) }),
   fsRevealDirectory: (path: string, sessionId: string) =>

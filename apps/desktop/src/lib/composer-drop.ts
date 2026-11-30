@@ -1,13 +1,35 @@
-/**
- * Normalize native file-system drops before the Composer decides whether to
- * materialize bytes or keep a directory as a literal path reference.
- */
+import type { api } from "./api";
 
 export type ComposerDropItem = {
   file: File;
   path: string | null;
   isDirectory: boolean;
 };
+
+/** Prefer registered native selections. Clipboard blobs and virtual drops have only bytes. */
+export async function importComposerTransferFiles(
+  sessionId: string,
+  files: File[],
+  bridge: Pick<typeof api, "getDroppedFilePath" | "getDroppedFileToken" | "importFiles" | "pasteFiles">,
+) {
+  if (files.length > 20) throw new Error("too many attached files (maximum 20)");
+  const diskFiles = files.filter(file => bridge.getDroppedFilePath(file));
+  const token = diskFiles.length ? await bridge.getDroppedFileToken(diskFiles) : null;
+  if (diskFiles.length && !token) throw new Error("Could not register the selected files");
+  const registered = new Set(diskFiles);
+  const byteFiles = files.filter(file => !registered.has(file));
+  const imported = token ? (await bridge.importFiles(sessionId, token, true)).files : [];
+  const pasted = byteFiles.length ? (await bridge.pasteFiles(sessionId, await Promise.all(
+    byteFiles.map(async file => ({
+      name: file.name || undefined,
+      mimeType: file.type || undefined,
+      data: await file.arrayBuffer(),
+    })),
+  ))).files : [];
+  let diskIndex = 0;
+  let byteIndex = 0;
+  return files.map(file => registered.has(file) ? imported[diskIndex++] : pasted[byteIndex++]);
+}
 
 type DataTransferItemWithEntry = DataTransferItem & {
   webkitGetAsEntry?: () => FileSystemEntry | null;

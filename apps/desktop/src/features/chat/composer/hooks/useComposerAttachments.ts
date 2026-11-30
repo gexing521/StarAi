@@ -19,6 +19,7 @@ import {
 import {
   composerDropItems,
   hasComposerFileDrag,
+  importComposerTransferFiles,
   type ComposerDropItem,
 } from "../../../../lib/composer-drop";
 import type { ComposerDraftSnapshot } from "../../../../lib/composer-smart-stop";
@@ -148,10 +149,10 @@ export function useComposerAttachments({
       const sourceDraftKey = draftKey;
       const previousReferences = snapshotReferences(sourceSessionId ?? "");
       // A picker action is real input, so a home draft gets a durable owner
-      // before native paths are copied into scratch.
+      // before its selected files are registered.
       const sessionId = sourceSessionId ?? (await materializeDraftSession());
       if (!sessionId) throw new Error("session unavailable");
-      const imported = await api.importFiles(sessionId, result.token);
+      const imported = await api.importFiles(sessionId, result.token, true);
       const chips = imported.files.map((file) => {
         const token = nextChipToken();
         return {
@@ -159,6 +160,8 @@ export function useComposerAttachments({
           reference: createFileReference(file.path, file.name, sessionId, {
             kind: file.kind,
             mimeType: file.mimeType,
+            size: file.size,
+            localReference: file.localReference,
             token,
           }),
         };
@@ -301,28 +304,6 @@ export function useComposerAttachments({
           if (hasNativeFileTypes) throw new Error(t("chat.directoryPasteUnavailable"));
           return;
         }
-        const payload = native ? [] : files.length
-          ? await Promise.all(
-              files.map(async (file) => ({
-                name: file.name || undefined,
-                mimeType: file.type || undefined,
-                data: await file.arrayBuffer(),
-              })),
-            )
-          : (() => {
-              const bytes = new TextEncoder().encode(text);
-              return [
-                {
-                  name: `pasted-text-${crypto.randomUUID().slice(0, 8)}.txt`,
-                  mimeType: "text/plain",
-                  recordHistory: true,
-                  data: bytes.buffer.slice(
-                    bytes.byteOffset,
-                    bytes.byteOffset + bytes.byteLength,
-                  ) as ArrayBuffer,
-                },
-              ];
-            })();
         if (!sourceSessionId) {
           const current = useAppStore.getState();
           if (current.activeSessionId || (current.workspace?.path ?? "") !== sourceWorkspacePath) return;
@@ -338,8 +319,16 @@ export function useComposerAttachments({
           result = { files: native.items.map(item => item.kind === "directory"
             ? { path: item.path, name: item.name, kind: "directory" as const, mimeType: undefined, size: undefined, localReference: undefined }
             : imported.files[index++]) };
+        } else if (files.length) {
+          result = { files: await importComposerTransferFiles(sessionId, files, api) };
         } else {
-          result = await api.pasteFiles(sessionId, payload);
+          const bytes = new TextEncoder().encode(text);
+          result = await api.pasteFiles(sessionId, [{
+            name: `pasted-text-${crypto.randomUUID().slice(0, 8)}.txt`,
+            mimeType: "text/plain",
+            recordHistory: true,
+            data: bytes.buffer,
+          }]);
         }
         if (native && readComposerDraftRevision(sourceDraftKey) !== sourceRevision) {
           if (useAppStore.getState().activeSessionId === sourceSessionId) {
@@ -454,18 +443,7 @@ export function useComposerAttachments({
       if (fileItems.length && !sessionId) throw new Error("session unavailable");
 
       const pasted = fileItems.length
-        ? await api
-            .pasteFiles(
-              sessionId!,
-              await Promise.all(
-                fileItems.map(async ({ file }) => ({
-                  name: file.name || undefined,
-                  mimeType: file.type || undefined,
-                  data: await file.arrayBuffer(),
-                })),
-              ),
-            )
-            .then((result) => result.files)
+        ? await importComposerTransferFiles(sessionId!, fileItems.map(item => item.file), api)
         : [];
       const chips = pasted.map((file) => {
         const token = nextChipToken();
@@ -474,6 +452,8 @@ export function useComposerAttachments({
           reference: createFileReference(file.path, file.name, sessionId ?? "", {
             kind: file.kind,
             mimeType: file.mimeType,
+            size: file.size,
+            localReference: file.localReference,
             token,
           }),
         };

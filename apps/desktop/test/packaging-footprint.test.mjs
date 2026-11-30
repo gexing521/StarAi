@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
@@ -132,8 +132,8 @@ test("sandbox preload entries use standalone shared subpath bundles", () => {
   assert.match(pluginPanelPreloadSource, /from "@pi-desktop\/shared\/theme"/);
   assert.ok(sharedExports["./protocol"], "protocol must be available as a shared subpath");
   assert.ok(sharedExports["./theme"], "theme must be available as a shared subpath");
-  assert.doesNotMatch(preloadSource, /from "@pi-desktop\/shared"/);
-  assert.doesNotMatch(pluginPanelPreloadSource, /from "@pi-desktop\/shared"/);
+  assert.doesNotMatch(stripTypeScriptTypes(preloadSource), /from "@pi-desktop\/shared"/);
+  assert.doesNotMatch(stripTypeScriptTypes(pluginPanelPreloadSource), /from "@pi-desktop\/shared"/);
 });
 
 test("packaging keeps only shipped locales and excludes non-runtime artifacts", () => {

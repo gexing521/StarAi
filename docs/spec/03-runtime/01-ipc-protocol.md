@@ -2270,10 +2270,10 @@ Electron-only channels backing composer autocomplete and file references.
 `composer/pickFiles` opens the unified native picker used by the Composer and
 returns a one-shot token; the legacy `composer/pickPhotos` channel remains
 available for compatibility but is not exposed by the Composer UI.
-`composer/importFiles` and `composer/pasteFiles` write only to the originating
-session's Electron-owned scratch directory. None adds a host RPC method or
-changes the host protocol version. Renderer-supplied absolute source paths are
-never accepted by the picker import channel (ADR 0181).
+Local disk selections use main-owned source references. Clipboard bytes use
+the originating session's scratch directory. The import channel accepts a
+sender-bound selection token. For a native drop the preload derives the
+selection from OS-backed File objects (ADR 0181).
 
 ### composer/commands
 
@@ -2361,7 +2361,8 @@ importer classifies each result as an image or file from MIME/extension metadata
 Directories are not part of the MVP picker contract. When the user selects
 files, main stores the native paths against a token bound to the invoking
 `WebContents`, with a 60-second lifetime and one-shot consumption. The
-renderer receives the token but never receives the selected absolute paths.
+picker returns only the token. The subsequent import resolves it and returns
+attachment metadata, including original paths for live local references.
 
 ### composer/importFiles
 
@@ -2371,39 +2372,22 @@ composer/importFiles({ sessionId, token, reference?: boolean }) -> {
 }
 ```
 
-Electron main consumes the sender-bound picker token, resolves each recorded
-path through `realpath`, requires an existing regular file, applies the same
-20-file / 64 MiB per file / 128 MiB total limits as clipboard byte transfer, and
-copies the bytes into `<data_dir>/scratch/<sessionId>/pasted/` under a
-UUID-backed sanitized name. The token is deleted before import starts, so it
-cannot be replayed. The returned `ComposerPastedFile` records are the only
-paths the renderer stores or dispatches, so a picker selection cannot leave an
-external source path in the prompt or bypass the attachment-root boundary.
+Electron main consumes a sender-bound, one-shot token. The Composer requests
+source references for regular files from the native picker, native clipboard
+and file drops. Main records the canonical path and returns the original
+leaf name, current size, kind, MIME type and an opaque `localReference`.
+The renderer cannot mint a selection from an absolute path. Selections are
+limited to 20 files and retain their order. Transfer byte limits apply to
+copied bytes.
 
-For native clipboard files, `reference: true` consumes the same one-shot token.
-Raster image files (not SVG) that fit the import bounds above (64 MiB per file,
-128 MiB and 20 files per batch, counted in paste order) are copied into session
-scratch exactly like picker imports and returned as `kind: "image"` without
-`localReference`; they do not require a local project. Every other file,
-including images beyond those bounds, registers metadata instead of copying
-bytes: main requires a local project, stores a durable UUID selection record,
-and returns the canonical original path, name, MIME, exact byte size and
-additive `localReference` id. Results keep the clipboard order. Only the main
-window may invoke this flow. Ordinary file-only and mixed file/folder clipboard
-lists both use it; no `File.arrayBuffer()` is needed and transfer byte limits do
-not apply to references. The 20-item clipboard limit remains.
-Screenshots/generated payloads use `pasteFiles`; picker imports without
-`reference` retain the copy behavior above.
-
-Drafts, queue entries and message attachments retain `localReference` and `size`.
-On dispatch, main matches the id/path to the selection record and current local
-project, rejects missing files or canonical-target changes, and refreshes size.
-The Agent receives path and byte size as reference context. No referenced file
-contents are read, hashed, snapshotted or uploaded by dispatch; normal
-tool access policy governs subsequent reads, including outside-project approval.
-Input history can restore the live reference into another session in the same
-project. Original contents can change and the reference can become unavailable.
-See [the decision record](../../adr/composer-local-file-references.md).
+A reference belongs to the local project, or to its originating local
+session when created without a project. Dispatch revalidates the selection
+and refreshes file size. A regular file contributes its path and size to the
+prompt and tools read it with the usual permissions. Eligible raster images
+use the selected source for preview and create the durable vision attachment
+at send time. SVG and oversized images remain file references. Bitmap-only
+pastes, generated payloads and temporary screenshot files such as PixPin
+retain the scratch import flow. See [the decision record](../../adr/composer-local-file-references.md).
 
 ### composer/pasteFiles
 
@@ -2422,8 +2406,8 @@ type ComposerPasteFile = {
 
 type ComposerPastedFile = {
   localReference?: string; // main-owned metadata record for a live disk reference
-  path: string;     // UUID-backed absolute storage path
-  name: string;     // sanitized original leaf display name
+  path: string;     // original disk path or session scratch path
+  name: string;     // display name
   kind: "image" | "file";
   mimeType: string;
   size: number;
