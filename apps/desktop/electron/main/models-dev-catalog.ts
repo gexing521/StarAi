@@ -15,6 +15,7 @@ import {
   NAMED_ENDPOINT_PRESETS,
   catalogModelIdsMatch,
   isStarAiProviderId,
+  starAiDeepSeekEffortLevels,
   stripReleaseSuffix,
   stripVariantSuffix,
 } from "@pi-desktop/shared";
@@ -1408,9 +1409,14 @@ export function bindingWithCatalogThinkingLevels(
   binding: ModelBinding,
   model: ModelConfig,
 ): ModelBinding {
+  if (!isStarAiProviderId(providerId) || binding.thinkingLevels.length) return binding;
+  const deepseekLevels = starAiDeepSeekEffortLevels({
+    providerId, modelId: binding.id, family: model.family, reasoningOptions: model.reasoningOptions,
+  });
+  if (deepseekLevels && (model.reasoning || model.source === "generic")) {
+    return { ...binding, thinkingLevels: deepseekLevels };
+  }
   if (
-    isStarAiProviderId(providerId) &&
-    binding.thinkingLevels.length === 0 &&
     model.source !== "generic" &&
     model.reasoning &&
     model.supportedThinkingLevels?.length

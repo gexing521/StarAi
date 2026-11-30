@@ -98,7 +98,7 @@ test("managed accounts inherit published effort levels in outgoing chat requests
   const catalog = new ModelsDevCatalog({ catalogPath });
   assert.equal(await catalog.ensureLoaded(), true);
 
-  for (const modelId of ["gpt-6.2-astra", "claude-haiku-5-5"]) {
+  for (const modelId of ["gpt-6.2-astra", "claude-haiku-5-5", "deepseek-v4.1-flash", "deepseek-v4-pro"]) {
     await t.test(modelId, async () => {
       const binding = { id: modelId, thinkingLevels: [] };
       const provider = {
@@ -110,13 +110,17 @@ test("managed accounts inherit published effort levels in outgoing chat requests
       state.providers = [provider];
       for (const [stored, expected, offOnly] of [
         [undefined, "high"], ["off", "high"], ["omit", "high"], ["high", "high"],
-        ["max", "max"], ["off", "off", true],
+        ["low", "low"], ["max", "max"], ["off", "off", true],
       ]) {
         if (offOnly) {
           state.providers = [{ ...provider, models: [{ ...binding, thinkingLevels: ["off"] }] }];
         }
         const { sidecarParams } = await launch({ providerId: provider.id, modelId, thinkingLevel: stored });
         assert.equal(sidecarParams.thinkingLevel, expected);
+        if (modelId.startsWith("deepseek-") && !offOnly) {
+          assert.deepEqual(sidecarParams.provider.supportedThinkingLevels.filter(level => level !== "off"),
+            ["low", "high", "max"]);
+        }
         const model = buildProviderModel(sidecarParams.provider);
         let payload;
         await createProviderModels(sidecarParams.provider, model).streamSimple(model, {
@@ -130,11 +134,21 @@ test("managed accounts inherit published effort levels in outgoing chat requests
         }).result();
         assert.ok(payload, "the request reached the transport");
         assert.equal(payload.reasoning_effort, offOnly ? undefined : expected);
+        if (modelId.startsWith("deepseek-") && !offOnly) {
+          assert.deepEqual(payload.thinking, { type: "enabled" });
+        }
       }
       assert.deepEqual(binding.thinkingLevels, []);
       const custom = { ...provider, id: "custom-endpoint" };
       catalog.configureAccount(custom);
-      assert.equal(catalog.modelConfigFor({ ...target, providerId: custom.id }).reasoning, false);
+      const customModel = catalog.modelConfigFor({ ...target, providerId: custom.id });
+      if (modelId.startsWith("deepseek-")) {
+        state.providers = [custom];
+        const { sidecarParams } = await launch({ providerId: custom.id, modelId, thinkingLevel: "high" });
+        assert.equal(buildProviderModel(sidecarParams.provider).compat.supportsReasoningEffort, false);
+      } else {
+        assert.equal(customModel.reasoning, false);
+      }
     });
   }
 });

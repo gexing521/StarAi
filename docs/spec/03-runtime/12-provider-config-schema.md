@@ -477,7 +477,8 @@ Zhipu / Z.AI Completions requests still receive `thinkingFormat: "zai"` and
 `zaiToolStream: true`. pi-ai `zai-coding-cn` remains an alias of
 `zhipuai-coding-plan`. DeepSeek-family Completions requests receive
 `requiresReasoningContentOnAssistantMessages: true` when the vendor key, URL,
-model id, or catalog family identifies DeepSeek. `thinkingFormat` is unchanged.
+model id, or catalog family identifies DeepSeek. Managed StarAI effort-capable
+DeepSeek models also use the DeepSeek thinking format.
 
 ### Vendor-account presets
 

@@ -845,7 +845,11 @@ with only Host API controlled. Running-turn configuration remains queued.
   is moved there rather than replaced by the placeholder, which only fills rows
   with no reasoning at all (D677). The thinking panel and replayed history
   never show a leading echo of the placeholder as reasoning.
-  Relay requests omit the generic OpenAI `reasoning_effort` field because
+  In a StarAI-managed group, start sessions with `deepseek-v4.1-flash` and
+  `deepseek-v4-pro`. Capture the initial request using a local transport.
+  A new session sends `thinking.type="enabled"` with `reasoning_effort="high"`.
+  Selecting low or max sends that value on the next request.
+  Custom relay requests omit the generic OpenAI `reasoning_effort` field because
   relays were reported rejecting it (#1664). Official `api.deepseek.com`
   requests send `thinking: {type: "enabled"}` together with the selected
   `reasoning_effort` (#1821).
