@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """像素风MV制作 —— 音频分析
 用法: python3 analyze_audio.py <audio> [lyrics.lrc] > analysis.txt
-输出: 元数据、时长、BPM 估计、0.5s 能量包络（找前奏/段落/安静处/结尾），LRC 解析结果与行长。
+输出: 音频元数据、时长、BPM 估计、0.5s 能量包络、安静段，以及 LRC 时间戳与行间隔。
 """
-import sys, subprocess, re, json
+import sys, subprocess, re
 import numpy as np
 
 audio = sys.argv[1]
 lrc = sys.argv[2] if len(sys.argv) > 2 else None
 
-meta = subprocess.run(['ffmpeg', '-hide_banner', '-i', audio], capture_output=True, encoding="utf-8", errors="replace").stderr
-print('==== META'); print('\n'.join(l for l in meta.splitlines() if re.search(r'title|artist|album|Duration|Stream', l)))
+meta = subprocess.check_output([
+    'ffprobe', '-v', 'error', '-show_entries',
+    'format_tags=title,artist,album:stream=codec_type,codec_name:stream_tags=title,artist,album',
+    '-of', 'json', audio,
+], encoding='utf-8')
+print('==== META')
+print(meta.rstrip())
 
 raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', audio, '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], capture_output=True, check=True).stdout
 a = np.frombuffer(raw, np.int16).astype(float) / 32768
@@ -51,14 +56,14 @@ for i, v in enumerate(list(q) + [False]):
         start = None
 
 if lrc:
-    print('==== LRC')
-    rows = []
-    for line in open(lrc, encoding='utf-8', errors='ignore'):
-        for mm in re.finditer(r'\[(\d+):(\d+(?:\.\d+)?)\]', line):
-            txt = re.sub(r'\[.*?\]', '', line).strip()
-            rows.append((int(mm.group(1)) * 60 + float(mm.group(2)), txt))
-    rows.sort()
-    for i, (t, txt) in enumerate(rows):
-        nt = rows[i + 1][0] if i + 1 < len(rows) else dur
-        print(f'  {t:7.2f}  gap->{nt - t:5.2f}s  {txt}')
+    print('==== LRC TIMING')
+    timestamps = []
+    with open(lrc, encoding='utf-8-sig', errors='replace') as source:
+        for line in source:
+            for mm in re.finditer(r'\[(\d+):(\d+(?:\.\d+)?)\]', line):
+                timestamps.append(int(mm.group(1)) * 60 + float(mm.group(2)))
+    timestamps.sort()
+    for i, t in enumerate(timestamps):
+        end = timestamps[i + 1] if i + 1 < len(timestamps) else dur
+        print(f'  {t:7.2f}  gap->{end - t:5.2f}s')
     print('  提示: 0~4s 内的“词/曲/编曲…”是制作信息，不当作演唱字幕；最后一行与长间隙需按能量包络手工给出结束时间。')
