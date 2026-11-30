@@ -457,7 +457,7 @@ as the compact selected-chip label.
 
 ## 10. Recent chat model policy
 
-New desktop chats inherit the most recently used available chat
+New desktop chats first try the most recently updated ordinary local conversation's group and
 model. An explicit draft selection takes precedence; existing sessions retain
 their pinned provider/model pair. Selecting or submitting an existing chat does
 not change another chat's binding. Opening a chat alone does not reorder history.

@@ -9,7 +9,9 @@ the group and the model are selected. Switch groups with the keyboard and
 check the group name, multiplier and selection indicator in both themes.
 Choose a different default, refresh the catalog and verify the choice persists.
 Repeat first sign-in with a catalog missing the preferred pair and verify the
-existing fallback uses an available chat route.
+first chat stays in the top group if it has another chat model. Start a new
+chat after using a different group; verify its composer and first request
+use the most recently updated local conversation's group and model.
 Delay the signed-in catalog response and send the first prompt as soon as the
 login window closes. Release the response and verify the prompt starts once
 with the published default, without reopening the model picker. Repeat with a
