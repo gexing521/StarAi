@@ -236,7 +236,8 @@ test("a model the catalog does not describe still reports its binding overrides"
     assert.match(block, /catalogModelConfigFor\(modelsDevCatalog/);
     assert.match(block, /providerId: provider.id/);
   }
-  assert.match(providerCatalogSource, /resolveBindingLimits\(catalogConfig, binding\)/);
+  assert.match(providerBlock, /effectiveBindingForCatalog\(provider\.id, binding, catalogConfig\) \?\? binding/);
+  assert.match(providerBlock, /resolveBindingLimits\(catalogConfig, effectiveBinding\)/);
 });
 
 test("the advanced body is a compact sheet without helper paragraphs", () => {

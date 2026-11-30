@@ -8317,7 +8317,8 @@ mod tests {
     #[cfg(windows)]
     fn descendant_marker_bash_command(started: &Path, late: &Path) -> String {
         format!(
-            "$null = Start-Process -FilePath powershell.exe -ArgumentList @('-NoLogo','-NoProfile','-Command',\"Start-Sleep -Milliseconds 1000; [IO.File]::WriteAllText('{}', 'late')\") -WindowStyle Hidden; [IO.File]::WriteAllText('{}', 'started'); Start-Sleep -Seconds 30",
+            "$null = Start-Process -FilePath powershell.exe -ArgumentList @('-NoLogo','-NoProfile','-Command',\"while (!(Test-Path -LiteralPath '{}')) {{ Start-Sleep -Milliseconds 50 }}; [IO.File]::WriteAllText('{}', 'late')\") -WindowStyle Hidden; [IO.File]::WriteAllText('{}', 'started'); Start-Sleep -Seconds 30",
+            late.with_extension("release").display(),
             late.display(),
             started.display()
         )
@@ -8326,7 +8327,8 @@ mod tests {
     #[cfg(not(windows))]
     fn descendant_marker_bash_command(started: &Path, late: &Path) -> String {
         format!(
-            "(sleep 1; printf late > '{}') & printf started > '{}'; sleep 30",
+            "(while [ ! -f '{}' ]; do sleep 0.05; done; printf late > '{}') & printf started > '{}'; sleep 30",
+            late.with_extension("release").display(),
             late.display(),
             started.display()
         )
@@ -10040,6 +10042,8 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(result["errorCode"], "TOOL_ABORTED");
+        // Only a descendant that survived cancellation can observe this signal.
+        fs::write(late_marker.with_extension("release"), b"go").unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
         assert!(
             !late_marker.exists(),
@@ -10100,6 +10104,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(timeout_result["errorCode"], "TOOL_TIMEOUT");
+        fs::write(timeout_late.with_extension("release"), b"go").unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
         assert!(
             !timeout_late.exists(),
