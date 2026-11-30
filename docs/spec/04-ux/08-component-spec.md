@@ -2195,7 +2195,7 @@ Single message render — either user (plaintext) or assistant (markdown streami
   percentage and omits the redundant `Context` label; the leading figure
   (ring arc, percentage, token label, popover heading, tooltip, and
   `aria-label`) follows `settings.contextUsageDisplay` — `"remaining"`
-  (default) or `"used"` — so the ring fills by `remainingRatio` or
+  or `"used"` (default) — so the ring fills by `remainingRatio` or
   `usedRatio` accordingly. Low capacity changes the semantic color based
   on remaining capacity (remaining ≤ 25 % warning, ≤ 10 % critical)
   regardless of display mode, without making color the only signal.

@@ -1220,7 +1220,8 @@ with only Host API controlled. Running-turn configuration remains queued.
   - Opening the context usage inspector after a checkpoint shows one line with
     the compaction count and the newest summary's token estimate; before any
     checkpoint that line is absent.
-  - The context usage indicator exposes the same localized remaining-context
+  - With no saved readout preference the indicator shows used context. Select
+    Remaining and verify that both modes expose the same localized
     summary on hover and keyboard focus, and its tooltip remains visible above
     the home/docked composer without clipping.
   - At the hard boundary a durable checkpoint is created before the next model
