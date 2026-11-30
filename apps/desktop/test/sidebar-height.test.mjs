@@ -94,6 +94,7 @@ app.whenReady().then(async () => {
   const inspect = () => evaluate(${JSON.stringify(`(${inspectSidebar})()`)});
   await win.loadFile(join(__dirname, "index.html"));
   await evaluate("window.sidebarProbe.then(() => true)");
+  assert.ok(await evaluate("!!document.querySelector('.sidebar-session-groups #sidebar-temporary-list .sidebar-session-empty')"));
   assert.equal((await inspect()).recentCount, 7);
   await evaluate(${JSON.stringify('document.querySelector(\'[data-action="recent-sessions-load-more"]\').click()')});
   const loaded = await inspect();
@@ -163,6 +164,17 @@ app.whenReady().then(async () => {
   });
   wc.debugger.detach();
   assert.equal((await inspect()).recentExpanded, "true");
+  await evaluate("window.sidebarProbe.then((probe) => probe.showTemporaryChats())");
+  await inspect();
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#sidebar-temporary-list [data-sidebar-session-row]'), row => row.dataset.sidebarSessionRow)"), ["session-1"]);
+  assert.ok(await evaluate("!!document.querySelector('#sidebar-temporary-list [data-action=session-menu]')"));
+  await evaluate("document.querySelector('#sidebar-temporary-label').click()");
+  assert.equal((await inspect()).recentExpanded, "true");
+  assert.ok(await evaluate("document.querySelector('#sidebar-temporary-list').inert"));
+  assert.ok(await evaluate("!!document.querySelector('#sidebar-recent-list [data-sidebar-session-row=session-1]')"));
+  await win.loadFile(join(__dirname, "index.html"));
+  await evaluate("window.sidebarProbe.then(() => true)");
+  assert.equal(await evaluate("document.querySelector('#sidebar-temporary-label').getAttribute('aria-expanded')"), "false");
 }).then(() => app.exit(0), (error) => { console.error(error); app.exit(1); });
 `);
     const env = { ...process.env };

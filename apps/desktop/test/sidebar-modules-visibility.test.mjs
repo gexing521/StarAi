@@ -138,7 +138,9 @@ test("settings sidebar modules hide and restore each sidebar module", async () =
     const noSessions = { sidebarModules: { sessions: false, sessionSort: true } };
     const noSessionsHtml = renderSidebar(noSessions);
     assert.ok(!noSessionsHtml.includes(markers.sessionSort));
-    assert.ok(!rows(noSessionsHtml).includes("loose-row"));
+    const temporaryGroup = noSessionsHtml.match(/id="sidebar-temporary-list"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.deepEqual(rows(temporaryGroup), ["loose-row"]);
+    assert.ok(!noSessionsHtml.includes('id="sidebar-recent-list"'));
     const noSessionsCard = renderSettings(noSessions);
     assert.match(toggle(noSessionsCard, label("sessions")), /aria-checked="false"/);
     assert.match(toggle(noSessionsCard, label("sessionSort")), /aria-checked="true"[^>]*disabled=""/);
@@ -148,6 +150,8 @@ test("settings sidebar modules hide and restore each sidebar module", async () =
     const noProjects = renderSidebar({ sidebarModules: { projects: false } });
     assert.match(noProjects, /class="sidebar-standalone-sessions is-fill"/);
     assert.ok(!noProjects.includes('data-sidebar-project-group="/open"'));
+    assert.ok(!noProjects.includes('id="sidebar-temporary-list"'));
+    assert.ok(rows(noProjects).includes("loose-row"));
     // Recent still lists project sessions, so they stay reachable.
     assert.deepEqual(rows(noProjects).filter((id) => id === "project-row"), ["project-row"]);
 

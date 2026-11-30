@@ -288,6 +288,14 @@ export function saveRecentSessionsCollapsed(collapsed: boolean): void {
   write(RECENT_COLLAPSED_KEY, collapsed);
 }
 
+const TEMPORARY_COLLAPSED_KEY = "pi.desktop.sidebar.temporaryCollapsed";
+export function loadTemporarySessionsCollapsed(): boolean {
+  return read(TEMPORARY_COLLAPSED_KEY) === true;
+}
+export function saveTemporarySessionsCollapsed(collapsed: boolean): void {
+  write(TEMPORARY_COLLAPSED_KEY, collapsed);
+}
+
 export function loadSidebarWidth(): number {
   const value = read(SIDEBAR_WIDTH_KEY);
   return typeof value === "number" ? clampSidebarWidth(value) : SIDEBAR_WIDTH_DEFAULT;
