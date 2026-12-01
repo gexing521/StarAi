@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.3",
+    highlights: [
+      "Search the web and read public webpages for free in any chat. No search API key is required.",
+    ],
+  },
+  {
     version: "0.0.2",
     highlights: [
       "New chats inherit the latest conversation’s group and model. Switch projects from the composer.",

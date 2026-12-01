@@ -1,0 +1,5 @@
+[project]
+name = "starai-web-search"
+version = "1.0.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["aiohttp>=3.13,<4", "beautifulsoup4>=4.13,<5", "mcp>=1.25,<2"]

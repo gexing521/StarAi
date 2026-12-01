@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.3",
+    highlights: [
+      "Pesquise na web e leia páginas públicas gratuitamente pelo chat, sem precisar de uma chave de API de busca.",
+    ],
+  },
+  {
     version: "0.0.2",
     highlights: [
       "Novas conversas usam o grupo e o modelo da última conversa. Você pode trocar de projeto na caixa de mensagem.",

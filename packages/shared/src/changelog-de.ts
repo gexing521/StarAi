@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.3",
+    highlights: [
+      "Das Web durchsuchen und öffentliche Webseiten lesen – kostenlos und direkt im Chat, ohne API-Schlüssel für die Suche.",
+    ],
+  },
+  {
     version: "0.0.2",
     highlights: [
       "Neue Chats übernehmen Gruppe und Modell des letzten Gesprächs. Projekte lassen sich im Eingabefeld wechseln.",

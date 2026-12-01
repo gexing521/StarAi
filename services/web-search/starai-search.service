@@ -1,0 +1,21 @@
+[Unit]
+Description=StarAI Web Search and Fetch MCP
+After=network-online.target docker.service
+
+[Service]
+DynamicUser=yes
+ExecStart=/opt/starai-search/.venv/bin/python -B /opt/starai-search/server.py
+Environment=STARAI_SEARCH_OWN_IPS=189.24.97.154
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
