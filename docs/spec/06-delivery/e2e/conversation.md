@@ -1078,15 +1078,14 @@ folder/mixed-selection behavior. No system clipboard contents are changed.
 - **Preconditions**: Provider configured; at least one real session exists so
   the sidebar history is non-empty.
 - **Steps**: 1) Invoke New Task from the sidebar, the top bar, or Cmd/Ctrl+N
-  while a retained project is active, then use a project row's `+` action.
+  from a project conversation, then from a temporary conversation. Also try
+  a different project row's `+` action.
   2) Inspect the sidebar history and the composer. 3) Click the same target's
   New Task control several times quickly. 4) Type a message and send it. 5)
   Inspect the sidebar history again and repeat for a different project group.
-- **Expected**: Global New Task creates a path-less conversation in the
-  temporary group and clears the visible workspace, whatever project was
-  active (issue #2455); only a project row's `+` or the empty-home project
-  switcher creates inside a project. When the target group's latest session is
-  non-empty, the empty home
+- **Expected**: Global New Task stays in the selected conversation's group, including
+  when the previous conversation is running. The project row's `+` targets
+  that row. When the target group's latest session is non-empty, the empty home
   replaces the previous transcript on the first frame, then one new row is
   persisted from `session.create` (without a blocking `session.list` /
   `session.get` round-trip) and selected before the first send. Once that row

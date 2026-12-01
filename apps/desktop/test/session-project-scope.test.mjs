@@ -9,10 +9,6 @@ const { createSessionCoordination } = await import("../src/stores/runtime/sessio
 const { createSessionSlice } = await import("../src/stores/slices/session-slice.ts");
 const { createProjectSlice } = await import("../src/stores/slices/project-slice.ts");
 
-/**
- * Issue #2455: a global New Task starts a temporary conversation, and an idle
- * conversation can leave its project or join one without losing anything.
- */
 function fixture(t) {
   const createRequests = [];
   const moveRequests = [];
@@ -86,13 +82,46 @@ function fixture(t) {
   return { get, set, createRequests, moveRequests };
 }
 
-test("global New Task starts a temporary conversation inside a project", async (t) => {
+test("global New Task stays in the selected running conversation's project", async (t) => {
   const f = fixture(t);
+  const projectPath = "/synthetic/other";
+  f.set({
+    activeSessionId: "work",
+    sessions: [
+      { id: "work", projectPath, messageCount: 2, updatedAt: "2026-11-18T00:00:00Z" },
+      { id: "temp-draft", messageCount: 0, updatedAt: "2026-11-19T00:00:00Z" },
+    ],
+    runningSessions: { work: true },
+  });
+
+  await Promise.all([f.get().newSession(), f.get().newSession()]);
   await f.get().newSession();
   assert.equal(f.createRequests.length, 1);
-  assert.equal(f.createRequests[0].projectPath, undefined, "the active project is not inherited");
-  assert.equal(f.get().workspace, null, "the visible project is released");
-  assert.equal(f.get().sessions[0].projectPath, undefined);
+  assert.equal(f.createRequests[0].projectPath, projectPath);
+  assert.equal(f.get().workspace.path, projectPath);
+  assert.equal(f.get().activeSessionId, "created-1");
+  assert.equal(f.get().sessions.find((s) => s.id === "created-1").projectPath, projectPath);
+  assert.equal(f.get().runningSessions.work, true);
+});
+
+test("a selected temporary conversation takes precedence over a retained workspace", async (t) => {
+  const f = fixture(t);
+  f.set({
+    activeSessionId: "temp",
+    sessions: [{ id: "temp", messageCount: 2, updatedAt: "2026-11-19T00:00:00Z" }],
+  });
+  await f.get().newSession();
+  assert.equal(f.createRequests[0].projectPath, undefined);
+  assert.equal(f.get().workspace, null);
+});
+
+test("New Task uses the open project on an empty home and honors an explicit temporary target", async (t) => {
+  const f = fixture(t);
+  await f.get().newSession();
+  assert.equal(f.createRequests[0].projectPath, "/synthetic/project");
+  await f.get().newSession({ projectPath: null });
+  assert.equal(f.createRequests[1].projectPath, undefined);
+  assert.equal(f.get().workspace, null);
 });
 
 test("an explicit project target still attaches the new conversation", async (t) => {
