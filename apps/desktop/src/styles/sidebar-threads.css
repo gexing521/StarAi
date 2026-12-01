@@ -18,6 +18,7 @@
   width: 100%;
   align-items: center;
   gap: 2px;
+  cursor: pointer;
   overflow: hidden;
   padding: 0 2px 0 0;
 }

@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Host } from "./e2e/host.mjs";
-import { checkSidebarProjectMenuPlacement, checkSidebarRowStates } from "./e2e/sidebar-row-states.mjs";
+import { checkSidebarProjectMenuPlacement, checkSidebarRowStates, checkSidebarSessionCursor } from "./e2e/sidebar-row-states.mjs";
 import { checkSidebarSettings } from "./e2e/sidebar-settings.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -512,6 +512,16 @@ async function main() {
         ),
       "work-panel toggle enabled",
     );
+
+    if (process.argv.includes("--sidebar-cursor")) {
+      for (const theme of ["dark", "light"]) {
+        await cdp.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
+        await checkSidebarSessionCursor({ cdp, check, waitFor, id: sidebarSeed.alphaSessionIds[1], theme });
+      }
+      cleanup();
+      clearTimeout(timeout);
+      process.exit(results.every((entry) => entry.ok) ? 0 : 1);
+    }
 
     if (process.argv.includes("--sidebar-only")) {
       await cdp.send("Page.enable");
