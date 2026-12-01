@@ -96,7 +96,8 @@ globalThis.startComposerDraftRace = async (scenario, existing) => {
     await frame();
     await frame();
     const selected = useAppStore.getState().activeSessionId;
-    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-sidebar-session-row]"),
+    // Temporary sessions also appear in Recents. Count one complete list.
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("#sidebar-recent-list [data-sidebar-session-row]"),
       (row) => row.dataset.sidebarSessionRow!);
     return { selected, rows, attachment: !!document.querySelector(".composer-chip") };
   };

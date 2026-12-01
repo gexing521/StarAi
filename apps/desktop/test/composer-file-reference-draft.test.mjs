@@ -5,6 +5,7 @@ import test from "node:test";
 import ts from "typescript";
 import { composerMentionText, fileLineLabel, isRenderableAttachment } from "@pi-desktop/shared";
 import { snapshotComposerDraft } from "../src/lib/composer-draft-cache.ts";
+import { isImageReference } from "../src/features/chat/composer/image-attachments.ts";
 
 function loadFunction(path, name, globals = {}) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8");
@@ -50,6 +51,15 @@ test("mixed draft dispatch and message retry retain both reference contracts", (
   assert.deepEqual({ ...retry[1].lineRange }, line.lineRange);
 });
 
+test("retry keeps the original image marker with its content-addressed snapshot", () => {
+  const fromMessage = loadFunction("../src/stores/helpers/store-helpers.ts", "promptAttachmentsFromMessage", { isRenderableAttachment });
+  const ref = "attachments/" + "a".repeat(64);
+  const inlinePath = '@"/music/原图 name.png"';
+  const [attachment] = fromMessage([{ ref, kind: "image", name: "原图 name.png", inlinePath }]);
+  assert.equal(attachment.path, ref);
+  assert.equal(attachment.inlinePath, inlinePath);
+});
+
 test("file card shows size, remains removable, and does not expand or preview contents", () => {
   function element() {
     return { dataset: {}, attrs: {}, events: {}, children: [], title: "", textContent: "",
@@ -58,7 +68,7 @@ test("file card shows size, remains removable, and does not expand or preview co
       append(...items) { this.children.push(...items); },
     };
   }
-  const globals = { document: { createElement: element }, chipIconKey: () => "file", chipSvg: () => "", isPluginMark: () => false, fileLineLabel, composerMentionText };
+  const globals = { document: { createElement: element }, chipIconKey: () => "file", chipSvg: () => "", isPluginMark: () => false, fileLineLabel, composerMentionText, isImageReference };
   globals.isEditableTextReference = loadFunction("../src/features/chat/composer/editor.ts", "isEditableTextReference", globals);
   const build = loadFunction("../src/features/chat/composer/editor.ts", "buildChipElement", globals);
   let removed;

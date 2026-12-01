@@ -63,6 +63,7 @@ export function promptAttachmentsFromMessage(
       path: attachment.ref,
       name: attachment.name,
       kind: attachment.kind,
+      ...(attachment.inlinePath ? { inlinePath: attachment.inlinePath } : {}),
       ...(attachment.lineRange ? { lineRange: attachment.lineRange } : {}),
       ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
       ...(attachment.size !== undefined ? { size: attachment.size } : {}),

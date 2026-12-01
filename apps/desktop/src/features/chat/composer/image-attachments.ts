@@ -1,7 +1,7 @@
 import type { ComposerFileReference } from "./model";
 
 export function isImageReference(reference: ComposerFileReference): boolean {
-  if (reference.localReference) return false;
+  if (reference.localReference) return reference.kind === "image";
   return reference.kind === "image" || Boolean(reference.mimeType?.toLowerCase().startsWith("image/"));
 }
 

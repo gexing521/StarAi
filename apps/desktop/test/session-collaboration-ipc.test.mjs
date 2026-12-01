@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import * as composerDropChannel from "../electron/shared/composer-drop-channel.ts";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -77,6 +78,7 @@ function harness(read = async () => summary, sidecar = null) {
 function rendererApi(invoke) {
   let bridge;
   load("../electron/preload/index.ts", {
+    "../shared/composer-drop-channel": composerDropChannel,
     electron: {
       contextBridge: { exposeInMainWorld: (name, value) => {
         assert.equal(name, "piDesktop");

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import * as composerDropChannel from "../electron/shared/composer-drop-channel.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import test from "node:test";
@@ -168,6 +169,7 @@ test("the real store/API/preload/IPC path uploads bounded ids with more than 64 
   let bridge;
   const shared = { ErrorCodes, IPC, IPC_WHITELIST };
   load("../electron/preload/index.ts", {
+    "../shared/composer-drop-channel": composerDropChannel,
     electron: { contextBridge: { exposeInMainWorld: (_name, value) => { bridge = value; } }, webUtils: {}, ipcRenderer: { invoke: async (channel, input) => {
       wire.push(JSON.stringify({ channel, input }));
       const key = Object.keys(IPC.invoke).find((key) => IPC.invoke[key] === channel);

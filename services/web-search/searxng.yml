@@ -1,0 +1,28 @@
+use_default_settings:
+  engines:
+    keep_only:
+      - duckduckgo
+      - bing
+      - mwmbl
+      - yahoo
+      - wikipedia
+engines:
+  - name: bing
+    disabled: false
+  - name: yahoo
+    disabled: false
+  - name: mwmbl
+    disabled: false
+  - name: wikipedia
+    display_type: [list]
+search:
+  formats: [json]
+server:
+  limiter: false
+  image_proxy: false
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 7.0
+general:
+  instance_name: "StarAI Search"
+  contact_url: https://search.starlinkaisite.com/

@@ -129,6 +129,60 @@ test("chat pins the origin, route, account and selected group", async () => {
   assert.equal(init.headers.get("X-StarAI-Version"), "0.0.1");
 });
 
+test("chat diagnostics receive the sent payload and allowed response metadata even on HTTP 400", async () => {
+  let sentBody;
+  const observations = [];
+  const account = new StarAiSession(async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path === STARAI_REFRESH) return sessionReply();
+    if (path === "/pg/studio/generations") return Response.json({ id: "generation" });
+    assert.equal(path, "/pg/chat/completions");
+    sentBody = init.body;
+    return Response.json({ message: "Invalid input" }, {
+      status: 400,
+      headers: { "X-Oneapi-Request-Id": "relay-123", "Set-Cookie": "example=private" },
+    });
+  }, async () => true, undefined, undefined, async (route, read) => {
+    observations.push({ route, ...read() });
+  });
+  const signal = new AbortController().signal;
+  const route = { accountId: 42, group: "default", model: "model-a", sessionId: "chat-a" };
+  await account.submitStudioGeneration(new FormData(), signal);
+  assert.equal(observations.length, 0);
+  const response = await account.submitChat(route, {
+    model: "unselected", group: "unselected", messages: [{ role: "user", content: "下一帧" }],
+  }, signal);
+  assert.equal(observations.length, 1);
+  const [entry] = observations;
+  assert.deepEqual(entry, {
+    route, body: JSON.parse(sentBody), requestBytes: Buffer.byteLength(sentBody),
+    status: 400, contentType: "application/json", requestId: "relay-123",
+  });
+  assert.deepEqual(await response.json(), { message: "Invalid input" });
+});
+
+test("unavailable or stalled chat diagnostics leave streamed responses readable", async () => {
+  const pending = Promise.withResolvers();
+  const observers = [
+    () => { throw new Error("Diagnostics unavailable"); },
+    async () => { throw new Error("Diagnostic write failed"); },
+    () => pending.promise,
+  ];
+  try {
+    for (const observe of observers) {
+      const account = new StarAiSession(async (url) => {
+        if (url.endsWith(STARAI_REFRESH)) return sessionReply();
+        return new Response("data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
+      }, async () => true, undefined, undefined, observe);
+      const route = { accountId: 42, group: "default", model: "model-a" };
+      const response = await account.submitChat(route, { messages: [], stream: true }, new AbortController().signal);
+      assert.equal(await response.text(), "data: [DONE]\n\n");
+    }
+  } finally {
+    pending.resolve();
+  }
+});
+
 test("Claude groups send the Claude Code client identity and other groups keep the StarAI one", async () => {
   const requests = [];
   const account = new StarAiSession(async (url, init) => {

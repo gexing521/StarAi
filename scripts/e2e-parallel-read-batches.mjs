@@ -186,6 +186,10 @@ try {
   const mixedResults = toolMessages(mixedRequests.at(-1)).filter(message => message.tool_call_id.startsWith("mixed-"));
   assert.deepEqual(mixedResults.map(message => message.tool_call_id), mixed.map(call => call.id));
   assert.match(JSON.stringify(mixedResults[0].content), /alpha-marker/);
+  const writeReceipt = JSON.parse(mixedResults[1].content);
+  assert.equal(writeReceipt.path, "b.txt");
+  assert.equal(writeReceipt.review, undefined);
+  assert.doesNotMatch(mixedResults[1].content, /written-marker/);
   assert.match(JSON.stringify(mixedResults[2].content), /gamma-marker/);
   gated = new Set();
 
@@ -209,7 +213,9 @@ try {
     return undefined;
   };
   dispatch.length = 0;
-  await runTurn(session, "Read a, then edit it.");
+  const editRequests = await runTurn(session, "Read a, then edit it.");
+  const editReceipt = toolMessages(editRequests.at(-1)).find(message => message.tool_call_id === "order-edit");
+  assert.equal(JSON.parse(editReceipt.content).review, undefined);
   assert.ok(dispatch.includes("order-read:end") && dispatch.includes("order-edit:end"));
   assert.equal(hostResults.get("order-edit")?.ok, true, `Edit failed: ${JSON.stringify(hostResults.get("order-edit"))}`);
   assert.match(await readFile(join(workspace, "a.txt"), "utf8"), /alpha-marker\n[\s\S]*edited-marker/);

@@ -14,8 +14,8 @@ const DATA_URL_CACHE_ENTRIES = 50;
 const DATA_URL_CACHE_MAX_BYTES = 40 * 1024 * 1024;
 let dataUrlCacheBytes = 0;
 
-function cacheKey(workspaceRoot: string | null, ref: string, mimeType?: string): string {
-  return `${workspaceRoot ?? ""}\u0000${ref}\u0000${mimeType ?? ""}`;
+function cacheKey(workspaceRoot: string | null, ref: string, mimeType?: string, localReference?: string): string {
+  return `${workspaceRoot ?? ""}\u0000${ref}\u0000${mimeType ?? ""}\u0000${localReference ?? ""}`;
 }
 
 function rememberDataUrl(key: string, dataUrl: string) {
@@ -45,6 +45,7 @@ function rememberDataUrl(key: string, dataUrl: string) {
 export function useReferencedImageDataUrl(
   ref: string | null | undefined,
   mimeType?: string,
+  localReference?: string,
 ): string | null {
   const paneSessionId = useSlotSessionId();
   const sessionId = useAppStore((s) => paneSessionId || s.activeSessionId);
@@ -55,7 +56,7 @@ export function useReferencedImageDataUrl(
   const workspaceRoot = useAppStore((s) => localToolsAllowed ? s.workspace?.path ?? null : null);
   const normalizedRef = typeof ref === "string" ? ref.trim() : "";
   const requestedKey = localToolsAllowed && normalizedRef && !/^(?:https?|data|blob):/i.test(normalizedRef)
-    ? cacheKey(sessionId ? `${workspaceRoot ?? ""}:${sessionId}` : workspaceRoot, normalizedRef, mimeType)
+    ? cacheKey(sessionId ? `${workspaceRoot ?? ""}:${sessionId}` : workspaceRoot, normalizedRef, mimeType, localReference)
     : null;
   const [resolved, setResolved] = useState<{ key: string; dataUrl: string | null }>({
     key: "", dataUrl: null,
@@ -73,7 +74,7 @@ export function useReferencedImageDataUrl(
     let current = true;
     setResolved({ key: requestedKey, dataUrl: null });
     void api
-      .fsReadImageDataUrl(normalizedRef, mimeType, sessionId)
+      .fsReadImageDataUrl(normalizedRef, mimeType, sessionId, localReference)
       .then((result) => {
         const next = result.kind === "image" && result.dataUrl ? result.dataUrl : null;
         if (next) rememberDataUrl(requestedKey, next);
@@ -85,7 +86,7 @@ export function useReferencedImageDataUrl(
     return () => {
       current = false;
     };
-  }, [requestedKey, normalizedRef, mimeType, sessionId]);
+  }, [requestedKey, normalizedRef, mimeType, sessionId, localReference]);
   if (!requestedKey) return null;
   const cached = dataUrlCache.get(requestedKey);
   return cached ?? (resolved.key === requestedKey ? resolved.dataUrl : null);

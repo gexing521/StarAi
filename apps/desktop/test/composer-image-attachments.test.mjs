@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attachImageTokens } from "../src/features/chat/composer/image-attachments.ts";
+import { attachImageTokens, isImageReference } from "../src/features/chat/composer/image-attachments.ts";
 
 const image = { id: "image", sessionId: "a", path: "/scratch/a.png", name: "a.png", kind: "image", token: "\ue001" };
 const tokenlessImage = { id: "inline", sessionId: "a", path: "/scratch/b.png", name: "b.png", kind: "image" };
 const file = { id: "file", sessionId: "a", path: "/scratch/a.txt", name: "a.txt", kind: "file", token: "\ue002" };
+
+test("an original image stays previewable while legacy metadata-only file references stay files", () => {
+  const original = { ...tokenlessImage, localReference: "granted", mimeType: "image/png" };
+  assert.ok(isImageReference(original));
+  assert.equal(attachImageTokens("", [original], () => "\ue112").text, "\ue112");
+  assert.equal(isImageReference({ ...original, kind: "file" }), false);
+});
 
 test("a restored image without a token becomes an inline chip", () => {
   const { text, references } = attachImageTokens(`look${file.token} here`, [tokenlessImage, file], () => "\ue101");

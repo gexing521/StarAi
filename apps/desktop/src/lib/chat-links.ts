@@ -74,7 +74,13 @@ export function parseFileRefPosition(
 
 function leafName(path: string): string {
   const normalized = path.replaceAll("\\", "/").replace(/\/+$/, "");
-  return normalized.slice(normalized.lastIndexOf("/") + 1) || path;
+  const leaf = normalized.slice(normalized.lastIndexOf("/") + 1) || path;
+  // Older user messages have only the generated staging path. Its suffix is
+  // the spelling retained on disk, including any underscores from import.
+  if (/\/\.pi-desktop\/scratch\/[a-z0-9_-]+\/pasted\/[^/]+$/i.test(normalized)) {
+    return leaf.replace(/^pasted-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-(?=.)/i, "");
+  }
+  return leaf;
 }
 
 function isLikelyFilePath(path: string): boolean {

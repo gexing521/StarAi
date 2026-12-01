@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.3",
+    highlights: [
+      "新增免費的網路搜尋和網頁擷取。可直接在對話中搜尋資料、讀取公開網頁內文，無須設定搜尋金鑰。",
+    ],
+  },
+  {
     version: "0.0.2",
     highlights: [
       "新對話沿用最近對話的群組和模型，可直接在輸入欄切換專案。",

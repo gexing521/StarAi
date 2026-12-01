@@ -608,6 +608,8 @@ jobs:
           # Windows NSIS and Linux AppImage; macOS and Windows ZIP remain
           # manual-delivery by product policy).
           files: dist/*
-          body: ${{ github.ref_name == 'v0.0.2' && '优化若干bug' || '' }}
-          generate_release_notes: ${{ github.ref_name != 'v0.0.2' }}
+          body: >-
+            ${{ github.ref_name == 'v0.0.3' && '新增免费的网络搜索和网页抓取。在对话中即可搜索资料、读取公开网页正文，无需配置搜索密钥。' ||
+                github.ref_name == 'v0.0.2' && '优化若干bug' || '' }}
+          generate_release_notes: ${{ github.ref_name != 'v0.0.3' && github.ref_name != 'v0.0.2' }}
           prerelease: ${{ contains(github.ref_name, '-') }}

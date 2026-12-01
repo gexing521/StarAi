@@ -1,7 +1,8 @@
 import { clipboard } from "electron";
 import { registerSidebarPreferencesIpc } from "./sidebar-preferences-ipc";
 import { readComposerClipboardDirectories } from "../composer-clipboard-directories";
-import { pasteComposerClipboardFiles } from "../composer-file-references";
+import { REGISTER_DROPPED_FILES } from "../../shared/composer-drop-channel";
+import { composerReferenceProject, pasteComposerClipboardFiles, readComposerSourceImage, resolveComposerFileReference } from "../composer-file-references";
 import { BrowserWindow, dialog, shell, type OpenDialogOptions } from "electron";
 import { dirname } from "node:path";
 import { homedir } from "node:os";
@@ -36,6 +37,7 @@ import {
 import { collectWorkspaceDiff } from "@pi-desktop/host-runtime";
 import { parseAllowedExternalUrl } from "../safe-open-external";
 import {
+  MAX_IMAGE_BYTES,
   isAttachmentBlobRef,
   listDir,
   readOpenableFile,
@@ -578,6 +580,15 @@ export function registerWorkspaceIpc({
     },
   );
 
+  handleWithEvent(REGISTER_DROPPED_FILES, async (event, paths: unknown) => {
+    assertMainWindowSender(event);
+    if (event.senderFrame !== event.sender.mainFrame || !Array.isArray(paths) || paths.length > 20 ||
+        !paths.every(path => typeof path === "string" && isAbsolute(path) && !path.includes("\0"))) {
+      throw new Error("invalid dropped file selection");
+    }
+    return rememberComposerPickerSelection(paths, event.sender.id);
+  });
+
   handleWithEvent(IPC.invoke.composerPickFiles, async (event) =>
     openComposerPicker(event, {
       properties: ["openFile", "multiSelections"],
@@ -618,7 +629,7 @@ export function registerWorkspaceIpc({
       }
       const paths = consumeComposerPickerSelection(input.token, event.sender.id);
       if (input.reference === true) {
-        const localProject = session.session.remoteWorkspace ? undefined : session.session.projectPath;
+        const localProject = composerReferenceProject(session.session);
         return { files: await pasteComposerClipboardFiles(dataDir, sessionId, localProject, paths) };
       }
       return {
@@ -682,6 +693,10 @@ handleWithEvent(
     },
   );
 
+  const localReferenceProject = async (sessionId?: string) => {
+    if (!sessionId) return undefined;
+    return composerReferenceProject(await sessionForFiles(getHost, sessionId, getSidecar));
+  };
   const remoteFileWorkspace = (sessionId?: string) => remoteWorkspaceForFiles(getHost, sessionId, getSidecar);
   const readRemoteFiles = (remote: RemoteWorkspace, operation: WorkspaceFilesRequest["operation"], ref?: string, mimeType?: string) => {
     const boot = getActiveRemoteHostsBoot();
@@ -986,8 +1001,16 @@ handleWithEvent(
 
   handle(
     IPC.invoke.fsReadImageDataUrl,
-    async (input: { ref?: string; mimeType?: string; sessionId?: string } = {}) => {
+    async (input: { ref?: string; mimeType?: string; sessionId?: string; localReference?: string } = {}) => {
       const ref = String(input.ref ?? "").trim();
+      if (input.localReference !== undefined) {
+        const project = await localReferenceProject(input.sessionId);
+        const file = await resolveComposerFileReference(dataDir, project, ref, input.localReference, input.sessionId);
+        if (file.kind !== "image") return { kind: "notImage", errorCode: "NOT_AN_IMAGE" };
+        const bytes = await readComposerSourceImage(file, MAX_IMAGE_BYTES);
+        if (!bytes) return { kind: "tooLarge", size: file.size, errorCode: "IMAGE_TOO_LARGE" };
+        return { kind: "image", dataUrl: `data:${file.mimeType};base64,${bytes.toString("base64")}`, size: bytes.length };
+      }
       if (await isLocalStoredFile(ref)) return readOpenableImage(ref, null, localFileStores, input.mimeType);
       const remote = await remoteFileWorkspace(input.sessionId);
       if (remote) {

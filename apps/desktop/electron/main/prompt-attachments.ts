@@ -18,7 +18,8 @@ import {
 } from "node:fs";
 import { copyFile, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { resolveComposerFileReference } from "./composer-file-references.ts";
+import { MAX_FILE_BYTES } from "./composer-paste.ts";
+import { readComposerSourceImage, resolveComposerFileReference } from "./composer-file-references.ts";
 import {
   ErrorCodes,
   appendLocalFileReferenceContext,
@@ -124,7 +125,7 @@ function isImagePromptAttachment(
 function resolvePromptPath(
   dataRoot: string,
   sessionId: string,
-  projectPath: string | undefined,
+  projectPath: string | null | undefined,
   rawPath: string,
 ): PromptPath | undefined {
   const trimmed = rawPath.trim();
@@ -162,7 +163,7 @@ function resolvePromptPath(
 
 function displayPromptPath(
   promptPath: PromptPath,
-  projectPath: string | undefined,
+  projectPath: string | null | undefined,
 ): string {
   if (promptPath.root !== "project" || !projectPath) return promptPath.absolute;
   const relativePath = relative(projectPath, promptPath.absolute);
@@ -232,10 +233,23 @@ async function fallbackPathForStoredAttachment(
   return target;
 }
 
+/** A replayed blob may occupy the original source's marker in edited text.
+ * This value is used only for locating text, never for filesystem access.
+ */
+function attachmentMarkerPath(attachment: AgentPromptAttachment): string {
+  const marker = attachment.inlinePath;
+  if (attachment.kind !== "image" || !/^attachments\/[0-9a-f]{64}$/.test(attachment.path) ||
+      typeof marker !== "string" || !marker.startsWith("@") || /[\0\r\n]/.test(marker)) return attachment.path;
+  const path = marker.startsWith('@"') && marker.endsWith('"')
+    ? marker.slice(2, -1)
+    : marker.slice(1);
+  return path && formatPromptPathText(path) === marker ? path : attachment.path;
+}
+
 export async function preparePromptAttachments(
   dataRoot: string,
   sessionId: string,
-  projectPath: string | undefined,
+  projectPath: string | null | undefined,
   attachments: readonly AgentPromptAttachment[],
   supportsVision: boolean,
   /**
@@ -253,7 +267,7 @@ export async function preparePromptAttachments(
   // `@path` text the prompt holds.
   const inlineSpans = locateInlinePromptPaths(
     promptContent,
-    attachments.map((attachment) => attachment.path),
+    attachments.map(attachmentMarkerPath),
   );
   for (const [index, attachment] of attachments.entries()) {
     if (attachment.lineRange !== undefined) {
@@ -277,7 +291,22 @@ export async function preparePromptAttachments(
       continue;
     }
     if (attachment.localReference !== undefined) {
-      const file = await resolveComposerFileReference(dataRoot, projectPath, attachment.path, attachment.localReference);
+      const file = await resolveComposerFileReference(dataRoot, projectPath, attachment.path, attachment.localReference, sessionId);
+      if (file.kind === "image") {
+        const bytes = await readComposerSourceImage(file, MAX_FILE_BYTES);
+        if (!bytes) throw new Error("referenced image changed before sending");
+        prepared.push({
+          message: {
+            kind: "image", name: file.name, ref: ensureAttachmentBlob(dataRoot, bytes),
+            mimeType: file.mimeType, size: bytes.length,
+            ...(inlineSpans[index] ? { inlinePath: formatPromptPathText(file.path) } : {}),
+          },
+          fallbackPath: file.path,
+          ...(supportsVision && bytes.length <= MAX_INLINE_IMAGE_BYTES && !imageExceedsInlineDimensions(probeImageDimensions(bytes))
+            ? { inlineData: bytes.toString("base64") } : {}),
+        });
+        continue;
+      }
       prepared.push({
         message: {
           kind: "file", name: file.name, ref: file.path, mimeType: file.mimeType,
@@ -332,9 +361,8 @@ export async function preparePromptAttachments(
     // The user's own position for this image: the draft named its path between
     // words, so the text stays in the prompt and the transcript renders the
     // image there.
-    const inlinePath = inlineSpans[index]
-      ? formatPromptPathText(attachment.path)
-      : undefined;
+    const span = inlineSpans[index];
+    const inlinePath = span ? promptContent.slice(span.start, span.end) : undefined;
     const fallbackPath = inline
       ? displayPromptPath(source, projectPath)
       : await fallbackPathForStoredAttachment(

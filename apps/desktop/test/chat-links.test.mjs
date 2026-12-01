@@ -633,6 +633,18 @@ test("splitChatText resolves ./ files against the markdown base directory", () =
   assert.deepEqual(files[1].target, { kind: "file", path: "docs/spec/foo.md" });
 });
 
+test("historic staged file chips display the saved suffix and open the same path", () => {
+  const leaf = "pasted-2fa0b16f-6e67-455c-9a6c-9b1b59ea847b-Lie_-_稻香.lrc";
+  for (const prefix of ["/Users/star/.pi-desktop/scratch/session/pasted/", "C:\\Users\\star\\.pi-desktop\\scratch\\session\\pasted\\"]) {
+    const path = prefix + leaf;
+    const [segment] = splitChatText("@" + path);
+    assert.equal(segment.label, "Lie_-_稻香.lrc");
+    assert.equal(segment.target.path, path);
+  }
+  const [original] = splitChatText("@/project/" + leaf);
+  assert.equal(original.label, leaf);
+});
+
 test("splitChatText turns composer @paths into leaf-name chips", () => {
   const segments = splitChatText(
     'inspect @apps/desktop/src/App.tsx and @"my file.md" plus @/tmp/scratch/pasted/uuid-photo.png',

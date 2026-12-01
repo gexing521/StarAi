@@ -1951,6 +1951,27 @@ describe("DesktopAgentRuntime configuration matching", () => {
     ).toBe(false);
   });
 
+  it.each(["Write", "Edit"])("keeps %s review hunks in transcript details only", async (name) => {
+    const receipt = {
+      root: "workspace", path: "scene.py", tag: "ABCD", header: "[scene.py#ABCD]",
+      ...(name === "Write" ? { bytes: 35_176 } : { ops: ["MV scene.py"], movedFrom: "old.py", warnings: [] }),
+    };
+    const review = { hunks: [{ lines: Array.from({ length: 660 }, (_, i) => ({ text: `scene line ${i}` })) }] };
+    const result = { ok: true, content: { ...receipt, review } };
+    const host = { call: vi.fn(async (method: string) => method === "tools.execute" ? result : undefined) };
+    const runtime = createRuntime({ host });
+    try {
+      const args = name === "Write"
+        ? { path: receipt.path, content: "scene line 0" }
+        : { path: "old.py", tag: "1234", ops: "MV scene.py" };
+      const completed = await runtimeTool(runtime, name).execute("mutation", args);
+      expect(completed.content).toEqual([{ type: "text", text: JSON.stringify(receipt, null, 2) }]);
+      expect(completed.details).toEqual({ ...receipt, review });
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("preserves host failure diagnostics while marking the agent tool result", async () => {
     const host = {
       call: vi.fn().mockResolvedValue({

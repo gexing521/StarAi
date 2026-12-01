@@ -574,7 +574,7 @@ export function MessageAttachmentImage({
   /** Inline placement inside the message prose; only the trailing list has a list parent. */
   inline?: boolean;
 }) {
-  const dataUrl = useReferencedImageDataUrl(attachment.ref, attachment.mimeType);
+  const dataUrl = useReferencedImageDataUrl(attachment.ref, attachment.mimeType, attachment.localReference);
   const [anchor, setAnchor] = useState<ImageHoverAnchor | null>(null);
   const chipRef = useRef<HTMLSpanElement>(null);
   const reveal = () => {

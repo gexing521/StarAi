@@ -1027,6 +1027,27 @@ describe("chainRowsToMessages tool result content", () => {
     return restored;
   }
 
+  it("replays legacy writes with their receipt and visualization diagnostic", () => {
+    const receipt = { path: "card.html", root: "workspace", bytes: 10, tag: "ABCD", header: "[card.html#ABCD]" };
+    const details = { ...receipt, review: { hunks: [{ lines: [{ text: "old diff" }] }] } };
+    const diagnostic = "\n\nVisualization check found problems that will break the card.";
+    const legacyText = JSON.stringify(details, null, 2) + diagnostic;
+    const result = { content: [{ type: "text", text: legacyText }], details };
+    const row = delegateTool("w1", "Write", { path: receipt.path, content: "test" }, result, "call-1");
+    const restored = resumedToolResult(row);
+    expect(restored.content).toEqual([{ type: "text", text: JSON.stringify(receipt, null, 2) + diagnostic }]);
+    expect(restored.details).toEqual(details);
+    expect(resumedToolResult({ ...row, toolStatus: undefined, status: "complete" }).content).toEqual(restored.content);
+    expect(resumedToolResult({ ...row, toolResult: { ...result, ok: false } }).content).toEqual(result.content);
+    const compact = { ...row, toolResult: { content: [{ type: "text", text: JSON.stringify(details) }] } };
+    expect(resumedToolResult(compact).content).toEqual([{ type: "text", text: JSON.stringify(receipt, null, 2) }]);
+    const detailsOnly = resumedToolResult({ ...row, toolResult: { details } });
+    expect(detailsOnly.content).toEqual([{ type: "text", text: JSON.stringify({ details: receipt }) }]);
+    expect(detailsOnly.details).toEqual(details);
+    expect(result.content[0].text).toBe(legacyText);
+    expect(resumedToolResult({ ...row, toolStatus: "error" }).content).toEqual(result.content);
+  });
+
   function expectNoBase64Text(
     content: ReadonlyArray<{ type: string; text?: string }>,
     data: string,

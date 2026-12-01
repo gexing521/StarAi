@@ -1,12 +1,13 @@
 {
   "name": "@pi-desktop/desktop",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "desktopName": "pi-desktop.desktop",
   "private": true,
   "description": "StarAI Electron application",
   "homepage": "https://github.com/gexing521/StarAi",
   "author": {
     "name": "StarAI",
+    "email": "48548796+gexing521@users.noreply.github.com",
     "url": "https://github.com/gexing521/StarAi"
   },
   "main": "./out/main/index.js",

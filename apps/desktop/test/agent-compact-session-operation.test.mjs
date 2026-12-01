@@ -4,6 +4,7 @@ import * as path from "node:path";
 import test from "node:test";
 import ts from "typescript";
 import { ErrorCodes } from "../../../packages/shared/src/errors.ts";
+import { composerReferenceProject } from "../electron/main/composer-file-references.ts";
 import { IPC } from "../../../packages/shared/src/protocol.ts";
 
 function load(relative, imports) {
@@ -67,6 +68,7 @@ function buildHarness({ hostCall, sidecarCall, resolveSessionMessageInput }) {
       isGlobalPermissionMode: () => false,
       isRpcTimeoutError: () => false,
     },
+    "../composer-file-references": { composerReferenceProject },
     "../composer-mcp": { expandMcpInvocation: () => null },
     "../runtime/mode-runs": { modeContinuationOrigin: () => undefined },
     "../runtime/mode-sidecar-definition": load("../electron/main/runtime/mode-sidecar-definition.ts", {}),

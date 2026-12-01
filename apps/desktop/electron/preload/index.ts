@@ -4,6 +4,9 @@ import { IPC, IPC_WHITELIST } from "@pi-desktop/shared/protocol";
 // for a sandboxed renderer, so it must not pull the whole shared surface in.
 import { decodeStartupAnimationArgument } from "@pi-desktop/shared/startup-animation";
 
+import type { Result } from "@pi-desktop/shared";
+import { REGISTER_DROPPED_FILES } from "../shared/composer-drop-channel";
+
 const LOCALE_ARGUMENT_PREFIX = "--pi-desktop-locale=";
 
 function readOsLocale(): string | undefined {
@@ -54,6 +57,18 @@ const api = {
   // creation argument, read synchronously here (D679). Null — no file, the
   // setting off, a later window of the same process — means the brand splash.
   startupAnimation: decodeStartupAnimationArgument(process.argv),
+  getDroppedFileToken: async (files: File[]): Promise<string | null> => {
+    if (!Array.isArray(files) || !files.length || files.length > 20) return null;
+    const paths: string[] = [];
+    for (const file of files) {
+      const path = webUtils.getPathForFile(file);
+      if (!path) return null;
+      paths.push(path);
+    }
+    const result: Result<string> = await ipcRenderer.invoke(REGISTER_DROPPED_FILES, paths);
+    if (!result.ok) throw new Error(result.error.message);
+    return result.data;
+  },
   /** Resolve a real dropped File without exposing Node or Electron to the page. */
   getDroppedFilePath: (file: File): string | null => {
     try {

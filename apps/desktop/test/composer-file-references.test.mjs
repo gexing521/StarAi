@@ -6,9 +6,11 @@ import { mkdir, mkdtemp, open, readdir, realpath, rename, rm, symlink, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { pasteComposerClipboardFiles, referenceComposerFiles, resolveComposerFileReference } from "../electron/main/composer-file-references.ts";
+import { composerReferenceProject, pasteComposerClipboardFiles, readComposerSourceImage, referenceComposerFiles, resolveComposerFileReference } from "../electron/main/composer-file-references.ts";
 import { preparePromptAttachments, appendPromptFallbackPaths } from "../electron/main/prompt-attachments.ts";
-import { appendLocalFileReferenceContext } from "@pi-desktop/shared";
+import { IPC_WHITELIST } from "../../../packages/shared/src/protocol.ts";
+import { REGISTER_DROPPED_FILES } from "../electron/shared/composer-drop-channel.ts";
+import { appendLocalFileReferenceContext, formatPromptPathText } from "@pi-desktop/shared";
 import { consumeComposerPickerSelection, rememberComposerPickerSelection } from "../electron/main/composer-picker.ts";
 
 async function fixture(t) {
@@ -77,7 +79,7 @@ test("selection records reject forged paths, another project, remote context, an
   await assert.rejects(resolve(project), /Referenced file is unavailable/);
 });
 
-test("a reference to an image remains metadata and never hydrates outside-project image bytes", async t => {
+test("an oversized image remains metadata and never hydrates outside-project image bytes", async t => {
   const { data, project, path } = await fixture(t);
   const image = path + ".png";
   await rename(path, image);
@@ -90,9 +92,11 @@ test("a reference to an image remains metadata and never hydrates outside-projec
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNo2PDgPwAG1AMQ/5r/oAAAAABJRU5ErkJggg==", "base64");
 
-test("native clipboard images are copied like picker imports while other files stay live references (#2529)", async t => {
+test("known temporary PixPin screenshots survive deletion while other sources stay live (#2529)", async t => {
   const { root, data, project, path } = await fixture(t);
-  const image = join(root, "PixPin_2026-11-23_14-37-54.png");
+  const temp = join(root, "PixPin", "Temp");
+  await mkdir(temp, { recursive: true });
+  const image = join(temp, "PixPin_2026-11-23_14-37-54.png");
   const notes = join(root, "notes.txt");
   await writeFile(image, PNG);
   await writeFile(notes, "notes");
@@ -133,39 +137,44 @@ test("native clipboard images beyond the import bounds, SVGs, and non-images kee
     batch.push(part);
   }
   const files = await pasteComposerClipboardFiles(data, "source", project, [large, svg, ...batch]);
-  assert.deepEqual(files.map(file => file.localReference !== undefined), [true, true, false, false, true], "the batch byte budget overflows to references");
+  assert.ok(files.every(file => file.localReference));
   assert.deepEqual(files.map(file => file.kind), ["file", "file", "image", "image", "file"]);
 });
 
-test("native clipboard images paste without a local project; other files still require one", async t => {
+test("remote inputs stage bounded native files without exposing source paths", async t => {
   const { root, data } = await fixture(t);
   const image = join(root, "remote.png");
   await writeFile(image, PNG);
   const [pasted] = await pasteComposerClipboardFiles(data, "source", undefined, [image]);
   assert.equal(pasted.kind, "image");
   await writeFile(join(root, "notes.txt"), "notes");
-  await assert.rejects(pasteComposerClipboardFiles(data, "source", undefined, [image, join(root, "notes.txt")]), /require a local project/);
+  const batch = await pasteComposerClipboardFiles(data, "source", undefined, [image, join(root, "notes.txt")]);
+  assert.ok(batch.every(file => file.path.startsWith(join(data, "scratch")) && !file.localReference));
   await assert.rejects(pasteComposerClipboardFiles(data, "source", undefined, [join(root, "missing.png")]));
 });
 
-test("native selection IPC binds sender and session before registering and dispatching a large reference", async t => {
-  const { data, project, path } = await fixture(t);
+function workspaceHandler(name, scope) {
   const source = readFileSync(new URL("../electron/main/ipc/workspace-ipc.ts", import.meta.url), "utf8");
   const tree = ts.createSourceFile("workspace.ts", source, ts.ScriptTarget.Latest, true);
   let callback;
   function visit(node) {
-    if (ts.isCallExpression(node) && node.arguments[0]?.getText(tree) === "IPC.invoke.composerImportFiles") callback = node.arguments[1];
+    if (ts.isCallExpression(node) && node.arguments[0]?.getText(tree) === name) callback = node.arguments[1];
     ts.forEachChild(node, visit);
   }
   visit(tree);
   assert.ok(callback);
   const code = ts.transpileModule(`(${callback.getText(tree)})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  return vm.runInNewContext(code, scope);
+}
+
+test("native selection IPC binds sender and session before registering and dispatching a large reference", async t => {
+  const { data, project, path } = await fixture(t);
   const sessions = { source: { projectPath: project }, remote: { projectPath: project, remoteWorkspace: { id: "remote" } } };
   const host = { call: async (_method, input) => ({ session: sessions[input.id] ?? null }) };
-  const handler = vm.runInNewContext(code, {
+  const handler = workspaceHandler("IPC.invoke.composerImportFiles", {
     host, getHost: () => host, dataDir: data,
     assertMainWindowSender: event => assert.equal(event.sender.id, 1, "main sender required"),
-    consumeComposerPickerSelection, pasteComposerClipboardFiles,
+    consumeComposerPickerSelection, pasteComposerClipboardFiles, composerReferenceProject,
     importComposerFiles: () => assert.fail("native clipboard files must not use the picker importer directly"),
     ErrorCodes: { NOT_FOUND: "NOT_FOUND", INVALID_ARGUMENT: "INVALID_ARGUMENT" },
   });
@@ -177,9 +186,109 @@ test("native selection IPC binds sender and session before registering and dispa
   assert.equal(files[0].size, 67108865);
   await assert.rejects(handler({ sender: { id: 1 } }, input), /selection is unavailable/);
   const remote = { sessionId: "remote", token: rememberComposerPickerSelection([path], 1), reference: true };
-  await assert.rejects(handler({ sender: { id: 1 } }, remote), /require a local project/);
+  await assert.rejects(handler({ sender: { id: 1 } }, remote), /too large/);
   const [prepared] = await preparePromptAttachments(data, "source", project, files, false, "Inspect");
   assert.equal(prepared.message.size, 67108865);
   assert.ok(appendPromptFallbackPaths("Inspect", [prepared]).includes("67108865 bytes"));
   assert.deepEqual(await readdir(data), ["composer-file-references"]);
+});
+
+test("source images retain the original name and receive a bounded snapshot only when submitted", async t => {
+  const { root, data, project } = await fixture(t);
+  const image = join(root, "原图 - summer.png");
+  await writeFile(image, PNG);
+  const [reference] = await pasteComposerClipboardFiles(data, "source", project, [image]);
+  assert.equal(reference.path, image);
+  assert.equal(reference.kind, "image");
+  assert.ok(reference.localReference);
+  assert.deepEqual(await readdir(data), ["composer-file-references"]);
+  assert.equal(await readComposerSourceImage(reference, PNG.length - 1), null);
+  assert.deepEqual(await readComposerSourceImage(reference, PNG.length), PNG);
+
+  const changed = Buffer.concat([PNG, Buffer.from([0])]);
+  await writeFile(image, changed);
+  const [prepared] = await preparePromptAttachments(data, "source", project, [reference], true, `See @"${image}"`);
+  assert.equal(prepared.message.name, "原图 - summer.png");
+  assert.equal(prepared.message.inlinePath, formatPromptPathText(image));
+  assert.equal(prepared.fallbackPath, image);
+  assert.deepEqual(Buffer.from(prepared.inlineData, "base64"), changed);
+  assert.equal(prepared.message.localReference, undefined);
+  await rm(image);
+  assert.deepEqual(readFileSync(join(data, prepared.message.ref)), changed);
+  const replay = { ...prepared.message, path: prepared.message.ref };
+  const [edited] = await preparePromptAttachments(data, "source", project, [replay], true, `Before ${replay.inlinePath} after`);
+  assert.equal(edited.message.inlinePath, replay.inlinePath);
+  assert.equal(edited.inlineData, prepared.inlineData);
+  const [trailing] = await preparePromptAttachments(data, "source", project, [replay], true, "marker removed");
+  assert.equal(trailing.message.inlinePath, undefined);
+  const [literal] = await preparePromptAttachments(data, "source", project, [{ ...replay, inlinePath: "ordinary text" }], true, "ordinary text");
+  assert.equal(literal.message.inlinePath, undefined);
+  await assert.rejects(preparePromptAttachments(data, "source", project, [reference], true, ""), /unavailable/);
+});
+
+test("legacy metadata-only image references never grant bytes even when the renderer asks for an image", async t => {
+  const { root, data, project } = await fixture(t);
+  const image = join(root, "old-image.png");
+  await writeFile(image, PNG);
+  const [reference] = await referenceComposerFiles(data, "source", project, [image]);
+  const recordPath = join(data, "composer-file-references", reference.localReference + ".json");
+  const record = JSON.parse(readFileSync(recordPath, "utf8"));
+  delete record.image;
+  await writeFile(recordPath, JSON.stringify(record));
+  const [prepared] = await preparePromptAttachments(data, "source", project, [reference], true, "");
+  assert.equal(prepared.message.kind, "file");
+  assert.equal(prepared.inlineData, undefined);
+});
+
+test("projectless references are scoped to their originating local session", async t => {
+  const { data, project, path } = await fixture(t);
+  const [file] = await referenceComposerFiles(data, "source", null, [path]);
+  assert.equal(file.path, path);
+  assert.ok((await preparePromptAttachments(data, "source", null, [file], false, ""))[0].message.localReference);
+  for (const [sessionId, scope] of [["other", null], ["source", project], ["source", undefined]]) {
+    await assert.rejects(preparePromptAttachments(data, sessionId, scope, [file], false, ""));
+  }
+  assert.equal(composerReferenceProject({}), null);
+  assert.equal(composerReferenceProject({ projectPath: project }), project);
+  assert.equal(composerReferenceProject({ projectPath: "remote-project:example" }), undefined);
+});
+
+test("dropped paths can only mint a token through the isolated preload and main frame", async () => {
+  assert.equal(IPC_WHITELIST.has(REGISTER_DROPPED_FILES), false);
+  const paths = ["/native/chosen.txt"];
+  const register = workspaceHandler("REGISTER_DROPPED_FILES", {
+    assertMainWindowSender: event => assert.equal(event.sender.id, 7),
+    rememberComposerPickerSelection,
+    isAbsolute: path => path.startsWith("/"),
+  });
+  const frame = {};
+  const sender = { id: 7, mainFrame: frame };
+  await assert.rejects(register({ sender, senderFrame: {} }, paths), /invalid/);
+  await assert.rejects(register({ sender, senderFrame: frame }, ["relative.txt"]), /invalid/);
+  const token = await register({ sender, senderFrame: frame }, paths);
+  assert.deepEqual(consumeComposerPickerSelection(token, sender.id), paths);
+});
+
+test("draft image preview verifies the grant, its project, real target, MIME and size", async t => {
+  const { data, root, project, other } = await fixture(t);
+  const image = join(root, "reference.png");
+  const note = join(root, "private.txt");
+  await writeFile(image, PNG);
+  await writeFile(note, "private");
+  const [file, text] = await referenceComposerFiles(data, "source", project, [image, note]);
+  const preview = workspaceHandler("IPC.invoke.fsReadImageDataUrl", {
+    dataDir: data,
+    localReferenceProject: async session => session === "source" ? project : other,
+    resolveComposerFileReference, readComposerSourceImage, MAX_IMAGE_BYTES: PNG.length,
+  });
+  const input = { ref: image, localReference: file.localReference, mimeType: "text/html", sessionId: "source" };
+  assert.equal((await preview(input)).dataUrl, "data:image/png;base64," + PNG.toString("base64"));
+  await assert.rejects(preview({ ...input, sessionId: "other" }), /does not belong/);
+  await assert.rejects(preview({ ...input, ref: note }), /does not belong/);
+  assert.equal((await preview({ ...input, ref: note, localReference: text.localReference })).kind, "notImage");
+  await writeFile(image, Buffer.concat([PNG, Buffer.from([0])]));
+  assert.equal((await preview(input)).kind, "tooLarge");
+  await rm(image);
+  await symlink(note, image);
+  await assert.rejects(preview(input), /unavailable/);
 });

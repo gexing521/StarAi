@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.3",
+    highlights: [
+      "Sohbet içinde ücretsiz olarak web'de arama yapın ve herkese açık sayfaları okuyun. Arama için API anahtarı gerekmez.",
+    ],
+  },
+  {
     version: "0.0.2",
     highlights: [
       "Yeni sohbetler son konuşmanın grubunu ve modelini kullanır. Mesaj kutusundan proje değiştirebilirsiniz.",

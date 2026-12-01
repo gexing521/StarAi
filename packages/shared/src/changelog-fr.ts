@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.3",
+    highlights: [
+      "Recherchez sur le Web et lisez des pages publiques gratuitement depuis une conversation, sans clé API de recherche.",
+    ],
+  },
+  {
     version: "0.0.2",
     highlights: [
       "Les nouvelles conversations reprennent le groupe et le modèle de la dernière conversation. Changez de projet depuis la zone de saisie.",
