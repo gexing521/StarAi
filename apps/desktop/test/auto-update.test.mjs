@@ -302,6 +302,7 @@ test("packaging points electron-updater to the official CDN", async () => {
   }
   assert.match(pkg.scripts.dist, /build-desktop-release\.mjs/);
   assert.equal(pkg.build.linux.executableName, "pi-desktop");
+  assert.match(pkg.author.email ?? "", /^[^\s@]+@[^\s@]+$/, "deb and rpm require a maintainer email");
   const linuxTargets = pkg.build.linux.target.map((entry) => entry.target);
   assert.deepEqual(
     linuxTargets,

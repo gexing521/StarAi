@@ -7,6 +7,7 @@
   "homepage": "https://github.com/gexing521/StarAi",
   "author": {
     "name": "StarAI",
+    "email": "48548796+gexing521@users.noreply.github.com",
     "url": "https://github.com/gexing521/StarAi"
   },
   "main": "./out/main/index.js",
