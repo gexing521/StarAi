@@ -1,5 +1,55 @@
 import { setTimeout as delay } from "node:timers/promises";
 
+export async function checkSidebarSessionCursor({ cdp, check, waitFor, id, theme }) {
+  const selector = JSON.stringify(`[data-sidebar-session-row=${JSON.stringify(id)}]:not(.active)`);
+  const positions = await waitFor(() => cdp.evaluate(`(() => {
+    const row = document.querySelector(${selector});
+    if (!row) return null;
+    row.scrollIntoView({ block: "nearest" });
+    const box = row.getBoundingClientRect();
+    const main = row.querySelector(".thread-item-main").getBoundingClientRect();
+    const title = row.querySelector(".thread-item-title").getBoundingClientRect();
+    const meta = row.querySelector(".thread-item-meta").getBoundingClientRect();
+    const menu = row.querySelector('[data-action="session-menu"]').getBoundingClientRect();
+    const y = box.top + box.height / 2;
+    if (!row.contains(document.elementFromPoint(title.left + title.width / 2, y))) return null;
+    return { y, xs: {
+      title: title.left + title.width / 2,
+      gap: (main.right + meta.left) / 2,
+      edge: box.right - 1,
+      menu: menu.left + menu.width / 2,
+    } };
+  })()`), "unselected project conversation is hittable");
+
+  for (const [part, x] of Object.entries(positions.xs)) {
+    const y = positions.y;
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    const sample = await cdp.evaluate(`new Promise(resolve => {
+      const row = document.querySelector(${selector});
+      const cursors = new Set();
+      let stayedOnRow = true;
+      const end = performance.now() + ${part === "title" ? 3500 : 200};
+      const frame = () => {
+        const hit = document.elementFromPoint(${x}, ${y});
+        stayedOnRow &&= row.contains(hit) && row.matches(":hover");
+        cursors.add(hit ? getComputedStyle(hit).cursor : "missing");
+        if (performance.now() < end) return requestAnimationFrame(frame);
+        const preview = document.getElementById(${JSON.stringify(`session-hover-${id}`)});
+        resolve({ cursors: [...cursors], stayedOnRow,
+          preview: preview?.checkVisibility() ?? false,
+          menu: Boolean(hit?.closest('[data-action="session-menu"]')) });
+      };
+      frame();
+    })`);
+    check(
+      sample.stayedOnRow && sample.cursors.length === 1 && sample.cursors[0] === "pointer" &&
+        (part !== "title" || sample.preview) && (part !== "menu" || sample.menu),
+      `${theme} unselected conversation keeps its pointer over the ${part}`,
+      JSON.stringify(sample),
+    );
+  }
+}
+
 export async function checkSidebarProjectMenuPlacement({ cdp, check, waitFor }) {
   const group = (key) => `[data-sidebar-project-group=${JSON.stringify(key)}]`;
   const menuSelector = ".sidebar-row-menu.sidebar-floating-menu:not(.sidebar-section-menu)";
@@ -225,6 +275,8 @@ export async function checkSidebarRowStates({ cdp, check, waitFor, seed }) {
       await cdp.evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
       const id = seed.alphaSessionIds[0];
       await select(id);
+      await checkSidebarSessionCursor({ cdp, check, waitFor, id: seed.alphaSessionIds[1], theme });
+      await move(600, 120);
       const selectedRest = await paint(row(id));
       const groupRest = await paint(header(seed.paths.alpha));
       const context = await paint(group(seed.paths.alpha));
