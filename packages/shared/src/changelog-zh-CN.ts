@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.3",
+    highlights: [
+      "新增免费的网络搜索和网页抓取。在对话中即可搜索资料、读取公开网页正文，无需配置搜索密钥。",
+    ],
+  },
+  {
     version: "0.0.2",
     highlights: [
       "新对话沿用最近会话的分组和模型，可直接在输入栏切换项目。",
