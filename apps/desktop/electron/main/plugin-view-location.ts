@@ -60,14 +60,19 @@ export function viewEntryUrl(
  *
  * `loaded` is the view's own `did-finish-load` state: before it flips, nothing
  * has run inside the document, so nothing can have subscribed to the event and
- * a restart is lossless.
+ * a restart is lossless. When `reopen` is true (an explicit new user click on
+ * the same chat file reference), a loaded view still receives `view:open` so
+ * it can reopen a closed tab or reload updated content from disk without
+ * navigating the page.
  */
 export function planLocationDelivery(
   previous: string | null,
   next: string | null,
   loaded: boolean,
+  reopen = false,
 ): PluginViewLocationDelivery {
-  if (!next || next === previous) return { kind: "none" };
+  if (!next) return { kind: "none" };
+  if (next === previous && (!reopen || !loaded)) return { kind: "none" };
   if (!loaded) return { kind: "reload", location: next };
   return { kind: "event", location: next };
 }

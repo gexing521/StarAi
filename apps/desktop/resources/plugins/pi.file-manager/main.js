@@ -46,11 +46,11 @@ const { isRemoteWorkspace, invokeRemote } = require("./remote-workspace.js");
 
 // ── 上限 ────────────────────────────────────────────────────────────────────
 
-const MAX_READ_BYTES = 2 * 1024 * 1024;
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_READ_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
 const MAX_PDF_BYTES = 24 * 1024 * 1024;
-const MAX_XLSX_BYTES = 8 * 1024 * 1024;
+const MAX_XLSX_BYTES = 20 * 1024 * 1024;
 /**
  * 解压后的单个部件上限。文件体积上限只管压缩包：8 MiB 的 xlsx 里一个 repeated
  * 字符的 sharedStrings 能膨胀到几 GB，不设这道闸门就是给内存留了个洞。
@@ -66,7 +66,7 @@ const MAX_XLSX_CELL_CHARS = 2000;
 const MAX_XLSX_TEXT_CHARS = 2 * 1024 * 1024;
 /** 这些扩展名是工作簿容器：读出来的是派生文本，写回只会毁掉文件。 */
 const WORKBOOK_EXT = /^\.(?:xlsx|xlsm|xltx|xltm)$/;
-const MAX_WRITE_BYTES = 8 * 1024 * 1024;
+const MAX_WRITE_BYTES = 20 * 1024 * 1024;
 const MAX_LIST_ENTRIES = 3000;
 /** prefs.projectRoots 最多记多少个项目；超出按最久没用过的淘汰。 */
 const MAX_PROJECT_ROOTS = 20;
@@ -2920,6 +2920,9 @@ async function handleRead(payload) {
       return { ok: true, kind: "tooLarge", limit: MAX_IMAGE_BYTES, ...base };
     }
     const buffer = await fs.readFile(abs);
+    if (buffer.length > MAX_IMAGE_BYTES) {
+      return { ok: true, kind: "tooLarge", limit: MAX_IMAGE_BYTES, ...base, size: buffer.length };
+    }
     return { ok: true, kind: "image", mime: imageMime, dataUri: asDataUri(imageMime, buffer), ...base };
   }
 
@@ -2939,6 +2942,9 @@ async function handleRead(payload) {
   }
 
   const buffer = await fs.readFile(abs);
+  if (buffer.length > MAX_READ_BYTES) {
+    return { ok: true, kind: "tooLarge", limit: MAX_READ_BYTES, ...base, size: buffer.length };
+  }
   if (buffer.subarray(0, 4096).includes(0)) return { ok: true, kind: "binary", ...base };
 
   const bom = buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf;
@@ -3004,7 +3010,7 @@ async function handleWrite(payload) {
 
   const text = typeof payload?.text === "string" ? payload.text : "";
   if (Buffer.byteLength(text, "utf8") > MAX_WRITE_BYTES) {
-    throw fail("TOO_LARGE", "content exceeds the 8 MiB write limit");
+    throw fail("TOO_LARGE", "content exceeds the 20 MiB write limit");
   }
 
   const stat = await fs.stat(abs).catch(() => null);

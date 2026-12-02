@@ -1,0 +1,753 @@
+diff --git a/views-src/src/App.tsx b/views-src/src/App.tsx
+index dd5115c..c7d6e1f 100644
+--- a/views-src/src/App.tsx
++++ b/views-src/src/App.tsx
+@@ -1,7 +1,7 @@
+ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import { invoke } from "./lib/bridge";
+ import { watchAppearance, type Base, type Locale as HostLocale } from "./lib/appearance";
+-import { watchWorkspace, workspaceKey, type Workspace } from "./lib/workspace";
++import { getWorkspace, watchWorkspace, workspaceKey, type Workspace } from "./lib/workspace";
+ import { channels, failureMessage, isConflict, type DeleteResponse, type EditorOption, type EditorsResponse, type Failure, type FileEntry, type GitDiffResponse, type GitSummary, type HelloResponse, type ListResponse, type Prefs, type PrefsResponse, type ReadRequest, type ReadResponse, type SearchHit, type SearchResponse, type WatchResponse, type WriteRequest, type WriteResponse } from "./lib/rpc";
+ import { gitSummaryText, lookupGit } from "./lib/git";
+ import { useTreeWatch } from "./lib/useTreeWatch";
+@@ -53,6 +53,18 @@ function ancestorPaths(relPath: string): string[] {
+ 
+ const SEARCH_PAGE = 60;
+ 
++function sameActiveWorkspaceRoot(
++  prev: Workspace | null,
++  next: Workspace | null,
++  projectRoots: Prefs["projectRoots"],
++): boolean {
++  if (!prev || !next) return false;
++  if ((prev.remote?.path ?? "") !== (next.remote?.path ?? "")) return false;
++  const prevRoot = resolveSelectedRoot(normalizeRoots(prev), projectRoots[projectKeyOf(prev)]);
++  const nextRoot = resolveSelectedRoot(normalizeRoots(next), projectRoots[projectKeyOf(next)]);
++  return Boolean(prevRoot && nextRoot && samePath(prevRoot.path, nextRoot.path));
++}
++
+ 
+ export default function App() {
+   const [hostLocale, setHostLocale] = useState<HostLocale>("en");
+@@ -153,6 +165,9 @@ export default function App() {
+   const hostOpenRef = useRef<(request: HostOpenRequest) => void>(() => {});
+   /** 宿主请求在 ready 之前到达时先排队，见下面 ready 的 flush effect。 */
+   const pendingHostOpenRef = useRef<HostOpenRequest | null>(null);
++  const hostOpenTokenRef = useRef(0);
++  const hostOpenInFlightRef = useRef(false);
++  const searchInputRef = useRef<HTMLInputElement | null>(null);
+   /** 组已经到过，但偏好还没到手：那一份先压着，由 hello 放出去。 */
+   const pendingWorkspaceRef = useRef<Workspace | null | undefined>(undefined);
+   /** hello 回来过（偏好与 root 记忆都知道了）。 */
+@@ -246,6 +261,12 @@ export default function App() {
+     setMenu(null);
+   }, []);
+ 
++  const persistPrefs = useCallback((partial: Partial<Prefs>) => {
++    prefsRef.current = { ...prefsRef.current, ...partial };
++    setPrefs((prev) => ({ ...prev, ...partial }));
++    void invoke(channels.prefsSet, { partial }).catch(() => {});
++  }, []);
++
+   /**
+    * 应用一个项目组（workspace.get / hello 的结果）。同一个组重复投递只应用一次：
+    * 轮询与 hello 是两条并发的异步，谁先回来都可能；重复应用会把刚由宿主打开的
+@@ -255,13 +276,29 @@ export default function App() {
+     (workspace: Workspace | null) => {
+       const key = workspaceKey(workspace);
+       if (key === appliedKeyRef.current) return;
++      const previous = workspaceRef.current;
++      const keepActiveRoot = sameActiveWorkspaceRoot(
++        previous,
++        workspace,
++        prefsRef.current.projectRoots,
++      );
++      const nextRoots = workspace ? normalizeRoots(workspace) : [];
++      const nextActiveRoot = workspace
++        ? resolveSelectedRoot(nextRoots, prefsRef.current.projectRoots[projectKeyOf(workspace)])
++        : null;
+       appliedKeyRef.current = key;
+       workspaceRef.current = workspace;
++      rootRef.current = workspace;
++      activeRootRef.current = nextActiveRoot;
+       setRoot(workspace);
++      if (keepActiveRoot) return;
+       resetExplorer();
++      if (workspace && prefsRef.current.treeCollapsed && !hostOpenInFlightRef.current && !pendingHostOpenRef.current) {
++        persistPrefs({ treeCollapsed: false });
++      }
+       if (workspace) void loadRef.current("", true);
+     },
+-    [resetExplorer],
++    [persistPrefs, resetExplorer],
+   );
+ 
+   applyRef.current = applyWorkspace;
+@@ -295,6 +332,10 @@ export default function App() {
+       // 与 0.4.0 一致：换项目时若有未保存的改动，先问一句（换基点走的是另一个
+       // 入口，它自己带守卫，见 switchRoot / applyHostOpen）。
+       const apply = () => applyRef.current(workspace);
++      if (sameActiveWorkspaceRoot(workspaceRef.current, workspace, prefsRef.current.projectRoots)) {
++        apply();
++        return;
++      }
+       const paths = documents.tabs.filter(tab => tab.dirty).map(tab => tab.file.path);
+       if (paths.length) {
+         pendingRef.current = apply;
+@@ -329,6 +370,7 @@ export default function App() {
+       try {
+         const hello = await invoke<HelloResponse>(channels.hello);
+         if (hello?.ok) {
++          prefsRef.current = hello.prefs;
+           setPrefs(hello.prefs);
+           workspace = hello.root;
+         }
+@@ -375,8 +417,14 @@ export default function App() {
+     if (!ready) return;
+     const pending = pendingHostOpenRef.current;
+     pendingHostOpenRef.current = null;
+-    if (pending) hostOpenRef.current(pending);
+-  }, [ready]);
++    if (pending) {
++      hostOpenRef.current(pending);
++      return;
++    }
++    if (prefsRef.current.treeCollapsed && !documents.active) {
++      persistPrefs({ treeCollapsed: false });
++    }
++  }, [documents, persistPrefs, ready]);
+ 
+   // ── 目录操作 ─────────────────────────────────────────────────────────────
+ 
+@@ -542,8 +590,12 @@ export default function App() {
+       if (!fromWatch) { setSelected(external ? null : entry.path); setError(null); }
+       const cached = documents.get(entry.path);
+       if (!fromWatch) setOpeningPath(!cached ? entry.path : null);
++      if (!fromWatch && cached && documents.active !== cached) {
++        captureTab();
++        documents.activate(entry.path);
++        closeDiff();
++      }
+       if (!fromWatch && !reload && cached) {
+-        if (documents.active !== cached) { captureTab(); documents.activate(entry.path); closeDiff(); }
+         const disk = dirsRef.current.get(parentOf(entry.path))?.entries?.find(e => e.path === entry.path);
+         if (disk && disk.mtimeMs > cached.file.mtimeMs + 0.5) documents.patch(entry.path, { changed: true });
+         if (!cached.changed || cached.dirty) return;
+@@ -628,6 +680,9 @@ export default function App() {
+         const next = documents.active?.file.path;
+         setSelected(next && !isExternalPath(next) ? next : null);
+         if (next && documents.active?.changed && !documents.active.dirty) void openEntry({ path: next });
++        if (!next && !previewTab && !inspectedCommit && prefsRef.current.treeCollapsed) {
++          persistPrefs({ treeCollapsed: false });
++        }
+       }
+       requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.fm-document-tabs [aria-selected="true"]')?.focus({ preventScroll: true }));
+     };
+@@ -636,11 +691,6 @@ export default function App() {
+     setGuard({ body: t('closeDirtyFile', { name: path }), paths: [path] });
+   };
+ 
+-  const persistPrefs = useCallback((partial: Partial<Prefs>) => {
+-    setPrefs((prev) => ({ ...prev, ...partial }));
+-    void invoke(channels.prefsSet, { partial }).catch(() => {});
+-  }, []);
+-
+   // ── 项目组：切换正在浏览的 folder root ───────────────────────────────────
+ 
+   /**
+@@ -666,6 +716,8 @@ export default function App() {
+         setError(tRef.current("switchFailed"));
+         return false;
+       }
++      prefsRef.current = { ...prefsRef.current, projectRoots: memory };
++      activeRootRef.current = target;
+       setPrefs((prev) => ({ ...prev, projectRoots: memory }));
+       resetExplorer();
+       await loadRef.current("", true);
+@@ -720,68 +772,144 @@ export default function App() {
+    */
+   const applyHostOpen = useCallback(
+     (request: HostOpenRequest) => {
+-      const requestedWorkspace = workspaceKey(workspaceRef.current);
+-      setGitOpen(false);
+-      setInspectedCommit(null);
+-      setShowPreview(false);
+-      const rawPath = request.path;
+-      const absolute = isExternalPath(rawPath);
+-      // 组的 root 列表还没到手时（ready 之前）这个请求会被排队，见下面 ready 的 effect。
+-      const contained = absolute ? findRootForPath(roots, rawPath) : null;
+-      const base = contained ? contained.root : absolute ? null : primaryRootOf(roots);
+-      const relPath = contained ? contained.rel : rawPath;
+-
+-      const show = () => {
+-        if (workspaceKey(workspaceRef.current) !== requestedWorkspace) return;
+-        const revision = revisionRef.current;
+-        // 已经是这个文件：不重装文档，也就不必为脏缓冲再问一遍。
+-        if (relPath === openPathRef.current) {
+-          persistPrefs({ treeCollapsed: true });
++      const openToken = ++hostOpenTokenRef.current;
++      hostOpenInFlightRef.current = true;
++      const finish = () => {
++        if (openToken === hostOpenTokenRef.current) {
++          hostOpenInFlightRef.current = false;
++        }
++      };
++
++      const openInCurrentWorkspace = () => {
++        if (openToken !== hostOpenTokenRef.current) return;
++        const currentWorkspace = workspaceRef.current;
++        const requestedWorkspace = workspaceKey(currentWorkspace);
++        const currentRoots = currentWorkspace ? normalizeRoots(currentWorkspace) : [];
++        const currentActiveRoot = currentWorkspace
++          ? resolveSelectedRoot(
++              currentRoots,
++              prefsRef.current.projectRoots[projectKeyOf(currentWorkspace)],
++            )
++          : null;
++        setGitOpen(false);
++        setInspectedCommit(null);
++        setShowPreview(false);
++        const rawPath = request.path;
++        const absolute = isExternalPath(rawPath);
++        const contained = absolute ? findRootForPath(currentRoots, rawPath) : null;
++        const base = contained ? contained.root : absolute ? null : primaryRootOf(currentRoots);
++        const relPath = contained ? contained.rel : rawPath;
++
++        const show = async () => {
++          try {
++            if (
++              openToken !== hostOpenTokenRef.current ||
++              workspaceKey(workspaceRef.current) !== requestedWorkspace
++            ) {
++              return;
++            }
++            const revision = revisionRef.current;
++            if (relPath === openPathRef.current) {
++              persistPrefs({ treeCollapsed: true });
++              const currentTab = documents.get(relPath);
++              if (!currentTab?.dirty) {
++                await openEntry({ path: relPath }, false, true);
++              }
++              return;
++            }
++            if (!contained && absolute) {
++              persistPrefs({ treeCollapsed: true });
++              const existingTab = documents.get(relPath);
++              await openEntry({ path: relPath }, false, !existingTab?.dirty);
++              if (openToken === hostOpenTokenRef.current && !documents.active) {
++                persistPrefs({ treeCollapsed: false });
++              }
++              return;
++            }
++            const parents = ancestorPaths(relPath);
++            setSelected(relPath);
++            setExpanded((prev) => new Set([...prev, ...parents]));
++            for (const parent of parents) {
++              if (revision !== revisionRef.current || openToken !== hostOpenTokenRef.current) return;
++              await loadDirectory(parent);
++            }
++            if (revision !== revisionRef.current || openToken !== hostOpenTokenRef.current) return;
++            // Refresh the immediate parent so newly created or updated entries are classified accurately.
++            const listing = await loadDirectory(parents.at(-1) ?? "", true);
++            if (revision !== revisionRef.current || openToken !== hostOpenTokenRef.current) return;
++            if (listing?.some((entry) => entry.path === relPath && entry.isDirectory)) {
++              setExpanded((prev) => new Set([...prev, relPath]));
++              persistPrefs({ treeCollapsed: false });
++              await loadDirectory(relPath, true);
++              return;
++            }
++            persistPrefs({ treeCollapsed: true });
++            const existingTab = documents.get(relPath);
++            await openEntry({ path: relPath }, false, !existingTab?.dirty);
++            if (openToken === hostOpenTokenRef.current && !documents.active) {
++              persistPrefs({ treeCollapsed: false });
++            }
++          } finally {
++            finish();
++          }
++        };
++
++        if (!base || samePath(currentActiveRoot?.path ?? "", base.path)) {
++          void show();
+           return;
+         }
+-        // 组外的绝对路径不在树里：不展开、也不高亮（openEntry 会把选中态置空）。
+-        if (!contained && absolute) {
+-          persistPrefs({ treeCollapsed: true });
+-          void openEntry({ path: relPath });
++        const dirtyTabs = documents.tabs.filter((tab) => tab.dirty);
++        if (dirtyTabs.length) {
++          finish();
++          withGuard(() => {
++            hostOpenInFlightRef.current = true;
++            void activateRoot(base).then((ok) => {
++              if (ok) void show();
++              else finish();
++            });
++          }, true);
+           return;
+         }
+-        // 项目内路径：展开并加载祖先目录，与搜索命中的跳转是同一套做法。
+-        const parents = ancestorPaths(relPath);
+-        setSelected(relPath);
+-        setExpanded((prev) => new Set([...prev, ...parents]));
+-        void (async () => {
+-          for (const parent of parents) {
+-            if (revision !== revisionRef.current) return;
+-            await loadDirectory(parent);
++        void activateRoot(base).then((ok) => {
++          if (ok) void show();
++          else finish();
++        });
++      };
++
++      void (async () => {
++        const latestWorkspace = await getWorkspace();
++        if (openToken !== hostOpenTokenRef.current) return;
++        if (
++          latestWorkspace &&
++          workspaceKey(latestWorkspace) !== workspaceKey(workspaceRef.current)
++        ) {
++          if (
++            sameActiveWorkspaceRoot(
++              workspaceRef.current,
++              latestWorkspace,
++              prefsRef.current.projectRoots,
++            )
++          ) {
++            applyWorkspace(latestWorkspace);
++            openInCurrentWorkspace();
++            return;
+           }
+-          if (revision !== revisionRef.current) return;
+-          // Classify from the listing returned by the load, not stale render state.
+-          const listing = await loadDirectory(parents.at(-1) ?? "");
+-          if (revision !== revisionRef.current) return;
+-          if (listing?.some((entry) => entry.path === relPath && entry.isDirectory)) {
+-            setExpanded((prev) => new Set([...prev, relPath]));
+-            persistPrefs({ treeCollapsed: false });
+-            await loadDirectory(relPath);
++          const dirtyTabs = documents.tabs.filter((tab) => tab.dirty);
++          if (dirtyTabs.length) {
++            finish();
++            withGuard(() => {
++              hostOpenInFlightRef.current = true;
++              applyWorkspace(latestWorkspace);
++              openInCurrentWorkspace();
++            }, true);
+             return;
+           }
+-          persistPrefs({ treeCollapsed: true });
+-          await openEntry({ path: relPath });
+-        })();
+-      };
+-
+-      // 基点没变（也包括「没有项目」与组外路径）：直接开，脏缓冲守卫照旧。
+-      if (!base || samePath(activeRootRef.current?.path ?? "", base.path)) {
+-        show();
+-        return;
+-      }
+-      // 要先换基点：换成功再打开；守卫被取消的话基点也不动。
+-      withGuard(() => {
+-        void activateRoot(base).then((ok) => {
+-          if (ok) show();
+-        });
+-      }, true);
++          applyWorkspace(latestWorkspace);
++        }
++        openInCurrentWorkspace();
++      })();
+     },
+-    [activateRoot, loadDirectory, openEntry, persistPrefs, roots, withGuard],
++    [activateRoot, applyWorkspace, documents, loadDirectory, openEntry, persistPrefs, withGuard],
+   );
+ 
+   hostOpenRef.current = applyHostOpen;
+@@ -1210,6 +1338,44 @@ export default function App() {
+   // ── 渲染 ─────────────────────────────────────────────────────────────────
+ 
+   const searchActive = query.trim().length > 0;
++  const focusProjectSearch = useCallback(() => {
++    if (remoteReadOnly) return;
++    setGitOpen(false);
++    if (prefsRef.current.treeCollapsed) {
++      persistPrefs({ treeCollapsed: false });
++    }
++    requestAnimationFrame(() => {
++      searchInputRef.current?.focus();
++      searchInputRef.current?.select();
++    });
++  }, [persistPrefs, remoteReadOnly]);
++
++  const selectSearchHit = useCallback(
++    (hit: SearchHit) => {
++      const path = hit.path;
++      setQuery("");
++      const parents = ancestorPaths(path);
++      setExpanded((prev) => new Set([...prev, ...parents]));
++      if (hit.isDirectory) {
++        setGitOpen(false);
++        if (prefsRef.current.treeCollapsed) {
++          persistPrefs({ treeCollapsed: false });
++        }
++        void loadDirectory(path, true).then(() => setSelected(path));
++        void (async () => {
++          for (const parent of parents) await loadDirectory(parent);
++        })();
++      } else {
++        setSelected(path);
++        void (async () => {
++          for (const parent of parents) await loadDirectory(parent);
++          await openEntry({ path, name: hit.name, isDirectory: false } as FileEntry);
++        })();
++      }
++    },
++    [loadDirectory, openEntry, persistPrefs],
++  );
++
+   const stripRef = useRef<HTMLDivElement>(null);
+   useEffect(() => {
+     const selectedTab = stripRef.current?.querySelector('[role="tab"][aria-selected="true"]');
+@@ -1272,6 +1438,15 @@ export default function App() {
+         {remoteReadOnly ? <span role="status" className="text-[10px]" style={{ color: "var(--muted)" }}>{t("remoteReadOnly")}</span> : null}
+ 
+         <span className="ml-auto flex max-w-full flex-wrap items-center gap-1">
++          <IconButton
++            label={remoteReadOnly ? t("remoteReadOnly") : t("search")}
++            active={!prefs.treeCollapsed && !gitOpen && searchActive}
++            disabled={remoteReadOnly}
++            onClick={focusProjectSearch}
++          >
++            <circle cx="11" cy="11" r="7" />
++            <path d="m20 20-3.5-3.5" />
++          </IconButton>
+           <IconButton label={t("refresh")} onClick={() => { refreshTree(); if (gitOpen) setGitRefresh(n => n + 1); }}>
+             <path d="M20 11a8 8 0 0 0-14.9-3.9L3 9" />
+             <path d="M3 4v5h5" />
+@@ -1327,6 +1502,7 @@ export default function App() {
+                     <path d="m20 20-3.5-3.5" />
+                   </svg>
+                   <input
++                    ref={searchInputRef}
+                     value={query}
+                     disabled={remoteReadOnly}
+                     title={remoteReadOnly ? t("remoteReadOnly") : undefined}
+@@ -1386,28 +1562,7 @@ export default function App() {
+                       role="option"
+                       aria-selected={selected === hit.path}
+                       title={hit.path}
+-                      onClick={() => {
+-                        const path = hit.path;
+-                          setQuery("");
+-                          const segments = path.split("/");
+-                          const parents: string[] = [];
+-                          for (let index = 1; index < segments.length; index += 1) {
+-                            parents.push(segments.slice(0, index).join("/"));
+-                          }
+-                          setExpanded((prev) => new Set([...prev, ...parents]));
+-                          if (hit.isDirectory) {
+-                            void loadDirectory(path, true).then(() => setSelected(path));
+-                            void (async () => {
+-                              for (const parent of parents) await loadDirectory(parent);
+-                            })();
+-                          } else {
+-                            setSelected(path);
+-                            void (async () => {
+-                              for (const parent of parents) await loadDirectory(parent);
+-                              await openEntry({ path, name: hit.name, isDirectory: false } as FileEntry);
+-                            })();
+-                          }
+-                      }}
++                      onClick={() => selectSearchHit(hit)}
+                       className="flex w-full cursor-pointer items-center gap-1.5 rounded-md border-0 px-2 py-[3px] text-left text-[12px] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--fg)]"
+                       style={{ color: "var(--secondary)", minHeight: 24 }}
+                     >
+@@ -1488,6 +1643,11 @@ export default function App() {
+           </section>}
+           <div className={openingPath || inspectedCommit || (previewTab && (showPreview || !openFile)) ? "hidden" : "flex min-h-0 flex-1"}>
+         <EditorPane
++          onRevealFile={
++            root && !root.remote
++              ? (path) => runHostAction("reveal", hostActionPath(path, activeRootRef.current))
++              : null
++          }
+           file={openFile}
+           base={base}
+           locale={hostLocale}
+@@ -1514,6 +1674,18 @@ export default function App() {
+           onOpenDiff={() => openFile && openDiff(openFile.path)}
+           onCloseDiff={closeDiff}
+           onRefreshDiff={() => diff && loadDiffRef.current(diff.path)}
++          searchQuery={query}
++          searchHits={search.hits}
++          searchRunning={search.running}
++          remoteReadOnly={remoteReadOnly}
++          treeCollapsed={prefs.treeCollapsed}
++          showInlineSearchResults={prefs.treeCollapsed || gitOpen}
++          onSearchQueryChange={setQuery}
++          onSelectSearchHit={selectSearchHit}
++          onShowTree={() => {
++            setGitOpen(false);
++            persistPrefs({ treeCollapsed: false });
++          }}
+         />
+           </div>
+         </div>
+diff --git a/views-src/src/components/EditorPane.tsx b/views-src/src/components/EditorPane.tsx
+index 9fcbc65..170e455 100644
+--- a/views-src/src/components/EditorPane.tsx
++++ b/views-src/src/components/EditorPane.tsx
+@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
+ import { createEditor, type EditorHandle, type TabEditorSnapshot } from "../lib/editor";
+ import type { Base } from "../lib/appearance";
+ import type { CopyKey, T } from "../i18n";
+-import { baseNameOf, formatSize, formatTime } from "../lib/format";
++import { baseNameOf, formatSize, formatTime, parentOf } from "../lib/format";
+ import { FileIcon } from "../lib/fileIcons";
+ import { MarkdownPreview } from "../lib/markdown";
+ import { MODE_LABEL, csvDelimiterOf, type ViewerMode, type ViewerView } from "../lib/viewers";
+@@ -19,7 +19,7 @@ import { MediaPlayer } from "./MediaPlayer";
+ import { PdfView } from "./PdfView";
+ import { SqliteView } from "./SqliteView";
+ import { gitColor, gitGlyph, gitTitle } from "../lib/git";
+-import type { GitEntryStatus, GitStatusKind } from "../lib/rpc";
++import type { GitEntryStatus, GitStatusKind, SearchHit } from "../lib/rpc";
+ import { GitDiffView, type DiffViewState } from "./GitDiffView";
+ import { ContextMenu } from "./ContextMenu";
+ import { isExternalPath } from "../lib/hostOpen";
+@@ -65,6 +65,16 @@ type Props = {
+   onOpenDiff: () => void;
+   onCloseDiff: () => void;
+   onRefreshDiff: () => void;
++  onRevealFile?: ((path: string) => void) | null;
++  searchQuery?: string;
++  searchHits?: SearchHit[];
++  searchRunning?: boolean;
++  remoteReadOnly?: boolean;
++  treeCollapsed?: boolean;
++  showInlineSearchResults?: boolean;
++  onSearchQueryChange?: (value: string) => void;
++  onSelectSearchHit?: (hit: SearchHit) => void;
++  onShowTree?: () => void;
+ };
+ 
+ /** 页签文案。「变更」复用已有的 changes 键，不新增同义词。 */
+@@ -96,6 +106,16 @@ export function EditorPane({
+   onOpenDiff,
+   onCloseDiff,
+   onRefreshDiff,
++  onRevealFile,
++  searchQuery = "",
++  searchHits = [],
++  searchRunning = false,
++  remoteReadOnly = false,
++  treeCollapsed = false,
++  showInlineSearchResults = treeCollapsed,
++  onSearchQueryChange,
++  onSelectSearchHit,
++  onShowTree,
+ }: Props) {
+   const hostRef = useRef<HTMLDivElement | null>(null);
+   // 编辑器里装的是哪一次「从磁盘读进来」的内容；null = 还没装。
+@@ -428,6 +448,16 @@ export function EditorPane({
+             {t("readOnly")}
+           </span>
+           <span>{readOnlyReason}</span>
++          {onRevealFile && file ? (
++            <button
++              type="button"
++              className="flex-none cursor-pointer rounded px-2 py-1 text-[11px]"
++              style={{ color: "var(--fg)", background: "var(--surface-hover)" }}
++              onClick={() => onRevealFile(file.path)}
++            >
++              {t("revealInFolder")}
++            </button>
++          ) : null}
+           {typeof file?.limit === "number" ? (
+             <span style={{ color: "var(--faint)" }}>
+               {t("limitHint", { limit: formatSize(file.limit) })}
+@@ -574,7 +604,116 @@ export function EditorPane({
+             className="absolute inset-0 flex items-center justify-center px-6 text-center"
+             style={{ background: "var(--bg)", color: "var(--muted)" }}
+           >
+-            <span className="max-w-[34ch] text-[12px] leading-relaxed">{t("searchHint")}</span>
++            <div className="flex w-full max-w-[360px] flex-col items-center gap-2.5">
++              {!remoteReadOnly && onSearchQueryChange ? (
++                <div className="relative flex w-full items-center">
++                  <svg
++                    width="14"
++                    height="14"
++                    viewBox="0 0 24 24"
++                    fill="none"
++                    stroke="currentColor"
++                    strokeWidth="1.9"
++                    strokeLinecap="round"
++                    strokeLinejoin="round"
++                    style={{ color: "var(--faint)", position: "absolute", left: 10 }}
++                    aria-hidden="true"
++                  >
++                    <circle cx="11" cy="11" r="7" />
++                    <path d="m20 20-3.5-3.5" />
++                  </svg>
++                  <input
++                    type="text"
++                    value={searchQuery}
++                    onChange={(event) => onSearchQueryChange(event.target.value)}
++                    placeholder={t("searchPlaceholder")}
++                    aria-label={t("search")}
++                    className="w-full rounded-lg border py-1.5 pl-8 pr-7 text-[12px] outline-none"
++                    style={{
++                      borderColor: "var(--border-strong)",
++                      background: "var(--surface)",
++                      color: "var(--fg)",
++                    }}
++                  />
++                  {searchQuery ? (
++                    <button
++                      type="button"
++                      aria-label={t("clear")}
++                      onClick={() => onSearchQueryChange("")}
++                      className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded border-0 bg-transparent"
++                      style={{ color: "var(--faint)" }}
++                    >
++                      ×
++                    </button>
++                  ) : null}
++                </div>
++              ) : null}
++
++              {!remoteReadOnly && showInlineSearchResults && searchQuery.trim().length > 0 && onSelectSearchHit ? (
++                <div
++                  role="listbox"
++                  aria-label={t("search")}
++                  className="max-h-[260px] w-full overflow-auto rounded-lg border p-1 text-left"
++                  style={{
++                    borderColor: "var(--border)",
++                    background: "var(--surface)",
++                  }}
++                >
++                  {searchRunning && searchHits.length === 0 ? (
++                    <div className="px-2.5 py-2 text-[11.5px]" style={{ color: "var(--muted)" }}>
++                      {t("searchScanning")}
++                    </div>
++                  ) : null}
++                  {!searchRunning && searchHits.length === 0 ? (
++                    <div className="px-2.5 py-2 text-[11.5px]" style={{ color: "var(--muted)" }}>
++                      {t("searchEmpty")}
++                    </div>
++                  ) : null}
++                  {searchHits.map((hit) => (
++                    <button
++                      key={hit.path}
++                      type="button"
++                      role="option"
++                      aria-selected={false}
++                      title={hit.path}
++                      onClick={() => onSelectSearchHit(hit)}
++                      className="flex w-full cursor-pointer items-center gap-1.5 rounded-md border-0 px-2 py-1 text-left text-[12px] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--fg)]"
++                      style={{ color: "var(--secondary)", minHeight: 26 }}
++                    >
++                      <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
++                        {hit.name}
++                      </span>
++                      <span
++                        className="flex-none overflow-hidden text-ellipsis whitespace-nowrap text-[10px]"
++                        style={{ color: "var(--faint)", maxWidth: "45%" }}
++                        dir="rtl"
++                      >
++                        {parentOf(hit.path)}
++                      </span>
++                    </button>
++                  ))}
++                </div>
++              ) : (
++                <span className="max-w-[34ch] text-[12px] leading-relaxed">
++                  {remoteReadOnly ? t("remoteReadOnly") : t("searchHint")}
++                </span>
++              )}
++
++              {treeCollapsed && onShowTree ? (
++                <button
++                  type="button"
++                  onClick={onShowTree}
++                  className="cursor-pointer rounded-md border px-2.5 py-1 text-[11.5px] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--fg)]"
++                  style={{
++                    borderColor: "var(--border-strong)",
++                    background: "transparent",
++                    color: "var(--secondary)",
++                  }}
++                >
++                  {t("showTree")}
++                </button>
++              ) : null}
++            </div>
+           </div>
+         ) : null}
+       </div>
+diff --git a/views-src/src/lib/hostOpen.ts b/views-src/src/lib/hostOpen.ts
+index 95ac38a..dbe2580 100644
+--- a/views-src/src/lib/hostOpen.ts
++++ b/views-src/src/lib/hostOpen.ts
+@@ -63,28 +63,23 @@ export function readOpenRequest(payload: unknown): HostOpenRequest | null {
+ }
+ 
+ /**
+- * 订阅两条投递路径，把去重后的请求交给 onRequest。返回取消函数。
++ * Subscribe to both host-open delivery channels and pass each request to
++ * `onRequest`. Every live `view:open` event is delivered so re-clicking the
++ * same chat reference can reopen a closed tab or reload updated content from
++ * disk without being permanently suppressed by an earlier delivery.
+  */
+ export function watchHostOpenRequests(
+   onRequest: (request: HostOpenRequest) => void,
+ ): () => void {
+-  let lastPath: string | null = null;
+-
+-  const deliver = (request: HostOpenRequest) => {
+-    if (request.path === lastPath) return;
+-    lastPath = request.path;
+-    onRequest(request);
+-  };
+-
+-  // ② 先订阅：推送是「过了这村没这店」的，晚一步就永远收不到。
++  // Subscribe before reading the initial query so no live event is missed.
+   const unsubscribe = on(HOST_OPEN_EVENT, (payload) => {
+     const request = readOpenRequest(payload);
+-    if (request) deliver(request);
++    if (request) onRequest(request);
+   });
+ 
+-  // ① 查询串同步读掉；它比同一条推送先到，所以推送会被去重挡下。
++  // Read the initial entry URL once on mount.
+   const fromQuery = readInitialOpenPath(window.location.search);
+-  if (fromQuery) deliver({ path: fromQuery });
++  if (fromQuery) onRequest({ path: fromQuery });
+ 
+   return () => unsubscribe();
+ }
+diff --git a/views-src/src/lib/workspace.ts b/views-src/src/lib/workspace.ts
+index 2d368a6..5bcbf62 100644
+--- a/views-src/src/lib/workspace.ts
++++ b/views-src/src/lib/workspace.ts
+@@ -9,7 +9,7 @@
+  * 组身份（projectId 或主根路径）与 roots 列表一起进键，任何一个变了都重载。
+  */
+ 
+-import { invoke } from "./bridge";
++import { invoke, on } from "./bridge";
+ import { normalizeRoots, projectKeyOf, type ProjectWorkspace } from "./roots";
+ 
+ export type Workspace = ProjectWorkspace;
+@@ -39,6 +39,10 @@ export function watchWorkspace(onChange: (workspace: Workspace | null) => void):
+   };
+ 
+   void tick();
++  const unsubscribe = on("workspace:changed", () => void tick());
+   const timer = window.setInterval(() => void tick(), POLL_MS);
+-  return () => window.clearInterval(timer);
++  return () => {
++    unsubscribe();
++    window.clearInterval(timer);
++  };
+ }

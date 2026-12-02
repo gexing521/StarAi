@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { register } from "node:module";
 import { dirname, join } from "node:path";
@@ -126,6 +127,18 @@ test("the same subject a second time does nothing at all", () => {
   }
 });
 
+test("an explicit reopen request redelivers the same subject to a live view", () => {
+  assert.deepEqual(planLocationDelivery("src/a.ts", "src/a.ts", true, true), {
+    kind: "event",
+    location: "src/a.ts",
+  });
+  // Before the initial document finishes loading, it is already fetching the
+  // same entry URL, so a duplicate request does not abort and restart it.
+  assert.deepEqual(planLocationDelivery("src/a.ts", "src/a.ts", false, true), {
+    kind: "none",
+  });
+});
+
 test("no subject is never a request to reset the view", () => {
   // The launcher reopens a live view with nothing to show; that must not blank
   // a subject the user is working on, and must not disturb an empty view.
@@ -153,10 +166,11 @@ test("the view host routes every request through those rules", () => {
   // Normalized once, at the door, so an empty string cannot reach the rules as
   // a subject of its own.
   assert.match(viewHostSource, /const location = normalizeLocation\(request\.location\)/);
-  // The decision is the pure one, taken against the view's own load state.
+  // The decision is the pure one, taken against the view's own load state and
+  // whether the caller sent a new explicit location sequence.
   assert.match(
     viewHostSource,
-    /planLocationDelivery\(entry\.location, location, entry\.loaded\)/,
+    /planLocationDelivery\(\s*entry\.location,\s*location,\s*entry\.loaded,\s*reopen,?\s*\)/,
   );
   assert.match(
     viewHostSource,
@@ -199,6 +213,25 @@ test("pi.browser keeps its own location channel", () => {
     body,
     /\.\.\.\(isBrowserView \|\| !location \? \{\} : \{ location \}\),/,
   );
+  assert.match(
+    body,
+    /\.\.\.\(isBrowserView \|\| !location \|\| locationSeq === undefined[\s\S]*?\{ locationSeq \}\),/,
+  );
   assert.match(body, /browserHost\.setChromeSession\(sessionId,.*location\)/);
   assert.doesNotMatch(body, /browserHost\.navigate\(/);
+});
+
+test("explicit file-manager opens stamp a monotonic locationSeq in the work panel", () => {
+  const sliceSource = readFileSync(
+    join(here, "../src/stores/slices/work-panel-slice.ts"),
+    "utf8",
+  );
+  const viewTabSource = readFileSync(
+    join(here, "../src/components/workpanel/PluginViewTab.tsx"),
+    "utf8",
+  );
+  assert.match(sliceSource, /const stampPluginLocation/);
+  assert.match(sliceSource, /locationSeq:\s*\+\+pluginLocationRequestSeq/);
+  assert.match(viewTabSource, /viewLocationSeq/);
+  assert.match(viewTabSource, /locationSeq:\s*locationSeqRef\.current/);
 });

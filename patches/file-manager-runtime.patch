@@ -1,7 +1,31 @@
 diff --git a/main.js b/main.js
-index 1ec3817..1911c0c 100644
+index f560e4a..f6a1e5c 100644
 --- a/main.js
 +++ b/main.js
+@@ -46,11 +46,11 @@ const { isRemoteWorkspace, invokeRemote } = require("./remote-workspace.js");
+ 
+ // ── 上限 ────────────────────────────────────────────────────────────────────
+ 
+-const MAX_READ_BYTES = 2 * 1024 * 1024;
+-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
++const MAX_READ_BYTES = 20 * 1024 * 1024;
++const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+ const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
+ const MAX_PDF_BYTES = 24 * 1024 * 1024;
+-const MAX_XLSX_BYTES = 8 * 1024 * 1024;
++const MAX_XLSX_BYTES = 20 * 1024 * 1024;
+ /**
+  * 解压后的单个部件上限。文件体积上限只管压缩包：8 MiB 的 xlsx 里一个 repeated
+  * 字符的 sharedStrings 能膨胀到几 GB，不设这道闸门就是给内存留了个洞。
+@@ -66,7 +66,7 @@ const MAX_XLSX_CELL_CHARS = 2000;
+ const MAX_XLSX_TEXT_CHARS = 2 * 1024 * 1024;
+ /** 这些扩展名是工作簿容器：读出来的是派生文本，写回只会毁掉文件。 */
+ const WORKBOOK_EXT = /^\.(?:xlsx|xlsm|xltx|xltm)$/;
+-const MAX_WRITE_BYTES = 8 * 1024 * 1024;
++const MAX_WRITE_BYTES = 20 * 1024 * 1024;
+ const MAX_LIST_ENTRIES = 3000;
+ /** prefs.projectRoots 最多记多少个项目；超出按最久没用过的淘汰。 */
+ const MAX_PROJECT_ROOTS = 20;
 @@ -826,6 +826,10 @@ function runGit(rootPath, binary, args, { maxBytes, timeoutMs = GIT_TIMEOUT_MS }
      const timer = setTimeout(() => {
        timedOut = true;
@@ -13,7 +37,36 @@ index 1ec3817..1911c0c 100644
      }, timeoutMs);
  
      child.stdout?.on("data", (chunk) => {
-@@ -3055,6 +3059,7 @@ function assertValidName(rawName) {
+@@ -2916,6 +2920,9 @@ async function handleRead(payload) {
+       return { ok: true, kind: "tooLarge", limit: MAX_IMAGE_BYTES, ...base };
+     }
+     const buffer = await fs.readFile(abs);
++    if (buffer.length > MAX_IMAGE_BYTES) {
++      return { ok: true, kind: "tooLarge", limit: MAX_IMAGE_BYTES, ...base, size: buffer.length };
++    }
+     return { ok: true, kind: "image", mime: imageMime, dataUri: asDataUri(imageMime, buffer), ...base };
+   }
+ 
+@@ -2935,6 +2942,9 @@ async function handleRead(payload) {
+   }
+ 
+   const buffer = await fs.readFile(abs);
++  if (buffer.length > MAX_READ_BYTES) {
++    return { ok: true, kind: "tooLarge", limit: MAX_READ_BYTES, ...base, size: buffer.length };
++  }
+   if (buffer.subarray(0, 4096).includes(0)) return { ok: true, kind: "binary", ...base };
+ 
+   const bom = buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf;
+@@ -3000,7 +3010,7 @@ async function handleWrite(payload) {
+ 
+   const text = typeof payload?.text === "string" ? payload.text : "";
+   if (Buffer.byteLength(text, "utf8") > MAX_WRITE_BYTES) {
+-    throw fail("TOO_LARGE", "content exceeds the 8 MiB write limit");
++    throw fail("TOO_LARGE", "content exceeds the 20 MiB write limit");
+   }
+ 
+   const stat = await fs.stat(abs).catch(() => null);
+@@ -3055,6 +3065,7 @@ function assertValidName(rawName) {
    const name = rawName.trim();
    if (!name || name === "." || name === "..") throw fail("INVALID_NAME", "invalid name");
    if (/[\\/:*?"<>|\x00-\x1f]/.test(name)) throw fail("INVALID_NAME", "name contains an illegal character");
@@ -21,3 +74,16 @@ index 1ec3817..1911c0c 100644
    if (WINDOWS_RESERVED.test(name)) throw fail("INVALID_NAME", "name is reserved by the system");
    if (name.length > 200) throw fail("INVALID_NAME", "name is too long");
    return name;
+diff --git a/remote-workspace.js b/remote-workspace.js
+index 7af107b..06fa3ae 100644
+--- a/remote-workspace.js
++++ b/remote-workspace.js
+@@ -57,7 +57,7 @@ async function invokeRemote(api, workspace, channel, payload, { isDenied, maxLis
+     return { ...base, kind: "image", mime, dataUri: result.dataUrl };
+   }
+   if (result.kind === "tooLarge") {
+-    return { ...base, kind: "tooLarge", limit: /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i.test(ref) ? 5 * 1024 * 1024 : 512 * 1024 };
++    return { ...base, kind: "tooLarge", limit: 20 * 1024 * 1024 };
+   }
+   if (result.kind === "binary") return { ...base, kind: "binary" };
+   throw fail("INVALID_RESPONSE", "Host returned an invalid remote preview");

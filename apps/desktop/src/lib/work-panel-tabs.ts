@@ -11,8 +11,10 @@ export type WorkPanelTab = {
   label?: string;
   kind: WorkPanelTabKind;
   resource?: string;
-  /** Guest URL or workspace path for the Browser plugin view (D333). */
+  /** Guest URL or workspace path for a plugin view (D333). */
   location?: string;
+  /** Monotonic request id stamped when a caller explicitly opens a plugin view at `location`. */
+  locationSeq?: number;
   /** Stored attachment mimeType for extension-less `attachments/<sha256>` images. */
   mimeType?: string;
   /** Optional 1-based line/column for host file tabs (chat `path:line` refs). */

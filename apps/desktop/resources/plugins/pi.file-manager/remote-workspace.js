@@ -57,7 +57,7 @@ async function invokeRemote(api, workspace, channel, payload, { isDenied, maxLis
     return { ...base, kind: "image", mime, dataUri: result.dataUrl };
   }
   if (result.kind === "tooLarge") {
-    return { ...base, kind: "tooLarge", limit: /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i.test(ref) ? 5 * 1024 * 1024 : 512 * 1024 };
+    return { ...base, kind: "tooLarge", limit: 20 * 1024 * 1024 };
   }
   if (result.kind === "binary") return { ...base, kind: "binary" };
   throw fail("INVALID_RESPONSE", "Host returned an invalid remote preview");

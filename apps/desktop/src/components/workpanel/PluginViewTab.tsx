@@ -24,6 +24,7 @@ export function PluginViewTab({
   blocked = false,
   sessionId,
   location,
+  locationSeq,
   tabId,
 }: {
   pluginId: string;
@@ -33,13 +34,18 @@ export function PluginViewTab({
   blocked?: boolean;
   sessionId?: string;
   location?: string;
+  locationSeq?: number;
   tabId?: string;
 }) {
   const { t } = useTranslation();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const locationRef = useRef(location);
   locationRef.current = location;
-  const viewLocation = pluginId === "pi.browser" && viewId === "browser" ? undefined : location;
+  const locationSeqRef = useRef(locationSeq);
+  locationSeqRef.current = locationSeq;
+  const isBrowserView = pluginId === "pi.browser" && viewId === "browser";
+  const viewLocation = isBrowserView ? undefined : location;
+  const viewLocationSeq = isBrowserView ? undefined : locationSeq;
   const [failed, setFailed] = useState(false);
   const boundsFrameRef = useRef(0);
   const reportBounds = useCallback(() => {
@@ -71,14 +77,23 @@ export function PluginViewTab({
   useEffect(() => {
     let current = true;
     const open = () => {
-      void api.pluginViewOpen(pluginId, viewId, { sessionId, location: locationRef.current, tabId }).then(
-        () => {
-          if (current) setFailed(false);
-        },
-        () => {
-          if (current) setFailed(true);
-        },
-      );
+      void api
+        .pluginViewOpen(pluginId, viewId, {
+          sessionId,
+          location: locationRef.current,
+          ...(locationSeqRef.current !== undefined
+            ? { locationSeq: locationSeqRef.current }
+            : {}),
+          tabId,
+        })
+        .then(
+          () => {
+            if (current) setFailed(false);
+          },
+          () => {
+            if (current) setFailed(true);
+          },
+        );
     };
     open();
     const off = api.onPluginChanged((event) => {
@@ -89,7 +104,7 @@ export function PluginViewTab({
       current = false;
       off();
     };
-  }, [pluginId, viewId, sessionId, viewLocation, tabId]);
+  }, [pluginId, viewId, sessionId, viewLocation, viewLocationSeq, tabId]);
 
   useEffect(() => {
     const surface = surfaceRef.current;
