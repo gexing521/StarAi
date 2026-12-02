@@ -14,6 +14,7 @@ import {
 } from "@pi-desktop/agent-runtime";
 import {
   type CommandShellCatalog,
+  defaultThinkingLevelForProvider,
   GEN_UI_DIRECTORY_NAME,
   imageGenerationBindings,
   isActiveInProject,
@@ -528,14 +529,16 @@ export function createSessionLaunchRuntime({
       });
     }
     const thinkingCapabilities = capabilitiesFromModelConfig(modelConfig);
+    const fallbackThinkingLevel = defaultThinkingLevelForProvider(provider);
     const thinkingLevel = resolveSessionThinkingLevel(
       normalizeThinkingLevel(
         overrides.thinkingLevel ??
           (provider.id === requestedProviderId ? session.thinkingLevel : undefined) ??
           storedModel?.defaultThinkingLevel ??
-          "high",
+          fallbackThinkingLevel,
       ),
       thinkingCapabilities.supportsReasoning ? thinkingCapabilities.supportedThinkingLevels : [],
+      fallbackThinkingLevel,
     );
     const projectPath =
       typeof session.projectPath === "string" && session.projectPath.trim()

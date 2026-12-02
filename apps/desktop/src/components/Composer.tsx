@@ -13,6 +13,7 @@ import type {
   PermissionMode,
 } from "@pi-desktop/shared";
 import {
+  defaultThinkingLevelForProvider,
   imageGenerationBindings,
   isStarAiProviderId,
   initialThinkingLevelForBinding,
@@ -383,14 +384,17 @@ export function Composer({
     provider && isStarAiProviderId(provider.id) && !selectedBinding?.thinkingLevels.length
       ? undefined
       : selectedBinding;
+  const providerDefaultThinkingLevel = defaultThinkingLevelForProvider(provider);
   const draftThinkingLevel = selectedModelInfo?.catalogSource === "models.dev"
     ? initialThinkingLevelForBinding(
         effectiveThinkingBinding,
         thinkingProvider?.supportedThinkingLevels,
+        providerDefaultThinkingLevel,
       )
     : initialThinkingLevelForUnmatchedModel(
         effectiveThinkingBinding,
         thinkingProvider?.supportedThinkingLevels,
+        providerDefaultThinkingLevel,
       );
   const sessionThinkingLevel =
     activeSession?.thinkingLevel ??

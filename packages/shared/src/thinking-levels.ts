@@ -4,6 +4,8 @@ import {
   type SessionThinkingLevel,
   type ThinkingLevel,
 } from "./types.js";
+import { isStarAiProviderId } from "./types/providers.js";
+import { starAiGroupService } from "./star-ai-services.js";
 
 export function isSessionThinkingLevel(value: unknown): value is SessionThinkingLevel {
   return typeof value === "string" && (SESSION_THINKING_LEVELS as readonly string[]).includes(value);
@@ -27,8 +29,9 @@ export const bindingDefaultThinkingMenuLevels = sessionThinkingMenuLevels;
 export function resolveSessionThinkingLevel(
   stored: SessionThinkingLevel | null | undefined,
   available: readonly ThinkingLevel[] | undefined,
+  fallbackDefault: ThinkingLevel = DEFAULT_THINKING_LEVEL,
 ): ThinkingLevel {
-  const requested = !stored || stored === "off" || stored === "omit" ? DEFAULT_THINKING_LEVEL : stored;
+  const requested = !stored || stored === "off" || stored === "omit" ? fallbackDefault : stored;
   return nearestSupportedThinkingLevel(requested, sessionThinkingMenuLevels(available));
 }
 
@@ -81,24 +84,54 @@ export function nearestSupportedThinkingLevel(
 
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = "high";
 
-/** Use a model's configured effort, falling back to high on its enabled ladder. */
+export type DefaultThinkingProviderTarget = {
+  id?: string | null;
+  name?: string | null;
+  starAiGroup?: { id?: string | null } | null;
+};
+
+/**
+ * Default thinking level for a provider when no explicit model/session override
+ * is set. StarAI Claude groups default to `medium`; all other groups and
+ * providers default to `high`.
+ */
+export function defaultThinkingLevelForProvider(
+  provider?: DefaultThinkingProviderTarget | null,
+): ThinkingLevel {
+  const groupId = provider?.starAiGroup?.id ?? provider?.name;
+  if (
+    isStarAiProviderId(provider?.id ?? undefined) &&
+    typeof groupId === "string" &&
+    starAiGroupService(groupId) === "claude"
+  ) {
+    return "medium";
+  }
+  return DEFAULT_THINKING_LEVEL;
+}
+
+/** Use a model's configured effort, falling back to `fallbackDefault` on its enabled ladder. */
 export function initialThinkingLevelForBinding(
   binding: ThinkingLevelBindingSource | null | undefined,
   fallbackLevels?: readonly ThinkingLevel[],
+  fallbackDefault: ThinkingLevel = DEFAULT_THINKING_LEVEL,
 ): SessionThinkingLevel {
-  return resolveSessionThinkingLevel(binding?.defaultThinkingLevel, binding?.thinkingLevels ?? fallbackLevels);
+  return resolveSessionThinkingLevel(
+    binding?.defaultThinkingLevel,
+    binding?.thinkingLevels ?? fallbackLevels,
+    fallbackDefault,
+  );
 }
 
 /**
  * Thinking level for a model absent from the catalog.
  *
- * An explicit binding default still wins; otherwise default to `high` (clamped
- * to the enabled ladder) so all reasoning-capable models share the same `high`
- * default.
+ * An explicit binding default still wins; otherwise default to `fallbackDefault`
+ * (clamped to the enabled ladder).
  */
 export function initialThinkingLevelForUnmatchedModel(
   binding: ThinkingLevelBindingSource | null | undefined,
   fallbackLevels?: readonly ThinkingLevel[],
+  fallbackDefault: ThinkingLevel = DEFAULT_THINKING_LEVEL,
 ): SessionThinkingLevel {
   // An empty generic seed is not an explicit restriction. The same effective
   // ladder is used by Composer and runtime; non-empty bindings still win.
@@ -107,7 +140,7 @@ export function initialThinkingLevelForUnmatchedModel(
     thinkingLevels: binding?.thinkingLevels?.length
       ? binding.thinkingLevels
       : THINKING_LEVELS,
-  }, fallbackLevels);
+  }, fallbackLevels, fallbackDefault);
 }
 
 /** Published record a thinking-level candidate list can be derived from. */

@@ -6,6 +6,7 @@ import type {
 } from "@pi-desktop/shared";
 import {
   contextCompactionMark,
+  defaultThinkingLevelForProvider,
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
   isStarAiProviderId,
@@ -308,14 +309,17 @@ export function createSessionCoordination({
     const thinkingBinding = isStarAiProviderId(defaultProvider?.id) && !inheritedBinding?.thinkingLevels.length
       ? undefined
       : inheritedBinding;
+    const providerDefaultThinkingLevel = defaultThinkingLevelForProvider(defaultProvider);
     const defaultThinkingLevel = catalogModel?.catalogSource === "models.dev"
       ? initialThinkingLevelForBinding(
           thinkingBinding,
           catalogModel?.supportedThinkingLevels ?? defaultProvider?.supportedThinkingLevels,
+          providerDefaultThinkingLevel,
         )
       : initialThinkingLevelForUnmatchedModel(
           thinkingBinding,
           catalogModel?.supportedThinkingLevels ?? defaultProvider?.supportedThinkingLevels,
+          providerDefaultThinkingLevel,
         );
     const previousSessionId = state.activeSessionId;
     revealEmptyCreatingSession(active);
