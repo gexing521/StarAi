@@ -44,7 +44,8 @@ function isDirectoryItem(item: DataTransferItemWithEntry, file: File): boolean {
 export function hasComposerFileDrag(data: DataTransfer): boolean {
   return (
     data.files.length > 0 ||
-    Array.from(data.items).some((item) => item.kind === "file")
+    Array.from(data.items).some((item) => item.kind === "file") ||
+    Array.from(data.types ?? []).includes("Files")
   );
 }
 

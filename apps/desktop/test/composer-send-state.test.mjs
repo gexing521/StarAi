@@ -319,6 +319,17 @@ test("the latest-submit restore guard wraps the asynchronous send (#1809)", () =
   assert.match(submit, /if \(accepted\) remember\(\);/);
 });
 
+test("builtin and extension slash commands clear the composer before awaiting execution", () => {
+  assert.match(
+    submitHook,
+    /if \(command\.kind === "extension"\) \{\s*draft\.clearDraftForKey\(submittedDraftKey, submittedDraftRevision, submittedDraft\);\s*const accepted = await submitWithLatestDraftRestore\([\s\S]*?await runExtensionCommand\(command\.name, commandBody\);/,
+  );
+  assert.match(
+    submitHook,
+    /if \(!commandBody\) \{\s*draft\.clearDraftForKey\(submittedDraftKey, submittedDraftRevision, submittedDraft\);\s*const accepted = await submitWithLatestDraftRestore\([\s\S]*?if \(command\.kind === "builtin"\) await runPaletteCommand\(command\.id\);/,
+  );
+});
+
 test("draft attachment routing keeps image chips structured and file chips textual", () => {
   const helperSource = storeHelpers.match(
     /(?:export\s+)?function promptAttachmentsFromDraft\([\s\S]*?\n\}\n\n(?:export\s+)?function promptAttachmentsFromMessage/,

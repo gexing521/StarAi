@@ -1,4 +1,5 @@
 import { readStoreSourceSync } from "./helpers/source-contracts.mjs";
+import { sanitizeThemeCss } from "@pi-desktop/plugin-sdk";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -167,6 +168,27 @@ test("Browser declares plan-safe actions for Plan-mode URL inspection (ADR 0211)
   }
 });
 
+
+test("OpenCode theme plugin ships bundled with sanitized dark and light stylesheets", () => {
+  const dir = "resources/plugins/pi.theme.opencode";
+  const themeManifest = JSON.parse(read(`${dir}/manifest.json`));
+  assert.equal(themeManifest.id, "pi.theme.opencode");
+  assert.equal(themeManifest.version, "1.2.0");
+  assert.equal(themeManifest.enabledByDefault, true);
+  assert.deepEqual(themeManifest.permissions, ["ui.theme"]);
+  assert.equal(themeManifest.i18n?.["zh-CN"]?.name, "OpenCode 极客高清主题");
+  assert.deepEqual(
+    themeManifest.contributes.themes.map((entry) => [entry.id, entry.base, entry.path]),
+    [
+      ["opencode-dark", "dark", "themes/opencode-dark.css"],
+      ["opencode-light", "light", "themes/opencode-light.css"],
+    ],
+  );
+  for (const theme of themeManifest.contributes.themes) {
+    const css = read(`${dir}/${theme.path}`);
+    assert.equal(sanitizeThemeCss(css).ok, true, `${theme.path} must pass CSS sanitization`);
+  }
+});
 
 test("Advisor is temporarily not bundled", () => {
   assert.equal(existsSync(resolve("resources/plugins/pi.advisor")), false);

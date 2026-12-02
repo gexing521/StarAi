@@ -2492,6 +2492,9 @@ sklm: {
       binary: "二進位制檔案，無法預覽",
       tooLarge: "檔案過大，無法預覽",
       openFailed: "無法使用系統預設應用程式開啟檔案。",
+      markdownView: "Markdown 檢視",
+      preview: "預覽",
+      source: "原始碼",
     },
   },
   palette: {

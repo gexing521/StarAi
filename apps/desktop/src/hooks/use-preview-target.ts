@@ -77,6 +77,53 @@ function isDotRelative(path: string): boolean {
   return path.startsWith("./") || path.startsWith("../");
 }
 
+const FILE_MANAGER_DENY_SEGMENTS = new Set([
+  ".git",
+  ".ssh",
+  ".aws",
+  ".gnupg",
+  ".gpg",
+  ".npmrc",
+  ".git-credentials",
+  ".netrc",
+  "_netrc",
+]);
+const FILE_MANAGER_DENY_PREFIXES = [
+  ".env.",
+  "id_rsa",
+  "id_dsa",
+  "id_ecdsa",
+  "id_ed25519",
+];
+const FILE_MANAGER_DENY_EXTENSIONS = new Set([
+  ".pem",
+  ".key",
+  ".p12",
+  ".pfx",
+  ".keystore",
+  ".jks",
+]);
+
+/**
+ * Mirror the bundled file manager's credential denylist so external dotfiles
+ * and keys (ADR 0339) continue opening directly in the host file tab.
+ */
+function isFileManagerDeniedPath(absPath: string): boolean {
+  for (const segment of absPath.replaceAll("\\", "/").split("/")) {
+    if (!segment || segment === ".") continue;
+    const lower = segment.toLowerCase();
+    if (FILE_MANAGER_DENY_SEGMENTS.has(lower) || lower === ".env") return true;
+    if (FILE_MANAGER_DENY_PREFIXES.some((prefix) => lower.startsWith(prefix))) {
+      return true;
+    }
+    const dot = lower.lastIndexOf(".");
+    if (dot > 0 && FILE_MANAGER_DENY_EXTENSIONS.has(lower.slice(dot))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Where a chat file reference actually landed.
  *
@@ -108,6 +155,8 @@ export type ResolvedChatFileRef = {
   primary: boolean;
   /** Session-owned generated artifacts, rather than imported attachments. */
   scratch: boolean;
+  /** Exact absolute file outside managed project/scratch/attachment roots (ADR 0339). */
+  external: boolean;
   /** Present when the reference names a directory, not a regular file. */
   target?: "file" | "directory";
 };
@@ -245,6 +294,7 @@ function useResolveChatFileRef() {
           inProject: false,
           primary: false,
           scratch: match.sessionScratch === true,
+          external: match.root === "external",
           ...(match.target ? { target: match.target } : {}),
         };
       }
@@ -259,6 +309,7 @@ function useResolveChatFileRef() {
         inProject: true,
         primary,
         scratch: false,
+        external: false,
         ...(match.target ? { target: match.target } : {}),
       };
     },
@@ -403,7 +454,10 @@ export function useOpenChatFileRef() {
           openUrl(resolved.absolutePath);
           return;
         }
-        if (!current.workspace?.remote && resolved.inProject && !hasPosition) {
+        const canOpenInFileManager =
+          resolved.inProject ||
+          (resolved.external && !isFileManagerDeniedPath(resolved.absolutePath));
+        if (!current.workspace?.remote && canOpenInFileManager && !hasPosition) {
           if (await ensureFileManagerView(workspacePath)) {
             const latest = useAppStore.getState();
             if (

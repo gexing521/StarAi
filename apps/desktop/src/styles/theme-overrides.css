@@ -428,25 +428,33 @@
   cursor: default;
 }
 
+/* Full-height clean sidebar surface flush to the top window edge. */
+:root .sidebar.sidebar-surface {
+  background-color: var(--ds-sidebar-card-bg);
+  background-image: var(--ds-bg-sidebar-image, none);
+  border-right: 1px solid var(--ds-border-subtle);
+}
+
 /* Primary destinations above the session lists (new task, scheduled, plugins). */
 .sidebar-primary-nav {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: 1px;
-  padding: 2px 0 6px;
+  gap: 2px;
+  padding: 0 0 8px;
 }
 
 .sidebar-primary-item {
   display: flex;
   min-width: 0;
-  height: 32px;
+  height: 36px;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   border-radius: var(--radius-sm);
-  padding: 0 8px;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-md);
+  padding: 0 10px;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md-plus);
+  font-weight: var(--font-weight-strong);
   line-height: var(--leading-none);
   text-align: left;
   transition: background var(--motion-duration-fast) var(--motion-ease-out),
@@ -458,18 +466,118 @@
   color: var(--ds-text-primary);
 }
 
-.sidebar-primary-item.active {
-  background: var(--ds-bg-active);
-  color: var(--ds-text-primary);
+.sidebar-primary-item.active,
+.sidebar-primary-item.active:hover {
+  background: var(--ds-sidebar-active-bg);
+  color: var(--ds-sidebar-active-fg);
 }
 
 .sidebar-primary-item > svg {
   flex: 0 0 auto;
-  color: var(--ds-text-muted);
+  color: var(--ds-text-secondary);
 }
 
 .sidebar-primary-item:hover > svg,
 .sidebar-primary-item.active > svg {
+  color: currentColor;
+}
+
+/* Relay-inspired sidebar hierarchy and high-contrast active pill. */
+.sidebar-card .sidebar-list-toolbar {
+  padding: 12px 10px 4px;
+}
+
+.sidebar-card .sidebar-list-label {
+  font-weight: var(--font-weight-strong);
+}
+
+.sidebar-card .sidebar-list-toolbar-secondary {
+  padding-left: 8px;
+  padding-right: 4px;
+}
+
+.sidebar-card .sidebar-list-subheader {
+  padding: 12px 8px 4px;
+}
+
+.sidebar-card .sidebar-session-groups {
+  gap: 2px;
+}
+
+.sidebar-card .sidebar-session-group-header {
+  min-height: 32px;
+  padding: 0 4px;
+}
+
+.sidebar-card .sidebar-session-group-title {
+  gap: 6px;
+  padding: 6px 6px;
+  color: var(--ds-text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.sidebar-card .sidebar-session-group-list {
+  gap: 2px;
+  padding-top: 2px;
+  padding-bottom: 8px;
+}
+
+.sidebar-card .thread-item {
+  min-height: 34px;
+  color: color-mix(in oklab, var(--ds-text-primary) 86%, transparent);
+}
+
+.sidebar-card .thread-item-main {
+  padding: 7px 8px 7px 22px;
+}
+
+.sidebar-card .thread-item-title {
+  font-weight: var(--font-weight-medium);
+}
+
+.sidebar-card .thread-item.active,
+.sidebar-card .thread-item.active:hover,
+.sidebar-card .thread-item.selected.active {
+  background: var(--ds-sidebar-active-bg);
+  color: var(--ds-sidebar-active-fg);
+}
+
+.sidebar-card .thread-item.active .thread-item-title {
+  font-weight: var(--font-weight-semibold);
+}
+
+.sidebar-card .thread-item.active .thread-item-status.selected::before {
+  width: 2.5px;
+  height: 12px;
+  background: var(--ds-sidebar-active-fg);
+  opacity: 0.9;
+}
+
+.sidebar-card .thread-item.active .thread-item-last-reply,
+.sidebar-card .thread-item.active .thread-item-project,
+.sidebar-card .thread-item.active .thread-item-source,
+.sidebar-card .thread-item.active .thread-item-more {
+  color: var(--ds-sidebar-active-muted);
+}
+
+.sidebar-card .thread-item.active .thread-item-more:hover,
+.sidebar-card .thread-item.active .thread-item-more:focus-visible,
+.sidebar-card .thread-item.active .thread-item-more[aria-expanded="true"] {
+  background: var(--ds-sidebar-active-hover-bg);
+  color: var(--ds-sidebar-active-fg);
+}
+
+.sidebar-card .footer-settings {
+  border-radius: var(--radius-sm);
+}
+
+.sidebar-card .footer-settings.active,
+.sidebar-card .footer-settings.active:hover {
+  background: var(--ds-sidebar-active-bg);
+  color: var(--ds-sidebar-active-fg);
+}
+
+.sidebar-card .footer-settings.active > svg {
   color: currentColor;
 }
 

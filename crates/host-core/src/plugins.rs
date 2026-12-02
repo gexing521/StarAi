@@ -24,6 +24,7 @@ pub(crate) mod market_browse;
 pub mod marketplace;
 mod model;
 mod permissions;
+pub(crate) mod prefetch;
 pub(crate) mod progress;
 mod provider_validation;
 mod providers;

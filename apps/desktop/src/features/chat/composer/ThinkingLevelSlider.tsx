@@ -6,6 +6,13 @@ const SLIDER_KEYS = new Set([
   "Home", "End", "PageUp", "PageDown", "Enter",
 ]);
 
+export type ThinkingHeatTier = "high" | "xhigh" | "max";
+
+export function thinkingHeatTier(level: string): ThinkingHeatTier | undefined {
+  if (level === "high" || level === "xhigh" || level === "max") return level;
+  return undefined;
+}
+
 type Props = {
   levels: readonly SessionThinkingLevel[];
   level: string;
@@ -27,6 +34,8 @@ export function ThinkingLevelSlider({ levels, level, label, commit }: Props) {
   const request = useRef(0);
   const confirmedIndex = Math.max(0, levels.findIndex((candidate) => candidate === level));
   const index = pendingIndex ?? confirmedIndex;
+  const activeLevel = levels[index] ?? level;
+  const heat = thinkingHeatTier(activeLevel);
 
   useEffect(() => () => { request.current += 1; }, []);
 
@@ -50,6 +59,7 @@ export function ThinkingLevelSlider({ levels, level, label, commit }: Props) {
   return <div
     className="composer-thinking-slider"
     data-dragging={dragging ? "true" : undefined}
+    data-heat={heat}
     onPointerMove={(event) => {
       if (event.pointerType === "touch" || !rail.current) return;
       // The native range covers the labels; resolve the pointer against the
@@ -66,7 +76,16 @@ export function ThinkingLevelSlider({ levels, level, label, commit }: Props) {
     } as CSSProperties}
   >
     <div className="composer-thinking-rail" ref={rail}>
-      <span className="composer-thinking-thumb" aria-hidden="true" />
+      <span className="composer-thinking-fill" aria-hidden="true" />
+      <span className="composer-thinking-thumb" aria-hidden="true">
+        {heat ? (
+          <span className="composer-thinking-flame" aria-hidden="true">
+            <span className="composer-thinking-spark spark-a" />
+            <span className="composer-thinking-spark spark-b" />
+            <span className="composer-thinking-spark spark-c" />
+          </span>
+        ) : null}
+      </span>
       <div className="composer-thinking-ticks" aria-hidden="true">
         {levels.map((candidate, stop) => <button key={candidate} type="button" tabIndex={-1}
           data-hovered={hoveredIndex === stop ? "true" : undefined}

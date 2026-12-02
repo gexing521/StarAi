@@ -12,6 +12,11 @@ import { useAppStore } from "../../stores/app-store";
 import { api } from "../../lib/api";
 import { Markdown } from "../Markdown";
 import { fileDirOf } from "../../lib/chat-links";
+import {
+  findMarkdownElementForOffset,
+  lineStartOffset,
+} from "../../lib/markdown-inline-images";
+import { MAX_FILE_PREVIEW_MARKDOWN_CODE_UNITS } from "../../lib/render-content-limits";
 import { Button, cx } from "../ui";
 import { TooltipButton } from "../ui";
 import {
@@ -168,10 +173,13 @@ export function FilesTab() {
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedMimeType, setSelectedMimeType] = useState<string | undefined>();
   const [selectedLine, setSelectedLine] = useState<number | undefined>();
+  const [markdownMode, setMarkdownMode] = useState<"preview" | "source">("preview");
   const [file, setFile] = useState<FsReadResult | null>(null);
   const [fileError, setFileError] = useState(false);
   const viewerBodyRef = useRef<HTMLDivElement>(null);
   const fileGeneration = useRef(0);
+  const selectedPathRef = useRef<string | null>(null);
+  selectedPathRef.current = selected;
 
   // Workspace switches reset all browsing state. Guarded so it only fires on
   // an actual root change: an unconditional [root] effect also runs on the
@@ -186,6 +194,7 @@ export function FilesTab() {
     setSelected(null);
     setSelectedMimeType(undefined);
     setSelectedLine(undefined);
+    setMarkdownMode("preview");
     setFile(null);
     setFileError(false);
   }, [root]);
@@ -228,6 +237,9 @@ export function FilesTab() {
   const openFile = useCallback(
     async (rel: string, mimeType?: string, position?: { line?: number; column?: number }) => {
       const request = ++fileGeneration.current;
+      if (selectedPathRef.current !== rel) {
+        setMarkdownMode("preview");
+      }
       setSelected(rel);
       setSelectedMimeType(mimeType);
       setSelectedLine(position?.line);
@@ -245,16 +257,25 @@ export function FilesTab() {
     [root, sessionId],
   );
 
+  const isMarkdownFile =
+    selected !== null && file?.kind === "text" && isMarkdownPath(selected);
+  const isMarkdownPreview = isMarkdownFile && markdownMode === "preview";
+
   useEffect(() => {
     if (!file || selectedLine == null) return;
     const frame = requestAnimationFrame(() => {
-      const lineNode = viewerBodyRef.current?.querySelector(
-        `[data-line="${selectedLine}"]`,
-      );
-      lineNode?.scrollIntoView({ block: "center" });
+      const targetNode = isMarkdownPreview
+        ? viewerBodyRef.current
+          ? findMarkdownElementForOffset(
+              viewerBodyRef.current,
+              lineStartOffset(file.content ?? "", selectedLine),
+            )
+          : null
+        : viewerBodyRef.current?.querySelector(`[data-line="${selectedLine}"]`);
+      targetNode?.scrollIntoView({ block: "center" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [file, selectedLine]);
+  }, [file, selectedLine, isMarkdownPreview]);
 
   const openMp4 = useCallback(async () => {
     if (!selected || remote) return;
@@ -370,6 +391,7 @@ export function FilesTab() {
               setSelected(null);
               setSelectedMimeType(undefined);
               setSelectedLine(undefined);
+              setMarkdownMode("preview");
               setFile(null);
             }}
           >
@@ -379,6 +401,38 @@ export function FilesTab() {
             {selected}
           </span>
           {file && <span className="file-viewer-size">{formatSize(file.size)}</span>}
+          {isMarkdownFile ? (
+            <div
+              className="file-viewer-mode-toggle"
+              role="tablist"
+              aria-label={t("panel.files.markdownView")}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={markdownMode === "source"}
+                className={cx(
+                  "file-viewer-mode-btn",
+                  markdownMode === "source" && "active",
+                )}
+                onClick={() => setMarkdownMode("source")}
+              >
+                {t("panel.files.source")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={markdownMode === "preview"}
+                className={cx(
+                  "file-viewer-mode-btn",
+                  markdownMode === "preview" && "active",
+                )}
+                onClick={() => setMarkdownMode("preview")}
+              >
+                {t("panel.files.preview")}
+              </button>
+            </div>
+          ) : null}
           {!remote ? <TooltipButton
             type="button"
             className="icon-btn icon-btn-square"
@@ -394,12 +448,13 @@ export function FilesTab() {
             <WorkTabEmpty icon={IconFileText} title={t("panel.files.error")} />
           ) : !file ? (
             <div className="file-tree-note">{t("panel.files.loading")}</div>
-          ) :
-          file.kind === "text" &&
-          isMarkdownPath(selected) &&
-          selectedLine === undefined ? (
+          ) : isMarkdownPreview ? (
             <div className="file-viewer-markdown prose-chat">
-              <Markdown source={file.content ?? ""} baseDir={fileDirOf(selected)} />
+              <Markdown
+                source={file.content ?? ""}
+                baseDir={fileDirOf(selected)}
+                maxSyncCodeUnits={MAX_FILE_PREVIEW_MARKDOWN_CODE_UNITS}
+              />
             </div>
           ) : file.kind === "text" ? (
             <HighlightedText path={selected} content={file.content ?? ""} />

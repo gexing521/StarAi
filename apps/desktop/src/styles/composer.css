@@ -184,6 +184,18 @@
   outline-offset: 3px;
 }
 
+/* Whole chat surface accepts native file drops and relays them to the composer. */
+.chat-surface.is-file-drop-target::after {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border-radius: var(--radius-lg);
+  border: 2px dashed color-mix(in oklab, var(--ds-accent) 48%, transparent);
+  background: color-mix(in oklab, var(--ds-accent) 4%, transparent);
+  pointer-events: none;
+  z-index: 20;
+}
+
 .composer-input-wrap {
   position: relative;
   display: flex;

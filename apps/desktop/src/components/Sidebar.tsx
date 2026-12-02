@@ -2598,6 +2598,7 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-body no-drag" onScroll={() => closeMenus(false)}>
+        <div className="sidebar-card">
         <SidebarPrimaryNav onNewTask={onNewTask} onBeforeNavigate={() => closeMenus(false)} />
 
         {pinnedSessions.length > 0 ? (
@@ -2859,6 +2860,7 @@ export function Sidebar({
         ) : null}
 
         <SidebarFooter />
+        </div>
       </div>
       {renderFloatingMenu()}
       {sessionHoverCard ? (

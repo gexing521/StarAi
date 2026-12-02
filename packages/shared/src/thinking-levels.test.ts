@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  defaultThinkingLevelForProvider,
   highestSupportedThinkingLevel,
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
@@ -174,5 +175,52 @@ describe("session thinking omit", () => {
         defaultThinkingLevel: "omit",
       }),
     ).toBe("off");
+  });
+
+  it("defaults StarAI claude groups to medium and all other groups/providers to high", () => {
+    expect(
+      defaultThinkingLevelForProvider({
+        id: "starai-managed-abc",
+        name: "claude-official",
+        starAiGroup: { id: "claude-official" },
+      }),
+    ).toBe("medium");
+    expect(
+      defaultThinkingLevelForProvider({
+        id: "starai-managed-def",
+        name: "anthropic",
+      }),
+    ).toBe("medium");
+    expect(
+      defaultThinkingLevelForProvider({
+        id: "starai-managed-gpt",
+        name: "gpt",
+        starAiGroup: { id: "gpt" },
+      }),
+    ).toBe("high");
+    expect(
+      defaultThinkingLevelForProvider({
+        id: "starai-managed-gemini",
+        name: "gemini",
+      }),
+    ).toBe("high");
+    expect(
+      defaultThinkingLevelForProvider({
+        id: "custom-provider",
+        name: "claude",
+      }),
+    ).toBe("high");
+    expect(defaultThinkingLevelForProvider(undefined)).toBe("high");
+
+    expect(
+      initialThinkingLevelForBinding(
+        undefined,
+        ["low", "medium", "high", "max"],
+        "medium",
+      ),
+    ).toBe("medium");
+    expect(
+      initialThinkingLevelForUnmatchedModel(undefined, undefined, "medium"),
+    ).toBe("medium");
   });
 });

@@ -85,7 +85,9 @@ test("a file chip is routed by where the reference resolved, never optimisticall
   assert.match(filesTab, /if \(!file \|\| selectedLine == null\) return/);
   assert.match(filesTab, /data-line="\$\{selectedLine\}"/);
   assert.match(filesTab, /return \(\) => cancelAnimationFrame\(frame\)/);
-  assert.match(filesTab, /selectedLine === undefined/);
+  assert.match(filesTab, /file-viewer-mode-toggle/);
+  assert.match(filesTab, /findMarkdownElementForOffset\(/);
+  assert.match(filesTab, /lineStartOffset\(/);
   // Session scratch and attachment files live outside the plugin's project
   // roots, and positioned references need the host viewer's line navigation.
   assert.match(hook, /inProject: false/);

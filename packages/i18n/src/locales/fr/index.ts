@@ -2496,7 +2496,10 @@ sklm: {
       "reveal": "Révéler dans le Finder",
       "binary": "Fichier binaire — aperçu indisponible",
       "tooLarge": "Le fichier est trop volumineux pour être prévisualisé",
-      "openFailed": "Impossible d’ouvrir le fichier avec l’application par défaut."
+      "openFailed": "Impossible d’ouvrir le fichier avec l’application par défaut.",
+      "markdownView": "Vue Markdown",
+      "preview": "Aperçu",
+      "source": "Source"
     }
   },
   "palette": {

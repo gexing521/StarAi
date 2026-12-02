@@ -304,6 +304,7 @@ export function registerPluginUiIpc({
       viewId?: string;
       sessionId?: string;
       location?: string;
+      locationSeq?: number;
       tabId?: string;
       selection?: string;
     }) => {
@@ -311,6 +312,12 @@ export function registerPluginUiIpc({
       const viewId = String(payload?.viewId ?? "");
       const sessionId = String(payload?.sessionId ?? "").trim();
       const location = String(payload?.location ?? "").trim();
+      const locationSeq =
+        typeof payload?.locationSeq === "number" &&
+        Number.isInteger(payload.locationSeq) &&
+        payload.locationSeq > 0
+          ? payload.locationSeq
+          : undefined;
       const isBrowserView = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
       const loaded = plugins.getLoaded(pluginId);
       if (!loaded) throw new Error("plugin not loaded");
@@ -353,6 +360,9 @@ export function registerPluginUiIpc({
         // location keeps going through `browserHost`; every other contributed
         // view receives the opener's subject untouched (D320 follow-up).
         ...(isBrowserView || !location ? {} : { location }),
+        ...(isBrowserView || !location || locationSeq === undefined
+          ? {}
+          : { locationSeq }),
         ...(selection === undefined ? {} : {
           selection: { sessionId, text: selection, isCurrentSession },
         }),
