@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.4",
+    highlights: [
+      "채팅 영역 어디에나 파일을 끌어다 놓을 수 있으며, 대용량 Markdown 미리보기에서 인라인 이미지를 자동 렌더링하고 파일 관리자 프로젝트 검색 및 20 MiB 미리보기를 지원합니다.",
+      "OpenCode 테마를 기본 포함하고 사이드바와 추론 단계 슬라이더 모션을 다듬었으며, StarAI Claude 그룹 기본값은 medium으로, 새 작업은 현재 세션 프로젝트에 생성됩니다.",
+    ],
+  },
+  {
     version: "0.0.3",
     highlights: [
       "대화에서 무료로 웹을 검색하고 공개 웹페이지의 본문을 읽을 수 있습니다. 별도의 검색 API 키는 필요하지 않습니다.",

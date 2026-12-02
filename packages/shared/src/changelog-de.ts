@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.4",
+    highlights: [
+      "Dateien lassen sich überall im Chat-Bereich ablegen, große Markdown-Vorschauen rendern Inline-Bilder automatisch, und der Dateimanager bietet Projektsuche mit 20-MiB-Vorschaulimit.",
+      "Das OpenCode-Theme ist integriert, Seitenleiste und Reasoning-Regler wurden verfeinert; StarAI-Claude-Gruppen nutzen standardmäßig Medium und neue Aufgaben starten im Projekt des aktiven Chats.",
+    ],
+  },
+  {
     version: "0.0.3",
     highlights: [
       "Das Web durchsuchen und öffentliche Webseiten lesen – kostenlos und direkt im Chat, ohne API-Schlüssel für die Suche.",

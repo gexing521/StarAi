@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.4",
+    highlights: [
+      "支持全聊天区域拖拽上传文件，Markdown 大文件预览支持自动渲染内联图片，文件管理器新增项目搜索并将预览上限提升至 20 MiB。",
+      "内置 OpenCode 主题并优化侧边栏与推理档位滑条动效；StarAI Claude 分组默认推理档位设为 medium，新建任务自动归入当前会话所在项目。",
+    ],
+  },
+  {
     version: "0.0.3",
     highlights: [
       "新增免费的网络搜索和网页抓取。在对话中即可搜索资料、读取公开网页正文，无需配置搜索密钥。",

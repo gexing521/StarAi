@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.4",
+    highlights: [
+      "Arrastra archivos a cualquier zona del chat, renderiza imágenes en línea en vistas previas de Markdown grandes y busca archivos en el gestor con un límite de 20 MiB.",
+      "Se incluye el tema OpenCode y se mejoró la barra lateral y el deslizador de razonamiento; los grupos Claude de StarAI usan medium por defecto y las nuevas tareas se crean en el proyecto activo.",
+    ],
+  },
+  {
     version: "0.0.3",
     highlights: [
       "Busca en la web y lee páginas públicas gratis desde el chat. No necesitas una clave de API de búsqueda.",
