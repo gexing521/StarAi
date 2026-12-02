@@ -1489,7 +1489,7 @@
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  padding: 2px 8px 10px;
+  padding: 0 8px 6px;
   overflow: hidden auto;
 }
 
@@ -1499,11 +1499,7 @@
   flex: 1 1 auto;
   flex-direction: column;
   overflow: hidden;
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--ds-sidebar-card-border);
-  background: var(--ds-sidebar-card-bg);
-  box-shadow: var(--ds-sidebar-card-shadow);
-  padding: 10px 8px 8px;
+  padding: 2px 2px 4px;
 }
 
 .brand {

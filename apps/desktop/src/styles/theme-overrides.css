@@ -428,6 +428,13 @@
   cursor: default;
 }
 
+/* Full-height clean sidebar surface flush to the top window edge. */
+:root .sidebar.sidebar-surface {
+  background-color: var(--ds-sidebar-card-bg);
+  background-image: var(--ds-bg-sidebar-image, none);
+  border-right: 1px solid var(--ds-border-subtle);
+}
+
 /* Primary destinations above the session lists (new task, scheduled, plugins). */
 .sidebar-primary-nav {
   display: flex;
@@ -447,7 +454,7 @@
   padding: 0 10px;
   color: var(--ds-text-primary);
   font-size: var(--text-md-plus);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-strong);
   line-height: var(--leading-none);
   text-align: left;
   transition: background var(--motion-duration-fast) var(--motion-ease-out),
@@ -475,9 +482,13 @@
   color: currentColor;
 }
 
-/* Relay-inspired floating sidebar card hierarchy and high-contrast active pill. */
+/* Relay-inspired sidebar hierarchy and high-contrast active pill. */
 .sidebar-card .sidebar-list-toolbar {
   padding: 12px 10px 4px;
+}
+
+.sidebar-card .sidebar-list-label {
+  font-weight: var(--font-weight-strong);
 }
 
 .sidebar-card .sidebar-list-toolbar-secondary {
@@ -502,7 +513,7 @@
   gap: 6px;
   padding: 6px 6px;
   color: var(--ds-text-primary);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-semibold);
 }
 
 .sidebar-card .sidebar-session-group-list {
@@ -513,10 +524,15 @@
 
 .sidebar-card .thread-item {
   min-height: 34px;
+  color: color-mix(in oklab, var(--ds-text-primary) 86%, transparent);
 }
 
 .sidebar-card .thread-item-main {
   padding: 7px 8px 7px 22px;
+}
+
+.sidebar-card .thread-item-title {
+  font-weight: var(--font-weight-medium);
 }
 
 .sidebar-card .thread-item.active,
@@ -527,7 +543,7 @@
 }
 
 .sidebar-card .thread-item.active .thread-item-title {
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-semibold);
 }
 
 .sidebar-card .thread-item.active .thread-item-status.selected::before {
