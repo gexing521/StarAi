@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   BUILTIN_THEME_PREFERENCES,
+  DEFAULT_THEME_PREFERENCE,
   type AppSettings,
   type ThemePreference,
 } from "@pi-desktop/shared";
@@ -40,7 +41,7 @@ export function ThemeRow({
   const [activeId, setActiveId] = useState<ThemePreference>(settings.theme);
   const optionRefs = useRef(new Map<string, HTMLButtonElement>());
 
-  const selectedId: ThemePreference = settings.theme ?? "system";
+  const selectedId: ThemePreference = settings.theme ?? DEFAULT_THEME_PREFERENCE;
 
   const options = useMemo<ThemeOption[]>(() => {
     const builtins: ThemeOption[] = BUILTIN_THEME_PREFERENCES.map((id) => {

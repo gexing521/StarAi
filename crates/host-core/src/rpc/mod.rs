@@ -905,11 +905,20 @@ fn prompt_enhancement_template_error(field: &str, value: &Value) -> Option<Strin
     None
 }
 
+const DEFAULT_APP_THEME: &str = "plugin:pi.theme.opencode:opencode-light";
+
 fn normalize_settings_value(mut value: Value) -> Value {
     let permission = sessions::global_permission_mode(Some(&value));
     if let Some(object) = value.as_object_mut() {
         object.insert("defaultPermissionMode".into(), json!(permission));
         object.remove("planApprovalPermissionMode");
+        let has_theme = object
+            .get("theme")
+            .and_then(Value::as_str)
+            .is_some_and(|theme| !theme.trim().is_empty());
+        if !has_theme {
+            object.insert("theme".into(), Value::String(DEFAULT_APP_THEME.into()));
+        }
         if object.get("defaultMode").and_then(Value::as_str) == Some("chat") {
             object.insert("defaultMode".into(), Value::String("plan".into()));
         }
@@ -2562,7 +2571,7 @@ async fn handle_request(
                 json!({
                     "defaultMode": "agent",
                     "defaultCommandShell": tools::shell::default_shell_id(),
-                    "theme": "dark",
+                    "theme": DEFAULT_APP_THEME,
                     "enterToSend": true,
                     "largePasteThreshold": DEFAULT_LARGE_PASTE_THRESHOLD,
                     "contextCompaction": {
@@ -8650,6 +8659,7 @@ mod tests {
             crate::tools::shell::default_shell_id()
         );
         assert_eq!(settings["largePasteThreshold"], 600);
+        assert_eq!(settings["theme"], super::DEFAULT_APP_THEME);
 
         handle_request(
             state.clone(),
@@ -8663,6 +8673,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(updated["largePasteThreshold"], 801);
+        assert_eq!(updated["theme"], super::DEFAULT_APP_THEME);
 
         handle_request(
             state.clone(),
