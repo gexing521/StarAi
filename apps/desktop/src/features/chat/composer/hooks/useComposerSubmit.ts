@@ -163,28 +163,44 @@ export function useComposerSubmit({
           return;
         }
         if (command.kind === "extension") {
-          try {
-            await runExtensionCommand(command.name, commandBody);
-            draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
-            remember();
-          } catch (error) {
-            showToast(error instanceof Error ? error.message : String(error), {
-              variant: "error",
-            });
-          }
+          draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
+          const accepted = await submitWithLatestDraftRestore(
+            submittedDraftKey,
+            async () => {
+              try {
+                await runExtensionCommand(command.name, commandBody);
+                return true;
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : String(error), {
+                  variant: "error",
+                });
+                return false;
+              }
+            },
+            () => draft.restoreDraftForKey(submittedDraftKey, submittedDraft),
+          );
+          if (accepted) remember();
           return;
         }
         if (!commandBody) {
-          try {
-            if (command.kind === "builtin") await runPaletteCommand(command.id);
-            else await api.executeCommand(command.id);
-            draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
-            remember();
-          } catch (error) {
-            showToast(error instanceof Error ? error.message : String(error), {
-              variant: "error",
-            });
-          }
+          draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
+          const accepted = await submitWithLatestDraftRestore(
+            submittedDraftKey,
+            async () => {
+              try {
+                if (command.kind === "builtin") await runPaletteCommand(command.id);
+                else await api.executeCommand(command.id);
+                return true;
+              } catch (error) {
+                showToast(error instanceof Error ? error.message : String(error), {
+                  variant: "error",
+                });
+                return false;
+              }
+            },
+            () => draft.restoreDraftForKey(submittedDraftKey, submittedDraft),
+          );
+          if (accepted) remember();
           return;
         }
       }
