@@ -176,6 +176,16 @@ but the desktop client filters them before updating its marketplace state. They
 do not appear as cards, categories, or search results. An already-installed
 sample remains visible in Installed so it can still be disabled or uninstalled.
 
+### Download-only desktop default
+
+On desktop startup, StarAI prefetches the official marketplace archive for
+`local.pi-markdown` v0.6.0 in the background if the plugin is not installed.
+The build pins the size and SHA-256. A verified cache skips network access;
+a failed download can retry at next launch. Nothing is unpacked, registered,
+enabled or granted permissions. A manual marketplace install still checks
+publication status and permissions and verifies the bytes against the digest
+selected by the ordinary installation flow. The plugin is not bundled.
+
 ### Bundled plugins in the catalog
 
 An entry whose ID a build also ships from `resources/plugins` stays visible: the
