@@ -45,6 +45,19 @@
   --ds-sidebar-active-fg: #111111;
   --ds-sidebar-active-muted: color-mix(in oklab, #111111 64%, transparent);
   --ds-sidebar-active-hover-bg: color-mix(in oklab, #111111 10%, transparent);
+  --ds-thinking-high-chip-bg: linear-gradient(
+    115deg,
+    rgba(251, 113, 133, 0.3) 0%,
+    rgba(251, 146, 60, 0.26) 50%,
+    rgba(244, 63, 94, 0.32) 100%
+  );
+  --ds-thinking-high-thumb-bg: linear-gradient(
+    115deg,
+    rgba(225, 29, 72, 0.42) 0%,
+    rgba(251, 113, 133, 0.44) 48%,
+    rgba(251, 146, 60, 0.42) 100%
+  );
+  --ds-thinking-high-fg: #ffe4e6;
   /*
    * Optional paint layer for the sidebar surface (gradients / images).
    * `--ds-bg-sidebar` stays a color so color-mix, borders, and macOS glass
@@ -245,6 +258,21 @@
   --ds-sidebar-active-fg: #ffffff;
   --ds-sidebar-active-muted: color-mix(in oklab, #ffffff 72%, transparent);
   --ds-sidebar-active-hover-bg: color-mix(in oklab, #ffffff 16%, transparent);
+  --ds-thinking-high-chip-bg: linear-gradient(
+    115deg,
+    rgba(251, 113, 133, 0.24) 0%,
+    rgba(251, 146, 60, 0.28) 48%,
+    rgba(253, 164, 175, 0.26) 78%,
+    rgba(252, 211, 77, 0.24) 100%
+  );
+  --ds-thinking-high-thumb-bg: linear-gradient(
+    115deg,
+    #ffe4e6 0%,
+    #fecdd3 35%,
+    #fed7aa 72%,
+    #fda4af 100%
+  );
+  --ds-thinking-high-fg: #be123c;
   --ds-bg-secondary: #f9f9f9;
   --ds-bg-tertiary: #f3f3f3;
   --ds-bg-inset: #ededed;
