@@ -131,7 +131,7 @@ test("a composer folder drop asks for an explicit project decision", () => {
   assert.match(dropBlock, /const files = items\.filter\(\(item\) => !item\.isDirectory\)/);
   // Files attach; directories are held for a decision, never attached blindly.
   assert.match(dropBlock, /if \(directories\.length\) setDroppedDirectories\(directories\)/);
-  assert.match(dropBlock, /if \(files\.length\) void attachDroppedItems\(files\)/);
+  assert.match(dropBlock, /if \(files\.length\)\s*\{\s*void attachDroppedItems\(files\);/);
   assert.doesNotMatch(dropBlock, /attachDroppedItems\(items\)/);
   assert.match(composer, /data-action="open-dropped-folder-project"/);
   assert.match(composer, /data-action="reference-dropped-folder"/);

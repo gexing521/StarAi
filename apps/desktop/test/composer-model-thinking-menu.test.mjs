@@ -74,7 +74,7 @@ test("switching models adopts the target default without resetting same-model ov
   assert.match(modelMenuSource, /const selectedSameModel =\s*activeSessionId &&\s*candidate\.id === provider\?\.id &&\s*sameComposerModelId\(modelId \?\? "", nextModelId\);/);
   assert.match(
     modelMenuSource,
-    /const nextThinkingLevel = selectedSameModel\s*\?\s*thinkingLevelForProvider\(nextModelProvider, thinkingLevel\)[\s\S]*?initialThinkingLevelForBinding\(\s*effectiveNextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*\)[\s\S]*?initialThinkingLevelForUnmatchedModel\(\s*effectiveNextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*\)/,
+    /const nextThinkingLevel = selectedSameModel\s*\?\s*thinkingLevelForProvider\(nextModelProvider, thinkingLevel\)[\s\S]*?initialThinkingLevelForBinding\(\s*effectiveNextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*candidateDefaultThinkingLevel,\s*\)[\s\S]*?initialThinkingLevelForUnmatchedModel\(\s*effectiveNextBinding,\s*nextModelProvider\?\.supportedThinkingLevels,\s*candidateDefaultThinkingLevel,\s*\)/,
   );
 });
 test("the menu root carries the reasoning slider itself", () => {
