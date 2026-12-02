@@ -1489,8 +1489,21 @@
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  padding: 0 8px 6px;
+  padding: 2px 8px 10px;
   overflow: hidden auto;
+}
+
+.sidebar-card {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--ds-sidebar-card-border);
+  background: var(--ds-sidebar-card-bg);
+  box-shadow: var(--ds-sidebar-card-shadow);
+  padding: 10px 8px 8px;
 }
 
 .brand {
