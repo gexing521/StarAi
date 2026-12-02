@@ -5,6 +5,7 @@ import {
   useRef,
   type ClipboardEvent,
   type DragEvent as ReactDragEvent,
+  type RefObject,
 } from "react";
 import type { TFunction } from "i18next";
 import { FILE_LINES_CLIPBOARD_TYPE, MAX_FILE_LINE_REFERENCES, parseFileLineReference, parseSessionLinks, sessionLinkSpans, type FileLineReference } from "@pi-desktop/shared";
@@ -44,6 +45,7 @@ type UseComposerAttachmentsOptions = {
   activeSessionId: string | null | undefined;
   draftKey: string;
   largePasteThreshold: number;
+  dropZoneRef?: RefObject<HTMLElement | null>;
   t: TFunction;
   draft: Pick<
     ComposerDraftController,
@@ -84,6 +86,7 @@ export function useComposerAttachments({
   activeSessionId,
   draftKey,
   largePasteThreshold,
+  dropZoneRef,
   t,
   draft,
 }: UseComposerAttachmentsOptions): ComposerAttachmentsController {
@@ -504,18 +507,21 @@ export function useComposerAttachments({
   };
 
   const onComposerDragEnter = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (dropZoneRef?.current) return;
     if (!hasComposerFileDrag(event.dataTransfer)) return;
     event.preventDefault();
     setDropTargetActive(true);
   };
 
   const onComposerDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (dropZoneRef?.current) return;
     if (!hasComposerFileDrag(event.dataTransfer)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
   };
 
   const onComposerDragLeave = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (dropZoneRef?.current) return;
     const relatedTarget = event.relatedTarget;
     if (relatedTarget instanceof Node && event.currentTarget.contains(relatedTarget)) return;
     setDropTargetActive(false);
@@ -539,7 +545,22 @@ export function useComposerAttachments({
     if (directories.length) void attachDroppedItems(directories);
   };
 
+  const handleFileDrop = (dataTransfer: DataTransfer) => {
+    setDropTargetActive(false);
+    if (isInputBlocked) return;
+    const items = composerDropItems(dataTransfer, api.getDroppedFilePath);
+    const directories = items.filter((item) => item.isDirectory);
+    const files = items.filter((item) => !item.isDirectory);
+    // A folder drop needs an explicit choice: open as project or reference it.
+    if (directories.length) setDroppedDirectories(directories);
+    if (files.length) {
+      void attachDroppedItems(files);
+      draft.ref.current?.focus();
+    }
+  };
+
   const onComposerDrop = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (dropZoneRef?.current) return;
     if (!hasComposerFileDrag(event.dataTransfer)) return;
     event.preventDefault();
     setDropTargetActive(false);
@@ -549,8 +570,85 @@ export function useComposerAttachments({
     const files = items.filter((item) => !item.isDirectory);
     // A folder drop needs an explicit choice: open as project or reference it.
     if (directories.length) setDroppedDirectories(directories);
-    if (files.length) void attachDroppedItems(files);
+    if (files.length) {
+      void attachDroppedItems(files);
+      draft.ref.current?.focus();
+    }
   };
+
+  const surfaceDropStateRef = useRef({
+    isInputBlocked,
+    handleFileDrop,
+  });
+  surfaceDropStateRef.current = {
+    isInputBlocked,
+    handleFileDrop,
+  };
+
+  useEffect(() => {
+    const zone = dropZoneRef?.current;
+    if (!zone) return;
+
+    const onDragEnter = (event: DragEvent) => {
+      const dataTransfer = event.dataTransfer;
+      if (!dataTransfer || !hasComposerFileDrag(dataTransfer)) return;
+      event.preventDefault();
+      if (!surfaceDropStateRef.current.isInputBlocked) {
+        setDropTargetActive(true);
+      }
+    };
+
+    const onDragOver = (event: DragEvent) => {
+      const dataTransfer = event.dataTransfer;
+      if (!dataTransfer || !hasComposerFileDrag(dataTransfer)) return;
+      event.preventDefault();
+      if (surfaceDropStateRef.current.isInputBlocked) {
+        dataTransfer.dropEffect = "none";
+        setDropTargetActive(false);
+        return;
+      }
+      dataTransfer.dropEffect = "copy";
+      setDropTargetActive(true);
+    };
+
+    const onDragLeave = (event: DragEvent) => {
+      const relatedTarget = event.relatedTarget;
+      if (relatedTarget instanceof Node && zone.contains(relatedTarget)) return;
+      setDropTargetActive(false);
+    };
+
+    const onDrop = (event: DragEvent) => {
+      const dataTransfer = event.dataTransfer;
+      if (!dataTransfer || !hasComposerFileDrag(dataTransfer)) return;
+      event.preventDefault();
+      surfaceDropStateRef.current.handleFileDrop(dataTransfer);
+    };
+
+    const clearDropTarget = () => setDropTargetActive(false);
+
+    zone.addEventListener("dragenter", onDragEnter);
+    zone.addEventListener("dragover", onDragOver);
+    zone.addEventListener("dragleave", onDragLeave);
+    zone.addEventListener("drop", onDrop);
+    window.addEventListener("dragend", clearDropTarget);
+    window.addEventListener("drop", clearDropTarget);
+
+    return () => {
+      zone.removeEventListener("dragenter", onDragEnter);
+      zone.removeEventListener("dragover", onDragOver);
+      zone.removeEventListener("dragleave", onDragLeave);
+      zone.removeEventListener("drop", onDrop);
+      window.removeEventListener("dragend", clearDropTarget);
+      window.removeEventListener("drop", clearDropTarget);
+      zone.classList.remove("is-file-drop-target");
+    };
+  }, [dropZoneRef]);
+
+  useEffect(() => {
+    const zone = dropZoneRef?.current;
+    if (!zone) return;
+    zone.classList.toggle("is-file-drop-target", dropTargetActive);
+  }, [dropZoneRef, dropTargetActive]);
 
   return {
     pasting,

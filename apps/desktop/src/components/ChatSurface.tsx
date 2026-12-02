@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   isStarAiChatForbidden,
@@ -51,6 +51,7 @@ export const ChatSurface = memo(function ChatSurface({
   visible?: boolean;
 }) {
   const { t } = useTranslation();
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
   const activeSessionId = useAppStore((state) => state.activeSessionId);
   const selectingSessionId = useAppStore((state) => state.selectingSessionId);
   const retainedSessionIds = useAppStore((state) => state.retainedSessionIds);
@@ -163,6 +164,7 @@ export const ChatSurface = memo(function ChatSurface({
   });
   return (
     <div
+      ref={surfaceRef}
       className={`chat-surface route-surface${sessionSwitching ? " session-switching" : ""}`}
       aria-busy={sessionSwitching}
     >
@@ -211,7 +213,7 @@ export const ChatSurface = memo(function ChatSurface({
             </div>
           </div>
           <div className="home-composer-wrap">
-            <StableComposer variant="home" />
+            <StableComposer variant="home" dropZoneRef={surfaceRef} />
           </div>
         </div>
       ) : (
@@ -225,7 +227,7 @@ export const ChatSurface = memo(function ChatSurface({
               />
             ))}
           </div>
-          <StableComposer variant="docked" />
+          <StableComposer variant="docked" dropZoneRef={surfaceRef} />
         </>
       )}
 

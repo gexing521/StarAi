@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -76,9 +77,11 @@ export {
 export function Composer({
   variant = "docked",
   prefill,
+  dropZoneRef,
 }: {
   variant?: "home" | "docked";
   prefill?: ComposerPrefill | null;
+  dropZoneRef?: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation();
   const sendPrompt = useAppStore((s) => s.sendPrompt);
@@ -225,6 +228,7 @@ export function Composer({
     activeSessionId,
     draftKey,
     largePasteThreshold,
+    dropZoneRef,
     t,
     draft: {
       ref,
