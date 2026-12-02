@@ -53,8 +53,7 @@ test("bundled OpenCode theme plugin loads and registers dark and light themes", 
       ["plugin:pi.theme.opencode:opencode-light", "light", "OpenCode Light (官方原版)"],
     ],
   );
-  assert.equal(DEFAULT_THEME_PREFERENCE, "plugin:pi.theme.opencode:opencode-light");
-  assert.ok(themes.some((entry) => entry.id === DEFAULT_THEME_PREFERENCE && entry.base === "light"));
+  assert.equal(DEFAULT_THEME_PREFERENCE, "light");
   for (const theme of themes) {
     assert.ok(theme.css.length > 1000, `expected sanitized CSS for ${theme.id}`);
   }

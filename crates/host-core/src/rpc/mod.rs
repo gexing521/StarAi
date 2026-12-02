@@ -905,7 +905,7 @@ fn prompt_enhancement_template_error(field: &str, value: &Value) -> Option<Strin
     None
 }
 
-const DEFAULT_APP_THEME: &str = "plugin:pi.theme.opencode:opencode-light";
+const DEFAULT_APP_THEME: &str = "light";
 
 fn normalize_settings_value(mut value: Value) -> Value {
     let permission = sessions::global_permission_mode(Some(&value));

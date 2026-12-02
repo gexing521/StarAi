@@ -37,9 +37,8 @@ const BUILTIN_THEME_BY_ID: Record<ThemeColorScheme, BuiltinTheme> = {
   dark: { id: "dark", base: "dark", windowBackground: "#181818" },
 };
 
-/** Default theme for fresh installs (bundled OpenCode Light theme). */
-export const DEFAULT_THEME_PREFERENCE: ThemePreference =
-  "plugin:pi.theme.opencode:opencode-light";
+/** Default theme for fresh installs (built-in light theme). */
+export const DEFAULT_THEME_PREFERENCE: ThemePreference = "light";
 
 /** Picker order for the built-in section, ahead of any contributed theme. */
 export const BUILTIN_THEME_PREFERENCES: readonly BuiltinThemePreference[] = [

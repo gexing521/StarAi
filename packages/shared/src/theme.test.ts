@@ -21,7 +21,7 @@ describe("built-in themes", () => {
 
   it("keeps the picker order stable", () => {
     expect(BUILTIN_THEME_PREFERENCES).toEqual(["system", "light", "dark"]);
-    expect(DEFAULT_THEME_PREFERENCE).toBe("plugin:pi.theme.opencode:opencode-light");
+    expect(DEFAULT_THEME_PREFERENCE).toBe("light");
   });
 
   it("separates a colour scheme from system and from a plugin theme", () => {
