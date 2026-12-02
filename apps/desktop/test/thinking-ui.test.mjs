@@ -163,7 +163,7 @@ test("model menus do not expose desktop-owned reasoning overrides", () => {
 test("switching to a provider without reasoning resets the session level", () => {
   assert.match(
     composerSource,
-    /resolveSessionThinkingLevel\(current, providerThinkingLevels\(provider\)\)/,
+    /resolveSessionThinkingLevel\(\s*current,\s*providerThinkingLevels\(provider\),\s*defaultThinkingLevelForProvider\(provider\),\s*\)/,
   );
   // Composer owns both the reasoning-level guard and its session write.
   assert.match(
