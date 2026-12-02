@@ -386,8 +386,8 @@ may be retained while exactly one workspace supplies the visible shell context.
   the visible workspace. Project-scoped new-session actions pass their target
   path to that same store transaction; sidebar and project-index handlers do
   not perform a second project navigation before session creation or selection.
-  Global New Task actions pass no path, so they clear the visible workspace and
-  resolve only the temporary group.
+  Global New Task actions inherit the selected session's group. From an empty
+  home they use the open workspace, or Temporary if no workspace is open.
 - Run state, permission grants, and streamed events are keyed by session id.
   A project/tab switch does not abort a background turn or copy its events into
   the visible transcript. Background message and tool events update that

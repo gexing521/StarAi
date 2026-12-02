@@ -85,6 +85,8 @@ export type PluginViewOpenRequest = {
    * instead and never receives this.
    */
   location?: string;
+  /** Monotonic request id identifying a fresh explicit open for `location`. */
+  locationSeq?: number;
   selection?: PluginViewSelection & { isCurrentSession: () => boolean };
 };
 
@@ -104,6 +106,8 @@ type LiveView = {
    * request is re-delivered against.
    */
   location: string | null;
+  /** Last explicit location request sequence handled by this live view. */
+  locationSeq: number | null;
   /** False until the first document finished loading. */
   loaded: boolean;
   selection?: PluginViewOpenRequest["selection"];
@@ -252,10 +256,17 @@ export class PluginViewHost {
   open(request: PluginViewOpenRequest): void {
     const key = pluginViewKey(request.pluginId, request.viewId);
     const location = normalizeLocation(request.location);
+    const locationSeq =
+      location !== null &&
+      typeof request.locationSeq === "number" &&
+      Number.isInteger(request.locationSeq) &&
+      request.locationSeq > 0
+        ? request.locationSeq
+        : null;
     const existing = this.views.get(key);
     if (existing) {
       existing.usedAt = ++this.clock;
-      this.deliverLocation(existing, location);
+      this.deliverLocation(existing, location, locationSeq);
       if (request.selection) {
         existing.selection = request.selection;
         this.deliverSelection(existing);
@@ -270,6 +281,7 @@ export class PluginViewHost {
       htmlPath: request.htmlPath,
       usedAt: ++this.clock,
       location,
+      locationSeq,
       loaded: false,
       selection: request.selection,
     };
@@ -296,8 +308,24 @@ export class PluginViewHost {
    * nothing has run, so nothing is lost. Once loaded, the view subscribes and
    * is told through the same preload event channel as every other panel event.
    */
-  private deliverLocation(entry: LiveView, location: string | null): void {
-    const delivery = planLocationDelivery(entry.location, location, entry.loaded);
+  private deliverLocation(
+    entry: LiveView,
+    location: string | null,
+    locationSeq: number | null,
+  ): void {
+    const reopen =
+      location !== null &&
+      locationSeq !== null &&
+      locationSeq !== entry.locationSeq;
+    const delivery = planLocationDelivery(
+      entry.location,
+      location,
+      entry.loaded,
+      reopen,
+    );
+    if (location !== null && locationSeq !== null) {
+      entry.locationSeq = locationSeq;
+    }
     if (delivery.kind === "none") return;
     // The page reads its subject from the URL it was loaded with, so the
     // remembered value has to follow every accepted request.

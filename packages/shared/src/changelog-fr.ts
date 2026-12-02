@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.4",
+    highlights: [
+      "Déposez des fichiers partout dans le chat, affichez automatiquement les images intégrées dans les grands aperçus Markdown et recherchez dans le gestionnaire de fichiers jusqu'à 20 Mio.",
+      "Le thème OpenCode est intégré avec une barre latérale et un curseur de raisonnement affinés ; les groupes Claude de StarAI utilisent medium par défaut et les nouvelles tâches héritent du projet actif.",
+    ],
+  },
+  {
     version: "0.0.3",
     highlights: [
       "Recherchez sur le Web et lisez des pages publiques gratuitement depuis une conversation, sans clé API de recherche.",

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.4",
+    highlights: [
+      "Drop files anywhere on the chat surface, auto-render inline images in large Markdown previews, and search project files in File Manager with a 20 MiB preview limit.",
+      "Bundled the OpenCode theme and refined sidebar styling and reasoning-level slider motion; StarAI Claude groups default to medium reasoning, and new tasks open in the active session's project.",
+    ],
+  },
+  {
     version: "0.0.3",
     highlights: [
       "Search the web and read public webpages for free in any chat. No search API key is required.",

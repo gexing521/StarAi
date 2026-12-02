@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.4",
+    highlights: [
+      "Dosyaları sohbet alanının herhangi bir yerine sürükleyin, büyük Markdown önizlemelerinde satır içi görselleri otomatik işleyin ve Dosya Yöneticisi'nde 20 MiB sınırıyla proje araması yapın.",
+      "OpenCode teması eklendi, kenar çubuğu ve akıl yürütme kaydırıcısı iyileştirildi; StarAI Claude grupları varsayılan olarak medium kullanır ve yeni görevler aktif oturumun projesinde açılır.",
+    ],
+  },
+  {
     version: "0.0.3",
     highlights: [
       "Sohbet içinde ücretsiz olarak web'de arama yapın ve herkese açık sayfaları okuyun. Arama için API anahtarı gerekmez.",

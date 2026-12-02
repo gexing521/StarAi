@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.4",
+    highlights: [
+      "Arraste arquivos para qualquer área do chat, renderize imagens em linha em prévias grandes de Markdown e pesquise arquivos do projeto no gerenciador com limite de 20 MiB.",
+      "O tema OpenCode foi incluído com barra lateral e controle deslizante de raciocínio aprimorados; grupos Claude da StarAI usam medium por padrão e novas tarefas abrem no projeto ativo.",
+    ],
+  },
+  {
     version: "0.0.3",
     highlights: [
       "Pesquise na web e leia páginas públicas gratuitamente pelo chat, sem precisar de uma chave de API de busca.",

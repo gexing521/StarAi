@@ -5,7 +5,7 @@ import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { IconBot, IconChevronDown, IconZap } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
 import type { useComposerModelMenu } from "./hooks/useComposerModelMenu";
-import { ThinkingLevelSlider } from "./ThinkingLevelSlider";
+import { ThinkingLevelSlider, thinkingHeatTier } from "./ThinkingLevelSlider";
 
 type ModelMenuController = ReturnType<typeof useComposerModelMenu>;
 
@@ -108,7 +108,12 @@ export function ComposerModelPicker({
           </span>
           <span className="composer-model-thinking-model">{modelLabel}</span>
           {thinkingLevel !== "off" ? (
-            <span className="composer-model-thinking-level">{thinkingLabel}</span>
+            <span
+              className="composer-model-thinking-level"
+              data-heat={thinkingHeatTier(thinkingLevel)}
+            >
+              {thinkingLabel}
+            </span>
           ) : null}
           {fastMode ? (
             <span className="composer-model-thinking-fast" aria-hidden="true">

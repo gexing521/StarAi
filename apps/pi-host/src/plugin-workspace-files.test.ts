@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { MAX_TEXT_BYTES } from "@pi-desktop/host-runtime";
 import { createHostOperations } from "./host-operations.js";
 
 const temporary: string[] = [];
@@ -137,9 +138,9 @@ it("allows an explicitly registered workspace root outside the browse root", { t
 
 it("returns explicit oversized/binary results and missing-file errors", { timeout: 60_000 }, async () => {
   const { root, read } = await fixture();
-  await writeFile(join(root, "large.txt"), "x".repeat(512 * 1024 + 1));
+  await writeFile(join(root, "large.txt"), Buffer.alloc(MAX_TEXT_BYTES + 1, "x"));
   await writeFile(join(root, "binary.dat"), Buffer.from([1, 0, 2]));
-  expect(await read("preview", "large.txt")).toMatchObject({ kind: "tooLarge", size: 512 * 1024 + 1 });
+  expect(await read("preview", "large.txt")).toMatchObject({ kind: "tooLarge", size: MAX_TEXT_BYTES + 1 });
   expect(await read("preview", "binary.dat")).toMatchObject({ kind: "binary", size: 3 });
   await expect(read("preview", "missing.txt")).rejects.toMatchObject({ code: "REMOTE_PATH_NOT_FOUND" });
   await expect(read("preview", "docs")).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });

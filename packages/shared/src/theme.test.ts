@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BUILTIN_THEME_PREFERENCES,
   BUILTIN_THEMES,
+  DEFAULT_THEME_PREFERENCE,
   builtinWindowBackground,
   isBuiltinThemePreference,
   isThemeColorScheme,
@@ -20,6 +21,7 @@ describe("built-in themes", () => {
 
   it("keeps the picker order stable", () => {
     expect(BUILTIN_THEME_PREFERENCES).toEqual(["system", "light", "dark"]);
+    expect(DEFAULT_THEME_PREFERENCE).toBe("light");
   });
 
   it("separates a colour scheme from system and from a plugin theme", () => {

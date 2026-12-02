@@ -56,6 +56,55 @@ fn install_market_package_and_check_update_metadata() {
 }
 
 #[test]
+fn markdown_prefetch_cache_is_not_an_install() {
+    with_local_market(|| {
+        let data = tempdir().unwrap();
+        let id = "local.pi-markdown";
+        let version = "0.6.0";
+        let manifest = json!({"schemaVersion": 1, "id": id, "version": version,
+            "name": "Inert fixture", "main": "main.js", "permissions": []})
+        .to_string();
+        let archive = make_zip(&[("manifest.json", manifest.as_bytes()), ("main.js", b"")]);
+        let cache = data
+            .path()
+            .join("plugins/cache/prefetch/local.pi-markdown-0.6.0.piplug");
+        fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        fs::write(&cache, &archive).unwrap();
+        let mut mgr = PluginManager::new(data.path(), MarketChannel::Official, None);
+        assert!(mgr.get(id).is_none());
+        let mut catalog = built_in_catalog_at(data.path());
+        let entry = &mut catalog.plugins[0];
+        entry.id = id.into();
+        let v = &mut entry.versions[0];
+        v.version = version.into();
+        v.min_pi_desktop = None;
+        v.url = format!("file://{}", data.path().join("not-downloaded").display());
+        v.shasum = sha256_hex(&archive);
+        v.size_bytes = archive.len() as u64;
+        let source = data.path().join("catalog.json");
+        fs::write(&source, serde_json::to_vec(&catalog).unwrap()).unwrap();
+        unsafe {
+            std::env::set_var(
+                "PI_DESKTOP_PLUGIN_MARKET_URL",
+                format!("file://{}", source.display()),
+            );
+        }
+        let result = mgr
+            .install_from_market(id, Some(version), false, false, Some(vec![]))
+            .unwrap();
+        assert_eq!(result.plugin.id, id);
+        assert!(!result.plugin.enabled && !result.plugin.bundled);
+        catalog.plugins[0].versions[0].yanked = true;
+        fs::write(&source, serde_json::to_vec(&catalog).unwrap()).unwrap();
+        assert!(mgr
+            .install_from_market(id, Some(version), false, false, Some(vec![]))
+            .unwrap_err()
+            .to_string()
+            .contains("PLUGIN_MARKET_YANKED"));
+    });
+}
+
+#[test]
 fn market_search_preserves_catalog_order() {
     with_local_market(|| {
         let dir = tempdir().unwrap();

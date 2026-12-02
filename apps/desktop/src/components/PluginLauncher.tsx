@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  DEFAULT_THEME_PREFERENCE,
   isThemeColorScheme,
   type LauncherCatalog,
 } from "@pi-desktop/shared";
@@ -155,29 +156,41 @@ export function PluginLauncher() {
   const loadPromiseRef = useRef<Promise<void> | null>(null);
   const scanRetriesRef = useRef(0);
 
+  const resolveLauncherScheme = useCallback(async (preference: string): Promise<"light" | "dark"> => {
+    if (isThemeColorScheme(preference)) return preference;
+    if (preference.startsWith("plugin:")) {
+      try {
+        const themes = await api.listPluginThemes();
+        const match = themes.find((entry) => entry.id === preference);
+        if (match?.base === "light" || match?.base === "dark") return match.base;
+      } catch {
+        // Fall through to system preference when plugin themes are unavailable.
+      }
+    }
+    return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }, []);
+
   useEffect(() => {
     let disposed = false;
     let mediaQuery: MediaQueryList | undefined;
     let onSystemThemeChange: (() => void) | undefined;
-    const applyTheme = (preference: string) => {
+    const applyTheme = async (preference: string) => {
+      const scheme = await resolveLauncherScheme(preference);
       if (disposed) return;
-      document.documentElement.dataset.theme = isThemeColorScheme(preference)
-        ? preference
-        : window.matchMedia("(prefers-color-scheme: light)").matches
-          ? "light"
-          : "dark";
+      document.documentElement.dataset.theme = scheme;
     };
 
     void api
       .getSettings()
-      .then((settings) => {
-        applyTheme(settings.theme);
-        if (isThemeColorScheme(settings.theme)) return;
+      .then(async (settings) => {
+        const preference = settings.theme ?? DEFAULT_THEME_PREFERENCE;
+        await applyTheme(preference);
+        if (disposed || isThemeColorScheme(preference)) return;
         mediaQuery = window.matchMedia("(prefers-color-scheme: light)");
-        onSystemThemeChange = () => applyTheme(settings.theme);
+        onSystemThemeChange = () => void applyTheme(preference);
         mediaQuery.addEventListener("change", onSystemThemeChange);
       })
-      .catch(() => applyTheme("system"));
+      .catch(() => void applyTheme(DEFAULT_THEME_PREFERENCE));
 
     return () => {
       disposed = true;
@@ -185,7 +198,7 @@ export function PluginLauncher() {
         mediaQuery.removeEventListener("change", onSystemThemeChange);
       }
     };
-  }, []);
+  }, [resolveLauncherScheme]);
 
   const load = useCallback(async (): Promise<void> => {
     if (loadPromiseRef.current) {
@@ -240,17 +253,14 @@ export function PluginLauncher() {
     // when the launcher is actually shown instead of keeping the fallback.
     void api
       .getSettings()
-      .then((settings) => {
-        document.documentElement.dataset.theme = isThemeColorScheme(settings.theme)
-          ? settings.theme
-          : window.matchMedia("(prefers-color-scheme: light)").matches
-            ? "light"
-            : "dark";
+      .then((settings) => resolveLauncherScheme(settings.theme ?? DEFAULT_THEME_PREFERENCE))
+      .then((scheme) => {
+        document.documentElement.dataset.theme = scheme;
       })
       .catch(() => undefined);
     inputRef.current?.focus();
     void load();
-  }, [load]);
+  }, [load, resolveLauncherScheme]);
 
   useEffect(() => {
     reset();

@@ -1,6 +1,6 @@
 # StarAI desktop download origin
 
-The website links to `https://starlinkaisite.com/download`. Installers and range requests go directly to `https://download.starlinkaisite.com` on the personal server. Its HTTPS origin stores immutable package objects on disk and serves them with Nginx. No cloud bucket or public write API is needed.
+The homepage links directly to `https://download.starlinkaisite.com/windows-x64` and `https://download.starlinkaisite.com/macos-arm64`. Each URL redirects to the corresponding versioned installer in the active `current` snapshot. Keep the Nginx redirect filenames in sync with the NSIS and DMG artifact names in `apps/desktop/package.json`. The full download list remains at `https://starlinkaisite.com/download`. Installers and range requests are served by Nginx from immutable package objects on the personal server.
 
 ## Publish
 
@@ -17,3 +17,17 @@ Future stable tags from main run the release workflow. The origin timer checks t
 Mac manual builds check manual-mac.yml. Only a Developer ID build from the signed CI lane may advance latest-mac.yml. Previously released objects remain available for differential updates. Do not automatically remove earlier versions. To roll back discovery and downloads, atomically replace the current symlink with a link to a previously verified versions/<version> snapshot and pause the sync timer before investigating. Clients that have already installed a newer version require a subsequent higher version.
 
 The original test builds of 0.0.1 used GitHub discovery. Users of those builds install the website package once to adopt this origin, even though the first version number is unchanged.
+
+## Download statistics
+
+The relay reads `/internal/desktop-download-stats.json` from its fixed egress address. The minute timer publishes a series of Beijing calendar dates, split by Windows and macOS. A count requires a single GET with a body size equal to the installer in a published manifest. Metadata, partial transfers, HEAD requests and recognized probes are excluded. Downloads completed through several separate ranges cannot be identified. Repeat transfers and full app updates count separately.
+
+Install `download_stats.py` in `/usr/local/lib/starai-download-stats/`, and the matching service and timer in `/etc/systemd/system/`. Install the vhost, run `nginx -t`, reload Nginx and wait for the old workers to drain before importing pre-existing combined logs. For the first deployment, run the service once to create its state directory, then run:
+
+```sh
+systemd-run --wait --pipe --collect -p User=starai-download -p SupplementaryGroups=adm \
+  /usr/bin/python3 /usr/local/lib/starai-download-stats/download_stats.py --backfill-since 2026-11-29
+systemctl enable --now starai-download-stats.timer
+```
+
+The dedicated transfer log contains a random request ID, timestamp, asset path, byte count and a probe flag. Nginx rotates it using the system logrotate configuration. Back up `/var/lib/starai-download-stats/` to retain counts beyond raw-log retention. The collector deduplicates rotations and retries and atomically replaces the JSON only after successful ingestion.

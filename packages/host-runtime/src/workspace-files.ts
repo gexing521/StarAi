@@ -24,8 +24,8 @@ const IGNORED_NAMES = new Set([
   ".mypy_cache",
 ]);
 
-export const MAX_TEXT_BYTES = 512 * 1024;
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_TEXT_BYTES = 20 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 export const IMAGE_MIME: Record<string, string> = {
   png: "image/png",
@@ -339,6 +339,9 @@ export async function previewFile(
     return { kind: "tooLarge", size: info.size };
   }
   const buffer = await readFile(fullPath);
+  if (buffer.length > MAX_TEXT_BYTES) {
+    return { kind: "tooLarge", size: buffer.length };
+  }
   if (looksBinary(buffer)) {
     return { kind: "binary", size: info.size };
   }

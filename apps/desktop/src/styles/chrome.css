@@ -1493,6 +1493,15 @@
   overflow: hidden auto;
 }
 
+.sidebar-card {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 2px 2px 4px;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;

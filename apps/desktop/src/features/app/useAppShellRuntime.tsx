@@ -1,5 +1,6 @@
 import {
   type AppMenuCommand,
+  DEFAULT_THEME_PREFERENCE,
   isActiveInProject,
   isThemeColorScheme,
   KEYBOARD_SHORTCUTS,
@@ -576,7 +577,7 @@ export function useAppShellRuntime() {
   }, [ready, projectPath]);
 
   useEffect(() => {
-    const preference = settings?.theme ?? "system";
+    const preference = settings?.theme ?? DEFAULT_THEME_PREFERENCE;
     const pluginTheme = preference.startsWith("plugin:")
       ? pluginThemes.find((entry) => entry.id === preference)
       : undefined;

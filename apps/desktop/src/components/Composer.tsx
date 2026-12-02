@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -13,6 +14,7 @@ import type {
   PermissionMode,
 } from "@pi-desktop/shared";
 import {
+  defaultThinkingLevelForProvider,
   imageGenerationBindings,
   isStarAiProviderId,
   initialThinkingLevelForBinding,
@@ -75,9 +77,11 @@ export {
 export function Composer({
   variant = "docked",
   prefill,
+  dropZoneRef,
 }: {
   variant?: "home" | "docked";
   prefill?: ComposerPrefill | null;
+  dropZoneRef?: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation();
   const sendPrompt = useAppStore((s) => s.sendPrompt);
@@ -224,6 +228,7 @@ export function Composer({
     activeSessionId,
     draftKey,
     largePasteThreshold,
+    dropZoneRef,
     t,
     draft: {
       ref,
@@ -383,14 +388,17 @@ export function Composer({
     provider && isStarAiProviderId(provider.id) && !selectedBinding?.thinkingLevels.length
       ? undefined
       : selectedBinding;
+  const providerDefaultThinkingLevel = defaultThinkingLevelForProvider(provider);
   const draftThinkingLevel = selectedModelInfo?.catalogSource === "models.dev"
     ? initialThinkingLevelForBinding(
         effectiveThinkingBinding,
         thinkingProvider?.supportedThinkingLevels,
+        providerDefaultThinkingLevel,
       )
     : initialThinkingLevelForUnmatchedModel(
         effectiveThinkingBinding,
         thinkingProvider?.supportedThinkingLevels,
+        providerDefaultThinkingLevel,
       );
   const sessionThinkingLevel =
     activeSession?.thinkingLevel ??

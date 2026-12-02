@@ -1,0 +1,17 @@
+[Unit]
+Description=Aggregate complete StarAI installer downloads
+
+[Service]
+Type=oneshot
+User=starai-download
+SupplementaryGroups=adm
+StateDirectory=starai-download-stats
+StateDirectoryMode=0755
+UMask=0077
+Environment=LC_TIME=C
+ExecStart=/usr/bin/python3 /usr/local/lib/starai-download-stats/download_stats.py
+NoNewPrivileges=true
+PrivateNetwork=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

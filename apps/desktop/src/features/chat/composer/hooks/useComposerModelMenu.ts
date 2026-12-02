@@ -4,6 +4,7 @@ import type {
   SessionThinkingLevel,
 } from "@pi-desktop/shared";
 import {
+  defaultThinkingLevelForProvider,
   imageGenerationBindings,
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
@@ -289,16 +290,19 @@ export function useComposerModelMenu({
         isStarAiProviderId(candidate.id) && !nextBinding?.thinkingLevels.length
           ? undefined
           : nextBinding;
+      const candidateDefaultThinkingLevel = defaultThinkingLevelForProvider(candidate);
       const nextThinkingLevel = selectedSameModel
         ? thinkingLevelForProvider(nextModelProvider, thinkingLevel)
         : (nextModel?.catalogSource === "models.dev"
           ? initialThinkingLevelForBinding(
               effectiveNextBinding,
               nextModelProvider?.supportedThinkingLevels,
+              candidateDefaultThinkingLevel,
             )
           : initialThinkingLevelForUnmatchedModel(
               effectiveNextBinding,
               nextModelProvider?.supportedThinkingLevels,
+              candidateDefaultThinkingLevel,
             ));
       await configureActiveSession({
         mode,

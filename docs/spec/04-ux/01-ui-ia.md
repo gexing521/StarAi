@@ -517,9 +517,10 @@ shared capability contract:
   stands. The switcher
   lists "Temporary chat" first, so the next task can leave or join a project from
   the empty home.
-- New task resolves the temporary group by its most recent session: if that
-  session has `messageCount = 0`, it is selected and reused; otherwise a
-  durable empty session is created immediately and appears in the sidebar. A
+- New task targets the selected conversation's group. On an empty home it uses
+  the open project, or Temporary if no project is open. It reuses the group's
+  latest session if it is empty and idle. Otherwise it creates a durable
+  empty session that appears immediately in the sidebar. A
   project row's `+` and the empty-home switcher resolve their target group the
   same way. Repeated clicks therefore keep one empty slot per target group; an
   empty slot remains persisted until the user deletes or archives it.

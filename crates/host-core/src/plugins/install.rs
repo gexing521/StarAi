@@ -421,15 +421,24 @@ impl PluginManager {
         if let Some(parent) = cache.parent() {
             fs::create_dir_all(parent)?;
         }
-        let bytes = if let Some(path) = url.strip_prefix("file://") {
+        let catalog_url = self.market_source_url();
+        if !is_local_package_url(url) {
+            package_host_allowed(url, &catalog_url)?;
+        }
+        let bytes = if let Some(bytes) = super::prefetch::for_install(
+            &self.data_dir,
+            &info.plugin_id,
+            &info.version,
+            expected_size,
+            expected_shasum,
+        ) {
+            report.bytes(bytes.len() as u64, bytes.len() as u64);
+            bytes
+        } else if let Some(path) = url.strip_prefix("file://") {
             let bytes = fs::read(path).with_context(|| format!("read market package {path}"))?;
             report.bytes(bytes.len() as u64, expected_size.max(bytes.len() as u64));
             bytes
         } else if url.starts_with("http://") || url.starts_with("https://") {
-            // Refuse an off-allowlist host before any request leaves the
-            // machine, then hold the redirect chain to the same rule.
-            let catalog_url = self.market_source_url();
-            package_host_allowed(url, &catalog_url)?;
             download_url_observed(url, Some(&catalog_url), expected_size, report)?
         } else {
             // Allow bare local paths in catalogs.

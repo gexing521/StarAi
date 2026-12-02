@@ -70,6 +70,7 @@ import {
 import { useAppStore } from "../stores/app-store";
 import { useReferencedImageDataUrl } from "../lib/use-referenced-image-data-url";
 import { absoluteImagePath, remarkLocalImagePaths } from "../lib/markdown-image-paths";
+import { extractMarkdownInlineImages } from "../lib/markdown-inline-images";
 import { remarkNormalizeWrappedMarkdownLinkDestinations } from "../lib/markdown-link-destinations";
 import { useOpenChatFileRef } from "../hooks/use-preview-target";
 import { directionAttr } from "../lib/text-direction";
@@ -448,6 +449,10 @@ const MarkdownBaseDirContext = createContext("");
  * offering an action that could not run.
  */
 const MarkdownFileMenuContext = createContext<OpenMarkdownFileMenu | null>(null);
+const EMPTY_INLINE_IMAGES: ReadonlyMap<string, string> = new Map();
+const MarkdownInlineImagesContext = createContext<ReadonlyMap<string, string>>(
+  EMPTY_INLINE_IMAGES,
+);
 
 type OpenMarkdownFileMenu = (
   event: React.MouseEvent<HTMLElement>,
@@ -719,20 +724,22 @@ function MarkdownImage({
   const baseDir = useContext(MarkdownBaseDirContext);
   const openFileRef = useOpenChatFileRef();
   const openFileMenu = useContext(MarkdownFileMenuContext);
+  const inlineImages = useContext(MarkdownInlineImagesContext);
   const fileTitle = usePreviewTitle("file");
   const urlTitle = usePreviewTitle("url");
   const source = typeof src === "string" ? src : "";
-  const isRemote = /^https?:/i.test(source);
-  const decoded = safeDecodeUri(source);
-  const rel = isRemote ? null : toWorkspaceRel(decoded, root, baseDir);
+  const inlineDataUrl = inlineImages.get(source) ?? null;
+  const isRemote = !inlineDataUrl && /^https?:/i.test(source);
+  const decoded = inlineDataUrl ? "" : safeDecodeUri(source);
+  const rel = inlineDataUrl || isRemote ? null : toWorkspaceRel(decoded, root, baseDir);
   const attachmentRef =
-    !isRemote && /^attachments\/[0-9a-f]{64}$/i.test(decoded.replace(/\\/g, "/"))
+    !inlineDataUrl && !isRemote && /^attachments\/[0-9a-f]{64}$/i.test(decoded.replace(/\\/g, "/"))
       ? decoded.replace(/\\/g, "/")
       : null;
-  const localRef = (isRemote ? null : absoluteImagePath(source)) ?? rel ?? attachmentRef;
+  const localRef = (inlineDataUrl || isRemote ? null : absoluteImagePath(source)) ?? rel ?? attachmentRef;
   // Always run the hook before any branch so hook order stays stable when a
-  // streaming src flips between remote and local. Remote images pass null.
-  const dataUrl = useReferencedImageDataUrl(isRemote ? null : localRef);
+  // streaming src flips between remote and local. Remote/inline images pass null.
+  const dataUrl = useReferencedImageDataUrl(inlineDataUrl || isRemote ? null : localRef);
 
   /*
     A file the renderer can already show is still a file whose folder the user
@@ -743,6 +750,16 @@ function MarkdownImage({
       ? (event: React.MouseEvent<HTMLElement>) =>
           openFileMenu(event, { path: localRef, baseDir })
       : undefined;
+  if (inlineDataUrl) {
+    return (
+      <img
+        {...rest}
+        src={inlineDataUrl}
+        alt={alt ?? ""}
+        className="chat-image-local"
+      />
+    );
+  }
   if (isRemote) {
     return (
       <img
@@ -929,6 +946,7 @@ const Block = memo(function MarkdownBlock({
   raw,
   originalRaw,
   sourceOffset,
+  mapOffset,
   renderDiagrams,
   workspaceRoot,
   baseDir,
@@ -936,6 +954,7 @@ const Block = memo(function MarkdownBlock({
   raw: string;
   originalRaw: string;
   sourceOffset: number;
+  mapOffset?: (offset: number) => number;
   renderDiagrams: boolean;
   workspaceRoot?: string | null;
   baseDir?: string;
@@ -960,8 +979,9 @@ const Block = memo(function MarkdownBlock({
     [originalRaw, workspaceRoot, baseDir],
   );
   const positionedRehypePlugins = useMemo(
-    () => [...rehypePlugins!, [rehypeSourcePositions, { offset: sourceOffset }]] as Options["rehypePlugins"],
-    [sourceOffset],
+    () =>
+      [...rehypePlugins!, [rehypeSourcePositions, { offset: sourceOffset, mapOffset }]] as Options["rehypePlugins"],
+    [sourceOffset, mapOffset],
   );
   return (
     <Profiler
@@ -995,6 +1015,7 @@ export const Markdown = memo(function Markdown({
   renderDiagrams = true,
   baseDir,
   streaming = false,
+  maxSyncCodeUnits = MAX_SYNC_MARKDOWN_CODE_UNITS,
 }: {
   source: string;
   renderDiagrams?: boolean;
@@ -1002,6 +1023,8 @@ export const Markdown = memo(function Markdown({
   streaming?: boolean;
   /** Workspace-relative directory of the source file, for `./` / `../` links. */
   baseDir?: string;
+  /** Optional override for standalone file previews (non-streaming). */
+  maxSyncCodeUnits?: number;
 }) {
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
 
@@ -1022,76 +1045,84 @@ export const Markdown = memo(function Markdown({
     [fileMenuItems, openFileMenu],
   );
   const { t } = useTranslation();
-  const fullSourceTooLarge = source.length > MAX_SYNC_MARKDOWN_CODE_UNITS;
+  const prepared = useMemo(() => extractMarkdownInlineImages(source), [source]);
+  const preparedText = prepared.text;
+  const fullSourceTooLarge = preparedText.length > maxSyncCodeUnits;
   const markdownTailLimit = streaming
     ? MAX_STREAMING_MARKDOWN_TAIL_CODE_UNITS
-    : MAX_SYNC_MARKDOWN_CODE_UNITS;
+    : maxSyncCodeUnits;
   // Keep normalization length-preserving so source anchors and the bracket
   // display plugin still address the original text. Block splitting uses the
   // same math grammar as rendering, including unclosed streaming math blocks.
   const normalizedSource = useMemo(
     () => {
       const finishDiagnostic = beginRenderDiagnostic("markdown-normalize", {
-        sourceLength: source.length,
+        sourceLength: preparedText.length,
       });
       if (fullSourceTooLarge) {
         finishDiagnostic({ reason: "source-limit" });
         return "";
       }
-      const normalized = normalizeLatexMathDelimiters(source);
+      const normalized = normalizeLatexMathDelimiters(preparedText);
       finishDiagnostic();
       return normalized;
     },
-    [fullSourceTooLarge, source],
+    [fullSourceTooLarge, preparedText],
   );
   const blocks = useBlocks(
     fullSourceTooLarge ? "" : normalizedSource,
     markdownTailLimit,
   );
+  const offsetMapper = prepared.images.size > 0 ? prepared.mapOffset : undefined;
   let sourceOffset = 0;
   return (
     <MarkdownFileMenuContext.Provider value={openMarkdownFileMenu}>
-      <MarkdownBaseDirContext.Provider value={baseDir ?? ""}>
-        {fullSourceTooLarge ? (
-          <div
-            className="markdown-plain-fallback"
-            data-source-start={0}
-            data-source-end={source.length}
-          >
-            <div role="status">{t("chat.markdownPlainTextFallback")}</div>
-            <pre>{source}</pre>
-          </div>
-        ) : blocks.map((raw, i) => {
-          const start = sourceOffset;
-          sourceOffset = start + raw.length;
-          const originalRaw = source.slice(start, start + raw.length);
-          const tailTooLarge = streaming && raw.length > markdownTailLimit;
-          if (tailTooLarge) {
+      <MarkdownInlineImagesContext.Provider value={prepared.images}>
+        <MarkdownBaseDirContext.Provider value={baseDir ?? ""}>
+          {fullSourceTooLarge ? (
+            <div
+              className="markdown-plain-fallback"
+              data-source-start={0}
+              data-source-end={source.length}
+            >
+              <div role="status">{t("chat.markdownPlainTextFallback")}</div>
+              <pre>{source}</pre>
+            </div>
+          ) : blocks.map((raw, i) => {
+            const start = sourceOffset;
+            sourceOffset = start + raw.length;
+            const originalRaw = preparedText.slice(start, start + raw.length);
+            const tailTooLarge = streaming && raw.length > markdownTailLimit;
+            if (tailTooLarge) {
+              const mappedStart = offsetMapper ? offsetMapper(start) : start;
+              const mappedEnd = offsetMapper ? offsetMapper(start + raw.length) : start + raw.length;
+              return (
+                <div
+                  className="markdown-plain-fallback"
+                  key={i}
+                  data-source-start={mappedStart}
+                  data-source-end={mappedEnd}
+                >
+                  <div role="status">{t("chat.markdownPlainTextFallback")}</div>
+                  <pre>{source.slice(mappedStart, mappedEnd)}</pre>
+                </div>
+              );
+            }
             return (
-              <div
-                className="markdown-plain-fallback"
+              <Block
                 key={i}
-                data-source-start={start}
-                data-source-end={start + raw.length}
-              >
-                <div role="status">{t("chat.markdownPlainTextFallback")}</div>
-                <pre>{originalRaw}</pre>
-              </div>
+                raw={raw}
+                originalRaw={originalRaw}
+                sourceOffset={start}
+                mapOffset={offsetMapper}
+                renderDiagrams={renderDiagrams}
+                workspaceRoot={workspaceRoot}
+                baseDir={baseDir}
+              />
             );
-          }
-          return (
-            <Block
-              key={i}
-              raw={raw}
-              originalRaw={originalRaw}
-              sourceOffset={start}
-              renderDiagrams={renderDiagrams}
-              workspaceRoot={workspaceRoot}
-              baseDir={baseDir}
-            />
-          );
-        })}
-      </MarkdownBaseDirContext.Provider>
+          })}
+        </MarkdownBaseDirContext.Provider>
+      </MarkdownInlineImagesContext.Provider>
       <ContextMenu state={fileMenu} onClose={closeFileMenu} />
     </MarkdownFileMenuContext.Provider>
   );

@@ -204,6 +204,55 @@
   color: var(--ds-text-secondary);
   font-size: var(--text-2xs);
   line-height: var(--leading-compact);
+  transition:
+    background var(--motion-duration-normal) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    box-shadow var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.composer-model-thinking-level[data-heat] {
+  position: relative;
+  font-weight: var(--font-weight-semibold);
+  background-size: 220% 220%;
+  animation: thinking-flame-shift 3.2s ease-in-out infinite;
+}
+
+.composer-model-thinking-level[data-heat="high"] {
+  background-image: var(--ds-thinking-high-chip-bg);
+  color: var(--ds-thinking-high-fg);
+  box-shadow:
+    inset 0 0 0 1px rgba(244, 63, 94, 0.28),
+    0 0 8px rgba(251, 113, 133, 0.24);
+}
+
+.composer-model-thinking-level[data-heat="xhigh"] {
+  background-image: linear-gradient(
+    115deg,
+    #991b1b 0%,
+    #dc2626 36%,
+    #ea580c 70%,
+    #b91c1c 100%
+  );
+  color: #fff7ed;
+  box-shadow:
+    inset 0 1px 0 rgba(253, 186, 116, 0.4),
+    0 0 10px rgba(220, 38, 38, 0.42);
+  animation-duration: 2.4s;
+}
+
+.composer-model-thinking-level[data-heat="max"] {
+  background-image: linear-gradient(
+    115deg,
+    #4c1d95 0%,
+    #7c3aed 35%,
+    #d946ef 68%,
+    #4f46e5 100%
+  );
+  color: #faf5ff;
+  box-shadow:
+    inset 0 1px 0 rgba(240, 171, 252, 0.48),
+    0 0 12px rgba(147, 51, 234, 0.45);
+  animation-duration: 2.2s;
 }
 
 /* Fast mode stays visible at every width: it changes what each turn costs. */
@@ -583,9 +632,30 @@
 
 .composer-thinking-rail {
   position: relative;
-  height: 24px;
-  border-radius: var(--radius-xs);
+  height: 26px;
+  border-radius: var(--radius-full);
   background: color-mix(in oklab, var(--ds-text-primary) 6%, transparent);
+  transition: box-shadow var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.composer-thinking-fill {
+  z-index: 0;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--composer-thinking-progress, 0%) + 100% / var(--stop-count, 1));
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
+  pointer-events: none;
+  transition:
+    width var(--motion-duration-normal) var(--motion-ease-out),
+    background var(--motion-duration-normal) var(--motion-ease-out),
+    opacity var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.composer-thinking-slider[data-dragging] .composer-thinking-fill {
+  transition: none;
 }
 
 .composer-thinking-thumb {
@@ -595,13 +665,15 @@
   bottom: var(--thinking-gutter);
   left: calc(var(--composer-thinking-progress, 0%) + var(--thinking-gutter));
   width: calc(100% / var(--stop-count, 1) - 2 * var(--thinking-gutter));
-  border-radius: var(--radius-2xs);
+  border-radius: var(--radius-full);
   background: var(--ds-raised);
   box-shadow: var(--ds-raised-shadow);
   pointer-events: none;
   transition:
     left var(--motion-duration-normal) var(--motion-ease-out),
-    transform var(--motion-duration-fast) var(--motion-ease-out);
+    transform var(--motion-duration-fast) var(--motion-ease-out),
+    background var(--motion-duration-normal) var(--motion-ease-out),
+    box-shadow var(--motion-duration-normal) var(--motion-ease-out);
 }
 
 /* Pressing gives the pill a slight give before it travels. */
@@ -612,6 +684,262 @@
 .composer-thinking-slider[data-dragging] .composer-thinking-thumb {
   transform: none;
   transition: none;
+}
+
+/* Multi-tone flame aura & embers when sliding to high / xhigh / max.
+   Purely decorative (pointer-events: none) so dragging and clicks stay crisp. */
+.composer-thinking-flame {
+  position: absolute;
+  inset: -6px -4px -2px;
+  border-radius: var(--radius-full);
+  pointer-events: none;
+  overflow: visible;
+}
+
+.composer-thinking-flame::before,
+.composer-thinking-flame::after {
+  position: absolute;
+  content: "";
+  border-radius: var(--radius-full);
+  pointer-events: none;
+}
+
+.composer-thinking-flame::before {
+  inset: 2px 2px -1px;
+  opacity: 0.65;
+  filter: blur(6px);
+  animation: thinking-aura-pulse 2.2s ease-in-out infinite;
+}
+
+.composer-thinking-flame::after {
+  left: 14%;
+  right: 14%;
+  top: 0;
+  height: 8px;
+  opacity: 0.72;
+  filter: blur(3.5px);
+  animation: thinking-lick 1.7s ease-in-out infinite alternate;
+}
+
+.composer-thinking-spark {
+  position: absolute;
+  bottom: 58%;
+  width: 3px;
+  height: 3px;
+  border-radius: var(--radius-round);
+  opacity: 0;
+  pointer-events: none;
+  animation: thinking-spark-rise 1.9s ease-out infinite;
+}
+
+.composer-thinking-spark.spark-a {
+  left: 24%;
+  animation-delay: 0s;
+}
+
+.composer-thinking-spark.spark-b {
+  left: 52%;
+  width: 3.5px;
+  height: 3.5px;
+  animation-delay: 0.62s;
+}
+
+.composer-thinking-spark.spark-c {
+  left: 76%;
+  width: 2.5px;
+  height: 2.5px;
+  animation-delay: 1.18s;
+}
+
+/* high: soft coral-red blended with warm peach-orange & amber gold */
+.composer-thinking-slider[data-heat="high"] .composer-thinking-fill {
+  background: linear-gradient(
+    90deg,
+    rgba(253, 164, 175, 0.14) 0%,
+    rgba(251, 146, 60, 0.24) 55%,
+    rgba(251, 113, 133, 0.34) 100%
+  );
+}
+
+.composer-thinking-slider[data-heat="high"] .composer-thinking-thumb {
+  background: var(--ds-thinking-high-thumb-bg);
+  background-size: 220% 220%;
+  box-shadow:
+    inset 0 0 0 1px rgba(244, 63, 94, 0.36),
+    0 2px 10px rgba(251, 113, 133, 0.34),
+    0 0 14px rgba(251, 146, 60, 0.2);
+  animation: thinking-flame-shift 3s ease-in-out infinite;
+}
+
+.composer-thinking-slider[data-heat="high"] .composer-thinking-flame::before {
+  background: linear-gradient(90deg, #fb7185, #fb923c, #fcd34d);
+  opacity: 0.45;
+}
+
+.composer-thinking-slider[data-heat="high"] .composer-thinking-flame::after {
+  background: linear-gradient(90deg, rgba(251, 113, 133, 0.7), rgba(251, 146, 60, 0.8), rgba(253, 224, 71, 0.5));
+  opacity: 0.52;
+}
+
+.composer-thinking-slider[data-heat="high"] .composer-thinking-spark {
+  background: #fb923c;
+  box-shadow: 0 0 5px #fb7185;
+}
+
+.composer-thinking-slider[data-heat="high"] .composer-thinking-tick.active {
+  color: var(--ds-thinking-high-fg);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* xhigh: deep crimson blended with molten orange & golden-rose embers */
+.composer-thinking-slider[data-heat="xhigh"] .composer-thinking-fill {
+  background: linear-gradient(
+    90deg,
+    rgba(251, 146, 60, 0.16) 0%,
+    rgba(239, 68, 68, 0.28) 55%,
+    rgba(185, 28, 28, 0.42) 100%
+  );
+}
+
+.composer-thinking-slider[data-heat="xhigh"] .composer-thinking-thumb {
+  background: linear-gradient(
+    115deg,
+    #7f1d1d 0%,
+    #dc2626 36%,
+    #ea580c 68%,
+    #be123c 100%
+  );
+  background-size: 220% 220%;
+  box-shadow:
+    inset 0 1px 0 rgba(253, 186, 116, 0.45),
+    0 2px 12px rgba(220, 38, 38, 0.52),
+    0 0 18px rgba(234, 88, 12, 0.34);
+  animation: thinking-flame-shift 2.2s ease-in-out infinite;
+}
+
+.composer-thinking-slider[data-heat="xhigh"] .composer-thinking-flame::before {
+  background: linear-gradient(90deg, #b91c1c, #ea580c, #f43f5e);
+  opacity: 0.62;
+}
+
+.composer-thinking-slider[data-heat="xhigh"] .composer-thinking-flame::after {
+  background: linear-gradient(90deg, rgba(220, 38, 38, 0.85), rgba(249, 115, 22, 0.92), rgba(251, 191, 36, 0.72));
+  opacity: 0.76;
+  animation-duration: 1.3s;
+}
+
+.composer-thinking-slider[data-heat="xhigh"] .composer-thinking-spark {
+  background: #fbbf24;
+  box-shadow: 0 0 6px #ef4444;
+  animation-duration: 1.45s;
+}
+
+.composer-thinking-slider[data-heat="xhigh"] .composer-thinking-tick.active {
+  color: #fff7ed;
+  font-weight: var(--font-weight-semibold);
+}
+
+/* max: arcane violet blended with vivid magenta, indigo & electric cyan glow */
+.composer-thinking-slider[data-heat="max"] .composer-thinking-fill {
+  background: linear-gradient(
+    90deg,
+    rgba(99, 102, 241, 0.16) 0%,
+    rgba(168, 85, 247, 0.3) 55%,
+    rgba(124, 58, 237, 0.44) 100%
+  );
+}
+
+.composer-thinking-slider[data-heat="max"] .composer-thinking-thumb {
+  background: linear-gradient(
+    115deg,
+    #3b0764 0%,
+    #7c3aed 34%,
+    #d946ef 66%,
+    #4338ca 100%
+  );
+  background-size: 220% 220%;
+  box-shadow:
+    inset 0 1px 0 rgba(240, 171, 252, 0.52),
+    0 2px 14px rgba(147, 51, 234, 0.56),
+    0 0 20px rgba(217, 70, 239, 0.36);
+  animation: thinking-flame-shift 2s ease-in-out infinite;
+}
+
+.composer-thinking-slider[data-heat="max"] .composer-thinking-flame::before {
+  background: linear-gradient(90deg, #6366f1, #a855f7, #ec4899, #38bdf8);
+  opacity: 0.68;
+}
+
+.composer-thinking-slider[data-heat="max"] .composer-thinking-flame::after {
+  background: linear-gradient(90deg, rgba(139, 92, 246, 0.88), rgba(217, 70, 239, 0.92), rgba(56, 189, 248, 0.65));
+  opacity: 0.82;
+  animation-duration: 1.15s;
+}
+
+.composer-thinking-slider[data-heat="max"] .composer-thinking-spark {
+  background: #f0abfc;
+  box-shadow: 0 0 6px #8b5cf6;
+  animation-duration: 1.3s;
+}
+
+.composer-thinking-slider[data-heat="max"] .composer-thinking-tick.active {
+  color: #faf5ff;
+  font-weight: var(--font-weight-semibold);
+}
+
+@keyframes thinking-flame-shift {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes thinking-aura-pulse {
+  0%,
+  100% {
+    opacity: 0.48;
+    transform: scale(0.98, 0.96);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.03, 1.08);
+  }
+}
+
+@keyframes thinking-lick {
+  0% {
+    transform: translateY(1px) scaleX(0.92) scaleY(0.85);
+  }
+  100% {
+    transform: translateY(-2px) scaleX(1.04) scaleY(1.15);
+  }
+}
+
+@keyframes thinking-spark-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.7);
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-11px) scale(0.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-model-thinking-level[data-heat],
+  .composer-thinking-slider[data-heat] .composer-thinking-thumb,
+  .composer-thinking-flame::before,
+  .composer-thinking-flame::after,
+  .composer-thinking-spark {
+    animation: none;
+  }
 }
 
 .composer-thinking-ticks {
@@ -658,7 +986,12 @@
   margin: 0;
   padding: 0 var(--thinking-inset);
   background: transparent;
-  cursor: pointer;
+  cursor: grab;
+}
+
+.composer-thinking-slider[data-dragging] .composer-thinking-range,
+.composer-thinking-range:active {
+  cursor: grabbing;
 }
 
 .composer-thinking-range:focus-visible {

@@ -8,6 +8,7 @@ import type {
   ThinkingLevel,
 } from "@pi-desktop/shared";
 import {
+  defaultThinkingLevelForProvider,
   isSessionThinkingLevel,
   isStarAiProviderId,
   PERMISSION_MODES,
@@ -94,7 +95,11 @@ export function thinkingLevelForProvider(
   provider: ProviderPublic | null | undefined,
   current: SessionThinkingLevel,
 ): SessionThinkingLevel {
-  return resolveSessionThinkingLevel(current, providerThinkingLevels(provider));
+  return resolveSessionThinkingLevel(
+    current,
+    providerThinkingLevels(provider),
+    defaultThinkingLevelForProvider(provider),
+  );
 }
 
 /**

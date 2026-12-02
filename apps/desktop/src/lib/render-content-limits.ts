@@ -1,5 +1,7 @@
 /** Bounds for work performed synchronously while rendering transcript content. */
 export const MAX_SYNC_MARKDOWN_CODE_UNITS = 128 * 1024;
+/** Standalone Markdown file preview budget (after inline raster data URIs are compacted). */
+export const MAX_FILE_PREVIEW_MARKDOWN_CODE_UNITS = 2 * 1024 * 1024;
 export const MAX_STREAMING_MARKDOWN_TAIL_CODE_UNITS = 32 * 1024;
 export const MAX_SMOOTH_TEXT_CODE_UNITS = 32 * 1024;
 export const MAX_HIGHLIGHT_CODE_UNITS = 100_000;

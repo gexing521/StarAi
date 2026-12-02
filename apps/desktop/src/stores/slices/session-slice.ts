@@ -715,24 +715,19 @@ export function createSessionSlice({
     },
 
     newSession: async (options) => {
-      const activeSession = get().sessions.find((session) => session.id === get().activeSessionId);
+      const state = get();
+      const activeSession = state.sessions.find((session) => session.id === state.activeSessionId);
+      const hasProjectTarget = options && "projectPath" in options;
       const remoteProject = options?.remoteProject ?? (
-        options && "projectPath" in options ? undefined
-          : remoteProjectForSession(activeSession)
+        hasProjectTarget ? undefined : remoteProjectForSession(activeSession)
       );
       if (remoteProject) return openRemoteProjectSession({ get, set, runtime }, remoteProject);
-      if (!(options && "projectPath" in options) && isRemoteSession(activeSession ?? (
-        get().activeSessionId?.startsWith("remote:") ? { id: get().activeSessionId! } : undefined
+      if (!hasProjectTarget && isRemoteSession(activeSession ?? (
+        state.activeSessionId?.startsWith("remote:") ? { id: state.activeSessionId } : undefined
       ))) throw new Error(i18n.t("remote:REMOTE_PROJECT_REQUIRED"));
-      // A global New Task (sidebar, titlebar, Cmd/Ctrl+N, palette, search)
-      // starts a temporary conversation; only an explicit `projectPath` (a
-      // project row's +, the home project picker, the project index, or a
-      // worktree) attaches it to a project (issue #2455). An active remote
-      // project is the exception above: it has no temporary group.
-      const requestedProjectPath =
-        options && "projectPath" in options
-          ? options.projectPath ?? null
-          : null;
+      // A selected temporary session owns its scope even if a workspace is still visible.
+      const currentProjectPath = activeSession ? activeSession.projectPath : state.workspace?.path;
+      const requestedProjectPath = (hasProjectTarget ? options.projectPath : currentProjectPath) ?? null;
       const isolated = options?.isolated === true;
       const scopeKey = `${runtime.newSessionScopeKey(requestedProjectPath)}${isolated ? "\u0000isolated" : ""}`;
       const pending = runtime.pendingNewSessionRequests.get(scopeKey);

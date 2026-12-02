@@ -1,5 +1,13 @@
 # E2E Scenarios: Plugins and Extensions
 
+## E2E-MARKET-markdown-download-only
+
+With an empty desktop profile, check that the Markdown marketplace package is
+cached but absent from Installed. Restart: the verified archive is reused.
+A later explicit install must use the matching bytes, but a withdrawn version
+must still be refused. See the `plugins::prefetch` and
+`markdown_prefetch_cache_is_not_an_install` host-core tests.
+
 ## E2E-plugin-view-refresh-order
 
 Hold the first project's plugin view request, switch projects and complete the second request, then resolve or reject the first. Verify the production WorkPanel launcher retains only the current project's views. Also switch projects without another request and reject stale writes. Coverage: `plugin-view-refresh-order.test.mjs`, view contracts and `scripts/e2e-plugin-view-refresh-order.mjs` with production WorkPanel/useAppStore in Electron. Host view results are controlled.

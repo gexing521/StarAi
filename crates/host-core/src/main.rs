@@ -125,6 +125,7 @@ async fn serve_host_core() -> anyhow::Result<()> {
         // Sweep orphaned/stale session scratch dirs left behind by crashes or
         // deletions that bypassed session.delete (D114).
         let st = state.lock().await;
+        plugins::prefetch::start(&st.plugins);
         // Only sweep with a real session list: an empty fallback on a db
         // error would wipe scratch dirs of sessions that still exist.
         if let Ok(list) = sessions::list_sessions(&st.db) {

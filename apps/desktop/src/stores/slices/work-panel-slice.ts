@@ -125,9 +125,20 @@ export function createWorkPanelSlice({
   | "restoreBrowserWorkPanelTabs"
 > {
   let workPanelFileRequestSeq = 0;
+  let pluginLocationRequestSeq = 0;
   const nextFileRequest = (tab?: WorkPanelTab): WorkPanelContext["fileRequest"] => {
     if (!tab || tab.kind !== "file" || !tab.resource) return null;
     return createWorkPanelFileRequest(tab, ++workPanelFileRequestSeq);
+  };
+  const stampPluginLocation = (tab: WorkPanelTab): WorkPanelTab => {
+    if (
+      tab.kind !== "plugin" ||
+      !tab.location ||
+      tab.resource === "pi.browser/browser"
+    ) {
+      return tab;
+    }
+    return { ...tab, locationSeq: ++pluginLocationRequestSeq };
   };
   const closeBrowserWorkPanelTab = (sessionId: string, tabId: string) => {
     void api.pluginViewClose("pi.browser", "browser", { sessionId, tabId })
@@ -174,12 +185,13 @@ export function createWorkPanelSlice({
       const context = affectsVisibleSession
         ? currentWorkPanelContext(state)
         : state.workPanelContexts[sessionId] ?? emptyWorkPanelContext();
+      const stampedTab = stampPluginLocation(tab);
       const next = openWorkPanelTabState(
         {
           tabs: context.tabs,
           activeTabId: context.activeTabId,
         },
-        tab,
+        stampedTab,
       );
       const fileRequest = nextFileRequest(tab) ?? context.fileRequest;
       const nextContext: WorkPanelContext = {
@@ -219,13 +231,14 @@ export function createWorkPanelSlice({
       const sessionId = state.activeSessionId;
       if (!sessionId) return {};
       if (isRemoteSession(state.sessions.find((session) => session.id === sessionId)) || sessionId.startsWith("remote:")) return {};
+      const stampedTab = stampPluginLocation(tab);
       const next = replaceWorkPanelTabState(
         {
           tabs: state.workPanelTabs,
           activeTabId: state.activeWorkPanelTabId,
         },
         sourceTabId,
-        tab,
+        stampedTab,
       );
       const activeTab = next.tabs.find((item) => item.id === next.activeTabId);
       const fileRequest = nextFileRequest(activeTab) ?? state.workPanelFileRequest;
