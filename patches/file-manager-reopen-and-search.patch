@@ -726,6 +726,92 @@ index 95ac38a..dbe2580 100644
  
    return () => unsubscribe();
  }
+diff --git a/views-src/src/lib/markdown.tsx b/views-src/src/lib/markdown.tsx
+index c0c9410..7d2a697 100644
+--- a/views-src/src/lib/markdown.tsx
++++ b/views-src/src/lib/markdown.tsx
+@@ -17,7 +17,7 @@ import { createElement, Fragment } from "react";
+ import type { Base } from "./appearance";
+ import { renderHighlighted, tokenizeCode } from "./highlight";
+ import { isSafeLink } from "./linkSafety";
+-import { loadMarkdownImage } from "./markdownImages";
++import { inlineMarkdownImageDataUri, loadMarkdownImage } from "./markdownImages";
+ 
+ // ── 行内 ────────────────────────────────────────────────────────────────────
+ 
+@@ -51,20 +51,26 @@ type InlineContext = {
+ function MarkdownImage({ source, alt, filePath = "", workspacePath = "" }: {
+   source: string; alt: string; filePath?: string; workspacePath?: string;
+ }) {
+-  const [dataUri, setDataUri] = useState<string | null>(null);
++  const inline = inlineMarkdownImageDataUri(source);
++  const [dataUri, setDataUri] = useState<string | null>(inline);
+   useEffect(() => {
++    if (inline) {
++      setDataUri(inline);
++      return;
++    }
+     let cancelled = false;
+     void loadMarkdownImage(source, filePath, workspacePath).then(value => {
+       if (!cancelled) setDataUri(value);
+     });
+     return () => { cancelled = true; };
+-  }, [source, filePath, workspacePath]);
++  }, [inline, source, filePath, workspacePath]);
++  const title = inline ? (alt || "Embedded image") : source;
+   return dataUri
+     ? createElement("img", {
+-      src: dataUri, alt, title: source, className: "md-image-preview",
++      src: dataUri, alt, title, className: "md-image-preview",
+       onError: () => setDataUri(null),
+     })
+-    : createElement("span", { className: "md-image", title: source }, `🖼 ${alt || source}`);
++    : createElement("span", { className: "md-image", title }, `🖼 ${alt || title}`);
+ }
+ 
+ function renderInline(text: string, context: InlineContext): ReactNode[] {
+@@ -98,9 +104,12 @@ function renderInline(text: string, context: InlineContext): ReactNode[] {
+     if (fence !== undefined) {
+       nodes.push(createElement("code", { key, className: "md-inline-code" }, codeBody));
+     } else if (imageSrc !== undefined) {
++      const imageKey = inlineMarkdownImageDataUri(imageSrc)
++        ? `${key}:${context.workspacePath}:${context.filePath}:inline-${imageSrc.length}`
++        : `${key}:${context.workspacePath}:${context.filePath}:${imageSrc}`;
+       nodes.push(
+         createElement(MarkdownImage, {
+-          key: `${key}:${context.workspacePath}:${context.filePath}:${imageSrc}`,
++          key: imageKey,
+           source: imageSrc, alt: imageAlt ?? "",
+           filePath: context.filePath, workspacePath: context.workspacePath,
+         }),
+diff --git a/views-src/src/lib/markdownImages.ts b/views-src/src/lib/markdownImages.ts
+index 4f93941..bd4bb40 100644
+--- a/views-src/src/lib/markdownImages.ts
++++ b/views-src/src/lib/markdownImages.ts
+@@ -1,6 +1,14 @@
+ import { invoke } from "./bridge";
+ import { channels, type Failure, type ReadResponse } from "./rpc";
+ 
++/** Raster-only inline base64 data URIs allowed directly inside Markdown previews (never SVG/HTML). */
++const INLINE_RASTER_DATA_URI =
++  /^data:image\/(?:png|jpe?g|gif|webp|bmp|avif);base64,[a-z\d+/=]+$/i;
++
++export function inlineMarkdownImageDataUri(source: string): string | null {
++  return INLINE_RASTER_DATA_URI.test(source) ? source : null;
++}
++
+ /** Resolve only project-relative images; the receiver still enforces its file jail. */
+ export function markdownImagePath(source: string, filePath: string): string | null {
+   let decoded: string;
+@@ -23,6 +31,8 @@ export function markdownImagePath(source: string, filePath: string): string | nu
+ export async function loadMarkdownImage(
+   source: string, filePath: string, workspacePath: string,
+ ): Promise<string | null> {
++  const inline = inlineMarkdownImageDataUri(source);
++  if (inline) return inline;
+   const path = markdownImagePath(source, filePath);
+   if (!path || !workspacePath) return null;
+   try {
 diff --git a/views-src/src/lib/workspace.ts b/views-src/src/lib/workspace.ts
 index 2d368a6..5bcbf62 100644
 --- a/views-src/src/lib/workspace.ts
@@ -751,3 +837,42 @@ index 2d368a6..5bcbf62 100644
 +    window.clearInterval(timer);
 +  };
  }
+diff --git a/views-src/verify-markdown.mjs b/views-src/verify-markdown.mjs
+index 15d29d6..b7a1fe7 100644
+--- a/views-src/verify-markdown.mjs
++++ b/views-src/verify-markdown.mjs
+@@ -24,7 +24,7 @@ async function loadModule() {
+     entry,
+     `export { MarkdownPreview } from ${JSON.stringify(join(src, "markdown.tsx"))};\n` +
+       `export { isSafeLink } from ${JSON.stringify(join(src, "linkSafety.ts"))};\n` +
+-      `export { markdownImagePath, loadMarkdownImage } from ${JSON.stringify(join(src, "markdownImages.ts"))};\n`,
++      `export { inlineMarkdownImageDataUri, markdownImagePath, loadMarkdownImage } from ${JSON.stringify(join(src, "markdownImages.ts"))};\n`,
+   );
+ 
+   await build({
+@@ -123,6 +123,25 @@ const main = async () => {
+     const before = reads;
+     await mod.loadMarkdownImage("../../outside.png", "notes/guide.md", "/synthetic/project");
+     check(reads === before, "Escaping paths never reach the bridge");
++    const inlinePng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
++    check(mod.inlineMarkdownImageDataUri(inlinePng) === inlinePng, "Raster base64 data URI is accepted inline");
++    check(await mod.loadMarkdownImage(inlinePng, "/outside/guide.md", "") === inlinePng, "Raster base64 data URI loads directly without bridge reads");
++    check(reads === before, "Inline base64 data URI never triggers a bridge read");
++    for (const unsafeData of [
++      "data:image/svg+xml;base64,PHN2Zy8+",
++      "data:text/html;base64,PHNjcmlwdD4=",
++      "data:image/png;base64,not valid!",
++    ]) {
++      check(mod.inlineMarkdownImageDataUri(unsafeData) === null, `Unsafe inline data URI rejected: ${unsafeData}`);
++      check(await mod.loadMarkdownImage(unsafeData, "notes/guide.md", "/synthetic/project") === null, `Unsafe inline data URI never loads: ${unsafeData}`);
++    }
++    const largePayload = `data:image/png;base64,${"A".repeat(512 * 1024)}`;
++    const largeDoc = Array.from({ length: 14 }, (_, idx) => `## Section ${idx}\n\n![img-${idx}](${largePayload})\n`).join("\n");
++    const t0 = Date.now();
++    const largeTree = mod.MarkdownPreview({ text: largeDoc, base: "dark", onLink: noop, filePath: "/outside/spec.md" });
++    const elapsedMs = Date.now() - t0;
++    const largeImages = walk(largeTree).filter(item => typeof item === "object" && item.tag === "MarkdownImage");
++    check(largeImages.length === 14 && elapsedMs < 2000, `7 MB inline-image Markdown parses cleanly (${elapsedMs} ms)`, `images=${largeImages.length}, ms=${elapsedMs}`);
+     globalThis.window.pluginBridge.invoke = async () => { throw new Error("disconnected"); };
+     check(await mod.loadMarkdownImage("fig.png", "notes/guide.md", "/synthetic/project") === null, "Disconnected bridge retains a placeholder");
+   } finally {

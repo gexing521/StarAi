@@ -311,6 +311,53 @@ test("a scratch or attachment file a tool surface names opens on the host file t
   assert.equal(calls.files[0][0], "C:/data/scratch/session-1/notes.md");
 });
 
+test("an unpositioned ordinary external file opens in the bundled file view, while positioned or credential external files stay on the host file tab", async () => {
+  reset({ pluginView: true });
+  nextMatch = {
+    root: "external",
+    relativePath: "spec.md",
+    absolutePath: "/Users/demo/Downloads/spec.md",
+    matchedBy: "exact-absolute",
+  };
+  await click({ kind: "file", path: "/Users/demo/Downloads/spec.md" });
+  assert.deepEqual(calls.tabs, [
+    {
+      id: "plugin:pi.file-manager/manager",
+      kind: "plugin",
+      resource: "pi.file-manager/manager",
+      location: "/Users/demo/Downloads/spec.md",
+    },
+  ]);
+  assert.deepEqual(calls.files, []);
+
+  // Positioned external references keep using the host file tab for line navigation.
+  reset({ pluginView: true });
+  nextMatch = {
+    root: "external",
+    relativePath: "spec.md",
+    absolutePath: "/Users/demo/Downloads/spec.md",
+    matchedBy: "exact-absolute",
+  };
+  await click({ kind: "file", path: "/Users/demo/Downloads/spec.md", line: 42 });
+  assert.deepEqual(calls.tabs, []);
+  assert.equal(calls.files[0][0], "/Users/demo/Downloads/spec.md");
+  assert.deepEqual(calls.files[0][2], { line: 42, column: undefined });
+
+  // External dotfiles/credentials denied by pi.file-manager stay on the host file tab (ADR 0339).
+  for (const deniedPath of ["/Users/demo/.ssh/config", "/outside/app/.env", "/outside/keys/server.pem"]) {
+    reset({ pluginView: true });
+    nextMatch = {
+      root: "external",
+      relativePath: deniedPath.split("/").pop(),
+      absolutePath: deniedPath,
+      matchedBy: "exact-absolute",
+    };
+    await click({ kind: "file", path: deniedPath });
+    assert.deepEqual(calls.tabs, [], `credential path should not route to file-manager: ${deniedPath}`);
+    assert.equal(calls.files[0][0], deniedPath);
+  }
+});
+
 test("a file from a sibling project folder opens in the view by absolute path", async () => {
   reset({ pluginView: true });
   nextMatch = projectMatch({

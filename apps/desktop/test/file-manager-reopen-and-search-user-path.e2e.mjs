@@ -242,6 +242,32 @@ app.whenReady().then(async () => {
     );
     w3.destroy();
 
+    // 4. External Markdown with embedded raster PNG data URI renders inline in preview,
+    //    while SVG data URIs remain blocked as placeholders.
+    const externalMdPath = path.join(path.dirname(fixtures.workspaceA), "downloads", "支持订单改址.md");
+    const w4 = await openWindow(fixtures, {
+      location: externalMdPath,
+      locale: "zh",
+      workspaceMode: "primary-enriched",
+    });
+    await waitForState(
+      w4,
+      "document.querySelector('.cm-content')?.textContent.includes('外置需求文档')",
+    );
+    await w4.webContents.executeJavaScript(
+      "[...document.querySelectorAll('[role=\"tab\"]')].find((el) => el.textContent?.trim() === '预览')?.click()",
+    );
+    report.externalInlinePngPreview = await waitForState(
+      w4,
+      "(() => {" +
+        "const imgs = [...document.querySelectorAll('.md-body img.md-image-preview')];" +
+        "const png = imgs.find((img) => img.src.startsWith('data:image/png;base64,'));" +
+        "const hasSvg = imgs.some((img) => img.src.includes('image/svg+xml'));" +
+        "return Boolean(png && png.complete && png.naturalWidth === 1 && !hasSvg && document.querySelector('.md-body')?.textContent.includes('外置需求文档'));" +
+      "})()",
+    );
+    w4.destroy();
+
     console.log("FILE_MANAGER_REOPEN_SEARCH_PROBE " + JSON.stringify({ ok: true, report }));
     app.exit(0);
   } catch (error) {
@@ -280,6 +306,19 @@ test(
       await writeFile(
         join(workspaceB, "notes", "target-b.md"),
         "# Target B\nWORKSPACE_B_LATEST\n",
+        "utf8",
+      );
+      await mkdir(join(temp, "downloads"), { recursive: true });
+      await writeFile(
+        join(temp, "downloads", "支持订单改址.md"),
+        [
+          "# 外置需求文档",
+          "",
+          "![截图](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=)",
+          "",
+          "![拦截](data:image/svg+xml;base64,PHN2Zy8+)",
+          "",
+        ].join("\n"),
         "utf8",
       );
 
@@ -450,6 +489,7 @@ contextBridge.exposeInMainWorld("__preloadError", () => preloadError);
       assert.equal(r.openedFromEmptySearch.met, true, JSON.stringify(r.openedFromEmptySearch));
       assert.equal(r.headerSearchExpanded.met, true, JSON.stringify(r.headerSearchExpanded));
       assert.equal(r.workspaceSwitchRace.met, true, JSON.stringify(r.workspaceSwitchRace));
+      assert.equal(r.externalInlinePngPreview.met, true, JSON.stringify(r.externalInlinePngPreview));
     } finally {
       await rm(temp, { recursive: true, force: true });
     }

@@ -2507,6 +2507,9 @@ sklm: {
       binary: "İkili dosya — önizleme yok",
       tooLarge: "Dosya önizlemek için çok büyük",
       openFailed: "Dosya varsayılan uygulamayla açılamadı.",
+      markdownView: "Markdown görünümü",
+      preview: "Önizleme",
+      source: "Kaynak",
     },
   },
   palette: {

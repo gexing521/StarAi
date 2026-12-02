@@ -29,8 +29,8 @@ Desktop preserves an already-installed copy at the same or a newer version.
    directory locations sent by Desktop (#2113), then replay
    `patches/file-manager-reopen-and-search.patch` for the Finder/Explorer reveal
    action (from Desktop commit `0c302b438`), repeated/latest-file host-open
-   delivery, multi-root enrichment preservation, and always-accessible project
-   search.
+   delivery, multi-root enrichment preservation, always-accessible project
+   search, and safe inline raster base64 Markdown image previews.
 3. Run `pnpm typecheck`, `pnpm build` and `pnpm verify` in `views-src`.
    Copy `views/` from the build, never edit generated JavaScript by hand.
 4. Run upstream's `node scripts/prepare-package.mjs`. Copy the runtime files,
@@ -53,6 +53,6 @@ Desktop preserves an already-installed copy at the same or a newer version.
 | `manifest.json` | 3526 | `b71b52c8f9cf201df4e4dc51cf60b7f5b4b8903825024fed044788158f8e95db` |
 | `package.json` | 25 | `8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a` |
 | `remote-workspace.js` | 4082 | `709d8e59c78041d8a5b2995f3102f02de8c4d1522778b61488993d49d35dec44` |
-| `views/assets/index.js` | 6672321 | `64d97a3050904d63fd92989e98958f4d1691690e19c829150dfba8cd8db1a2c8` |
+| `views/assets/index.js` | 6672653 | `139a2ed1d90447bb6ef488fe501dbdde29776d2761d225d967c010b23051d14a` |
 | `views/assets/pdfjs-LICENSES.txt` | 61789 | `a8b04e2e9022721482079ee5c85b9f05ae129e6a2cfd59ea67f2629a3fc23640` |
 | `views/index.html` | 345 | `771fd3d8afdea7fca75ed1f1918c1ce93ad1c87babdb321cfb85e910465cd2c1` |

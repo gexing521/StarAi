@@ -883,6 +883,49 @@
   color: var(--ds-text-muted);
 }
 
+.file-viewer-mode-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--ds-tile);
+}
+
+.file-viewer-mode-btn {
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-3xs);
+  background: transparent;
+  color: var(--ds-text-muted);
+  cursor: pointer;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-none);
+  padding: 4px 8px;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.file-viewer-mode-btn:hover {
+  color: var(--ds-text-primary);
+}
+
+.file-viewer-mode-btn.active {
+  background: var(--ds-bg-sidebar);
+  color: var(--ds-text-primary);
+}
+
+.file-viewer-markdown {
+  padding: 16px 20px 28px;
+  min-width: 0;
+}
+
+.file-viewer-markdown img {
+  max-width: 100%;
+  height: auto;
+}
+
 .file-viewer-body {
   min-height: 0;
   flex: 1;
