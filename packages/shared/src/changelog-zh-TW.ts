@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.5",
+    highlights: [
+      "新對話預設使用目標模式，完成、停止或移除任務後維持目標模式並直接呈現最終總結，精簡底部執行狀態列僅在需要介入時顯示；臨時對話與專案外目錄連結支援直接在系統檔案管理員中開啟、定位與複製路徑。",
+      "升級 Computer Use 桌面控制：支援啟動應用程式、介面編號標註（SoM）、高解析度座標對應與 Windows 提權引導，為 Windows 與 macOS 加入擬人曲線滑鼠移動，並強化 macOS Chrome/Electron 網頁無障礙讀取與截圖權限診斷。",
+    ],
+  },
+  {
     version: "0.0.4",
     highlights: [
       "支援在整個聊天區域拖放上傳檔案，Markdown 大檔案預覽自動算繪內嵌圖片，檔案管理員新增專案搜尋並將預覽上限提升至 20 MiB。",

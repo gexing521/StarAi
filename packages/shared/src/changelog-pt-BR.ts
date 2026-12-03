@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.5",
+    highlights: [
+      "Novas conversas usam o modo Objetivo por padrão e permanecem nele após concluir, parar ou remover uma execução, exibindo o resumo final fora das etapas recolhidas enquanto a barra de status aparece apenas quando há necessidade de intervenção; links para pastas fora do projeto agora abrem, revelam e copiam diretamente no gerenciador de arquivos do sistema.",
+      "O controle de área de trabalho Computer Use foi aprimorado com abertura de aplicativos, marcações Set-of-Marks, mapeamento HiDPI, orientação de elevação no Windows, movimento curvo e natural do mouse no Windows e macOS, além de acessibilidade web no Chrome/Electron e diagnósticos de captura mais claros no macOS.",
+    ],
+  },
+  {
     version: "0.0.4",
     highlights: [
       "Arraste arquivos para qualquer área do chat, renderize imagens em linha em prévias grandes de Markdown e pesquise arquivos do projeto no gerenciador com limite de 20 MiB.",

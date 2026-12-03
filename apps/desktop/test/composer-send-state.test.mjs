@@ -392,7 +392,7 @@ test("the user row is inserted before the host round trip and echoed under the s
   assert.ok(promptAt > insertAt, "the row must be on screen before api.prompt is awaited");
   assert.match(
     sendPrompt.slice(promptAt),
-    /await api\.prompt\(\{[^}]*messageId: optimisticMessage\.id/,
+    /await api\.prompt\(\{[\s\S]*?messageId: optimisticMessage\.id[\s\S]*?\}\);/,
     "the renderer id travels with the prompt so the host echo lands on the same row",
   );
   // The row is withdrawn when the send never reached the host, but only the

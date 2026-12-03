@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.5",
+    highlights: [
+      "Les nouvelles conversations démarrent par défaut en mode Objectif et y restent après l'achèvement, l'arrêt ou la suppression d'une exécution, en affichant le résumé final hors des étapes repliées tout en gardant la barre d'état discrète jusqu'à une intervention nécessaire ; les liens vers des dossiers hors projet s'ouvrent, s'affichent et se copient directement dans le gestionnaire de fichiers du système.",
+      "Le contrôle du bureau Computer Use a été amélioré avec le lancement d'applications, les repères Set-of-Marks, le mappage HiDPI, l'assistance à l'élévation sous Windows, un mouvement de souris incurvé et naturel sous Windows et macOS, ainsi qu'une meilleure accessibilité web Chrome/Electron et des diagnostics de capture plus clairs sous macOS.",
+    ],
+  },
+  {
     version: "0.0.4",
     highlights: [
       "Déposez des fichiers partout dans le chat, affichez automatiquement les images intégrées dans les grands aperçus Markdown et recherchez dans le gestionnaire de fichiers jusqu'à 20 Mio.",

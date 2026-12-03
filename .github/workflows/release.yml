@@ -609,8 +609,9 @@ jobs:
           # manual-delivery by product policy).
           files: dist/*
           body: >-
-            ${{ github.ref_name == 'v0.0.4' && '支持全聊天区域拖拽上传文件、Markdown 大文件内联图片渲染与 20 MiB 文件预览；内置 OpenCode 主题并优化侧边栏与推理档位交互体验。' ||
+            ${{ github.ref_name == 'v0.0.5' && '新会话默认并持久保持目标模式、精简运行状态栏并直接展示最终总结；全面升级 Computer Use 桌面控制（拟人曲线鼠标移动、应用启动、SoM 标注、HiDPI 映射与 macOS Chrome 网页无障碍）；修复临时会话目录链接打开与定位。' ||
+                github.ref_name == 'v0.0.4' && '支持全聊天区域拖拽上传文件、Markdown 大文件内联图片渲染与 20 MiB 文件预览；内置 OpenCode 主题并优化侧边栏与推理档位交互体验。' ||
                 github.ref_name == 'v0.0.3' && '新增免费的网络搜索和网页抓取。在对话中即可搜索资料、读取公开网页正文，无需配置搜索密钥。' ||
                 github.ref_name == 'v0.0.2' && '优化若干bug' || '' }}
-          generate_release_notes: ${{ github.ref_name != 'v0.0.4' && github.ref_name != 'v0.0.3' && github.ref_name != 'v0.0.2' }}
+          generate_release_notes: ${{ github.ref_name != 'v0.0.5' && github.ref_name != 'v0.0.4' && github.ref_name != 'v0.0.3' && github.ref_name != 'v0.0.2' }}
           prerelease: ${{ contains(github.ref_name, '-') }}

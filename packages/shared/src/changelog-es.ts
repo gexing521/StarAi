@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.5",
+    highlights: [
+      "Los chats nuevos usan el modo Objetivo por defecto y permanecen en él tras completar, detener o quitar una ejecución, mostrando el resumen final fuera de los pasos plegados y manteniendo la barra de estado discreta hasta requerir intervención; los enlaces a carpetas fuera del proyecto ahora se abren, muestran y copian directamente en el explorador del sistema.",
+      "Se mejoró el control de escritorio Computer Use con inicio de aplicaciones, superposiciones Set-of-Marks, mapeo de coordenadas HiDPI, guía de elevación en Windows, movimiento curvo y natural del ratón en Windows y macOS, y mejor accesibilidad web en Chrome/Electron junto con diagnósticos de captura más claros en macOS.",
+    ],
+  },
+  {
     version: "0.0.4",
     highlights: [
       "Arrastra archivos a cualquier zona del chat, renderiza imágenes en línea en vistas previas de Markdown grandes y busca archivos en el gestor con un límite de 20 MiB.",

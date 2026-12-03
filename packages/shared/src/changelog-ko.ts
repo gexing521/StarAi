@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.5",
+    highlights: [
+      "새 대화는 기본적으로 목표 모드를 사용하며 실행 완료·중지·제거 후에도 목표 모드를 유지하고 최종 요약을 접힌 단계 밖에 바로 표시하며, 하단 상태 표시줄은 개입이 필요할 때만 나타납니다. 임시 세션 및 프로젝트 외부 폴더 링크도 시스템 파일 관리자에서 바로 열기·위치 표시·경로 복사가 가능합니다.",
+      "Computer Use 데스크톱 제어를 업그레이드하여 앱 실행, Set-of-Marks 오버레이, HiDPI 좌표 매핑, Windows 권한 상승 안내, Windows·macOS 자연스러운 곡선 마우스 이동, macOS Chrome/Electron 웹 접근성 및 화면 캡처 진단을 지원합니다.",
+    ],
+  },
+  {
     version: "0.0.4",
     highlights: [
       "채팅 영역 어디에나 파일을 끌어다 놓을 수 있으며, 대용량 Markdown 미리보기에서 인라인 이미지를 자동 렌더링하고 파일 관리자 프로젝트 검색 및 20 MiB 미리보기를 지원합니다.",

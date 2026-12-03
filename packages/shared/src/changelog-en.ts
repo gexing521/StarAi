@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.5",
+    highlights: [
+      "New chats default to Goal mode and stay in Goal mode after finishing, stopping, or removing a run, surfacing final summaries outside collapsed steps while keeping the status bar quiet until intervention is needed; scratch and non-project directory links now open, reveal, and copy directly in the OS file manager.",
+      "Upgraded Computer Use desktop control with app launching, Set-of-Marks element overlays, HiDPI coordinate mapping, Windows elevation guidance, human-like curved mouse movement on Windows and macOS, plus macOS Chrome/Electron web accessibility and clearer capture diagnostics.",
+    ],
+  },
+  {
     version: "0.0.4",
     highlights: [
       "Drop files anywhere on the chat surface, auto-render inline images in large Markdown previews, and search project files in File Manager with a 20 MiB preview limit.",
