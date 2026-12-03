@@ -161,6 +161,28 @@ test("a model-reported blocker uses the existing blocked label and requires expl
   });
 });
 
+test("routine running runs stay quiet in the toolbar while intervention states surface above the composer", () => {
+  assert.equal(runModel.modeRunNeedsAttention({ state: "running" }), false);
+  for (const run of [
+    { state: "waiting", waitReason: "approval" },
+    { state: "waiting", waitReason: "blocked" },
+    { state: "waiting", waitReason: "retries" },
+    { state: "waiting", waitReason: "turn_end" },
+    { state: "waiting", waitReason: "error" },
+    { state: "paused" },
+    { state: "budget_exhausted" },
+  ]) {
+    assert.equal(runModel.modeRunNeedsAttention(run), true, JSON.stringify(run));
+  }
+});
+
+test("single-stage builtin goal runs hide the raw stage id while custom staged modes display theirs", () => {
+  assert.equal(runModel.shouldShowModeRunStage({ modeId: "goal", stageId: "work" }), false);
+  assert.equal(runModel.shouldShowModeRunStage({ modeId: "goal", stageId: "" }), false);
+  assert.equal(runModel.shouldShowModeRunStage({ modeId: "review", stageId: "design" }), true);
+  assert.equal(runModel.shouldShowModeRunStage({ modeId: "review", stageId: "" }), false);
+});
+
 test("a run edit sends only what changed and rejects an empty objective or an out-of-range budget", () => {
   const run = { ...RUN, input: "ship it", maxTurns: 20, maxTokens: null };
   const draft = runModel.modeRunDraft(run);

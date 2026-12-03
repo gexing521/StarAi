@@ -570,7 +570,7 @@ export function Composer({
         {localToolsAllowed ? (
           <ComputerUseIndicator sessionId={activeSessionId ?? null} abort={abort} />
         ) : null}
-        {activeSessionId ? <ModeRunStatusBar sessionId={activeSessionId} /> : null}
+        {activeSessionId ? <ModeRunStatusBar sessionId={activeSessionId} attentionOnly /> : null}
         {planCheckpoint?.status === "pending" ? (
           <PlanApprovalBar proposal={planCheckpoint} />
         ) : null}
