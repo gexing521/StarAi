@@ -77,10 +77,10 @@ fn finish(run: &mut ModeRun, state: RunState) {
 
 /// Session-side effect of a closed run.
 ///
-/// Builtin `goal` is a persistent session mode: finishing or stopping a Goal
-/// run keeps the session in `goal` mode with its snapshot intact so follow-up
-/// prompts stay in Goal mode until the user switches modes or removes the run.
-/// Custom staged modes continue returning to `definition.return_to`.
+/// Builtin `goal` is a persistent session mode: finishing, stopping, or
+/// removing a Goal run keeps the session in `goal` mode with its snapshot
+/// intact so follow-up prompts stay in Goal mode until the user explicitly
+/// switches modes. Custom staged modes continue returning to `definition.return_to`.
 pub(super) fn apply_finish(
     conn: &Connection,
     run: &ModeRun,
@@ -442,16 +442,7 @@ pub fn control(db: &Database, params: ControlParams) -> Result<ContinueResult> {
     }
     let tx = conn.unchecked_transaction()?;
     repository::save(&tx, &mut run)?;
-    if params.action == ControlAction::Remove {
-        repository::return_session_mode(
-            &tx,
-            &run.session_id,
-            &run.mode_id,
-            &snapshot.definition.return_to,
-        )?;
-    } else {
-        apply_finish(&tx, &run, &snapshot.definition)?;
-    }
+    apply_finish(&tx, &run, &snapshot.definition)?;
     tx.commit()?;
     Ok(ContinueResult {
         run,

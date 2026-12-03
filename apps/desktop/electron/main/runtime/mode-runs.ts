@@ -277,14 +277,18 @@ export function createModeRunCoordinator(deps: {
           await deps.notifyTurn(request.sessionId, turnId, { runId: request.runId, action: "closeout" })
             .catch(warn("mode run pause could not close out the turn"));
         } else if (request.action === "remove") {
-          // The session already returned to its return mode in the Host.
+          // Builtin Goal stays persistent in `goal` mode when a run is removed;
+          // other staged modes returned to their `returnTo` mode in the Host.
           await (async () => {
-            const definition = result.run ? await deps.catalog.definition(result.run.modeId) : undefined;
-            const returnTo = definition?.returnTo ?? "agent";
-            const returnDefinition = await deps.catalog.definition(returnTo);
+            const runModeId = result.run?.modeId;
+            const definition = runModeId ? await deps.catalog.definition(runModeId) : undefined;
+            const targetMode = runModeId === "goal" ? "goal" : (definition?.returnTo ?? "agent");
+            const targetDefinition =
+              targetMode === runModeId ? definition : await deps.catalog.definition(targetMode);
             // A deleted return mode falls back to Agent, as settleReturn does.
-            const mode = returnDefinition || isPlainMode(returnTo) ? returnTo : "agent";
-            const modeDefinition = mode === returnTo && returnDefinition ? toSidecarModeDefinition(returnDefinition) : undefined;
+            const mode = targetDefinition || isPlainMode(targetMode) ? targetMode : "agent";
+            const modeDefinition =
+              mode === targetMode && targetDefinition ? toSidecarModeDefinition(targetDefinition) : undefined;
             await deps.notifyTurn(request.sessionId, turnId, {
               runId: request.runId,
               action: "release",
