@@ -14,6 +14,7 @@ import type {
   PermissionMode,
 } from "@pi-desktop/shared";
 import {
+  DEFAULT_BUILTIN_MODE,
   defaultThinkingLevelForProvider,
   imageGenerationBindings,
   isStarAiProviderId,
@@ -330,7 +331,7 @@ export function Composer({
   const draftConfiguration = useAppStore((s) => s.draftConfiguration);
   const mode: Mode = activeSession
     ? activeSession.mode
-    : (draftConfiguration?.mode ?? settings?.defaultMode ?? "agent");
+    : (draftConfiguration?.mode ?? settings?.defaultMode ?? DEFAULT_BUILTIN_MODE);
   // Only the builtin Plan negotiates a proposal; Goal runs as a staged mode.
   const planningLive =
     isRunning && planningState === "planning" && mode === "plan";

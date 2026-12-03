@@ -349,3 +349,115 @@ test("prepend, same-id replacements, delete and append preserve existing block i
     assert.ok(blocks.every((block) => block.items.length <= TRANSCRIPT_RENDER_BLOCK_SIZE));
   }
 });
+
+test("settled CompleteStage surfaces Goal completion output outside the collapsed TurnProcess", () => {
+  const progressText = "正在核对订单快照地址逻辑。";
+  const progressRow = message("progress", progressText, {
+    status: "complete",
+    providerReplay: { version: 1, blocks: [textBlock(progressText, commentarySignature)] },
+  });
+  const bashTool = {
+    id: "bash-1", role: "tool", content: "ok", createdAt: "2026-09-17T00:00:01.000Z",
+    toolName: "Bash", toolArgs: { command: "go test ./..." }, toolStatus: "success", status: "complete",
+  };
+  const completeStage = {
+    id: "cs-1", role: "tool", content: "All exit checks passed and the run is finished; this turn ends now.",
+    createdAt: "2026-09-17T00:00:02.000Z", toolCompletedAt: "2026-09-17T00:00:03.000Z",
+    toolName: "CompleteStage",
+    toolArgs: { summary: "已完成修改：取消后续改址回写订单快照，保留首次补填分支，相关单测全部通过。" },
+    toolResult: { details: { outcome: { status: "finished" }, gates: [] } },
+    toolStatus: "success", status: "complete",
+  };
+  const [turn] = buildTranscriptEntries([progressRow, bashTool, completeStage]).entries;
+  const summary = getAssistantTurnSummary(turn);
+  assert.equal(summary.responses.length, 1);
+  assert.equal(summary.responses[0].message.content, completeStage.toolArgs.summary);
+  assert.equal(summary.responses[0].sourceMessageId, completeStage.id);
+  assert.equal(summary.hasContent, true);
+  assert.equal(summary.actionMessage?.id, progressRow.id);
+  assert.equal(summary.actionMessage?.role, "assistant");
+  assert.equal(getAssistantTurnContent(turn), completeStage.toolArgs.summary);
+});
+
+test("CompleteStage formats blocked reports with reason, remaining work and criterion outcomes", () => {
+  const blocked = {
+    id: "cs-blocked", role: "tool", content: "The stage is blocked",
+    createdAt: "2026-09-17T00:00:02.000Z",
+    toolName: "CompleteStage",
+    toolArgs: {
+      summary: "等待确认后才能继续发布。",
+      report: {
+        status: "blocked",
+        blockerReason: "缺少生产库只读凭证",
+        remainingWork: ["补跑线上数据核对"],
+        outcomes: [
+          { criterion: "代码改动与单测", outcome: "met", evidence: "go test 通过" },
+          { criterion: "线上数据验证", outcome: "unverified", evidence: "等待只读凭证" },
+        ],
+      },
+    },
+    toolResult: { details: { outcome: { status: "blocked", message: "缺少生产库只读凭证" }, gates: [] } },
+    toolStatus: "success", status: "complete",
+  };
+  const [turn] = buildTranscriptEntries([blocked]).entries;
+  const summary = getAssistantTurnSummary(turn);
+  assert.equal(summary.responses.length, 1);
+  const text = summary.responses[0].message.content;
+  assert.match(text, /等待确认后才能继续发布/);
+  assert.match(text, /> 缺少生产库只读凭证/);
+  assert.match(text, /- 补跑线上数据核对/);
+  assert.match(text, /- \[x\] \*\*代码改动与单测\*\* — go test 通过/);
+  assert.match(text, /- \[ \] \*\*线上数据验证\*\* — 等待只读凭证/);
+});
+
+test("CompleteStage promotes a richer directly-paired final reply without duplicating it in process", () => {
+  const richReply = message(
+    "reply-1",
+    "已完成全部改动：\n1. 取消普通改址对订单地址快照的覆盖。\n2. 保留首次补填分支并补充回归单测。\n3. `go test ./...` 全部通过。",
+    { status: "complete" },
+  );
+  const completeStage = {
+    id: "cs-short", role: "tool", content: "finished",
+    createdAt: "2026-09-17T00:00:02.000Z",
+    toolName: "CompleteStage",
+    toolArgs: { summary: "Done." },
+    toolResult: { details: { outcome: { status: "finished" }, gates: [] } },
+    toolStatus: "success", status: "complete",
+  };
+  const [turn] = buildTranscriptEntries([richReply, completeStage]).entries;
+  const summary = getAssistantTurnSummary(turn);
+  assert.deepEqual(summary.responses.map((part) => part.message.id), ["reply-1"]);
+  assert.equal(summary.process.some((part) => part.kind === "message" && part.message.id === "reply-1"), false);
+  assert.equal(getAssistantTurnContent(turn), richReply.content);
+});
+
+test("in-flight, failed, or superseded CompleteStage calls stay inside TurnProcess", () => {
+  const failed = {
+    id: "cs-fail", role: "tool", content: "exit check failed",
+    createdAt: "2026-09-17T00:00:01.000Z",
+    toolName: "CompleteStage",
+    toolArgs: { summary: "Premature" },
+    toolResult: { details: { outcome: { status: "failed" }, gates: [] } },
+    toolStatus: "error", isError: true, status: "complete",
+  };
+  const streaming = { ...failed, id: "cs-stream", toolStatus: "running", isError: false, status: "streaming", toolResult: undefined };
+  for (const row of [failed, streaming]) {
+    const [turn] = buildTranscriptEntries([row]).entries;
+    assert.equal(getAssistantTurnSummary(turn).responses.length, 0);
+  }
+  const advanced = {
+    id: "cs-stage1", role: "tool", content: "advanced",
+    createdAt: "2026-09-17T00:00:01.000Z",
+    toolName: "CompleteStage",
+    toolArgs: { summary: "Stage 1 done" },
+    toolResult: { details: { outcome: { status: "advanced", stageId: "verify" }, gates: [] } },
+    toolStatus: "success", status: "complete",
+  };
+  const stage2Tool = {
+    id: "read-stage2", role: "tool", content: "file",
+    createdAt: "2026-09-17T00:00:02.000Z",
+    toolName: "Read", toolArgs: { path: "a.ts" }, toolStatus: "success", status: "complete",
+  };
+  const [multiStage] = buildTranscriptEntries([advanced, stage2Tool]).entries;
+  assert.equal(getAssistantTurnSummary(multiStage).responses.length, 0);
+});

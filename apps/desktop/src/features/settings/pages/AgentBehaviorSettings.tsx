@@ -7,7 +7,7 @@
  * presentation and composer input, which are now the Conversation
  * destination.
  */
-import type { AppSettings, GlobalPermissionMode } from "@pi-desktop/shared";
+import { DEFAULT_BUILTIN_MODE, type AppSettings, type GlobalPermissionMode } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl, SettingsToggle } from "../../../components/ui";
 import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSelect";
@@ -30,7 +30,7 @@ export function AgentBehaviorSettings({
       >
         <SettingsRow title={t("settings.mode")} description={t("settings.modeDesc")}>
           <SegmentedControl
-            value={settings.defaultMode ?? "agent"}
+            value={settings.defaultMode ?? DEFAULT_BUILTIN_MODE}
             onChange={(value) => void saveSettings({ defaultMode: value })}
             options={[
               { value: "agent", label: t("settings.modeAgent") },

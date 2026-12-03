@@ -173,6 +173,7 @@ import type {
   StorageInfo,
 } from "@pi-desktop/shared";
 import {
+  DEFAULT_BUILTIN_MODE,
   defaultCommandShellForPlatform,
   IPC,
   isCommandShellId,
@@ -468,7 +469,10 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
     autoCollapseSettledGroups: settings.autoCollapseSettledGroups !== false,
     autoCollapseThinking: settings.autoCollapseThinking !== false,
     // The default mode stays a builtin; user modes are chosen per session.
-    defaultMode: normalizeBuiltinMode((settings as { defaultMode?: unknown }).defaultMode),
+    defaultMode: normalizeBuiltinMode(
+      (settings as { defaultMode?: unknown }).defaultMode,
+      DEFAULT_BUILTIN_MODE,
+    ),
     infiniteProviderRetry:
       (settings as { infiniteProviderRetry?: unknown }).infiniteProviderRetry === true,
     jevEnabled: (settings as { jevEnabled?: unknown }).jevEnabled === true,

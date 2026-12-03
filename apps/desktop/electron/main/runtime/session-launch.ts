@@ -14,6 +14,7 @@ import {
 } from "@pi-desktop/agent-runtime";
 import {
   type CommandShellCatalog,
+  DEFAULT_BUILTIN_MODE,
   defaultThinkingLevelForProvider,
   GEN_UI_DIRECTORY_NAME,
   imageGenerationBindings,
@@ -641,7 +642,7 @@ export function createSessionLaunchRuntime({
     // A mode-private skill is scoped by the session's mode: its id carries the
     // mode prefix, so a same-named global or plugin skill stays a different
     // entry and a disabled or moved document is simply absent (issue #2544 §3).
-    const mode = normalizeMode(overrides.mode ?? session.mode ?? settings.defaultMode ?? "agent");
+    const mode = normalizeMode(overrides.mode ?? session.mode ?? settings.defaultMode ?? DEFAULT_BUILTIN_MODE);
     const modeSkillEntries = await getModeSkills?.(mode).catch(() => []) ?? [];
     const pluginSkills = [
       ...builtinSkills({
@@ -858,9 +859,9 @@ export function createSessionLaunchRuntime({
         // for in model settings (ADR 0334).
         fastMode: session.fastMode === true && storedModel?.fastModeAllowed === true,
         ...(jevApiKey ? { jevApiKey } : {}),
-        // Offer `Computer` on supported desktop platforms in Agent mode so
+        // Offer `Computer` on supported desktop platforms in Agent and Goal modes so
         // invoking it pops the direct in-app permission/consent dialog when needed.
-        ...(mode === "agent" &&
+        ...((mode === "agent" || mode === "goal") &&
         (settings.computerUse?.enabled === true ||
           process.platform === "darwin" ||
           process.platform === "win32")

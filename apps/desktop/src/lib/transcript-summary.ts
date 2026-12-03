@@ -1,6 +1,11 @@
 import type { MessageUsage, UiMessage } from "@pi-desktop/shared";
 import type { AssistantActivityItem, AssistantTurnEntry, AssistantTurnPart } from "./assistant-turns";
 import { projectAssistantCommentary } from "./assistant-commentary";
+import {
+  completeStageHasStructuredReport,
+  formatCompleteStageResponse,
+  isSettledCompleteStageTool,
+} from "./mode-stage-completion";
 
 const contentFacts = new WeakMap<UiMessage, { trimmedContent: string; hasContent: boolean }>();
 
@@ -54,6 +59,8 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
   };
   const last = entry.parts.at(-1);
   const answer = last?.kind === "message" && messageContentFacts(last.message).hasContent ? last : undefined;
+  const penultimate = entry.parts.length >= 2 ? entry.parts[entry.parts.length - 2] : undefined;
+  let pairedBeforeLastReply: Extract<AssistantTurnPart, { kind: "message" }> | undefined;
   for (const part of entry.parts) {
     if (part.kind === "activity") {
       result.process.push(part);
@@ -79,7 +86,10 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
     // and usage and timing below count the source message, not display parts.
     if (!projection || hasReply || message.error || message.outputTruncated) {
       if (part === answer || message.error) result.responses.push(reply);
-      else result.process.push(reply);
+      else {
+        result.process.push(reply);
+        if (part === penultimate && hasReply) pairedBeforeLastReply = reply;
+      }
     }
     if (hasReply) {
       result.actionMessage = reply.message;
@@ -111,16 +121,69 @@ export function getAssistantTurnSummary(entry: AssistantTurnEntry): AssistantTur
       }
     }
   }
+  // Staged mode runs (such as Goal mode) terminate the turn directly on a
+  // settled `CompleteStage` call with no trailing assistant message. Surface
+  // the completion output outside the collapsed process disclosure so the user
+  // can read the result without expanding every tool step.
+  if (result.responses.length === 0 && last?.kind === "activity") {
+    const lastItem = last.items.at(-1);
+    if (lastItem?.kind === "tool" && isSettledCompleteStageTool(lastItem.message)) {
+      const completeStageTool = lastItem.message;
+      const completionText = formatCompleteStageResponse(completeStageTool);
+      const onlyCompleteStageTool = last.items.every(
+        (item) => item.kind !== "tool" || item.message === completeStageTool,
+      );
+      const pairedReply = onlyCompleteStageTool ? pairedBeforeLastReply : undefined;
+      const pairedText = pairedReply ? messageContentFacts(pairedReply.message).trimmedContent : "";
+      const promotePaired = Boolean(
+        pairedReply &&
+        !completeStageHasStructuredReport(completeStageTool) &&
+        (!completionText || pairedText.length > completionText.length),
+      );
+      if (promotePaired && pairedReply) {
+        const index = result.process.lastIndexOf(pairedReply);
+        if (index >= 0) result.process.splice(index, 1);
+        result.responses.push(pairedReply);
+      } else if (completionText) {
+        const completionMessage: UiMessage = {
+          id: `${completeStageTool.id}:complete-stage`,
+          role: "assistant",
+          content: completionText,
+          createdAt: completeStageTool.toolCompletedAt ?? completeStageTool.createdAt,
+          status: "complete",
+        };
+        result.responses.push({
+          kind: "message",
+          sourceMessageId: completeStageTool.id,
+          message: completionMessage,
+        });
+        result.hasContent = true;
+        if (!result.actionMessage) {
+          // Keep actionMessage anchored on a persisted assistant row so Fork/Retry stay valid.
+          result.actionMessage = result.messages.at(-1);
+        }
+      } else if (pairedReply) {
+        const index = result.process.lastIndexOf(pairedReply);
+        if (index >= 0) result.process.splice(index, 1);
+        result.responses.push(pairedReply);
+      }
+    }
+  }
   summaries.set(entry.parts, result);
   return result;
 }
 
 /** Do not retain duplicated reply text in the session-wide projection cache. */
 export function getAssistantTurnContent(entry: AssistantTurnEntry): string {
-  return getAssistantTurnSummary(entry).messages
+  const summary = getAssistantTurnSummary(entry);
+  const messageParts = summary.messages
     .map((message) => messageContentFacts(projectAssistantCommentary(message)?.reply.message ?? message).trimmedContent)
-    .filter(Boolean)
-    .join("\n\n");
+    .filter(Boolean);
+  const extraParts = summary.responses
+    .filter((part) => part.sourceMessageId !== undefined)
+    .map((part) => messageContentFacts(part.message).trimmedContent)
+    .filter((text) => Boolean(text) && !messageParts.includes(text));
+  return [...messageParts, ...extraParts].join("\n\n");
 }
 
 /** Preserve a derived input when only unrelated text/thinking items changed. */

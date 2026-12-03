@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
+  DEFAULT_BUILTIN_MODE,
   ErrorCodes,
   OAUTH_AUTH_KIND,
   isActiveInProject,
@@ -372,7 +373,7 @@ export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOpti
       projectPath,
       sidecarParams: {
         sessionId,
-        mode: normalizeMode(overrides.mode ?? sessionMode ?? defaultMode ?? "agent"),
+        mode: normalizeMode(overrides.mode ?? sessionMode ?? defaultMode ?? DEFAULT_BUILTIN_MODE),
         ...(overrides.turnId ? { turnId: overrides.turnId } : {}),
         thinkingLevel,
         infiniteProviderRetry: settings.infiniteProviderRetry === true,

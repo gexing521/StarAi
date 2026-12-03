@@ -36,6 +36,7 @@ const SUMMARY_KEYS: Record<ToolAction, string[]> = {
     "query",
     "pattern",
     "prompt",
+    "summary",
   ],
 };
 function compact(value: string, limit = 220) {

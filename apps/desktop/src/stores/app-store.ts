@@ -256,6 +256,7 @@ export const useAppStore = create<AppState>((set, get) => {
               ...settingsRaw,
               defaultMode: normalizeMode(
                 (settingsRaw as { defaultMode?: unknown }).defaultMode,
+                "goal",
               ),
               // Persisted keybindings can still name the retired window ids
               // (D438); every renderer reader sees the folded map, and the next
@@ -263,10 +264,10 @@ export const useAppStore = create<AppState>((set, get) => {
               keybindings: migrateKeybindingOverrides(settingsRaw.keybindings),
             }
           : settingsRaw;
-        // First-run default per D003: Agent. Never force-rewrite an existing
-        // user choice on boot.
+        // First-run default: Goal. Never force-rewrite an existing user choice
+        // on boot.
         if (settings && !settings.defaultMode) {
-          const next = { ...settings, defaultMode: "agent" as const };
+          const next = { ...settings, defaultMode: "goal" as const };
           try {
             await api.setSettings(next);
             settings = next;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModeDefinition, ModeTurnContext } from "@pi-desktop/shared";
 import { builtinModeDefinition, loadModeDefinitions } from "../mode-definitions.js";
-import { modePolicyLevel, offersAgentModeOnlyTools, ownModeDefinition } from "./mode-policy.js";
+import { modePolicyLevel, offersAgentModeOnlyTools, offersComputerUseTools, ownModeDefinition } from "./mode-policy.js";
 
 function builtin(id: "agent" | "plan" | "goal"): ModeDefinition {
   const definition = builtinModeDefinition(id);
@@ -80,5 +80,13 @@ describe("offersAgentModeOnlyTools", () => {
   it("is limited to the builtin Agent mode id", () => {
     expect(offersAgentModeOnlyTools("agent")).toBe(true);
     for (const id of ["plan", "goal", "review-fix", "builder"]) expect(offersAgentModeOnlyTools(id)).toBe(false);
+  });
+});
+
+describe("offersComputerUseTools", () => {
+  it("allows builtin Agent and Goal modes and refuses Plan and custom modes", () => {
+    expect(offersComputerUseTools("agent")).toBe(true);
+    expect(offersComputerUseTools("goal")).toBe(true);
+    for (const id of ["plan", "review-fix", "builder"]) expect(offersComputerUseTools(id)).toBe(false);
   });
 });

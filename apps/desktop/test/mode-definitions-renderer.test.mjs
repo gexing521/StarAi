@@ -339,6 +339,7 @@ test("a custom mode id survives the session list and detail reads; the default m
   const detail = await api.getSession("s1");
   assert.equal(detail.session.mode, "review-flow");
   // Settings keep a builtin default mode; user modes are chosen per session.
-  assert.equal(normalizeSettings({ defaultMode: "review-flow" }).defaultMode, "agent");
+  assert.equal(normalizeSettings({}).defaultMode, "goal");
+  assert.equal(normalizeSettings({ defaultMode: "review-flow" }).defaultMode, "goal");
   assert.equal(normalizeSettings({ defaultMode: "chat" }).defaultMode, "plan");
 });

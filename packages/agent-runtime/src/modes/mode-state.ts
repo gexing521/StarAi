@@ -5,7 +5,7 @@
  * mode part of the system prompt; the runtime itself only wires it in.
  */
 import { modeStage, type Mode, type ModeDefinition, type ModePermission, type ModeTurnContext } from "@pi-desktop/shared";
-import { modePolicyLevel, offersAgentModeOnlyTools, ownModeDefinition } from "./mode-policy.js";
+import { modePolicyLevel, offersAgentModeOnlyTools, offersComputerUseTools, ownModeDefinition } from "./mode-policy.js";
 import { composeModeInstructions, resolveModeInjects, type ModeArtifactReader } from "./stage-brief.js";
 
 /** Sidecar `agent.modeTurnNotice` from Electron main for the running turn. */
@@ -89,6 +89,10 @@ export class RuntimeModeState {
 
   offersAgentModeOnlyTools(): boolean {
     return offersAgentModeOnlyTools(this.currentModeId);
+  }
+
+  offersComputerUseTools(): boolean {
+    return offersComputerUseTools(this.currentModeId);
   }
 
   /**

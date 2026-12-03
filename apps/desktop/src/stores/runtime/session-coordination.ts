@@ -6,6 +6,7 @@ import type {
 } from "@pi-desktop/shared";
 import {
   contextCompactionMark,
+  DEFAULT_BUILTIN_MODE,
   defaultThinkingLevelForProvider,
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
@@ -327,7 +328,7 @@ export function createSessionCoordination({
     try {
       created = await api.createSession({
         title: untitledTaskTitle(),
-        mode: draftConfig?.mode ?? normalizeMode(settings?.defaultMode),
+        mode: draftConfig?.mode ?? normalizeMode(settings?.defaultMode, DEFAULT_BUILTIN_MODE),
         thinkingLevel: draftConfig?.thinkingLevel && draftConfig.thinkingLevel !== "off" && draftConfig.thinkingLevel !== "omit"
           ? draftConfig.thinkingLevel
           : defaultThinkingLevel,

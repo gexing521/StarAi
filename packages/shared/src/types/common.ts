@@ -1,6 +1,9 @@
 /** Shared public types grouped by the owning application domain. */
 export type BuiltinMode = "plan" | "goal" | "agent";
 
+/** Default session mode for fresh installs and unset settings. */
+export const DEFAULT_BUILTIN_MODE: BuiltinMode = "goal";
+
 /**
  * A session operating mode id: a builtin, or a user mode definition id
  * (ADR mode-definitions). Custom ids match `MODE_ID_RE`.
