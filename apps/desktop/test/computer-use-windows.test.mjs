@@ -32,7 +32,7 @@ const hooks = registerHooks({
   },
 });
 
-const { capturePermissionState, captureSourceIdFor } = await import(
+const { annotateBitmapWithMarks, capturePermissionState, captureSourceIdFor } = await import(
   "../electron/main/computer-use/capture.ts"
 );
 const { mapCursorEventToDisplay } = await import(
@@ -80,4 +80,39 @@ test("mapCursorEventToDisplay converts physical pixels to DIP on Windows only", 
   const macMove = mapCursorEventToDisplay(moveEvent, "darwin");
   assert.equal(macMove.x, 450);
   assert.equal(macMove.y, 600);
+});
+
+test("annotateBitmapWithMarks draws Set-of-Mark badges scaled to captured image dimensions", () => {
+  const imgW = 640;
+  const imgH = 360;
+  const bitmap = new Uint8Array(imgW * imgH * 4);
+  const windowBounds = { x: 100, y: 50, width: 1280, height: 720 };
+  const nodes = [
+    {
+      uid: "0.1#aa",
+      role: "Button",
+      label: "Send",
+      hasValue: false,
+      enabled: true,
+      focused: false,
+      bounds: { x: 300, y: 150, width: 120, height: 60 },
+      actions: ["click"],
+    },
+    {
+      uid: "0.2#bb",
+      role: "Text",
+      label: "Static",
+      hasValue: false,
+      enabled: true,
+      focused: false,
+      bounds: { x: 500, y: 250, width: 100, height: 30 },
+      actions: [],
+    },
+  ];
+  const drawn = annotateBitmapWithMarks(bitmap, imgW, imgH, windowBounds, nodes);
+  assert.equal(drawn, 1, "only interactive/focused nodes receive SoM badges");
+  // Element starts at (300-100)*0.5 = 100, (150-50)*0.5 = 50 -> crimson badge pixel should be drawn there.
+  const idx = (50 * imgW + 100) * 4;
+  assert.equal(bitmap[idx + 2], 220, "red channel painted for badge background");
+  assert.equal(bitmap[idx + 3], 255, "alpha channel opaque");
 });

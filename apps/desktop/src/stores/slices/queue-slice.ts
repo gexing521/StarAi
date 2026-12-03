@@ -1,5 +1,5 @@
 import i18n from "i18next";
-import { fileLineLabel, formatFileInsert } from "@pi-desktop/shared";
+import { fileLineLabel, formatFileInsert, isModeRunOpen } from "@pi-desktop/shared";
 import type {
   AgentQueueChangedEvent,
   AgentPromptAttachment,
@@ -8,6 +8,7 @@ import type {
   QueuedTurnSummary,
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
+import { useModesStore } from "../../features/modes/modes-store";
 import { isRemoteSession, sessionAllows } from "../../lib/remote-session-safety";
 import {
   enqueueQueuedPrompt,
@@ -81,16 +82,9 @@ export function createQueueSlice({
   const pendingSubmissions = new Set<string>();
   const queueRefreshes = new Map<string, object>();
 
-  function resetAcceptedGoalInput(sessionId: string, selection: number): void {
-    if ((runtime.sessionModeSelections.get(sessionId) ?? 0) !== selection) return;
-    const current = get().sessions.find((session) => session.id === sessionId);
-    if (!current || current.mode !== "goal") return;
-    const pending = runtime.pendingSessionConfigurations.get(sessionId);
-    runtime.pendingSessionConfigurations.set(sessionId, runtime.mergeSessionConfiguration(pending, { ...current, mode: "agent" }));
-    set((state) => ({ sessions: state.sessions.map((session) => session.id === sessionId ? { ...session, mode: "agent" } : session) }));
-    void flushPendingSessionConfiguration(sessionId).catch((error: unknown) => {
-      get().showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
-    });
+  function hasOpenGoalRun(sessionId: string): boolean {
+    const run = useModesStore.getState().runs[sessionId];
+    return Boolean(run && isModeRunOpen(run.state) && run.modeId === "goal");
   }
 
   function toQueuedPrompt(entry: QueuedTurnSummary): QueuedPrompt {
@@ -162,8 +156,7 @@ export function createQueueSlice({
       const sessionId = requestedSessionId ?? get().activeSessionId;
       if (!sessionId) return false;
       if (isRemoteSession(get().sessions.find((session) => session.id === sessionId)) || sessionId.startsWith("remote:")) return false;
-      const startGoal = get().sessions.find((session) => session.id === sessionId)?.mode === "goal";
-      const selection = runtime.sessionModeSelections.get(sessionId) ?? 0;
+      const startGoal = get().sessions.find((session) => session.id === sessionId)?.mode === "goal" && !hasOpenGoalRun(sessionId);
       const queuedDraft: ComposerDraftSnapshot = draft
         ? {
             text: draft.text,
@@ -200,7 +193,6 @@ export function createQueueSlice({
             ),
           }));
           void get().refreshQueuedPrompts(sessionId);
-          if (startGoal) resetAcceptedGoalInput(sessionId, selection);
           return true;
         })
         .catch((error) => {
@@ -435,8 +427,12 @@ export function createQueueSlice({
           return accepted;
         }
         const startedIn = sessionId;
-        const startGoal = get().sessions.find((session) => session.id === sessionId)?.mode === "goal";
-        const selection = runtime.sessionModeSelections.get(sessionId) ?? 0;
+        const sessionIsGoal = get().sessions.find((session) => session.id === sessionId)?.mode === "goal";
+        // While a Goal run is already open (e.g. paused or waiting for input),
+        // omit `startGoal` so the reply continues that run instead of replacing it.
+        const startGoal = sessionIsGoal
+          ? (hasOpenGoalRun(sessionId) ? undefined : true)
+          : false;
         const messageCountBeforeSend =
           startedIn === get().activeSessionId
             ? get().messages.length
@@ -510,7 +506,7 @@ export function createQueueSlice({
           await api.prompt({
             sessionId,
             content,
-            startGoal,
+            ...(startGoal === undefined ? {} : { startGoal }),
             messageId: optimisticMessage.id,
             viewingSessionId: isRemoteSession(current) ? null : viewingSessionIdForPrompt(get(), sessionId),
             attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],
@@ -522,7 +518,6 @@ export function createQueueSlice({
           if (current?.source !== "pi-native" && current?.source !== "remote") {
             get().rememberModel(current ?? {});
           }
-          if (startGoal) resetAcceptedGoalInput(startedIn, selection);
           onAccepted?.(startedIn);
           return true;
         } catch (error) {

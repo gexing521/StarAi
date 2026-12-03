@@ -5,7 +5,7 @@
  * light and dark themes come from the token layer.
  */
 
-/* Run status bar: the same composer plate as the plan approval bar. */
+/* Run status bar: surfaced above the composer when a run needs user attention. */
 .mode-run-bar {
   display: flex;
   width: 100%;
@@ -15,8 +15,8 @@
   justify-content: space-between;
   gap: 6px 12px;
   margin-bottom: 8px;
-  padding: 6px 9px;
-  border-radius: var(--radius-md);
+  padding: 7px 10px 7px 12px;
+  border-radius: var(--radius-lg);
   background: var(--ds-bg-composer);
   box-shadow: var(--ds-shadow-composer);
   color: var(--ds-text-secondary);
@@ -31,7 +31,31 @@
   flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: 4px 8px;
+}
+
+.mode-run-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-full);
+  background: var(--ds-text-muted);
+}
+
+.mode-run-dot-success {
+  background: var(--ds-success);
+}
+
+.mode-run-dot-warning {
+  background: var(--ds-warning);
+}
+
+.mode-run-dot-error {
+  background: var(--ds-error);
+}
+
+.mode-run-dot-neutral {
+  background: var(--ds-text-muted);
 }
 
 .mode-run-label {

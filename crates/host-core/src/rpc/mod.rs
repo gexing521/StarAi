@@ -906,6 +906,7 @@ fn prompt_enhancement_template_error(field: &str, value: &Value) -> Option<Strin
 }
 
 const DEFAULT_APP_THEME: &str = "light";
+const DEFAULT_APP_MODE: &str = "goal";
 
 fn normalize_settings_value(mut value: Value) -> Value {
     let permission = sessions::global_permission_mode(Some(&value));
@@ -921,6 +922,13 @@ fn normalize_settings_value(mut value: Value) -> Value {
         }
         if object.get("defaultMode").and_then(Value::as_str) == Some("chat") {
             object.insert("defaultMode".into(), Value::String("plan".into()));
+        }
+        let valid_default_mode = object
+            .get("defaultMode")
+            .and_then(Value::as_str)
+            .is_some_and(sessions::is_builtin_mode);
+        if !valid_default_mode {
+            object.insert("defaultMode".into(), Value::String(DEFAULT_APP_MODE.into()));
         }
         let valid_command_shell = object
             .get("defaultCommandShell")
@@ -2569,7 +2577,7 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             let mut settings = normalize_settings_value(stored.unwrap_or_else(|| {
                 json!({
-                    "defaultMode": "agent",
+                    "defaultMode": DEFAULT_APP_MODE,
                     "defaultCommandShell": tools::shell::default_shell_id(),
                     "theme": DEFAULT_APP_THEME,
                     "enterToSend": true,
@@ -8660,6 +8668,7 @@ mod tests {
         );
         assert_eq!(settings["largePasteThreshold"], 600);
         assert_eq!(settings["theme"], super::DEFAULT_APP_THEME);
+        assert_eq!(settings["defaultMode"], super::DEFAULT_APP_MODE);
 
         handle_request(
             state.clone(),
@@ -8674,6 +8683,7 @@ mod tests {
             .unwrap();
         assert_eq!(updated["largePasteThreshold"], 801);
         assert_eq!(updated["theme"], super::DEFAULT_APP_THEME);
+        assert_eq!(updated["defaultMode"], super::DEFAULT_APP_MODE);
 
         handle_request(
             state.clone(),

@@ -4292,11 +4292,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           ]
         : ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Write", "Edit"];
     if (agentLevel) tools.push("PluginScaffold", "PluginPack", "GenerateImages", "GenerateVideo");
-    // Scheduled tasks and computer use belong to the builtin Agent mode
-    // itself; the Host refuses them in every other mode.
+    // Scheduled tasks belong to the builtin Agent mode itself; the Host
+    // refuses them in every other mode.
     if (agentLevel && this.modeState.offersAgentModeOnlyTools()) {
       tools.push(...Object.keys(scheduledToolParameters));
-      if (this.computerUseEnabled) tools.push("Computer");
+    }
+    // Computer use is offered in builtin Agent and staged Goal (`work` stage
+    // carries `agent` permission; legacy contract-level Goal stays read-only).
+    if (agentLevel && this.computerUseEnabled && this.modeState.offersComputerUseTools()) {
+      tools.push("Computer");
     }
     const builtins = tools.map(exec);
     for (const tool of builtins) this.builtinTools.add(tool);

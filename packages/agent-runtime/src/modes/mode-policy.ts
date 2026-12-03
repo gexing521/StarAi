@@ -29,10 +29,18 @@ export function modePolicyLevel({ modeId, definition, modeTurn }: ModePolicyInpu
 }
 
 /**
- * Computer use and scheduled-task tools belong to the builtin Agent mode
- * itself, not to every agent-level mode or stage; the Host gates them the
- * same way.
+ * Scheduled-task tools belong to the builtin Agent mode itself, not to every
+ * agent-level mode or stage; the Host gates them the same way.
  */
 export function offersAgentModeOnlyTools(modeId: Mode): boolean {
   return modeId === "agent";
+}
+
+/**
+ * Computer use is available in builtin Agent mode and builtin staged Goal mode
+ * (whose `work` stage carries `agent` permission; legacy contract-level Goal
+ * sessions still fail `agentLevel` and never receive the tool).
+ */
+export function offersComputerUseTools(modeId: Mode): boolean {
+  return modeId === "agent" || modeId === "goal";
 }

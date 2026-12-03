@@ -1027,7 +1027,7 @@ handleWithEvent(
     },
   );
 
-  handleWithEvent(IPC.invoke.fsReveal, async (event, input: { path?: string; sessionId?: string; directory?: boolean } = {}) => {
+  handleWithEvent(IPC.invoke.fsReveal, async (event, input: { path?: string; sessionId?: string; directory?: boolean; open?: boolean } = {}) => {
     if (input.directory === true) assertMainWindowSender(event);
     const remote = await remoteFileWorkspace(input.sessionId);
     if (input.directory === true) {
@@ -1036,7 +1036,12 @@ handleWithEvent(
       }
       const directory = await realpath(input.path);
       if (!(await stat(directory)).isDirectory()) throw new Error("Path is not a directory");
-      shell.showItemInFolder(stripWinLongPrefix(directory));
+      if (input.open === true) {
+        const openError = await shell.openPath(stripWinLongPrefix(directory));
+        if (openError) throw new Error(openError);
+      } else {
+        shell.showItemInFolder(stripWinLongPrefix(directory));
+      }
       return { ok: true };
     }
     if (remote && !(await isLocalStoredFile(String(input.path ?? "")))) throw Object.assign(new Error("remote paths cannot be revealed on this computer"), { errorCode: ErrorCodes.INVALID_ARGUMENT });

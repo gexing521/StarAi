@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyCompletion,
   compareMatches,
+  DEFAULT_BUILTIN_MODE,
   detectTrigger,
   fileReferenceLabel,
   formatCommandInsert,
@@ -193,7 +194,7 @@ function activeSessionMode(state: ReturnType<typeof useAppStore.getState>): stri
   const draftMode = (state.draftConfiguration as { mode?: unknown } | null)?.mode;
   if (typeof draftMode === "string" && draftMode) return draftMode;
   const defaultMode = (state.settings as { defaultMode?: unknown } | undefined)?.defaultMode;
-  return typeof defaultMode === "string" && defaultMode ? defaultMode : "agent";
+  return typeof defaultMode === "string" && defaultMode ? defaultMode : DEFAULT_BUILTIN_MODE;
 }
 
 export async function resolveComposerCommand(

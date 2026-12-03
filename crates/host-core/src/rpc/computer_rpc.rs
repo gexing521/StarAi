@@ -27,16 +27,20 @@ fn invalid(message: &str) -> JsonRpcError {
     rpc_err(1002, message.to_string(), "INVALID_PARAMS")
 }
 
-/// Computer use is an Agent-mode capability (ADR mode-definitions): the
-/// Host refuses it for any other persisted session mode, whatever the
-/// caller claims.
+/// Computer use is allowed in builtin Agent mode and in a builtin Goal
+/// session whose active tool policy is Agent (its `work` stage). Plan,
+/// legacy read-only Goal, and custom contract modes remain refused.
 fn require_agent_session(state: &AppState, session_id: &str) -> Result<(), JsonRpcError> {
-    let mode = crate::sessions::session_mode(&state.db, session_id)
+    let auth = crate::mode_runs::authorization(&state.db, session_id)
         .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
-    if mode.as_deref() != Some("agent") {
+    let allowed = auth.as_ref().is_some_and(|auth| {
+        auth.policy == crate::mode_runs::ToolPolicy::Agent
+            && matches!(auth.mode.as_str(), "agent" | "goal")
+    });
+    if !allowed {
         return Err(rpc_err(
             1006,
-            "computer use requires Agent mode",
+            "computer use requires Agent or Goal mode",
             "TOOL_DISABLED_IN_PLAN",
         ));
     }
@@ -132,6 +136,98 @@ pub(crate) async fn handle(
             let denylist = denylist_from_settings(&state).await;
             let targets = policy::list_targets(desktop.as_ref(), &denylist).map_err(refusal_err)?;
             Ok(json!({ "targets": targets }))
+        }
+
+        "computer.listApps" => {
+            if !settings_enabled(&state).await {
+                return Err(refusal_err(Refusal::Disabled));
+            }
+            let denylist = denylist_from_settings(&state).await;
+            let apps = tokio::task::spawn_blocking(move || {
+                let desktop = backend::active();
+                policy::list_apps(desktop.as_ref(), &denylist)
+            })
+            .await
+            .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?
+            .map_err(refusal_err)?;
+            Ok(json!({ "apps": apps }))
+        }
+
+        "computer.openApp" => {
+            if !settings_enabled(&state).await {
+                return Err(refusal_err(Refusal::Disabled));
+            }
+            let session_id = string_param(&params, "sessionId")
+                .ok_or_else(|| invalid("sessionId is required"))?;
+            let app = string_param(&params, "app")
+                .ok_or_else(|| invalid("app is required"))?;
+            let denylist = denylist_from_settings(&state).await;
+            let now = Instant::now();
+            {
+                let st = state.lock().await;
+                require_agent_session(&st, &session_id)?;
+                policy::agent_mint_allowed(st.computer_stopped_at, now).map_err(refusal_err)?;
+            }
+            let app_query = app.clone();
+            let opened = tokio::task::spawn_blocking(move || {
+                let desktop = backend::active();
+                policy::open_app(desktop.as_ref(), &denylist, &app_query)
+            })
+            .await
+            .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?
+            .map_err(refusal_err)?;
+            let st = state.lock().await;
+            audit_computer(
+                &st,
+                "computer.openApp",
+                Some(&session_id),
+                json!({
+                    "app": opened.app_name,
+                    "launched": opened.launched,
+                    "alreadyRunning": opened.already_running,
+                    "pending": opened.pending,
+                }),
+            );
+            Ok(serde_json::to_value(opened)
+                .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?)
+        }
+
+        "computer.openUrl" => {
+            if !settings_enabled(&state).await {
+                return Err(refusal_err(Refusal::Disabled));
+            }
+            let session_id = string_param(&params, "sessionId")
+                .ok_or_else(|| invalid("sessionId is required"))?;
+            let url = string_param(&params, "url")
+                .ok_or_else(|| invalid("url is required"))?;
+            let denylist = denylist_from_settings(&state).await;
+            let now = Instant::now();
+            {
+                let st = state.lock().await;
+                require_agent_session(&st, &session_id)?;
+                policy::agent_mint_allowed(st.computer_stopped_at, now).map_err(refusal_err)?;
+            }
+            let url_arg = url.clone();
+            let opened = tokio::task::spawn_blocking(move || {
+                let desktop = backend::active();
+                policy::open_url(desktop.as_ref(), &denylist, &url_arg)
+            })
+            .await
+            .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?
+            .map_err(refusal_err)?;
+            let st = state.lock().await;
+            audit_computer(
+                &st,
+                "computer.openUrl",
+                Some(&session_id),
+                json!({
+                    "launched": opened.launched,
+                    "app": opened.app_name,
+                    "pending": opened.pending,
+                }),
+            );
+            Ok(serde_json::to_value(opened)
+                .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?)
         }
 
         "computer.grantCreate" => {
@@ -428,5 +524,90 @@ pub(crate) async fn handle(
             format!("method not found: {method}"),
             "NOT_FOUND",
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sessions;
+
+    #[test]
+    fn computer_use_session_gate_allows_agent_and_staged_goal_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::open(dir.path()).unwrap();
+
+        let agent = sessions::create_session(&state.db, Some("Agent".into()), Some("agent".into()), None, None, None).unwrap();
+        assert!(require_agent_session(&state, &agent.id).is_ok());
+
+        let plan = sessions::create_session(&state.db, Some("Plan".into()), Some("plan".into()), None, None, None).unwrap();
+        assert_eq!(
+            require_agent_session(&state, &plan.id).unwrap_err().data.unwrap()["errorCode"],
+            "TOOL_DISABLED_IN_PLAN"
+        );
+
+        let legacy_goal = sessions::create_session(&state.db, Some("Legacy Goal".into()), Some("goal".into()), None, None, None).unwrap();
+        assert_eq!(
+            require_agent_session(&state, &legacy_goal.id).unwrap_err().data.unwrap()["errorCode"],
+            "TOOL_DISABLED_IN_PLAN"
+        );
+
+        let goal_snapshot = json!({
+            "version": 1,
+            "id": "goal",
+            "label": "Goal",
+            "permission": "agent",
+            "returnTo": "agent",
+            "stages": [{
+                "id": "work",
+                "permission": "agent",
+                "loop": true,
+                "exit": []
+            }]
+        });
+        let staged_goal = sessions::create_session_with_mode_snapshot(
+            &state.db,
+            sessions::SessionCreateOptions {
+                title: Some("Staged Goal".into()),
+                mode: Some("goal".into()),
+                provider_id: None,
+                model_id: None,
+                project_path: Some(dir.path().to_string_lossy().into_owned()),
+                thinking_level: None,
+                permission_mode: None,
+                fast_mode: false,
+            },
+            Some(&goal_snapshot),
+        )
+        .unwrap();
+        assert!(require_agent_session(&state, &staged_goal.id).is_ok());
+
+        let custom_snapshot = json!({
+            "version": 1,
+            "id": "review",
+            "label": "Review",
+            "permission": "agent",
+            "returnTo": "agent",
+            "stages": []
+        });
+        let custom = sessions::create_session_with_mode_snapshot(
+            &state.db,
+            sessions::SessionCreateOptions {
+                title: Some("Custom".into()),
+                mode: Some("review".into()),
+                provider_id: None,
+                model_id: None,
+                project_path: None,
+                thinking_level: None,
+                permission_mode: None,
+                fast_mode: false,
+            },
+            Some(&custom_snapshot),
+        )
+        .unwrap();
+        assert_eq!(
+            require_agent_session(&state, &custom.id).unwrap_err().data.unwrap()["errorCode"],
+            "TOOL_DISABLED_IN_PLAN"
+        );
     }
 }

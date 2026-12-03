@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.5",
+    highlights: [
+      "Yeni sohbetler varsayılan olarak Hedef kipinde başlar ve bir çalıştırma tamamlandığında, durdurulduğunda veya kaldırıldığında bu kipte kalır; son özet daraltılmış adımların dışında doğrudan gösterilir ve durum çubuğu yalnızca müdahale gerektiğinde görünür. Proje dışı ve geçici klasör bağlantıları artık doğrudan sistem dosya yöneticisinde açılır, gösterilir ve kopyalanır.",
+      "Computer Use masaüstü denetimi; uygulama başlatma, Set-of-Marks etiketleri, HiDPI koordinat eşleme, Windows yetki yükseltme rehberliği, Windows ve macOS'ta doğal kavisli fare hareketi ile macOS Chrome/Electron web erişilebilirliği ve daha net ekran yakalama tanılamasıyla geliştirildi.",
+    ],
+  },
+  {
     version: "0.0.4",
     highlights: [
       "Dosyaları sohbet alanının herhangi bir yerine sürükleyin, büyük Markdown önizlemelerinde satır içi görselleri otomatik işleyin ve Dosya Yöneticisi'nde 20 MiB sınırıyla proje araması yapın.",

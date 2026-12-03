@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 16 as const;
 export const APP_ID = "com.starailink.desktop";
 export const APP_NAME = "StarAI";
-export const APP_VERSION = "0.0.4";
+export const APP_VERSION = "0.0.5";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -147,6 +147,8 @@ export const IPC = {
     computerGrantRevoke: "pi-desktop/computer/grant/revoke",
     computerGrantDescribe: "pi-desktop/computer/grant/describe",
     computerConsentRespond: "pi-desktop/computer/consent/respond",
+    /** Windows only: explicitly relaunch StarAI with Administrator (UAC) elevation on user click. */
+    computerRelaunchElevated: "pi-desktop/computer/relaunchElevated",
     agentCompact: "pi-desktop/agent/compact",
     agentAbort: "pi-desktop/agent/abort",
     agentStopSubagents: "pi-desktop/agent/stop-subagents",

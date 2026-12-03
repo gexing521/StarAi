@@ -12,7 +12,7 @@ use super::backend::{
 use super::policy::{self, Denylist, GrantRequest};
 use super::{
     Action, ActionKind, Basis, Capabilities, CaptureMode, Fidelity, Grant, GrantState, InputPolicy,
-    Node, PermissionState, Point, Rect, Refusal, Scroll,
+    LaunchableApp, Node, PermissionState, Point, Rect, Refusal, Scroll,
 };
 
 const OWN_PID: i32 = 4_242;
@@ -32,6 +32,7 @@ fn node(uid: &str, role: &str, actions: Vec<ActionKind>) -> Node {
         role: role.into(),
         label: Some("Save".into()),
         has_value: false,
+        value: None,
         enabled: true,
         focused: false,
         bounds: Some(rect(10.0, 20.0, 80.0, 24.0)),
@@ -42,6 +43,10 @@ fn node(uid: &str, role: &str, actions: Vec<ActionKind>) -> Node {
 
 struct FakeDesktop {
     targets: Mutex<Vec<RawTarget>>,
+    apps: Mutex<Vec<LaunchableApp>>,
+    launched: Mutex<Vec<String>>,
+    focused: Mutex<Vec<String>>,
+    opened_urls: Mutex<Vec<String>>,
     measured: Mutex<Option<Measured>>,
     secure_input: Mutex<bool>,
     perform_result: Mutex<Result<Dispatched, DesktopError>>,
@@ -63,6 +68,10 @@ impl FakeDesktop {
             .unwrap_or_else(|| "com.example.app".into());
         Self {
             targets: Mutex::new(targets),
+            apps: Mutex::new(Vec::new()),
+            launched: Mutex::new(Vec::new()),
+            focused: Mutex::new(Vec::new()),
+            opened_urls: Mutex::new(Vec::new()),
             measured: Mutex::new(Some(Measured {
                 bounds,
                 app_key,
@@ -73,6 +82,10 @@ impl FakeDesktop {
             performed: Mutex::new(Vec::new()),
             inspect_error: Mutex::new(None),
         }
+    }
+
+    fn set_apps(&self, apps: Vec<LaunchableApp>) {
+        *self.apps.lock().unwrap() = apps;
     }
 
     fn set_inspect_error(&self, error: Option<DesktopError>) {
@@ -105,6 +118,7 @@ impl Desktop for FakeDesktop {
             fidelity: Fidelity::Full,
             accessibility: PermissionState::Granted,
             capture: PermissionState::Granted,
+            elevated: None,
             session_type: None,
             input_unsupported_reason: None,
         }
@@ -157,6 +171,25 @@ impl Desktop for FakeDesktop {
         result
     }
 
+    fn focus_target(&self, target: &TargetRef) -> Result<(), DesktopError> {
+        self.focused.lock().unwrap().push(target.target_id.clone());
+        Ok(())
+    }
+
+    fn list_apps(&self) -> Result<Vec<LaunchableApp>, DesktopError> {
+        Ok(self.apps.lock().unwrap().clone())
+    }
+
+    fn launch_target(&self, target: &str) -> Result<(), DesktopError> {
+        self.launched.lock().unwrap().push(target.to_string());
+        Ok(())
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), DesktopError> {
+        self.opened_urls.lock().unwrap().push(url.to_string());
+        Ok(())
+    }
+
     fn self_pids(&self) -> Vec<i32> {
         vec![OWN_PID]
     }
@@ -173,6 +206,7 @@ fn target(pid: i32, app_key: &str, app_name: &str, id: &str) -> RawTarget {
         app_name: app_name.into(),
         title: "Document".into(),
         bounds: rect(100.0, 100.0, 800.0, 600.0),
+        minimized: false,
         elevated: false,
     }
 }
@@ -988,4 +1022,115 @@ fn an_unlimited_grant_never_exhausts_its_budget() {
     }
     assert_eq!(desktop.performed_count(), 60);
     assert_eq!(grant.view(Instant::now()).remaining_budget, None);
+}
+
+#[test]
+fn open_app_focuses_occluded_or_minimized_running_window_before_launching() {
+    let mut wechat = target(88, "wechat.exe", "WeChat", "88:1");
+    wechat.minimized = true;
+    wechat.title = "微信".into();
+    let desktop = FakeDesktop::new(vec![
+        target(5, "chrome.exe", "Chrome", "5:1"),
+        wechat,
+    ]);
+    let res = policy::open_app_with_poll(
+        &desktop,
+        &Denylist::default(),
+        "打开桌面的微信",
+        1,
+        Duration::ZERO,
+    )
+    .expect("open running app");
+    assert!(res.already_running);
+    assert!(!res.launched);
+    assert_eq!(res.target_id.as_deref(), Some("88:1"));
+    assert_eq!(desktop.focused.lock().unwrap().as_slice(), &["88:1"]);
+    assert!(desktop.launched.lock().unwrap().is_empty());
+}
+
+#[test]
+fn open_app_launches_desktop_shortcut_and_blocks_denylisted_or_self_apps() {
+    let desktop = FakeDesktop::new(vec![target(5, "chrome.exe", "Chrome", "5:1")]);
+    desktop.set_apps(vec![
+        LaunchableApp {
+            name: "微信".into(),
+            target: r"C:\Users\tal\Desktop\微信.lnk".into(),
+            source: "desktop".into(),
+        },
+        LaunchableApp {
+            name: "1Password".into(),
+            target: r"C:\Users\tal\Desktop\1Password.lnk".into(),
+            source: "desktop".into(),
+        },
+        LaunchableApp {
+            name: "StarAI".into(),
+            target: r"C:\Users\tal\Desktop\StarAI.lnk".into(),
+            source: "desktop".into(),
+        },
+    ]);
+
+    let listed = policy::list_apps(&desktop, &Denylist::default()).expect("list apps");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, "微信");
+
+    let res = policy::open_app_with_poll(
+        &desktop,
+        &Denylist::default(),
+        "桌面的微信",
+        1,
+        Duration::ZERO,
+    )
+    .expect("launch shortcut");
+    assert!(res.launched);
+    assert_eq!(
+        desktop.launched.lock().unwrap().as_slice(),
+        &[r"C:\Users\tal\Desktop\微信.lnk"]
+    );
+
+    assert_eq!(
+        policy::open_app_with_poll(&desktop, &Denylist::default(), "1Password", 1, Duration::ZERO)
+            .expect_err("denylisted"),
+        Refusal::TargetDenylisted
+    );
+    assert_eq!(
+        policy::open_app_with_poll(&desktop, &Denylist::default(), "StarAI", 1, Duration::ZERO)
+            .expect_err("self"),
+        Refusal::SelfTargetRefused
+    );
+}
+
+#[test]
+fn drag_and_window_level_press_keys_validate_properly() {
+    let desktop = FakeDesktop::new(vec![target(5, "com.example.app", "Example", "w1")]);
+    let grant = grant_for(&desktop, "w1");
+    let basis = Basis {
+        revision: grant.revision,
+        bounds: grant.bounds,
+    };
+
+    // press_keys works without a uid or point.
+    let keys = Action {
+        kind: Some(ActionKind::PressKeys),
+        keys: Some(vec!["ctrl+s".into()]),
+        ..Action::default()
+    };
+    assert!(policy::validate_action(&grant, &keys, &grant.bounds).is_ok());
+
+    // drag requires both point and to_point inside bounds.
+    let good_drag = Action {
+        kind: Some(ActionKind::Drag),
+        point: Some(Point { x: 10.0, y: 10.0 }),
+        to_point: Some(Point { x: 100.0, y: 100.0 }),
+        basis: Some(basis),
+        ..Action::default()
+    };
+    assert!(policy::validate_action(&grant, &good_drag, &grant.bounds).is_ok());
+
+    let missing_dest = Action {
+        kind: Some(ActionKind::Drag),
+        point: Some(Point { x: 10.0, y: 10.0 }),
+        basis: Some(basis),
+        ..Action::default()
+    };
+    assert!(policy::validate_action(&grant, &missing_dest, &grant.bounds).is_err());
 }

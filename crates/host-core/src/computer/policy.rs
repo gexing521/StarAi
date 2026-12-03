@@ -6,13 +6,16 @@
 //! mode — the mode decides whether a grant may be minted and whether an input
 //! step needs a card, and both of those happen before a request arrives here.
 
+use std::collections::HashSet;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::backend::{Desktop, Measured, RawTarget};
+use super::windows_logic;
 use super::{
     ActResult, Action, ActionKind, Basis, CaptureMode, ComputerResult, Grant, GrantScope,
-    GrantState, InputPolicy, Inspection, Node, Rect, Refusal, Target, TargetRefusal,
-    MAX_IDLE_EXPIRY, MAX_NODES, MAX_TEXT_CHARS, MIN_IDLE_EXPIRY,
+    GrantState, InputPolicy, Inspection, LaunchableApp, Node, OpenAppResult, Rect, Refusal,
+    Target, TargetRefusal, MAX_IDLE_EXPIRY, MAX_NODES, MAX_TEXT_CHARS, MIN_IDLE_EXPIRY,
 };
 
 /// Application identifiers that may never be targeted, whatever the user
@@ -131,10 +134,293 @@ pub fn list_targets(desktop: &dyn Desktop, denylist: &Denylist) -> ComputerResul
                 title: super::truncate_label(&item.title),
                 app_key: item.target.app_key.clone(),
                 bounds: item.bounds,
+                minimized: item.minimized,
                 refused_reason,
             }
         })
         .collect())
+}
+
+fn is_self_app_text(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    let base = lower
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(&lower)
+        .strip_suffix(".lnk")
+        .or_else(|| lower.rsplit(['\\', '/']).next().unwrap_or(&lower).strip_suffix(".exe"))
+        .or_else(|| lower.rsplit(['\\', '/']).next().unwrap_or(&lower).strip_suffix(".app"))
+        .unwrap_or(lower.rsplit(['\\', '/']).next().unwrap_or(&lower));
+    SELF_APP_KEYS
+        .iter()
+        .any(|entry| lower == *entry || base == *entry || base.starts_with(entry))
+}
+
+/// Discovered desktop shortcuts, Start Menu items, and installed apps with
+/// self-targets and credential surfaces stripped out.
+pub fn list_apps(desktop: &dyn Desktop, denylist: &Denylist) -> ComputerResult<Vec<LaunchableApp>> {
+    let raw = desktop.list_apps().map_err(Refusal::from)?;
+    Ok(raw
+        .into_iter()
+        .filter(|app| {
+            !is_self_app_text(&app.name)
+                && !is_self_app_text(&app.target)
+                && !denylist.refuses(&app.target, &app.name)
+        })
+        .collect())
+}
+
+/// Launch or focus an application by name or desktop shortcut, working even
+/// when multiple windows cover the desktop or the app is minimized.
+pub fn open_app(
+    desktop: &dyn Desktop,
+    denylist: &Denylist,
+    query: &str,
+) -> ComputerResult<OpenAppResult> {
+    open_app_with_poll(desktop, denylist, query, 12, Duration::from_millis(250))
+}
+
+pub fn open_app_with_poll(
+    desktop: &dyn Desktop,
+    denylist: &Denylist,
+    query: &str,
+    poll_attempts: usize,
+    poll_interval: Duration,
+) -> ComputerResult<OpenAppResult> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() || trimmed.len() > 256 {
+        return Err(Refusal::ActionRejected("app name is required".into()));
+    }
+    if is_self_app_text(trimmed) {
+        return Err(Refusal::SelfTargetRefused);
+    }
+    if denylist.refuses(trimmed, trimmed) {
+        return Err(Refusal::TargetDenylisted);
+    }
+
+    let self_pids = desktop.self_pids();
+    let before_targets = desktop.list_targets().map_err(Refusal::from)?;
+
+    // 1. If a matching window is already running (even minimized or occluded),
+    // restore and bring it to the foreground directly.
+    if let Some((best_running, _score)) = before_targets
+        .iter()
+        .map(|item| {
+            let score = windows_logic::score_app_match(
+                trimmed,
+                &item.app_name,
+                &item.target.app_key,
+                &item.title,
+                "running",
+            );
+            (item, score)
+        })
+        .filter(|(_, score)| *score >= 60)
+        .max_by_key(|(item, score)| (*score, !item.minimized))
+    {
+        if let Some(reason) = refusal_for_target(best_running, &self_pids, denylist) {
+            return Err(refusal_error(reason));
+        }
+        let _ = desktop.focus_target(&best_running.target);
+        return Ok(OpenAppResult {
+            launched: false,
+            already_running: true,
+            app_name: super::truncate_label(&best_running.app_name),
+            target_id: Some(best_running.target.target_id.clone()),
+            title: (!best_running.title.trim().is_empty())
+                .then(|| super::truncate_label(&best_running.title)),
+            pending: false,
+        });
+    }
+
+    // 2. Otherwise match against Desktop shortcuts, Start Menu, Registry, or
+    // platform-native application directories.
+    let discovered = desktop.list_apps().unwrap_or_default();
+    let matched_app = discovered
+        .iter()
+        .map(|app| {
+            let score = windows_logic::score_app_match(
+                trimmed,
+                &app.name,
+                &app.target,
+                "",
+                &app.source,
+            );
+            (app, score)
+        })
+        .filter(|(_, score)| *score >= 50)
+        .max_by_key(|(_, score)| *score)
+        .map(|(app, _)| app.clone());
+
+    let (display_name, launch_spec) = if let Some(app) = matched_app {
+        if is_self_app_text(&app.name) || is_self_app_text(&app.target) {
+            return Err(Refusal::SelfTargetRefused);
+        }
+        if denylist.refuses(&app.target, &app.name) {
+            return Err(Refusal::TargetDenylisted);
+        }
+        (app.name, app.target)
+    } else if let Some(builtin) = windows_logic::builtin_windows_launch_target(trimmed) {
+        if denylist.refuses(builtin, trimmed) {
+            return Err(Refusal::TargetDenylisted);
+        }
+        (trimmed.to_string(), builtin.to_string())
+    } else {
+        let (cleaned, _) = windows_logic::clean_app_query(trimmed);
+        let candidate = if cleaned.is_empty() {
+            trimmed.to_string()
+        } else {
+            cleaned
+        };
+        if !windows_logic::is_safe_launch_target(&candidate) {
+            return Err(Refusal::ActionRejected("unsafe application name".into()));
+        }
+        if is_self_app_text(&candidate) {
+            return Err(Refusal::SelfTargetRefused);
+        }
+        if denylist.refuses(&candidate, &candidate) {
+            return Err(Refusal::TargetDenylisted);
+        }
+        (trimmed.to_string(), candidate)
+    };
+
+    let existing_ids: HashSet<String> = before_targets
+        .iter()
+        .map(|item| item.target.target_id.clone())
+        .collect();
+
+    desktop.launch_target(&launch_spec).map_err(Refusal::from)?;
+
+    // 3. Poll briefly until the newly launched window appears and bind/focus it.
+    for attempt in 0..poll_attempts {
+        if attempt > 0 && !poll_interval.is_zero() {
+            thread::sleep(poll_interval);
+        } else if !poll_interval.is_zero() {
+            thread::sleep(Duration::from_millis(150).min(poll_interval));
+        }
+        let Ok(current) = desktop.list_targets() else {
+            continue;
+        };
+        let mut best_candidate: Option<(&RawTarget, u32, bool)> = None;
+        for item in &current {
+            if refusal_for_target(item, &self_pids, denylist).is_some() {
+                continue;
+            }
+            let is_new = !existing_ids.contains(&item.target.target_id);
+            let score = windows_logic::score_app_match(
+                trimmed,
+                &item.app_name,
+                &item.target.app_key,
+                &item.title,
+                "running",
+            )
+            .max(windows_logic::score_app_match(
+                &display_name,
+                &item.app_name,
+                &item.target.app_key,
+                &item.title,
+                "running",
+            ));
+            let effective = if is_new { score.saturating_add(40) } else { score };
+            if effective >= 60 || is_new {
+                let better = match best_candidate {
+                    None => true,
+                    Some((_, prev_score, prev_new)) => {
+                        (effective, is_new, !item.minimized) > (prev_score, prev_new, true)
+                    }
+                };
+                if better {
+                    best_candidate = Some((item, effective, is_new));
+                }
+            }
+        }
+        if let Some((found, _, _)) = best_candidate {
+            let _ = desktop.focus_target(&found.target);
+            return Ok(OpenAppResult {
+                launched: true,
+                already_running: false,
+                app_name: super::truncate_label(&found.app_name),
+                target_id: Some(found.target.target_id.clone()),
+                title: (!found.title.trim().is_empty())
+                    .then(|| super::truncate_label(&found.title)),
+                pending: false,
+            });
+        }
+    }
+
+    Ok(OpenAppResult {
+        launched: true,
+        already_running: false,
+        app_name: super::truncate_label(&display_name),
+        target_id: None,
+        title: None,
+        pending: true,
+    })
+}
+
+/// Open an `http://` or `https://` URL in the default browser and locate its window.
+pub fn open_url(
+    desktop: &dyn Desktop,
+    denylist: &Denylist,
+    url: &str,
+) -> ComputerResult<OpenAppResult> {
+    open_url_with_poll(desktop, denylist, url, 8, Duration::from_millis(250))
+}
+
+pub fn open_url_with_poll(
+    desktop: &dyn Desktop,
+    denylist: &Denylist,
+    url: &str,
+    poll_attempts: usize,
+    poll_interval: Duration,
+) -> ComputerResult<OpenAppResult> {
+    let trimmed = url.trim();
+    if !windows_logic::is_safe_http_url(trimmed) {
+        return Err(Refusal::ActionRejected(
+            "open_url requires an http or https URL".into(),
+        ));
+    }
+    let self_pids = desktop.self_pids();
+    desktop.open_url(trimmed).map_err(Refusal::from)?;
+
+    let browser_keys = ["chrome", "msedge", "firefox", "safari", "brave", "arc", "opera"];
+    for _ in 0..poll_attempts {
+        if !poll_interval.is_zero() {
+            thread::sleep(poll_interval);
+        }
+        if let Ok(targets) = desktop.list_targets() {
+            if let Some(found) = targets.iter().find(|item| {
+                refusal_for_target(item, &self_pids, denylist).is_none()
+                    && !item.minimized
+                    && browser_keys
+                        .iter()
+                        .any(|key| item.target.app_key.to_ascii_lowercase().contains(key))
+            }) {
+                let _ = desktop.focus_target(&found.target);
+                return Ok(OpenAppResult {
+                    launched: true,
+                    already_running: false,
+                    app_name: super::truncate_label(&found.app_name),
+                    target_id: Some(found.target.target_id.clone()),
+                    title: (!found.title.trim().is_empty())
+                        .then(|| super::truncate_label(&found.title)),
+                    pending: false,
+                });
+            }
+        }
+    }
+
+    Ok(OpenAppResult {
+        launched: true,
+        already_running: false,
+        app_name: "Browser".into(),
+        target_id: None,
+        title: None,
+        pending: true,
+    })
 }
 
 pub struct GrantRequest {
@@ -188,14 +474,14 @@ fn frontmost_usable(
         .into_iter()
         .filter(|item| refusal_for_target(item, self_pids, denylist).is_none())
         .collect::<Vec<_>>();
-    // Prefer a window whose tree can actually be read, so the agent does not
-    // start bound to a window-server surface it can only switch away from.
-    // A desktop where nothing opens still binds the frontmost allowed window:
-    // the refusal then comes from the read, where it can be attributed.
+    // Prefer a visible (non-minimized) window whose tree can actually be read,
+    // then any visible allowed window, then a minimized window (which will be
+    // restored on inspection).
     allowed
         .iter()
-        .find(|item| desktop.can_open(&item.target))
+        .find(|item| !item.minimized && desktop.can_open(&item.target))
         .cloned()
+        .or_else(|| allowed.iter().find(|item| !item.minimized).cloned())
         .or_else(|| allowed.into_iter().next())
         .ok_or(Refusal::ScopeViolation)
 }
@@ -297,10 +583,21 @@ pub fn bind_target(
     if let Some(reason) = refusal_for_target(&found, &self_pids, denylist) {
         return Err(refusal_error(reason));
     }
+    // Restore (if minimized) and bring the newly selected window forward so
+    // subsequent accessibility reads and screenshots see the live window.
+    let _ = desktop.focus_target(&found.target);
+    let live_bounds = if found.minimized {
+        desktop
+            .measure(&found.target)
+            .map(|measured| measured.bounds)
+            .unwrap_or(found.bounds)
+    } else {
+        found.bounds
+    };
     grant.revision = grant.revision.saturating_add(1);
     grant.target_label = target_label(&found);
     grant.target = found.target;
-    grant.bounds = found.bounds;
+    grant.bounds = live_bounds;
     Ok(())
 }
 
@@ -467,6 +764,7 @@ fn bound_nodes(nodes: Vec<Node>) -> Vec<Node> {
         .take(MAX_NODES)
         .map(|mut node| {
             node.label = node.label.map(|label| super::truncate_label(&label));
+            node.value = node.value.map(|val| super::truncate_label(&val));
             node.role = super::truncate_label(&node.role);
             node
         })
@@ -488,7 +786,7 @@ pub fn validate_action(
     if kind.is_input() && grant.remaining_budget == Some(0) {
         return Err(Refusal::BudgetExhausted);
     }
-    if action.uid.is_none() && action.point.is_none() {
+    if kind != ActionKind::PressKeys && action.uid.is_none() && action.point.is_none() {
         return Err(Refusal::ActionRejected(
             "action names neither an element nor a point".into(),
         ));
@@ -504,6 +802,15 @@ pub fn validate_action(
             .ok_or_else(|| Refusal::ActionRejected("coordinate action without a basis".into()))?;
         validate_basis(grant, &basis, measured_bounds)?;
         if !measured_bounds.contains(point.x, point.y) {
+            return Err(Refusal::ScopeViolation);
+        }
+    }
+    if let Some(to_point) = action.to_point {
+        let basis = action
+            .basis
+            .ok_or_else(|| Refusal::ActionRejected("coordinate action without a basis".into()))?;
+        validate_basis(grant, &basis, measured_bounds)?;
+        if !measured_bounds.contains(to_point.x, to_point.y) {
             return Err(Refusal::ScopeViolation);
         }
     }
@@ -551,6 +858,13 @@ pub fn validate_action(
                 .ok_or_else(|| Refusal::ActionRejected("scroll without a delta".into()))?;
             if !scroll.dx.is_finite() || !scroll.dy.is_finite() {
                 return Err(Refusal::ActionRejected("non-finite scroll delta".into()));
+            }
+        }
+        ActionKind::Drag => {
+            if action.point.is_none() || action.to_point.is_none() {
+                return Err(Refusal::ActionRejected(
+                    "drag requires both start point and toPoint".into(),
+                ));
             }
         }
         ActionKind::Click | ActionKind::DoubleClick | ActionKind::RightClick => {}

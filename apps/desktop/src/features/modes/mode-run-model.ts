@@ -42,6 +42,23 @@ export function modeRunStateKey(run: Pick<ModeRun, "state" | "waitReason">): Mod
   }
 }
 
+/**
+ * Whether an open mode run needs explicit user attention above the composer
+ * (approval, blocker, pause, budget limit, error, or waiting for input).
+ * Routine active execution stays inside the quiet composer toolbar chip.
+ */
+export function modeRunNeedsAttention(run: Pick<ModeRun, "state" | "waitReason">): boolean {
+  return modeRunStateKey(run) !== "running";
+}
+
+/**
+ * Builtin Goal has only one internal `work` stage, so surfacing raw `"work"`
+ * adds technical noise. Multi-stage custom modes still display their stage id.
+ */
+export function shouldShowModeRunStage(run: Pick<ModeRun, "modeId" | "stageId">): boolean {
+  return Boolean(run.stageId) && run.modeId !== "goal";
+}
+
 export const MODE_RUN_STATE_LABEL_KEYS: Record<ModeRunStateKey, string> = {
   running: "modes.run.states.running",
   waitingApproval: "modes.run.states.waitingApproval",

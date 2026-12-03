@@ -249,12 +249,14 @@ export const AssistantTurn = memo(function AssistantTurn({
   const modelSource = metaMessage?.modelId ? metaMessage : latestUsageMessage;
   const modelId = modelSource?.modelId;
   const responseModelId = modelSource?.responseModelId;
-  const complete = !isActive && !summary.hasError && summary.hasContent && Boolean(actionMessage);
+  const hasFinalReply = !isActive && !summary.hasError && summary.hasContent;
+  const complete = hasFinalReply && Boolean(actionMessage);
+  const replyTimestamp = actionMessage?.createdAt ?? summary.responses.at(-1)?.message.createdAt;
   // A live reply is joined only on menu/copy demand. Finished reply plugins
   // still receive exactly the text that the completed turn's Copy action uses.
   const content = useMemo(
-    () => complete ? getAssistantTurnContent(entry) : "",
-    [complete, entry],
+    () => hasFinalReply ? getAssistantTurnContent(entry) : "",
+    [hasFinalReply, entry],
   );
   const slotReply = useMemo(() => complete && actionMessage
     ? slotMessage("assistant", { ...actionMessage, content }) : undefined,
@@ -270,7 +272,7 @@ export const AssistantTurn = memo(function AssistantTurn({
       label: t("chat.messageMenu"),
       items: assistantTurnMenuItems({
         t,
-        answer: complete ? content : getAssistantTurnContent(entry),
+        answer: hasFinalReply ? content : getAssistantTurnContent(entry),
         selectTarget:
           [
             ...event.currentTarget.querySelectorAll<HTMLElement>(
@@ -310,7 +312,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         />
         {/* Mounted with the reply slots, so a streaming turn never grows it;
             plugin entry extras stay beneath it. */}
-        {slotReply ? <TurnChangesCard tools={tools} /> : null}
+        {hasFinalReply ? <TurnChangesCard tools={tools} /> : null}
         {!isActive && metaMessage ? (
           <MessageMeta
             modelId={modelId}
@@ -321,12 +323,12 @@ export const AssistantTurn = memo(function AssistantTurn({
             responseOutputEstimated={summary.responseOutputEstimated}
           />
         ) : null}
-        {complete && actionMessage ? (
+        {hasFinalReply ? (
           <div className="message-actions">
-            <MessageTimestamp createdAt={actionMessage.createdAt} />
-            <ActionSlotSide slot="assistantAction" side="left" message={slotReply} />
+            {replyTimestamp ? <MessageTimestamp createdAt={replyTimestamp} /> : null}
+            {slotReply ? <ActionSlotSide slot="assistantAction" side="left" message={slotReply} /> : null}
             <CopyButton text={content} label={t("chat.copy")} />
-            {canEditMessages ? <TooltipButton
+            {actionMessage && canEditMessages ? <TooltipButton
               className="copy-btn icon"
               tooltip={t("chat.forkResponse")}
               ariaLabel={t("chat.forkResponse")}
@@ -334,7 +336,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             >
               <IconBranch size={13} />
             </TooltipButton> : null}
-            {canEditMessages ? <TooltipButton
+            {actionMessage && canEditMessages ? <TooltipButton
               className="copy-btn icon"
               tooltip={t("chat.retry")}
               ariaLabel={t("chat.retry")}
@@ -342,7 +344,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             >
               <IconReview size={13} />
             </TooltipButton> : null}
-            <ActionSlotSide slot="assistantAction" side="right" message={slotReply} />
+            {slotReply ? <ActionSlotSide slot="assistantAction" side="right" message={slotReply} /> : null}
           </div>
         ) : null}
         {slotReply ? <EntryExtraStack message={slotReply} /> : null}

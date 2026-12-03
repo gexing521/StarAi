@@ -211,7 +211,6 @@ export function registerAgentIpc({
     await modeRuns.definitionForPrompt("goal");
     return agentHostBridge.queue.push(request, async () => {
       await modeRuns.replaceGoal(request.sessionId);
-      await modeRuns.resetGoalInput(request.sessionId);
     });
   }
 
@@ -709,11 +708,6 @@ export function registerAgentIpc({
         turnId: durableTurnId,
       });
       throw e;
-    }
-    if (result.accepted && !modeOrigin && preparedMode?.definition.id === "goal") {
-      await modeRuns.resetGoalInput(req.sessionId).catch((error: unknown) => {
-        logger.app("session", "warn", "accepted Goal input mode reset failed", { sessionId: req.sessionId, data: String(error) });
-      });
     }
     logger.app("session", "info", "prompt accepted", {
       sessionId: req.sessionId,

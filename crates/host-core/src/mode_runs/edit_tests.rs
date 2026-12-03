@@ -8,7 +8,9 @@ use serde_json::json;
 use super::budget::RunBudget;
 use super::model::*;
 use super::snapshot_tests::goal_snapshot;
-use super::tests::{claim, configure, control_run, fixture, mode_row, session, settle, start_run};
+use super::tests::{
+    claim, configure, control_run, definition, fixture, mode_row, session, settle, start_run,
+};
 use super::*;
 
 fn update_run(
@@ -83,6 +85,11 @@ fn edited_objective_applies_from_the_next_claim_only() {
     assert_eq!(next.run.input, "ship it with docs");
     let done = complete_with_input(&fx, &next.run, "t2", "ship it with docs").unwrap();
     assert_eq!(done.status, StageStatus::Finished);
+    // Builtin Goal stays persistent across completed runs so follow-up prompts
+    // remain in Goal mode until the user explicitly changes modes.
+    let (finished_mode, finished_hash) = mode_row(&fx.db, &sid);
+    assert_eq!(finished_mode, "goal");
+    assert!(finished_hash.is_some());
 
     // The edit survives a reload of the row.
     let fx2 = fixture();
@@ -180,7 +187,7 @@ fn goal_runs_take_the_definition_budget_and_ignore_a_legacy_setting() {
 }
 
 #[test]
-fn remove_ends_the_run_and_keeps_the_turn_for_the_return_mode() {
+fn remove_ends_the_run_and_keeps_goal_mode_persistent() {
     let fx = fixture();
     let sid = goal_session(&fx);
     let run = start_run(&fx, &sid, "t1").run;
@@ -188,7 +195,9 @@ fn remove_ends_the_run_and_keeps_the_turn_for_the_return_mode() {
     assert!(!removed.continue_run);
     assert_eq!(removed.run.state, RunState::Stopped);
     assert!(removed.run.active_turn_id.is_none());
-    assert_eq!(mode_row(&fx.db, &sid), ("agent".into(), None));
+    let (mode, hash) = mode_row(&fx.db, &sid);
+    assert_eq!(mode, "goal");
+    assert!(hash.is_some());
     // The turn still running settles as accounting only: no next turn, no
     // revival of the removed run.
     let settled = settle(&fx, &removed.run, "t1", TurnOutcome::Completed);
@@ -202,4 +211,17 @@ fn remove_ends_the_run_and_keeps_the_turn_for_the_return_mode() {
             .to_string(),
         "MODE_CLAIM_MISMATCH"
     );
+
+    // Custom staged modes still return to their `returnTo` mode on Remove.
+    let custom_sid = session(&fx, "agent");
+    let custom_def = definition(
+        "feature",
+        "agent",
+        json!([{ "id": "work", "permission": "agent", "loop": true, "exit": [] }]),
+    );
+    configure(&fx.db, &custom_sid, "feature", Some(&custom_def)).unwrap();
+    let custom_run = start_run(&fx, &custom_sid, "t2").run;
+    let custom_removed = control_run(&fx, &custom_run, ControlAction::Remove).unwrap();
+    assert_eq!(custom_removed.run.state, RunState::Stopped);
+    assert_eq!(mode_row(&fx.db, &custom_sid), ("agent".into(), None));
 }

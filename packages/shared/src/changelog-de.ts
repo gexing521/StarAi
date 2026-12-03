@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.5",
+    highlights: [
+      "Neue Chats starten im Ziel-Modus und bleiben auch nach Abschluss, Stopp oder Entfernen eines Laufs aktiv, zeigen Endergebnisse direkt außerhalb eingeklappter Schritte und blenden die Statusleiste nur bei Bedarf ein; Verzeichnislinks außerhalb von Projekten lassen sich direkt im System-Dateimanager öffnen, anzeigen und kopieren.",
+      "Computer Use wurde erweitert um App-Start, Set-of-Marks-Markierungen, HiDPI-Koordinatenabbildung, Windows-Rechtehinweise, natürliche gekrümmte Mausbewegungen unter Windows und macOS sowie bessere Web-Barrierefreiheit für Chrome/Electron und klarere Aufnahmediagnosen unter macOS.",
+    ],
+  },
+  {
     version: "0.0.4",
     highlights: [
       "Dateien lassen sich überall im Chat-Bereich ablegen, große Markdown-Vorschauen rendern Inline-Bilder automatisch, und der Dateimanager bietet Projektsuche mit 20-MiB-Vorschaulimit.",

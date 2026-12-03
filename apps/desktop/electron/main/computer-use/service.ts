@@ -11,6 +11,8 @@ import {
   type ComputerCursorEvent,
   type ComputerGrantView,
   type ComputerInspection,
+  type ComputerLaunchableApp,
+  type ComputerOpenAppResult,
   type ComputerRunResult,
   type ComputerStepRecord,
   type ComputerTarget,
@@ -18,7 +20,7 @@ import {
 import type { Context } from "@earendil-works/pi-ai";
 import type { LocalToolHandler, LocalToolResult } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
-import { captureGrantedWindow } from "./capture";
+import { captureGrantedWindow, diagnoseCaptureUnavailable } from "./capture";
 import type { ComputerCursorOverlay } from "./cursor-overlay";
 
 /**
@@ -32,11 +34,10 @@ import type { ComputerCursorOverlay } from "./cursor-overlay";
  *
  * Since ADR 0344 the grant is desktop-wide and minted here, automatically, on
  * the first call of a session: enabling the feature in Settings is the user's
- * consent, and Stop plus the host's cooldown is how they take it back.
- *
- * The tool is registered as a local tool whose permission evaluation runs in
- * host-core first (`tools.execute`, the `GenerateImages` shape), so reaching
- * this code already means the host authorised the call.
+ * consent, and Stop plus the host's cooldown is how they take it back. When
+ * no non-StarAI window is open yet, the loop starts in launch-ready desktop
+ * mode so the model can invoke `open_app` / `open_url` directly and bind the
+ * newly opened window.
  */
 
 export type ComputerUseLaunchResolver = (
@@ -67,6 +68,24 @@ function coded(error: unknown): Error & { code: string } {
   });
 }
 
+function abortableWait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(Object.assign(new Error("aborted"), { code: "TURN_ABORTED" }));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(Object.assign(new Error("aborted"), { code: "TURN_ABORTED" }));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** What the model is sent. Images ride along only under a pixel grant. */
 function decisionContext(request: DecisionRequest): Context {
   const text = [
@@ -94,6 +113,47 @@ function decisionContext(request: DecisionRequest): Context {
       },
     ],
   } as Context;
+}
+
+function emptyDesktopObservation(
+  sessionId: string,
+  captureMode: ComputerGrantView["capture"],
+  actionBudget: number | null,
+  windows?: ComputerTarget[],
+  apps?: ComputerLaunchableApp[],
+): Observation {
+  const nowIso = new Date().toISOString();
+  const emptyBounds = { x: 0, y: 0, width: 0, height: 0 };
+  const grant: ComputerGrantView = {
+    grantId: "",
+    revision: 0,
+    scope: "desktop",
+    targetId: "",
+    targetLabel: "Desktop",
+    appKey: "",
+    bounds: emptyBounds,
+    inputPolicy: COMPUTER_USE_DEFAULTS.inputPolicy,
+    capture: captureMode,
+    remainingBudget: actionBudget,
+    sessionId,
+    createdAt: nowIso,
+    expiresAt: nowIso,
+    state: "active",
+  };
+  return {
+    grant,
+    inspection: {
+      grantId: "",
+      revision: 0,
+      bounds: emptyBounds,
+      fidelity: "none",
+      nodes: [],
+      truncated: false,
+      secureInput: false,
+    },
+    ...(windows ? { windows } : {}),
+    ...(apps ? { apps } : {}),
+  };
 }
 
 export function createComputerUseTool(options: {
@@ -192,6 +252,23 @@ export function createComputerUseTool(options: {
       );
     }
 
+    const captureMode = computerUse?.defaultCapture ?? COMPUTER_USE_DEFAULTS.capture;
+    const configuredBudget = typeof computerUse?.actionBudget === "number" ? computerUse.actionBudget : null;
+
+    const mintGrant = async (targetId?: string): Promise<ComputerGrantView> => {
+      const minted = await host.call<ComputerGrantView>("computer.grantCreate", {
+        sessionId,
+        origin: "agent",
+        ...(targetId ? { targetId } : {}),
+        ...(computerUse?.defaultInputPolicy ? { inputPolicy: computerUse.defaultInputPolicy } : {}),
+        capture: captureMode,
+        ...(typeof computerUse?.actionBudget === "number" ? { actionBudget: computerUse.actionBudget } : {}),
+        ...(computerUse?.idleExpiryMs ? { idleExpiryMs: computerUse.idleExpiryMs } : {}),
+      });
+      options.onGrant?.(minted);
+      return minted;
+    };
+
     const described = await host.call<{ grant: ComputerGrantView | null }>("computer.grantDescribe", {});
     const existing =
       described.grant && described.grant.state === "active" ? described.grant : null;
@@ -201,30 +278,26 @@ export function createComputerUseTool(options: {
         "Another session holds the active computer-use grant.",
       );
     }
-    let grant = existing;
+
+    let activeGrant: ComputerGrantView | null = existing;
     let mintedGrant = false;
-    if (!grant) {
-      // The host decides what this covers and which windows it refuses; the
-      // only things carried from here are the user's own settings.
+    if (!activeGrant) {
       try {
-        grant = await host.call<ComputerGrantView>("computer.grantCreate", {
-          sessionId,
-          origin: "agent",
-          ...(computerUse?.defaultInputPolicy ? { inputPolicy: computerUse.defaultInputPolicy } : {}),
-          capture: computerUse?.defaultCapture ?? COMPUTER_USE_DEFAULTS.capture,
-          ...(typeof computerUse?.actionBudget === "number" ? { actionBudget: computerUse.actionBudget } : {}),
-          ...(computerUse?.idleExpiryMs ? { idleExpiryMs: computerUse.idleExpiryMs } : {}),
-        });
+        activeGrant = await mintGrant();
         mintedGrant = true;
-        options.onGrant?.(grant);
       } catch (error) {
         const refusal = coded(error);
-        return failure(
-          refusal.code,
-          refusal.code === "COMPUTER_STOPPED_BY_USER"
-            ? "The user stopped computer use. Do not retry; tell them what you were about to do and let them decide."
-            : `Computer use could not start: ${refusal.message}`,
-        );
+        // When no third-party window is open yet on the desktop, allow entering
+        // launch-ready mode so the model can invoke `open_app` / `open_url`
+        // directly (e.g. "open WeChat on the desktop").
+        if (refusal.code !== "COMPUTER_SCOPE_VIOLATION" || input.observeOnly) {
+          return failure(
+            refusal.code,
+            refusal.code === "COMPUTER_STOPPED_BY_USER"
+              ? "The user stopped computer use. Do not retry; tell them what you were about to do and let them decide."
+              : `Computer use could not start: ${refusal.message}`,
+          );
+        }
       }
     }
 
@@ -238,7 +311,7 @@ export function createComputerUseTool(options: {
           ? await options.resolveFallbackProvider(sessionId)
           : null;
     if (!provider) {
-      if (mintedGrant) {
+      if (mintedGrant && activeGrant) {
         await host.call("computer.grantRevoke", { reason: "completed" }).catch(() => undefined);
         options.onGrant?.(null);
       }
@@ -251,15 +324,50 @@ export function createComputerUseTool(options: {
     const complete = options.complete ?? completeOneShot;
     const capture = options.capture ?? captureGrantedWindow;
 
-    const active = grant;
+    // Cache discovered desktop shortcuts / Start Menu apps once per run so
+    // the model always knows what apps can be opened directly via `open_app`.
+    let cachedApps: ComputerLaunchableApp[] | undefined;
+    const loadApps = async (): Promise<ComputerLaunchableApp[] | undefined> => {
+      if (cachedApps !== undefined) return cachedApps;
+      const result = await host
+        .call<{ apps: ComputerLaunchableApp[] }>("computer.listApps", {})
+        .then((res) => res.apps)
+        .catch(() => undefined);
+      cachedApps = result && result.length > 0 ? result : [];
+      return cachedApps.length > 0 ? cachedApps : undefined;
+    };
+
     const observe = async (targetId?: string): Promise<Observation> => {
       signal.throwIfAborted();
       try {
+        if (!activeGrant) {
+          // Try minting a real desktop grant now (e.g., right after `open_app`
+          // opened a window, or if a window appeared).
+          try {
+            activeGrant = await mintGrant(targetId);
+            mintedGrant = true;
+          } catch (error) {
+            const refusal = coded(error);
+            if (refusal.code !== "COMPUTER_SCOPE_VIOLATION") {
+              throw refusal;
+            }
+            const [windows, apps] = await Promise.all([
+              host
+                .call<{ targets: ComputerTarget[] }>("computer.listTargets", {})
+                .then((res) => res.targets)
+                .catch(() => undefined),
+              loadApps(),
+            ]);
+            return emptyDesktopObservation(sessionId, captureMode, configuredBudget, windows, apps);
+          }
+        }
+
+        const currentActive = activeGrant;
         // `inspect` is what binds a window, so it runs first and the grant is
         // read back afterwards: the view must describe the window whose
         // elements this observation carries, not the one before the switch.
         const inspection = await host.call<ComputerInspection>("computer.inspect", {
-          grantId: active.grantId,
+          grantId: currentActive.grantId,
           sessionId,
           ...(targetId ? { targetId } : {}),
         });
@@ -268,32 +376,45 @@ export function createComputerUseTool(options: {
           {},
         );
         const live = current.grant;
-        if (!live || live.state !== "active" || live.grantId !== active.grantId) {
+        if (!live || live.state !== "active" || live.grantId !== currentActive.grantId) {
           throw Object.assign(new Error("the grant is no longer active"), {
             code: "COMPUTER_GRANT_EXPIRED",
           });
         }
+        activeGrant = live;
         options.onGrant?.(live);
         // A window grant sees only itself; a desktop grant is shown the rest of
-        // the screen, refusals included, so a switch is an informed choice.
-        const windows =
+        // the screen (minimized and refusals included) plus launchable apps.
+        const [windows, apps] =
           live.scope === "window"
-            ? undefined
-            : await host
-                .call<{ targets: ComputerTarget[] }>("computer.listTargets", {})
-                .then((result) => result.targets)
-                // A window list that cannot be read is a smaller observation,
-                // never a failed step: the current window is still inspectable.
-                .catch(() => undefined);
+            ? [undefined, undefined]
+            : await Promise.all([
+                host
+                  .call<{ targets: ComputerTarget[] }>("computer.listTargets", {})
+                  .then((result) => result.targets)
+                  .catch(() => undefined),
+                loadApps(),
+              ]);
         const pixels =
           live.capture === "a11y-and-pixels"
-            ? await capture({ targetId: live.targetId, bounds: live.bounds, log: options.log })
+            ? await capture({
+                targetId: live.targetId,
+                bounds: live.bounds,
+                nodes: inspection.nodes,
+                log: options.log,
+              })
+            : undefined;
+        const captureUnavailableReason =
+          live.capture === "a11y-and-pixels" && !pixels
+            ? diagnoseCaptureUnavailable()
             : undefined;
         return {
           grant: live,
           inspection,
           ...(windows ? { windows } : {}),
+          ...(apps ? { apps } : {}),
           ...(pixels ? { capture: pixels } : {}),
+          ...(captureUnavailableReason ? { captureUnavailableReason } : {}),
         };
       } catch (error) {
         throw coded(error);
@@ -302,12 +423,39 @@ export function createComputerUseTool(options: {
 
     const act = async (action: Parameters<typeof host.call>[1], expectedRevision: number) => {
       signal.throwIfAborted();
+      if (!activeGrant) {
+        throw Object.assign(new Error("no active grant"), { code: "COMPUTER_NO_GRANT" });
+      }
       try {
         return await host.call<ComputerActResult>("computer.act", {
-          grantId: active.grantId,
+          grantId: activeGrant.grantId,
           sessionId,
           expectedRevision,
           action,
+        });
+      } catch (error) {
+        throw coded(error);
+      }
+    };
+
+    const openApp = async (app: string): Promise<ComputerOpenAppResult> => {
+      signal.throwIfAborted();
+      try {
+        return await host.call<ComputerOpenAppResult>("computer.openApp", {
+          sessionId,
+          app,
+        });
+      } catch (error) {
+        throw coded(error);
+      }
+    };
+
+    const openUrl = async (url: string): Promise<ComputerOpenAppResult> => {
+      signal.throwIfAborted();
+      try {
+        return await host.call<ComputerOpenAppResult>("computer.openUrl", {
+          sessionId,
+          url,
         });
       } catch (error) {
         throw coded(error);
@@ -336,14 +484,15 @@ export function createComputerUseTool(options: {
           observe,
           act: (action, expectedRevision) =>
             act(action as Parameters<typeof host.call>[1], expectedRevision),
+          openApp,
+          openUrl,
+          wait: (ms) => abortableWait(ms, signal),
           decide,
           onStep: (step) => options.onStep?.({ ...step, sessionId }),
           onCursor: (event: ComputerCursorEvent) => options.overlay.apply(event),
         },
       );
     } catch (error) {
-      // The loop reports its own refusals; reaching here means the provider or
-      // an abort failed, which must not look like a completed task.
       const aborted = signal.aborted;
       return failure(
         aborted ? "TURN_ABORTED" : "COMPUTER_ACTION_REJECTED",
@@ -354,11 +503,10 @@ export function createComputerUseTool(options: {
             }`,
       );
     } finally {
-      // Release the grant as soon as this run ends so the status bar and overlay
-      // close immediately. Using `reason: "completed"` avoids triggering the
-      // user-Stop cooldown.
-      options.overlay.apply({ kind: "hide", grantId: active.grantId });
-      await host.call("computer.grantRevoke", { reason: "completed" }).catch(() => undefined);
+      if (activeGrant) {
+        options.overlay.apply({ kind: "hide", grantId: activeGrant.grantId });
+        await host.call("computer.grantRevoke", { reason: "completed" }).catch(() => undefined);
+      }
       options.onGrant?.(null);
     }
 

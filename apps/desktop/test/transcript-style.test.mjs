@@ -554,7 +554,12 @@ test("message toolbars are icon-only with hover tooltips", () => {
 });
 
 test("streaming assistant turns hide answer copy until idle", () => {
-  assert.ok(transcriptSource.includes("{complete && actionMessage ? ("));
+  assert.ok(
+    transcriptSource.includes(
+      "const hasFinalReply = !isActive && !summary.hasError && summary.hasContent;",
+    ),
+  );
+  assert.ok(transcriptSource.includes("{hasFinalReply ? ("));
   assert.ok(
     transcriptSource.includes(
       '<CopyButton text={content} label={t("chat.copy")} />',

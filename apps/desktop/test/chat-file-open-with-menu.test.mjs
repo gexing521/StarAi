@@ -50,8 +50,11 @@ const calls = {
   defaultBrowsers: [],
   toasts: [],
   resolved: [],
+  resolveOptions: [],
   menus: [],
   reveals: [],
+  revealDirs: [],
+  openDirs: [],
 };
 
 let revealFails = false;
@@ -119,8 +122,17 @@ const previewTarget = loadModule("../src/hooks/use-preview-target.ts", {
         if (revealFails) throw new Error("reveal refused");
         calls.reveals.push([path, sessionId]);
       },
-      fsResolveRef: async (ref) => {
+      fsRevealDirectory: async (path, sessionId) => {
+        if (revealFails) throw new Error("reveal dir refused");
+        calls.revealDirs.push([path, sessionId]);
+      },
+      fsOpenDirectory: async (path, sessionId) => {
+        if (revealFails) throw new Error("open dir refused");
+        calls.openDirs.push([path, sessionId]);
+      },
+      fsResolveRef: async (ref, _sessionId, options) => {
         calls.resolved.push(ref);
+        calls.resolveOptions.push(options);
         return typeof nextMatch === "function" ? nextMatch(ref) : { match: nextMatch };
       },
     },
@@ -541,8 +553,23 @@ test("a directory reference browses the file manager instead of the file view (i
   assert.deepEqual(calls.files, []);
   assert.deepEqual(calls.toasts, []);
 
-  // A directory outside the project's primary folder travels by its absolute
-  // path, exactly like a file from a sibling folder does.
+  // A directory in a sibling project folder still browses in the bundled file
+  // manager and travels by its absolute path so the tree switches roots.
+  reset({
+    root: "workspace",
+    relativePath: "docs",
+    absolutePath: "C:/project-second/docs",
+    matchedBy: "exact-relative",
+    target: "directory",
+    projectRoot: { primary: false },
+  });
+  await openWithDestination("docs", undefined);
+  assert.deepEqual(calls.tabs.map((tab) => tab.location), ["C:/project-second/docs"]);
+  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.openDirs, []);
+
+  // A scratch or non-project directory sits outside the bundled tree's project
+  // roots, so a direct click opens it in the OS file manager instead.
   reset({
     root: "scratch",
     relativePath: "run",
@@ -552,8 +579,50 @@ test("a directory reference browses the file manager instead of the file view (i
     sessionScratch: true,
   });
   await openWithDestination("run", undefined);
-  assert.deepEqual(calls.tabs.map((tab) => tab.location), ["C:/data/scratch/session-1/run"]);
+  assert.deepEqual(calls.openDirs, [["C:/data/scratch/session-1/run", "session-1"]]);
+  assert.deepEqual(calls.tabs, []);
   assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.toasts, []);
+
+  // A refused OS open on a non-project directory reports a toast rather than
+  // falling back to the file view.
+  reset({
+    root: "scratch",
+    relativePath: "run",
+    absolutePath: "C:/data/scratch/session-1/run",
+    matchedBy: "exact-relative",
+    target: "directory",
+    sessionScratch: true,
+  });
+  revealFails = true;
+  await openWithDestination("run", undefined);
+  assert.deepEqual(calls.openDirs, []);
+  assert.deepEqual(calls.tabs, []);
+  assert.deepEqual(calls.toasts.map(([message]) => message), ["chat.fileRevealFailed:"]);
+});
+
+test("Show in folder and Copy full path resolve directory references", async () => {
+  const dirMatch = {
+    root: "scratch",
+    relativePath: "额度图",
+    absolutePath: "C:/data/scratch/session-1/额度图",
+    matchedBy: "exact-absolute",
+    target: "directory",
+    sessionScratch: true,
+  };
+  reset(dirMatch);
+  await revealRef(dirMatch.absolutePath);
+  assert.deepEqual(calls.resolveOptions, [{ allowDirectory: true }]);
+  assert.deepEqual(calls.revealDirs, [[dirMatch.absolutePath, "session-1"]]);
+  assert.deepEqual(calls.reveals, []);
+  assert.deepEqual(calls.toasts, []);
+
+  reset(dirMatch);
+  copied.length = 0;
+  await copyRef(dirMatch.absolutePath, "absolute");
+  assert.deepEqual(calls.resolveOptions, [{ allowDirectory: true }]);
+  assert.deepEqual(copied, [dirMatch.absolutePath]);
+  assert.deepEqual(calls.toasts.map(([message]) => message), ["chat.copied:"]);
 });
 
 test("a directory reference without a loadable file manager reports and never opens the file view", async () => {

@@ -79,8 +79,51 @@ describe("parseLoopAnswer", () => {
     });
   });
 
+  it("parses open_app, open_url, wait, drag, mark, and normalized coordinates", () => {
+    expect(parseLoopAnswer('{"kind":"open_app","app":"微信","note":"launch WeChat"}')).toEqual({
+      ok: true,
+      answer: { kind: "open_app", app: "微信", note: "launch WeChat" },
+    });
+    expect(parseLoopAnswer('{"kind":"open_url","url":"https://starlinkaisite.com"}')).toEqual({
+      ok: true,
+      answer: { kind: "open_url", url: "https://starlinkaisite.com" },
+    });
+    expect(parseLoopAnswer('{"kind":"open_url","url":"file:///C:/secret.txt"}')).toMatchObject({ ok: false });
+    expect(parseLoopAnswer('{"kind":"wait","ms":1200}')).toEqual({
+      ok: true,
+      answer: { kind: "wait", ms: 1200 },
+    });
+    expect(
+      parseLoopAnswer(
+        '{"kind":"action","action":{"kind":"drag","normPoint":{"x":100,"y":200},"normToPoint":{"x":600,"y":200}}}',
+      ),
+    ).toEqual({
+      ok: true,
+      answer: {
+        kind: "action",
+        action: {
+          kind: "drag",
+          normPoint: { x: 100, y: 200 },
+          normToPoint: { x: 600, y: 200 },
+        },
+      },
+    });
+    expect(parseLoopAnswer('{"kind":"action","action":{"kind":"click","mark":1}}')).toEqual({
+      ok: true,
+      answer: { kind: "action", action: { kind: "click", mark: 1 } },
+    });
+    expect(parseLoopAnswer('{"kind":"action","action":{"kind":"press_keys","keys":["ctrl+s"]}}')).toEqual({
+      ok: true,
+      answer: { kind: "action", action: { kind: "press_keys", keys: ["ctrl+s"] } },
+    });
+  });
+
   it("refuses an unknown answer kind or action kind", () => {
     expect(parseLoopAnswer('{"kind":"shell","command":"rm -rf /"}')).toMatchObject({ ok: false });
+    expect(parseLoopAnswer('{"kind":"action","action":{"kind":"hover_unknown","uid":"0.1#ab"}}')).toMatchObject({
+      ok: false,
+    });
+    // drag without start and destination coordinates is still refused.
     expect(parseLoopAnswer('{"kind":"action","action":{"kind":"drag","uid":"0.1#ab"}}')).toMatchObject({
       ok: false,
     });
@@ -176,6 +219,45 @@ describe("validateAnswerAction", () => {
 
   it("allows press_keys without an element action, since keys go to the process", () => {
     const result = validateAnswerAction({ kind: "press_keys", uid: "0.1#ab", keys: ["cmd+s"] }, inspection());
+    expect(result.ok).toBe(true);
+    const windowWide = validateAnswerAction({ kind: "press_keys", keys: ["ctrl+s"] }, inspection());
+    expect(windowWide.ok).toBe(true);
+  });
+
+  it("resolves Set-of-Mark indices and maps normalized 0..1000 coordinates to physical window bounds", () => {
+    const byMark = validateAnswerAction({ kind: "click", mark: 1 }, inspection());
+    expect(byMark.ok).toBe(true);
+    if (byMark.ok) {
+      expect(byMark.action.uid).toBe("0.1#ab");
+      expect(byMark.action.mark).toBeUndefined();
+    }
+
+    const byNorm = validateAnswerAction(
+      { kind: "click", normPoint: { x: 500, y: 250 } },
+      inspection([node()], { bounds: { x: 0, y: 0, width: 2560, height: 1440 } }),
+    );
+    expect(byNorm.ok).toBe(true);
+    if (byNorm.ok) {
+      expect(byNorm.action.point).toEqual({ x: 1280, y: 360 });
+      expect(byNorm.action.normPoint).toBeUndefined();
+      expect(byNorm.action.basis).toEqual({
+        revision: 3,
+        bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+      });
+    }
+  });
+
+  it("allows set_value on Windows rich inputs that advertise set_value even without UIA ValuePattern", () => {
+    const richEdit = node({
+      uid: "0.3#ef",
+      role: "Edit",
+      hasValue: false,
+      actions: ["click", "set_value"],
+    });
+    const result = validateAnswerAction(
+      { kind: "set_value", uid: "0.3#ef", text: "你好世界" },
+      inspection([richEdit]),
+    );
     expect(result.ok).toBe(true);
   });
 });

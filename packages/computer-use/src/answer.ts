@@ -9,6 +9,7 @@
  */
 import {
   COMPUTER_MAX_LABEL_CHARS,
+  COMPUTER_MAX_NODES,
   COMPUTER_MAX_TEXT_CHARS,
   type ComputerAction,
   type ComputerActionKind,
@@ -24,12 +25,19 @@ export const COMPUTER_ACTION_KINDS: readonly ComputerActionKind[] = [
   "press_keys",
   "scroll",
   "select",
+  "drag",
 ];
 
 export type LoopAnswer =
   | { kind: "action"; action: ComputerAction; note?: string }
-  /** Read another window of a desktop-scope grant (ADR 0344). */
+  /** Read / restore / focus another window of a desktop-scope grant (ADR 0344). */
   | { kind: "switch"; window: string; note?: string }
+  /** Launch or focus a desktop shortcut or installed application without clearing windows. */
+  | { kind: "open_app"; app: string; note?: string }
+  /** Open an http/https URL in the user's browser and bind to it. */
+  | { kind: "open_url"; url: string; note?: string }
+  /** Pause briefly for an application launch or UI transition to settle. */
+  | { kind: "wait"; ms: number; note?: string }
   | { kind: "done"; summary: string }
   | { kind: "ask"; question: string };
 
@@ -40,8 +48,12 @@ export type AnswerParse =
 const MAX_NOTE_CHARS = 300;
 const MAX_SUMMARY_CHARS = 1_000;
 const MAX_QUESTION_CHARS = 300;
+const MAX_APP_CHARS = 256;
+const MAX_URL_CHARS = 2_000;
+const MIN_WAIT_MS = 100;
+const MAX_WAIT_MS = 5_000;
 
-function reject(reason: string): AnswerParse {
+function reject(reason: string): { ok: false; reason: string } {
   return { ok: false, reason };
 }
 
@@ -80,6 +92,30 @@ function boundedString(value: unknown, limit: number): string | undefined {
   return trimmed;
 }
 
+function parsePoint(
+  raw: unknown,
+  label: string,
+  normalized: boolean,
+): { ok: true; point: { x: number; y: number } } | { ok: false; reason: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return reject(`malformed ${label}`);
+  }
+  const point = raw as Record<string, unknown>;
+  if (Object.keys(point).some((key) => !["x", "y"].includes(key))) {
+    return reject(`malformed ${label}`);
+  }
+  if (typeof point.x !== "number" || typeof point.y !== "number") {
+    return reject(`malformed ${label}`);
+  }
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+    return reject(`non-finite ${label}`);
+  }
+  if (normalized && (point.x < 0 || point.y < 0 || point.x > 1_000 || point.y > 1_000)) {
+    return reject(`${label} must be within 0..1000`);
+  }
+  return { ok: true, point: { x: point.x, y: point.y } };
+}
+
 /** Parse one answer. Unknown keys are refused so the schema cannot grow. */
 export function parseLoopAnswer(text: string): AnswerParse {
   const extracted = extractJsonObject(text);
@@ -116,6 +152,50 @@ export function parseLoopAnswer(text: string): AnswerParse {
       answer: switchNote ? { kind: "switch", window, note: switchNote } : { kind: "switch", window },
     };
   }
+  if (kind === "open_app") {
+    if (Object.keys(value).some((key) => !["kind", "app", "note"].includes(key))) {
+      return reject("open_app with unexpected fields");
+    }
+    const app = boundedString(value.app, MAX_APP_CHARS);
+    if (!app) return reject("open_app without an app name");
+    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
+    if (value.note !== undefined && !note) return reject("malformed note");
+    return {
+      ok: true,
+      answer: note ? { kind: "open_app", app, note } : { kind: "open_app", app },
+    };
+  }
+  if (kind === "open_url") {
+    if (Object.keys(value).some((key) => !["kind", "url", "note"].includes(key))) {
+      return reject("open_url with unexpected fields");
+    }
+    const url = boundedString(value.url, MAX_URL_CHARS);
+    if (!url || !/^https?:\/\//i.test(url)) {
+      return reject("open_url requires an http or https URL");
+    }
+    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
+    if (value.note !== undefined && !note) return reject("malformed note");
+    return {
+      ok: true,
+      answer: note ? { kind: "open_url", url, note } : { kind: "open_url", url },
+    };
+  }
+  if (kind === "wait") {
+    if (Object.keys(value).some((key) => !["kind", "ms", "note"].includes(key))) {
+      return reject("wait with unexpected fields");
+    }
+    const rawMs = value.ms === undefined ? 1_000 : value.ms;
+    if (typeof rawMs !== "number" || !Number.isFinite(rawMs) || rawMs <= 0 || rawMs > 10_000) {
+      return reject("wait ms must be a positive number up to 10000");
+    }
+    const ms = Math.min(MAX_WAIT_MS, Math.max(MIN_WAIT_MS, Math.round(rawMs)));
+    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
+    if (value.note !== undefined && !note) return reject("malformed note");
+    return {
+      ok: true,
+      answer: note ? { kind: "wait", ms, note } : { kind: "wait", ms },
+    };
+  }
   if (kind !== "action") return reject("unknown answer kind");
 
   if (Object.keys(value).some((key) => !["kind", "action", "note"].includes(key))) {
@@ -124,7 +204,19 @@ export function parseLoopAnswer(text: string): AnswerParse {
   const raw = value.action;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return reject("action without a body");
   const body = raw as Record<string, unknown>;
-  const allowed = ["kind", "uid", "point", "text", "keys", "scroll", "option"];
+  const allowed = [
+    "kind",
+    "uid",
+    "mark",
+    "point",
+    "toPoint",
+    "normPoint",
+    "normToPoint",
+    "text",
+    "keys",
+    "scroll",
+    "option",
+  ];
   if (Object.keys(body).some((key) => !allowed.includes(key))) {
     return reject("action body with unexpected fields");
   }
@@ -139,17 +231,48 @@ export function parseLoopAnswer(text: string): AnswerParse {
     if (!uid) return reject("malformed element id");
     action.uid = uid;
   }
-  if (body.point !== undefined) {
-    if (!body.point || typeof body.point !== "object" || Array.isArray(body.point)) {
-      return reject("malformed point");
+  if (body.mark !== undefined) {
+    if (
+      typeof body.mark !== "number"
+      || !Number.isInteger(body.mark)
+      || body.mark < 1
+      || body.mark > COMPUTER_MAX_NODES
+    ) {
+      return reject("malformed element mark");
     }
-    const point = body.point as Record<string, unknown>;
-    if (Object.keys(point).some((key) => !["x", "y"].includes(key))) return reject("malformed point");
-    if (typeof point.x !== "number" || typeof point.y !== "number") return reject("malformed point");
-    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return reject("non-finite point");
-    action.point = { x: point.x, y: point.y };
+    action.mark = body.mark;
   }
-  if (!action.uid && !action.point) return reject("action names neither an element nor a point");
+  if (body.point !== undefined) {
+    const parsed = parsePoint(body.point, "point", false);
+    if (!parsed.ok) return parsed;
+    action.point = parsed.point;
+  }
+  if (body.toPoint !== undefined) {
+    const parsed = parsePoint(body.toPoint, "toPoint", false);
+    if (!parsed.ok) return parsed;
+    action.toPoint = parsed.point;
+  }
+  if (body.normPoint !== undefined) {
+    const parsed = parsePoint(body.normPoint, "normPoint", true);
+    if (!parsed.ok) return parsed;
+    action.normPoint = parsed.point;
+  }
+  if (body.normToPoint !== undefined) {
+    const parsed = parsePoint(body.normToPoint, "normToPoint", true);
+    if (!parsed.ok) return parsed;
+    action.normToPoint = parsed.point;
+  }
+
+  const hasStartTarget = Boolean(action.uid || action.mark !== undefined || action.point || action.normPoint);
+  if (action.kind === "drag") {
+    const hasStartPoint = Boolean(action.point || action.normPoint);
+    const hasEndPoint = Boolean(action.toPoint || action.normToPoint);
+    if (!hasStartPoint || !hasEndPoint) {
+      return reject("drag requires start and destination coordinates");
+    }
+  } else if (action.kind !== "press_keys" && !hasStartTarget) {
+    return reject("action names neither an element nor a point");
+  }
 
   if (body.text !== undefined) {
     if (typeof body.text !== "string" || body.text.length > COMPUTER_MAX_TEXT_CHARS) {
@@ -205,9 +328,10 @@ export type ValidationResult =
  * Bind an answer to the observation it was produced from.
  *
  * The model may only name elements it was just shown, and may only ask for an
- * action that element actually offers. A coordinate is attached to the basis of
- * the inspection it came from here, rather than being carried by the model, so
- * the model cannot claim a geometry the host never measured.
+ * action that element actually offers. A coordinate (raw or normalized 0..1000)
+ * is converted into physical window pixels and attached to the basis of the
+ * inspection it came from here, so HiDPI scaling never skews clicks and the
+ * model cannot claim a geometry the host never measured.
  */
 export function validateAnswerAction(
   action: ComputerAction,
@@ -216,24 +340,69 @@ export function validateAnswerAction(
   if (inspection.secureInput) return { ok: false, reason: "secure input is active" };
   const next: ComputerAction = { ...action };
   let node: ComputerNode | undefined;
-  if (action.uid) {
-    node = inspection.nodes.find((candidate) => candidate.uid === action.uid);
+
+  if (next.mark !== undefined) {
+    const marked = inspection.nodes[next.mark - 1];
+    delete next.mark;
+    if (!marked) return { ok: false, reason: "the mark index is not in the current observation" };
+    next.uid = marked.uid;
+  }
+
+  if (next.uid) {
+    node = inspection.nodes.find((candidate) => candidate.uid === next.uid);
     if (!node) return { ok: false, reason: "the element is not in the current observation" };
     if (!node.enabled) return { ok: false, reason: "the element is disabled" };
-    if (action.kind === "set_value") {
-      if (!node.hasValue) return { ok: false, reason: "the element holds no value" };
-    } else if (action.kind !== "press_keys" && !node.actions.includes(action.kind)) {
+    if (next.kind === "set_value") {
+      if (!node.hasValue && !node.actions.includes("set_value")) {
+        return { ok: false, reason: "the element holds no value" };
+      }
+    } else if (next.kind !== "press_keys" && !node.actions.includes(next.kind)) {
       return { ok: false, reason: "the element does not offer that action" };
     }
   }
-  if (action.point) {
+
+  if (next.normPoint) {
+    if (!inspection.bounds || inspection.bounds.width < 1 || inspection.bounds.height < 1) {
+      return { ok: false, reason: "the scope has no measured bounds" };
+    }
+    const { width, height } = inspection.bounds;
+    next.point = {
+      x: Math.min(width, Math.max(0, (next.normPoint.x / 1_000) * width)),
+      y: Math.min(height, Math.max(0, (next.normPoint.y / 1_000) * height)),
+    };
+    delete next.normPoint;
+  }
+
+  if (next.normToPoint) {
+    if (!inspection.bounds || inspection.bounds.width < 1 || inspection.bounds.height < 1) {
+      return { ok: false, reason: "the scope has no measured bounds" };
+    }
+    const { width, height } = inspection.bounds;
+    next.toPoint = {
+      x: Math.min(width, Math.max(0, (next.normToPoint.x / 1_000) * width)),
+      y: Math.min(height, Math.max(0, (next.normToPoint.y / 1_000) * height)),
+    };
+    delete next.normToPoint;
+  }
+
+  if (next.point) {
     if (!inspection.bounds) return { ok: false, reason: "the scope has no measured bounds" };
     const { width, height } = inspection.bounds;
-    if (action.point.x < 0 || action.point.y < 0 || action.point.x > width || action.point.y > height) {
+    if (next.point.x < 0 || next.point.y < 0 || next.point.x > width || next.point.y > height) {
       return { ok: false, reason: "the point is outside the scope" };
     }
     // The basis is the host's own measurement, never the model's claim.
     next.basis = { revision: inspection.revision, bounds: inspection.bounds };
   }
+
+  if (next.toPoint) {
+    if (!inspection.bounds) return { ok: false, reason: "the scope has no measured bounds" };
+    const { width, height } = inspection.bounds;
+    if (next.toPoint.x < 0 || next.toPoint.y < 0 || next.toPoint.x > width || next.toPoint.y > height) {
+      return { ok: false, reason: "the destination point is outside the scope" };
+    }
+    next.basis = { revision: inspection.revision, bounds: inspection.bounds };
+  }
+
   return { ok: true, action: next, node };
 }

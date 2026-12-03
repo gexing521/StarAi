@@ -12,6 +12,7 @@ import { Badge, Button, SettingsToggle } from "../../../components/ui";
 import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSelect";
 import { SettingsCard, SettingsRow } from "../primitives";
 import { api } from "../../../lib/api";
+import { computerUseApi } from "../../computer-use/computer-use-api";
 import { useComputerPermission } from "../../computer-use/use-computer-permission";
 
 /**
@@ -37,6 +38,7 @@ export function ComputerUseSettings({
   const value: ComputerUseSettingsValue = settings.computerUse ?? { enabled: false };
   const { capabilities, requesting, waiting, errorCode, requestPermission } = useComputerPermission();
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
+  const [relaunching, setRelaunching] = useState(false);
 
   useEffect(() => {
     if (!value.enabled) return;
@@ -113,6 +115,23 @@ export function ComputerUseSettings({
                 <Badge tone={accessibility === "granted" ? "neutral" : "warning"}>
                   {t(`computerUse.permission.${accessibility}`)}
                 </Badge>
+              )}
+              {capabilities.platform === "win32" && capabilities.elevated === true && (
+                <Badge tone="neutral">{t("computerUse.windowsElevated")}</Badge>
+              )}
+              {capabilities.platform === "win32" && capabilities.elevated === false && (
+                <Button
+                  size="sm"
+                  className="computer-use-permission-button"
+                  disabled={relaunching}
+                  aria-busy={relaunching}
+                  onClick={() => {
+                    setRelaunching(true);
+                    void computerUseApi.relaunchElevated().finally(() => setRelaunching(false));
+                  }}
+                >
+                  {relaunching ? t("computerUse.relaunchingElevated") : t("computerUse.relaunchElevated")}
+                </Button>
               )}
             </>
           ) : (

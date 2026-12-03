@@ -172,7 +172,33 @@ export type ComputerTarget = {
   /** Bundle id, process name, or WM class — whatever the platform can prove. */
   appKey: string;
   bounds: ComputerRect;
+  /** True when the window is minimized to the taskbar/Dock; switching restores it. */
+  minimized?: boolean;
   refusedReason?: ComputerTargetRefusal;
+};
+
+export type ComputerLaunchableAppSource =
+  | "desktop"
+  | "start-menu"
+  | "registry"
+  | "applications"
+  | "running";
+
+/** One desktop shortcut, Start Menu app, or installed application discovered by the host. */
+export type ComputerLaunchableApp = {
+  name: string;
+  target: string;
+  source: ComputerLaunchableAppSource;
+};
+
+/** Result of a host-side application or URL launch request. */
+export type ComputerOpenAppResult = {
+  launched: boolean;
+  alreadyRunning: boolean;
+  appName: string;
+  targetId?: string;
+  title?: string;
+  pending?: boolean;
 };
 
 export type ComputerRect = { x: number; y: number; width: number; height: number };
@@ -196,6 +222,8 @@ export type ComputerCapabilities = {
   applicationAccessibility?: ComputerPermissionState;
   /** Window capture permission, as far as the host can tell before trying. */
   capture: ComputerPermissionState;
+  /** On Windows, whether the host backend itself is running with Administrator elevation. */
+  elevated?: boolean;
   /** `wayland` refuses input by contract; `x11` is best effort. */
   sessionType?: "x11" | "wayland" | "unknown";
   /** Present when the backend exists but cannot act — e.g. Wayland input. */
@@ -250,8 +278,10 @@ export type ComputerNode = {
   role: string;
   /** Accessible name, truncated. Absent when the platform exposes none. */
   label?: string;
-  /** Whether a value exists — never the value itself (ADR 0342 §3). */
+  /** Whether a value exists. */
   hasValue: boolean;
+  /** Short readable value for non-password controls (never populated for password fields). */
+  value?: string;
   enabled: boolean;
   focused: boolean;
   bounds?: ComputerRect;
@@ -280,7 +310,8 @@ export type ComputerActionKind =
   | "set_value"
   | "press_keys"
   | "scroll"
-  | "select";
+  | "select"
+  | "drag";
 
 /**
  * The geometry a capture was taken against. A coordinate action carries it so
@@ -293,8 +324,16 @@ export type ComputerAction = {
   kind: ComputerActionKind;
   /** Element identity from the current inspection. Preferred over `point`. */
   uid?: string;
-  /** Scope-relative coordinate; requires `basis` and is clamped to bounds. */
+  /** 1-based Set-of-Mark index from the current observation; resolved locally to `uid`. */
+  mark?: number;
+  /** Scope-relative coordinate in window pixels; requires `basis`. */
   point?: { x: number; y: number };
+  /** Drag destination coordinate in window pixels; requires `basis`. */
+  toPoint?: { x: number; y: number };
+  /** 0..1000 normalized window coordinate; resolved locally to physical window `point`. */
+  normPoint?: { x: number; y: number };
+  /** 0..1000 normalized drag destination; resolved locally to physical window `toPoint`. */
+  normToPoint?: { x: number; y: number };
   basis?: ComputerBasis;
   text?: string;
   /** Normalized chord list, e.g. `["cmd+a", "delete"]`. */
@@ -314,8 +353,8 @@ export type ComputerActResult = {
 /** One step the loop completed, as reported back to the user-facing summary. */
 export type ComputerStepRecord = {
   index: number;
-  /** `switch` is a desktop-grant rebind: a read, never an input action. */
-  action: ComputerActionKind | "observe" | "switch" | "done" | "ask";
+  /** `switch`, `open_app`, `open_url`, `wait` coordinate windows/apps without spending action budget. */
+  action: ComputerActionKind | "observe" | "switch" | "open_app" | "open_url" | "wait" | "done" | "ask";
   /** Element label or coordinate description; never a typed value. */
   target?: string;
   ok: boolean;

@@ -1,9 +1,11 @@
 import { shell, systemPreferences } from "electron";
 import { needsAccessibilityRequest, type ComputerCapabilities } from "@pi-desktop/shared";
 
-/** Fixed OS pane only; neither renderer nor model can supply an external URL. */
+/** Fixed OS panes only; neither renderer nor model can supply an external URL. */
 export const ACCESSIBILITY_SETTINGS_URL =
   "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+export const SCREEN_CAPTURE_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
 
 /** The app and its Rust child can have different TCC identities. Do not conflate them. */
 export function applicationAccessibility(
@@ -30,4 +32,10 @@ export async function openAccessibilitySettingsPane(
   openExternal: (url: string) => Promise<void> = (url) => shell.openExternal(url),
 ): Promise<void> {
   await openExternal(ACCESSIBILITY_SETTINGS_URL);
+}
+
+export async function openScreenCaptureSettingsPane(
+  openExternal: (url: string) => Promise<void> = (url) => shell.openExternal(url),
+): Promise<void> {
+  await openExternal(SCREEN_CAPTURE_SETTINGS_URL);
 }

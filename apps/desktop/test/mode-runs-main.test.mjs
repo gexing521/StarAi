@@ -265,6 +265,27 @@ test("remove releases the claimed turn to the return mode instead of aborting it
   assert.deepEqual(continuations, []);
 });
 
+test("remove keeps builtin Goal mode active when releasing a claimed Goal turn", async () => {
+  const goalDef = { ...staged, id: "goal", source: "builtin" };
+  const { coordinator, aborts, notices, continuations } = fixture({
+    claim: { claimed: true, run: run({ modeId: "goal", activeTurnId: "t1" }), enteredStage: true, definition: goalDef },
+    settle: { run: run({ modeId: "goal", state: "stopped", revision: 4, finishedAt: "t" }), continue: false },
+  });
+  await coordinator.prepareTurn({ sessionId: "s1", turnId: "t1", sessionMode: "goal", content: "x", origin: "user" });
+  await coordinator.control({ sessionId: "s1", runId: "run1", expectedRevision: 3, action: "remove" });
+  assert.deepEqual(aborts, []);
+  assert.deepEqual(notices, [{
+    sessionId: "s1",
+    turnId: "t1",
+    runId: "run1",
+    action: "release",
+    mode: "goal",
+    modeDefinition: goalDef,
+  }]);
+  await tick();
+  assert.deepEqual(continuations, []);
+});
+
 test("an edit is forwarded to the Host as is and starts no turn", async () => {
   const { coordinator, calls, continuations } = fixture({ settle: { run: run({ input: "new", revision: 4 }), continue: false } });
   const request = { sessionId: "s1", runId: "run1", expectedRevision: 3, input: "new", budget: { maxTurns: 5, maxTokens: null } };

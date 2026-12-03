@@ -198,7 +198,10 @@ export function createCompleteStageTool(deps: CompleteStageToolDeps): AgentTool 
     description:
       "Complete the current stage of the active mode run, or report a genuine blocker. Pass a short summary and optionally complete artifact Markdown. For success, report status completed with fresh criterion evidence; all configured exit checks still apply. If no authorized work can proceed, report status blocked, criterion outcomes, remainingWork and blockerReason; the Host records a non-success and waits for the user without running success gates. An unmet detail alone is not a blocker if other authorized work remains. Never invent evidence, expand scope, resume a paused run, or change budgets or permissions. A failed exit check remains correctable; a settled outcome ends the turn.",
     parameters: Type.Object({
-      summary: Type.String({ description: "Short summary of what this stage produced." }),
+      summary: Type.String({
+        description:
+          "User-facing summary of what this stage produced, displayed directly as the turn's final response in the user's language (include key changes, results, and verification).",
+      }),
       artifacts: Type.Optional(
         Type.Record(Type.String(), Type.String(), {
           description: "Complete Markdown of each artifact to write, keyed by artifact id.",

@@ -361,12 +361,25 @@ export function useOpenChatFileRef() {
           return;
         }
         if (resolved.target === "directory" && !destination) {
-          // A directory cannot open in the file view: browse it in the file
-          // manager instead (issue #2113). An explicit destination keeps its
-          // own contract below ("file-manager" already browses); the resolver
-          // only reports directories when the reference itself was explicit.
+          // A directory cannot open in the file view: in-project folders browse
+          // in the bundled file manager (issue #2113), while scratch/non-project
+          // folders (such as temporary-session artifact directories) open
+          // directly in the OS file manager because the bundled tree is scoped
+          // to open project folders.
           if (current.workspace?.remote) {
             showToast(t("chat.fileManagerOpenFailed"), { variant: "error" });
+            return;
+          }
+          if (!resolved.inProject) {
+            if (!sessionId) {
+              showToast(t("chat.fileRevealFailed"), { variant: "error" });
+              return;
+            }
+            try {
+              await api.fsOpenDirectory(resolved.absolutePath, sessionId);
+            } catch {
+              showToast(t("chat.fileRevealFailed"), { variant: "error" });
+            }
             return;
           }
           if (await ensureFileManagerView(workspacePath)) {
@@ -377,11 +390,7 @@ export function useOpenChatFileRef() {
             ) {
               return;
             }
-            openTab(
-              fileManagerPluginTab(
-                resolved.inProject ? resolved.path : resolved.absolutePath,
-              ),
-            );
+            openTab(fileManagerPluginTab(resolved.path));
             return;
           }
           showToast(t("chat.fileManagerUnavailable"), { variant: "error" });
@@ -511,9 +520,17 @@ export function useRevealChatFileRef() {
   return useCallback(
     (path: string, baseDir?: string) => {
       void (async () => {
-        const resolved = await resolveRef(path, baseDir);
+        const resolved = await resolveRef(path, baseDir, { allowDirectory: true });
         if (!resolved) return;
         try {
+          if (resolved.target === "directory") {
+            if (!sessionId) {
+              showToast(t("chat.fileRevealFailed"), { variant: "error" });
+              return;
+            }
+            await api.fsRevealDirectory(resolved.absolutePath, sessionId);
+            return;
+          }
           await api.fsReveal(resolved.absolutePath, sessionId ?? undefined);
         } catch {
           showToast(t("chat.fileRevealFailed"), { variant: "error" });
@@ -545,7 +562,7 @@ export function useCopyChatFileRef() {
       kind: "absolute" | "relative",
     ) => {
       void (async () => {
-        const resolved = await resolveRef(path, baseDir);
+        const resolved = await resolveRef(path, baseDir, { allowDirectory: true });
         if (!resolved) return;
         const value =
           kind === "absolute" ? resolved.absolutePath : resolved.relativePath;

@@ -76,12 +76,20 @@ fn finish(run: &mut ModeRun, state: RunState) {
 }
 
 /// Session-side effect of a closed run.
+///
+/// Builtin `goal` is a persistent session mode: finishing, stopping, or
+/// removing a Goal run keeps the session in `goal` mode with its snapshot
+/// intact so follow-up prompts stay in Goal mode until the user explicitly
+/// switches modes. Custom staged modes continue returning to `definition.return_to`.
 pub(super) fn apply_finish(
     conn: &Connection,
     run: &ModeRun,
     definition: &ModeDefinition,
 ) -> Result<()> {
     if run.state.is_open() {
+        return Ok(());
+    }
+    if run.mode_id == GOAL_MODE_ID {
         return Ok(());
     }
     repository::return_session_mode(conn, &run.session_id, &run.mode_id, &definition.return_to)

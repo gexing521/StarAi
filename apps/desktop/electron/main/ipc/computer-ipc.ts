@@ -7,6 +7,8 @@
  * never hold that authority — and every call is pinned to the trusted main
  * window, so a plugin view or the cursor overlay cannot reach even these.
  */
+import { spawn } from "node:child_process";
+import * as electron from "electron";
 import {
   IPC,
   type ComputerCapabilities,
@@ -31,7 +33,44 @@ export type ComputerIpcDependencies = {
   respondConsent?: (requestId: string, decision: ComputerConsentDecision) => boolean;
   /** Notify main whether OS accessibility authorization is pending (false) or granted (true). */
   onPermissionState?: (granted: boolean) => void;
+  /** Optional override for tests: relaunch StarAI elevated via Windows UAC. */
+  relaunchElevated?: () => Promise<{ relaunched: boolean }>;
 };
+
+/**
+ * Windows-only explicit UAC relaunch initiated by a user button click in
+ * Settings. Never triggered automatically by an agent call.
+ */
+function defaultRelaunchElevated(): Promise<{ relaunched: boolean }> {
+  if (process.platform !== "win32") {
+    return Promise.resolve({ relaunched: false });
+  }
+  const execPath = process.execPath.replace(/'/g, "''");
+  return new Promise((resolve) => {
+    const child = spawn(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+        `Start-Process -FilePath '${execPath}' -Verb RunAs`,
+      ],
+      { windowsHide: true, stdio: "ignore" },
+    );
+    child.on("error", () => resolve({ relaunched: false }));
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve({ relaunched: true });
+        const app = (electron as { app?: typeof import("electron").app }).app;
+        setTimeout(() => app?.quit(), 250);
+      } else {
+        resolve({ relaunched: false });
+      }
+    });
+  });
+}
 
 function hostUnavailable(): never {
   throw Object.assign(new Error("Host unavailable."), { errorCode: "HOST_UNAVAILABLE" });
@@ -43,6 +82,7 @@ export function registerComputerIpc({
   publishGrant,
   respondConsent,
   onPermissionState,
+  relaunchElevated = defaultRelaunchElevated,
 }: ComputerIpcDependencies): void {
   registrar.handleWithEvent(IPC.invoke.computerCapabilities, async (event) => {
     registrar.assertMainWindowSender(event);
@@ -118,5 +158,10 @@ export function registerComputerIpc({
     }
     const ok = respondConsent ? respondConsent(requestId, decision) : false;
     return { ok };
+  });
+
+  registrar.handleWithEvent(IPC.invoke.computerRelaunchElevated, async (event) => {
+    registrar.assertMainWindowSender(event);
+    return relaunchElevated();
   });
 }
