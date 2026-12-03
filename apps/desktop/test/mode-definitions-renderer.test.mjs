@@ -161,7 +161,7 @@ test("a model-reported blocker uses the existing blocked label and requires expl
   });
 });
 
-test("routine running runs stay quiet in the toolbar while intervention states surface above the composer", () => {
+test("routine running runs stay hidden while intervention states surface above the composer", () => {
   assert.equal(runModel.modeRunNeedsAttention({ state: "running" }), false);
   for (const run of [
     { state: "waiting", waitReason: "approval" },

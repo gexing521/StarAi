@@ -11,7 +11,6 @@ import {
 import { type AppState, useAppStore } from "../../../stores/app-store";
 import { ComposerModePicker } from "./ComposerModePicker";
 import { ComposerProjectPicker } from "./ComposerProjectPicker";
-import { ModeRunToolbarChip } from "../../modes/ModeRunToolbarChip";
 import { modeErrorMessage } from "../../modes/mode-run-model";
 import { ComposerPermissionPicker } from "./ComposerPermissionPicker";
 import { ContextUsageInspector } from "../../../components/ContextUsageInspector";
@@ -164,16 +163,6 @@ export function ComposerToolbar({
             }
           }}
         />
-        {workSessionId ? (
-          <ModeRunToolbarChip
-            sessionId={workSessionId}
-            onCloseOtherMenus={() => {
-              modelMenu.setOpen(false);
-              setModeOpen(false);
-              setPermissionOpen(false);
-            }}
-          />
-        ) : null}
         <ComposerPermissionPicker t={t} mode={mode}
           composerPermissionMode={composerPermissionMode}
           permissionOpen={permissionOpen} setPermissionOpen={setPermissionOpen}
