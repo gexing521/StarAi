@@ -297,7 +297,7 @@ export async function runComputerLoop(
             index,
             action: answer.kind,
             ok: true,
-            target: opened.appName || targetText,
+            target: answer.kind === "open_url" ? targetText : (opened.appName || targetText),
           });
           observation = await deps.observe(opened.targetId);
           if (observation.grant.targetId) {

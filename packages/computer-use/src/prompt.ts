@@ -29,6 +29,8 @@ export type Observation = {
   apps?: ComputerLaunchableApp[];
   /** Present only under an `a11y-and-pixels` grant. */
   capture?: { mimeType: string; base64: string; width?: number; height?: number };
+  /** Set when `a11y-and-pixels` was requested but taking a window screenshot failed (e.g. missing macOS Screen Recording permission). */
+  captureUnavailableReason?: string;
 };
 
 /** The label for a window id, for a step record that names what it moved to. */
@@ -130,7 +132,9 @@ export function renderObservation(observation: Observation): string {
       : undefined,
     observation.capture
       ? "Screenshot attached: red numbered badges [1], [2], ... match Elements below; visual coordinates use normPoint 0..1000."
-      : undefined,
+      : observation.captureUnavailableReason
+        ? `Screenshot unavailable: ${observation.captureUnavailableReason} Use Elements below if they contain what you need; if visual content is missing and required, use ask to tell the user to grant Screen Recording permission instead of retrying blindly.`
+        : undefined,
     `Steps left in this grant: ${grant.remainingBudget === null ? "unlimited" : grant.remainingBudget}`,
     inspection.fidelity === "partial"
       ? "Accessibility fidelity: partial — use normPoint 0..1000 on the screenshot when elements are missing."

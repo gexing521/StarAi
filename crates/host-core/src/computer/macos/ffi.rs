@@ -142,6 +142,8 @@ extern "C" {
         -> AXError;
     pub(super) fn AXValueGetValue(value: AXValueRef, value_type: u32, out: *mut c_void) -> Boolean;
     pub(super) fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> CFArrayRef;
+    pub(super) fn CGEventCreate(source: CGEventSourceRef) -> CGEventRef;
+    pub(super) fn CGEventGetLocation(event: CGEventRef) -> CGPoint;
     pub(super) fn CGEventCreateKeyboardEvent(
         source: CGEventSourceRef,
         virtual_key: u16,

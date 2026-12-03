@@ -20,6 +20,7 @@
 pub mod backend;
 #[cfg(target_os = "macos")]
 mod macos;
+pub(crate) mod motion;
 pub mod policy;
 #[cfg(test)]
 mod tests;

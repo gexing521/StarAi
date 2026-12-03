@@ -20,7 +20,7 @@ import {
 import type { Context } from "@earendil-works/pi-ai";
 import type { LocalToolHandler, LocalToolResult } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
-import { captureGrantedWindow } from "./capture";
+import { captureGrantedWindow, diagnoseCaptureUnavailable } from "./capture";
 import type { ComputerCursorOverlay } from "./cursor-overlay";
 
 /**
@@ -404,12 +404,17 @@ export function createComputerUseTool(options: {
                 log: options.log,
               })
             : undefined;
+        const captureUnavailableReason =
+          live.capture === "a11y-and-pixels" && !pixels
+            ? diagnoseCaptureUnavailable()
+            : undefined;
         return {
           grant: live,
           inspection,
           ...(windows ? { windows } : {}),
           ...(apps ? { apps } : {}),
           ...(pixels ? { capture: pixels } : {}),
+          ...(captureUnavailableReason ? { captureUnavailableReason } : {}),
         };
       } catch (error) {
         throw coded(error);

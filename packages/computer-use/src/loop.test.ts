@@ -321,4 +321,39 @@ describe("runComputerLoop", () => {
     expect(result.summary).toContain("provider exploded");
     expect(cursor[cursor.length - 1]?.kind).toBe("hide");
   });
+
+  it("surfaces captureUnavailableReason in observations and records open_url targets without blocking repeats", async () => {
+    const seenObservations: string[] = [];
+    const seenHistories: string[] = [];
+    const openedUrls: string[] = [];
+    const answers = [
+      '{"kind":"open_url","url":"https://news.google.com/"}',
+      '{"kind":"open_url","url":"https://news.google.com/"}',
+      '{"kind":"done","summary":"opened twice"}',
+    ];
+    let step = 0;
+    const deps: ComputerLoopDeps = {
+      observe: async () => ({
+        ...observation(),
+        captureUnavailableReason: "macOS Screen Recording permission is not granted for StarAI.",
+      }),
+      act: async () => {
+        throw new Error("must not act");
+      },
+      openUrl: async (url) => {
+        openedUrls.push(url);
+        return { appName: "Google Chrome", targetId: "42:7", alreadyRunning: true, launched: true, pending: false };
+      },
+      decide: async (request) => {
+        seenObservations.push(request.observation);
+        seenHistories.push(request.history);
+        return answers[Math.min(step++, answers.length - 1)];
+      },
+    };
+    const result = await runComputerLoop({ instruction: "open two tabs", maxSteps: 5 }, deps);
+    expect(result.outcome).toBe("done");
+    expect(openedUrls).toEqual(["https://news.google.com/", "https://news.google.com/"]);
+    expect(seenObservations[0]).toContain("Screenshot unavailable: macOS Screen Recording permission is not granted for StarAI.");
+    expect(seenHistories[1]).toContain("0. open_url on https://news.google.com/: ok");
+  });
 });

@@ -19,6 +19,7 @@ mod ffi;
 use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
@@ -27,16 +28,59 @@ use ffi::*;
 use super::backend::{
     Desktop, DesktopError, Dispatched, Measured, RawInspection, RawTarget, TargetRef,
 };
+use super::motion::{
+    plan_human_drag, plan_human_move, CLICK_HOLD_MS, DOUBLE_CLICK_GAP_MS, DRAG_HOLD_BEFORE_MOVE_MS,
+    SETTLE_BEFORE_CLICK_MS, SETTLE_BEFORE_RELEASE_MS, SETTLE_BEFORE_SCROLL_MS,
+};
 use super::{
     Action, ActionKind, Capabilities, Fidelity, LaunchableApp, Node, PermissionState, Rect,
     MAX_LABEL_CHARS,
 };
 
-pub struct MacDesktop;
+/// Bound recursion depth so deep browser DOM trees stay fast and bounded.
+const MAX_TREE_DEPTH: usize = 36;
+/// Bound total raw AX nodes visited per inspection so huge pages keep latency low.
+const MAX_VISITED_AX_NODES: usize = 4_000;
+
+pub struct MacDesktop {
+    /// PIDs for which we already requested Chromium/Electron web accessibility.
+    enhanced_pids: Mutex<HashSet<i32>>,
+}
 
 impl MacDesktop {
     pub fn new() -> Self {
-        Self
+        Self {
+            enhanced_pids: Mutex::new(HashSet::new()),
+        }
+    }
+
+    /// Ask Chromium browsers (`AXEnhancedUserInterface`) and Electron apps
+    /// (`AXManualAccessibility`) to expose their web DOM to Accessibility.
+    /// Chrome hides web page contents behind the browser chrome until this is set.
+    fn ensure_web_accessibility(&self, app: AXUIElementRef, pid: i32) {
+        let first_time = self
+            .enhanced_pids
+            .lock()
+            .map(|mut set| set.insert(pid))
+            .unwrap_or(false);
+        if !first_time {
+            return;
+        }
+        let mut enabled_any = false;
+        for attr_name in ["AXEnhancedUserInterface", "AXManualAccessibility"] {
+            if let Some(attr) = CfString::new(attr_name) {
+                // SAFETY: `app` is a live AX application ref and `kCFBooleanTrue` is immortal.
+                let status =
+                    unsafe { AXUIElementSetAttributeValue(app, attr.as_ref(), kCFBooleanTrue) };
+                if status == kAXErrorSuccess {
+                    enabled_any = true;
+                }
+            }
+        }
+        if enabled_any {
+            // Give Chromium/Electron a short beat to populate its initial AXWebArea tree.
+            thread::sleep(Duration::from_millis(80));
+        }
     }
 
     fn trusted(&self) -> bool {
@@ -84,6 +128,7 @@ impl MacDesktop {
             return Err(DesktopError::TargetGone);
         }
         let app = CfOwned(app);
+        self.ensure_web_accessibility(app.as_ref(), target.pid);
         let windows = attribute(app.as_ref(), "AXWindows").ok_or(DesktopError::TargetGone)?;
         // SAFETY: type-checked; entries are borrowed from an array we keep.
         let found = unsafe {
@@ -253,12 +298,16 @@ impl MacDesktop {
         element: AXUIElementRef,
         path: &mut Vec<usize>,
         parent: Option<usize>,
+        window_bounds: Option<Rect>,
+        depth: usize,
+        visited: &mut usize,
         nodes: &mut Vec<Node>,
         max_nodes: usize,
     ) -> bool {
-        if nodes.len() >= max_nodes {
+        if nodes.len() >= max_nodes || *visited >= MAX_VISITED_AX_NODES {
             return true;
         }
+        *visited += 1;
         let role = attribute_string(element, "AXRole").unwrap_or_else(|| "AXUnknown".into());
         let label = attribute_string(element, "AXTitle")
             .or_else(|| attribute_string(element, "AXDescription"))
@@ -298,11 +347,39 @@ impl MacDesktop {
         }
         let pure_container = matches!(
             role.as_str(),
-            "AXGroup" | "AXScrollArea" | "AXSplitGroup" | "AXLayoutArea" | "AXLayoutItem"
+            "AXGroup"
+                | "AXScrollArea"
+                | "AXSplitGroup"
+                | "AXLayoutArea"
+                | "AXLayoutItem"
+                | "AXWebArea"
+                | "AXGenericContainer"
+                | "AXList"
+                | "AXLandmarkMain"
+                | "AXLandmarkNavigation"
+                | "AXLandmarkBanner"
+                | "AXLandmarkContentInfo"
+                | "AXLandmarkSearch"
+                | "AXLandmarkComplementary"
+                | "AXLandmarkRegion"
+                | "AXListMarker"
+                | "AXDivider"
         );
-        let emit = focused
-            || !actions.is_empty()
-            || (!pure_container && (label.is_some() || value.is_some()));
+        let offscreen = match (bounds, window_bounds) {
+            (Some(b), Some(wb)) if !focused && depth > 0 => {
+                b.width < 1.0
+                    || b.height < 1.0
+                    || b.x + b.width < wb.x - 24.0
+                    || b.x > wb.x + wb.width + 24.0
+                    || b.y + b.height < wb.y - 24.0
+                    || b.y > wb.y + wb.height + 24.0
+            }
+            _ => false,
+        };
+        let emit = !offscreen
+            && (focused
+                || !actions.is_empty()
+                || (!pure_container && (label.is_some() || value.is_some())));
         let emitted_parent = if emit {
             let index = nodes.len();
             nodes.push(Node {
@@ -321,9 +398,21 @@ impl MacDesktop {
         } else {
             parent
         };
+        if depth >= MAX_TREE_DEPTH {
+            return false;
+        }
         for (child_index, child) in children(element).into_iter().enumerate() {
             path.push(child_index);
-            let truncated = self.walk(child.as_ref(), path, emitted_parent, nodes, max_nodes);
+            let truncated = self.walk(
+                child.as_ref(),
+                path,
+                emitted_parent,
+                window_bounds,
+                depth + 1,
+                visited,
+                nodes,
+                max_nodes,
+            );
             path.pop();
             if truncated {
                 return true;
@@ -423,7 +512,49 @@ impl MacDesktop {
         Ok(())
     }
 
+    fn current_cursor_pos() -> Option<(f64, f64)> {
+        unsafe {
+            let event = CGEventCreate(std::ptr::null());
+            if event.is_null() {
+                return None;
+            }
+            let loc = CGEventGetLocation(event);
+            CFRelease(event);
+            if loc.x.is_finite() && loc.y.is_finite() {
+                Some((loc.x, loc.y))
+            } else {
+                None
+            }
+        }
+    }
+
+    fn move_cursor_human(x: f64, y: f64) {
+        let waypoints = match Self::current_cursor_pos() {
+            Some(start) => plan_human_move(start, (x, y)),
+            None => vec![super::motion::MouseWaypoint { x, y, delay_ms: 0 }],
+        };
+        unsafe {
+            for wp in waypoints {
+                let moved = CGEventCreateMouseEvent(
+                    std::ptr::null(),
+                    kCGEventMouseMoved,
+                    CGPoint { x: wp.x, y: wp.y },
+                    kCGMouseButtonLeft,
+                );
+                if !moved.is_null() {
+                    CGEventPost(kCGHIDEventTap, moved);
+                    CFRelease(moved);
+                }
+                if wp.delay_ms > 0 {
+                    thread::sleep(Duration::from_millis(wp.delay_ms));
+                }
+            }
+        }
+    }
+
     fn click_point(x: f64, y: f64, right: bool, double: bool) -> Result<(), DesktopError> {
+        Self::move_cursor_human(x, y);
+        thread::sleep(Duration::from_millis(SETTLE_BEFORE_CLICK_MS));
         let pt = CGPoint { x, y };
         let (down_type, up_type, button) = if right {
             (kCGEventRightMouseDown, kCGEventRightMouseUp, kCGMouseButtonRight)
@@ -432,12 +563,10 @@ impl MacDesktop {
         };
         let clicks = if double && !right { 2 } else { 1 };
         unsafe {
-            let moved = CGEventCreateMouseEvent(std::ptr::null(), kCGEventMouseMoved, pt, button);
-            if !moved.is_null() {
-                CGEventPost(kCGHIDEventTap, moved);
-                CFRelease(moved);
-            }
             for state in 1..=clicks {
+                if state > 1 {
+                    thread::sleep(Duration::from_millis(DOUBLE_CLICK_GAP_MS));
+                }
                 let down = CGEventCreateMouseEvent(std::ptr::null(), down_type, pt, button);
                 let up = CGEventCreateMouseEvent(std::ptr::null(), up_type, pt, button);
                 if down.is_null() || up.is_null() {
@@ -452,8 +581,9 @@ impl MacDesktop {
                 CGEventSetIntegerValueField(down, kCGMouseEventClickState, state);
                 CGEventSetIntegerValueField(up, kCGMouseEventClickState, state);
                 CGEventPost(kCGHIDEventTap, down);
-                CGEventPost(kCGHIDEventTap, up);
                 CFRelease(down);
+                thread::sleep(Duration::from_millis(CLICK_HOLD_MS));
+                CGEventPost(kCGHIDEventTap, up);
                 CFRelease(up);
             }
         }
@@ -461,6 +591,8 @@ impl MacDesktop {
     }
 
     fn drag_points(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<(), DesktopError> {
+        Self::move_cursor_human(x1, y1);
+        thread::sleep(Duration::from_millis(SETTLE_BEFORE_CLICK_MS));
         unsafe {
             let start = CGPoint { x: x1, y: y1 };
             let down = CGEventCreateMouseEvent(
@@ -474,27 +606,25 @@ impl MacDesktop {
             }
             CGEventPost(kCGHIDEventTap, down);
             CFRelease(down);
+            thread::sleep(Duration::from_millis(DRAG_HOLD_BEFORE_MOVE_MS));
 
-            const STEPS: usize = 10;
-            for step in 1..=STEPS {
-                let t = (step as f64) / (STEPS as f64);
-                let pt = CGPoint {
-                    x: x1 + (x2 - x1) * t,
-                    y: y1 + (y2 - y1) * t,
-                };
+            for wp in plan_human_drag((x1, y1), (x2, y2)) {
                 let drag = CGEventCreateMouseEvent(
                     std::ptr::null(),
                     kCGEventLeftMouseDragged,
-                    pt,
+                    CGPoint { x: wp.x, y: wp.y },
                     kCGMouseButtonLeft,
                 );
                 if !drag.is_null() {
                     CGEventPost(kCGHIDEventTap, drag);
                     CFRelease(drag);
                 }
-                thread::sleep(Duration::from_millis(8));
+                if wp.delay_ms > 0 {
+                    thread::sleep(Duration::from_millis(wp.delay_ms));
+                }
             }
 
+            thread::sleep(Duration::from_millis(SETTLE_BEFORE_RELEASE_MS));
             let end = CGPoint { x: x2, y: y2 };
             let up = CGEventCreateMouseEvent(
                 std::ptr::null(),
@@ -512,17 +642,9 @@ impl MacDesktop {
     }
 
     fn scroll_at_point(x: f64, y: f64, dx: f64, dy: f64) -> Result<(), DesktopError> {
+        Self::move_cursor_human(x, y);
+        thread::sleep(Duration::from_millis(SETTLE_BEFORE_SCROLL_MS));
         unsafe {
-            let moved = CGEventCreateMouseEvent(
-                std::ptr::null(),
-                kCGEventMouseMoved,
-                CGPoint { x, y },
-                kCGMouseButtonLeft,
-            );
-            if !moved.is_null() {
-                CGEventPost(kCGHIDEventTap, moved);
-                CFRelease(moved);
-            }
             let event = CGEventCreateScrollWheelEvent(
                 std::ptr::null(),
                 kCGScrollEventUnitPixel,
@@ -767,9 +889,31 @@ impl Desktop for MacDesktop {
 
     fn inspect(&self, target: &TargetRef, max_nodes: usize) -> Result<RawInspection, DesktopError> {
         let window = self.window_element(target)?;
+        let window_bounds = match (
+            attribute_point(window.as_ref(), "AXPosition"),
+            attribute_size(window.as_ref(), "AXSize"),
+        ) {
+            (Some(position), Some(size)) if size.width >= 1.0 && size.height >= 1.0 => Some(Rect {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+            }),
+            _ => self.cg_bounds(target),
+        };
         let mut nodes = Vec::new();
         let mut path = Vec::new();
-        let truncated = self.walk(window.as_ref(), &mut path, None, &mut nodes, max_nodes);
+        let mut visited = 0usize;
+        let truncated = self.walk(
+            window.as_ref(),
+            &mut path,
+            None,
+            window_bounds,
+            0,
+            &mut visited,
+            &mut nodes,
+            max_nodes,
+        );
         Ok(RawInspection {
             nodes,
             truncated,
@@ -848,7 +992,12 @@ impl Desktop for MacDesktop {
             let window = self.window_element(target)?;
             let (resolved, bounds) = self.resolve(window.as_ref(), uid)?;
             let element = resolved.as_ref();
-            let center = bounds.map(|b| (b.x + b.width / 2.0, b.y + b.height / 2.0));
+            let center = bounds
+                .filter(|b| b.width > 0.0 && b.height > 0.0)
+                .map(|b| (b.x + b.width / 2.0, b.y + b.height / 2.0));
+            if let Some((cx, cy)) = center {
+                Self::move_cursor_human(cx, cy);
+            }
             match kind {
                 ActionKind::Click => {
                     if self.perform_ax_action(element, "AXPress").is_ok() {

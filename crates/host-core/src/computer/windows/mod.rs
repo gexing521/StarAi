@@ -23,7 +23,7 @@ use std::time::Duration;
 use walkdir::WalkDir;
 use windows::core::{w, BOOL, BSTR, HRESULT, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, GlobalFree, ERROR_INSUFFICIENT_BUFFER, HANDLE, HGLOBAL, HWND, LPARAM, RECT,
+    CloseHandle, GlobalFree, ERROR_INSUFFICIENT_BUFFER, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT,
     RPC_E_CHANGED_MODE, S_FALSE, S_OK,
 };
 use windows::Win32::Graphics::Dwm::{
@@ -79,16 +79,20 @@ use windows::Win32::UI::Shell::{
     SHGetKnownFolderPath, ShellExecuteW, KF_FLAG_DEFAULT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetForegroundWindow, GetShellWindow,
-    GetSystemMetrics, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    SetForegroundWindow, ShowWindow, ASFW_ANY, GWL_EXSTYLE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SW_SHOWNORMAL, WINDOWPLACEMENT,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetCursorPos, GetForegroundWindow,
+    GetShellWindow, GetSystemMetrics, GetWindowLongW, GetWindowPlacement, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, SetForegroundWindow, ShowWindow, ASFW_ANY, GWL_EXSTYLE, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SW_SHOWNORMAL,
+    WINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use super::backend::{
     Desktop, DesktopError, Dispatched, Measured, RawInspection, RawTarget, TargetRef,
+};
+use super::motion::{
+    plan_human_drag, plan_human_move, CLICK_HOLD_MS, DOUBLE_CLICK_GAP_MS, DRAG_HOLD_BEFORE_MOVE_MS,
+    SETTLE_BEFORE_CLICK_MS, SETTLE_BEFORE_RELEASE_MS, SETTLE_BEFORE_SCROLL_MS,
 };
 use super::uid::{identity_digest, make_uid, parse_uid};
 use super::windows_logic::{
@@ -387,60 +391,85 @@ impl WindowsDesktop {
         Ok((current, snapshot.bounds, snapshot.flags.is_password))
     }
 
-    fn click_point(x: f64, y: f64, right: bool, double: bool) -> Result<(), DesktopError> {
+    fn current_cursor_pos() -> Option<(f64, f64)> {
+        let mut pt = POINT::default();
+        unsafe { GetCursorPos(&mut pt) }
+            .ok()
+            .map(|()| (pt.x as f64, pt.y as f64))
+    }
+
+    fn move_cursor_human(x: f64, y: f64) -> Result<(i32, i32), DesktopError> {
         let virtual_screen = virtual_screen_rect()?;
-        let (nx, ny) =
-            normalize_virtual_desktop_coord(x, y, virtual_screen).ok_or(DesktopError::NotActionable)?;
+        let (target_nx, target_ny) = normalize_virtual_desktop_coord(x, y, virtual_screen)
+            .ok_or(DesktopError::NotActionable)?;
+        let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+
+        let Some(start) = Self::current_cursor_pos() else {
+            send_inputs(&[mouse_input(target_nx, target_ny, 0, move_flags)])?;
+            return Ok((target_nx, target_ny));
+        };
+
+        for wp in plan_human_move(start, (x, y)) {
+            if let Some((nx, ny)) = normalize_virtual_desktop_coord(wp.x, wp.y, virtual_screen) {
+                send_inputs(&[mouse_input(nx, ny, 0, move_flags)])?;
+            }
+            if wp.delay_ms > 0 {
+                thread::sleep(Duration::from_millis(wp.delay_ms));
+            }
+        }
+        Ok((target_nx, target_ny))
+    }
+
+    fn click_point(x: f64, y: f64, right: bool, double: bool) -> Result<(), DesktopError> {
+        let (nx, ny) = Self::move_cursor_human(x, y)?;
         let (down_flag, up_flag) = if right {
             (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
         } else {
             (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
         };
         let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+        let clicks = if double && !right { 2 } else { 1 };
 
-        let mut inputs = vec![
-            mouse_input(nx, ny, 0, move_flags),
-            mouse_input(nx, ny, 0, move_flags | down_flag),
-            mouse_input(nx, ny, 0, move_flags | up_flag),
-        ];
-        if double && !right {
-            inputs.push(mouse_input(nx, ny, 0, move_flags | down_flag));
-            inputs.push(mouse_input(nx, ny, 0, move_flags | up_flag));
+        thread::sleep(Duration::from_millis(SETTLE_BEFORE_CLICK_MS));
+        for click_idx in 0..clicks {
+            if click_idx > 0 {
+                thread::sleep(Duration::from_millis(DOUBLE_CLICK_GAP_MS));
+            }
+            send_inputs(&[mouse_input(nx, ny, 0, move_flags | down_flag)])?;
+            thread::sleep(Duration::from_millis(CLICK_HOLD_MS));
+            send_inputs(&[mouse_input(nx, ny, 0, move_flags | up_flag)])?;
         }
-        send_inputs(&inputs)
+        Ok(())
     }
 
     fn drag_points(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<(), DesktopError> {
         let virtual_screen = virtual_screen_rect()?;
-        let (nx1, ny1) = normalize_virtual_desktop_coord(x1, y1, virtual_screen)
-            .ok_or(DesktopError::NotActionable)?;
+        let (nx1, ny1) = Self::move_cursor_human(x1, y1)?;
         let (nx2, ny2) = normalize_virtual_desktop_coord(x2, y2, virtual_screen)
             .ok_or(DesktopError::NotActionable)?;
         let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
 
-        send_inputs(&[
-            mouse_input(nx1, ny1, 0, move_flags),
-            mouse_input(nx1, ny1, 0, move_flags | MOUSEEVENTF_LEFTDOWN),
-        ])?;
+        thread::sleep(Duration::from_millis(SETTLE_BEFORE_CLICK_MS));
+        send_inputs(&[mouse_input(nx1, ny1, 0, move_flags | MOUSEEVENTF_LEFTDOWN)])?;
+        thread::sleep(Duration::from_millis(DRAG_HOLD_BEFORE_MOVE_MS));
 
-        const STEPS: usize = 12;
-        for step in 1..=STEPS {
-            let t = (step as f64) / (STEPS as f64);
-            let ix = ((nx1 as f64) + ((nx2 - nx1) as f64) * t).round() as i32;
-            let iy = ((ny1 as f64) + ((ny2 - ny1) as f64) * t).round() as i32;
-            send_inputs(&[mouse_input(ix, iy, 0, move_flags)])?;
-            thread::sleep(Duration::from_millis(8));
+        for wp in plan_human_drag((x1, y1), (x2, y2)) {
+            if let Some((ix, iy)) = normalize_virtual_desktop_coord(wp.x, wp.y, virtual_screen) {
+                send_inputs(&[mouse_input(ix, iy, 0, move_flags)])?;
+            }
+            if wp.delay_ms > 0 {
+                thread::sleep(Duration::from_millis(wp.delay_ms));
+            }
         }
 
+        thread::sleep(Duration::from_millis(SETTLE_BEFORE_RELEASE_MS));
         send_inputs(&[mouse_input(nx2, ny2, 0, move_flags | MOUSEEVENTF_LEFTUP)])
     }
 
     fn scroll_at_point(x: f64, y: f64, dx: f64, dy: f64) -> Result<(), DesktopError> {
-        let virtual_screen = virtual_screen_rect()?;
-        let (nx, ny) =
-            normalize_virtual_desktop_coord(x, y, virtual_screen).ok_or(DesktopError::NotActionable)?;
-        let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-        let mut inputs = vec![mouse_input(nx, ny, 0, move_flags)];
+        Self::move_cursor_human(x, y)?;
+        thread::sleep(Duration::from_millis(SETTLE_BEFORE_SCROLL_MS));
+        let mut inputs = Vec::with_capacity(2);
         let v_delta = vertical_wheel_delta(dy);
         if v_delta != 0 {
             inputs.push(mouse_input(0, 0, v_delta as u32, MOUSEEVENTF_WHEEL));
@@ -449,7 +478,7 @@ impl WindowsDesktop {
         if h_delta != 0 {
             inputs.push(mouse_input(0, 0, h_delta as u32, MOUSEEVENTF_HWHEEL));
         }
-        if inputs.len() == 1 {
+        if inputs.is_empty() {
             return Ok(());
         }
         send_inputs(&inputs)
@@ -691,7 +720,12 @@ impl Desktop for WindowsDesktop {
                 if is_password {
                     return Err(DesktopError::NotActionable);
                 }
-                let center = bounds.map(|b| (b.x + b.width / 2.0, b.y + b.height / 2.0));
+                let center = bounds
+                    .filter(|b| b.width > 0.0 && b.height > 0.0)
+                    .map(|b| (b.x + b.width / 2.0, b.y + b.height / 2.0));
+                if let Some((cx, cy)) = center {
+                    let _ = Self::move_cursor_human(cx, cy);
+                }
 
                 match kind {
                     ActionKind::Click => {

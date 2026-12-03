@@ -304,9 +304,29 @@ export async function captureGrantedWindow(input: {
       ...(size ? { width: size.width, height: size.height } : {}),
     };
   } catch (error) {
-    input.log?.("computer use capture failed", { data: String(error) });
+    input.log?.("computer use capture failed", {
+      data: String(error),
+      screenPermission: capturePermissionState(),
+    });
     return undefined;
   }
+}
+
+/**
+ * Human-readable diagnostic when an `a11y-and-pixels` observation receives no
+ * screenshot, so the model can inform the user (especially on macOS when
+ * Screen Recording permission is missing) rather than retrying blindly.
+ */
+export function diagnoseCaptureUnavailable(
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === "darwin") {
+    const status = capturePermissionState(platform);
+    if (status !== "granted") {
+      return "macOS Screen Recording permission is not granted for StarAI (System Settings → Privacy & Security → Screen & System Audio Recording).";
+    }
+  }
+  return "Window screenshot capture failed for the current window.";
 }
 
 /**
