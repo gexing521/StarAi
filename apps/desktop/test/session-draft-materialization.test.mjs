@@ -174,7 +174,7 @@ test("failed creation rejects all waiters and releases the slot for retry", asyn
   assert.equal(await f.coordination.materializeDraftSession(), "retry");
 });
 
-test("sending a Goal returns only its input mode to Agent and keeps newer model settings", async t => {
+test("sending a Goal keeps the session in Goal mode and keeps newer model settings", async t => {
   const f = fixture(t);
   f.set({ activeSessionId: "goal", sessions: [{ id: "goal", title: "Task", mode: "goal", permissionMode: "auto", providerId: "p", modelId: "old", thinkingLevel: "high" }] });
   const accepted = Promise.withResolvers();
@@ -185,13 +185,13 @@ test("sending a Goal returns only its input mode to Agent and keeps newer model 
   accepted.resolve();
   assert.equal(await sending, true);
   assert.equal(requests[0].startGoal, true);
-  assert.equal(f.get().sessions[0].mode, "agent");
+  assert.equal(f.get().sessions[0].mode, "goal");
   assert.equal(f.get().sessions[0].modelId, "new");
   assert.equal(f.get().runningSessions.goal, true);
   assert.equal(f.runtime.pendingSessionConfigurations.get("goal").permissionMode, "auto");
 });
 
-test("a queued second Goal is explicit and resets the input, while rejected and newer selections remain", async t => {
+test("queuing in Goal mode stays in Goal mode, while explicit mode switches and rejections remain", async t => {
   const f = fixture(t);
   f.set({ activeSessionId: "goal", sessions: [{ id: "goal", title: "Task", mode: "goal", thinkingLevel: "high" }], runningSessions: { goal: true } });
   const requests = [];
@@ -199,8 +199,7 @@ test("a queued second Goal is explicit and resets the input, while rejected and 
   t.mock.method(api, "listQueuedPrompts", async () => ({ entries: [] }));
   assert.equal(await f.get().sendPrompt("replacement"), true);
   assert.equal(requests[0].startGoal, true);
-  assert.equal(f.get().sessions[0].mode, "agent");
-  await f.get().configureActiveSession({ mode: "goal", thinkingLevel: "high" });
+  assert.equal(f.get().sessions[0].mode, "goal");
   const gate = Promise.withResolvers();
   t.mock.method(api, "queuePrompt", async () => gate.promise);
   const sending = f.get().sendPrompt("later goal");

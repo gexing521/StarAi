@@ -83,6 +83,11 @@ fn edited_objective_applies_from_the_next_claim_only() {
     assert_eq!(next.run.input, "ship it with docs");
     let done = complete_with_input(&fx, &next.run, "t2", "ship it with docs").unwrap();
     assert_eq!(done.status, StageStatus::Finished);
+    // Builtin Goal stays persistent across completed runs so follow-up prompts
+    // remain in Goal mode until the user explicitly changes modes.
+    let (finished_mode, finished_hash) = mode_row(&fx.db, &sid);
+    assert_eq!(finished_mode, "goal");
+    assert!(finished_hash.is_some());
 
     // The edit survives a reload of the row.
     let fx2 = fixture();

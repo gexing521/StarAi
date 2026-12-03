@@ -144,7 +144,9 @@ fn completion_report_completed_finishes_only_after_existing_gates_and_round_trip
     assert_eq!(finished.status, StageStatus::Finished);
     assert_eq!(finished.run.wire()["completionReport"], completed());
     assert!(finished.run.active_since_ms.is_none());
-    assert_eq!(mode_row(&fx.db, &run.session_id), ("agent".into(), None));
+    let (finished_mode, finished_hash) = mode_row(&fx.db, &run.session_id);
+    assert_eq!(finished_mode, "goal");
+    assert!(finished_hash.is_some());
     let settled = settle(&fx, &finished.run, "t1", TurnOutcome::Completed);
     assert!(!settled.continue_run);
     assert_eq!(

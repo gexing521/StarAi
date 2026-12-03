@@ -364,13 +364,21 @@ test("settled CompleteStage surfaces Goal completion output outside the collapse
     id: "cs-1", role: "tool", content: "All exit checks passed and the run is finished; this turn ends now.",
     createdAt: "2026-09-17T00:00:02.000Z", toolCompletedAt: "2026-09-17T00:00:03.000Z",
     toolName: "CompleteStage",
-    toolArgs: { summary: "已完成修改：取消后续改址回写订单快照，保留首次补填分支，相关单测全部通过。" },
+    toolArgs: {
+      summary: "已完成修改：取消后续改址回写订单快照，保留首次补填分支，相关单测全部通过。",
+      report: {
+        status: "completed",
+        outcomes: [{ criterion: "单测通过", outcome: "met", evidence: "go test ./..." }],
+        remainingWork: [],
+      },
+    },
     toolResult: { details: { outcome: { status: "finished" }, gates: [] } },
     toolStatus: "success", status: "complete",
   };
   const [turn] = buildTranscriptEntries([progressRow, bashTool, completeStage]).entries;
   const summary = getAssistantTurnSummary(turn);
   assert.equal(summary.responses.length, 1);
+  // Completed runs render only the clean summary, not internal verification checkboxes.
   assert.equal(summary.responses[0].message.content, completeStage.toolArgs.summary);
   assert.equal(summary.responses[0].sourceMessageId, completeStage.id);
   assert.equal(summary.hasContent, true);
@@ -379,7 +387,7 @@ test("settled CompleteStage surfaces Goal completion output outside the collapse
   assert.equal(getAssistantTurnContent(turn), completeStage.toolArgs.summary);
 });
 
-test("CompleteStage formats blocked reports with reason, remaining work and criterion outcomes", () => {
+test("CompleteStage formats blocked reports with reason, remaining work and unresolved criteria", () => {
   const blocked = {
     id: "cs-blocked", role: "tool", content: "The stage is blocked",
     createdAt: "2026-09-17T00:00:02.000Z",
@@ -406,7 +414,7 @@ test("CompleteStage formats blocked reports with reason, remaining work and crit
   assert.match(text, /等待确认后才能继续发布/);
   assert.match(text, /> 缺少生产库只读凭证/);
   assert.match(text, /- 补跑线上数据核对/);
-  assert.match(text, /- \[x\] \*\*代码改动与单测\*\* — go test 通过/);
+  assert.doesNotMatch(text, /代码改动与单测/);
   assert.match(text, /- \[ \] \*\*线上数据验证\*\* — 等待只读凭证/);
 });
 

@@ -47,22 +47,26 @@ export function isSettledCompleteStageTool(message: UiMessage): boolean {
   return message.toolStatus === "success";
 }
 
-/** Whether the `CompleteStage` call carries a structured completion report or non-success gate status. */
+/** Whether the `CompleteStage` call carries a non-success gate status that must surface explicitly. */
 export function completeStageHasStructuredReport(message: UiMessage): boolean {
   const args = asRecord(message.toolArgs);
   const report = asRecord(args?.report);
-  if (report) {
-    const outcomes = Array.isArray(report.outcomes) && report.outcomes.length > 0;
-    const remaining = Array.isArray(report.remainingWork) && report.remainingWork.length > 0;
-    if (outcomes || remaining || nonEmptyString(report.blockerReason)) return true;
-  }
   const outcomeStatus = nonEmptyString(stageOutcomeRecord(message)?.status);
-  return outcomeStatus === "blocked" || outcomeStatus === "awaiting_approval";
+  return (
+    report?.status === "blocked" ||
+    outcomeStatus === "blocked" ||
+    outcomeStatus === "awaiting_approval"
+  );
 }
 
 /**
  * Build user-facing Markdown from a settled `CompleteStage` tool call so the
  * final output stays visible outside the collapsed turn-process disclosure.
+ *
+ * Normal completed stages render only the model's `summary` (the internal
+ * criterion checklist remains inside the collapsed `CompleteStage` tool row).
+ * Blocked stages also surface the blocker reason, remaining work, and any
+ * unmet/unverified criteria so the user knows what requires intervention.
  */
 export function formatCompleteStageResponse(message: UiMessage): string {
   const args = asRecord(message.toolArgs);
@@ -74,24 +78,24 @@ export function formatCompleteStageResponse(message: UiMessage): string {
       ? report.status
       : undefined;
   const outcomeStatus = nonEmptyString(outcome?.status);
+  const isBlocked = reportStatus === "blocked" || outcomeStatus === "blocked";
   const blockerReason = nonEmptyString(report?.blockerReason);
   const outcomeMessage = nonEmptyString(outcome?.message);
   const remainingWork = Array.isArray(report?.remainingWork)
     ? report.remainingWork.map(nonEmptyString).filter(Boolean)
     : [];
-  const criterionLines: string[] = [];
-  if (Array.isArray(report?.outcomes)) {
+  const unresolvedCriteria: string[] = [];
+  if (isBlocked && Array.isArray(report?.outcomes)) {
     for (const raw of report.outcomes) {
       const item = asRecord(raw);
-      if (!item) continue;
+      if (!item || item.outcome === "met") continue;
       const criterion = nonEmptyString(item.criterion);
       const evidence = nonEmptyString(item.evidence);
       if (!criterion && !evidence) continue;
-      const mark = item.outcome === "met" ? "x" : " ";
       if (criterion && evidence) {
-        criterionLines.push(`- [${mark}] **${criterion}** — ${evidence}`);
+        unresolvedCriteria.push(`- [ ] **${criterion}** — ${evidence}`);
       } else {
-        criterionLines.push(`- [${mark}] ${criterion || evidence}`);
+        unresolvedCriteria.push(`- [ ] ${criterion || evidence}`);
       }
     }
   }
@@ -99,7 +103,7 @@ export function formatCompleteStageResponse(message: UiMessage): string {
   const sections: string[] = [];
   if (summary) sections.push(summary);
 
-  if (reportStatus === "blocked" || outcomeStatus === "blocked") {
+  if (isBlocked) {
     const reason = blockerReason || outcomeMessage;
     if (reason && (!summary || !summary.includes(reason))) {
       sections.push(`> ${reason}`);
@@ -107,10 +111,9 @@ export function formatCompleteStageResponse(message: UiMessage): string {
     if (remainingWork.length > 0) {
       sections.push(remainingWork.map((item) => `- ${item}`).join("\n"));
     }
-  }
-
-  if (criterionLines.length > 0) {
-    sections.push(criterionLines.join("\n"));
+    if (unresolvedCriteria.length > 0) {
+      sections.push(unresolvedCriteria.join("\n"));
+    }
   }
 
   if (sections.length === 0) {

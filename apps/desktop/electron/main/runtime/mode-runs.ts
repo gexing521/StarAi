@@ -142,10 +142,17 @@ export function createModeRunCoordinator(deps: {
       startGoal?: boolean;
     }): Promise<PreparedModeTurn | undefined> {
       const sessionMode = goalPromptMode(input.sessionMode, input.startGoal);
-      const newGoal = input.origin === "user" && (input.startGoal === true || (input.startGoal === undefined && sessionMode === "goal"));
-      if (isPlainMode(sessionMode) && input.origin === "user" && !newGoal) return undefined;
+      const explicitGoal = input.origin === "user" && input.startGoal === true;
+      if (isPlainMode(sessionMode) && input.origin === "user" && !explicitGoal) return undefined;
       const hostCaller = host();
       const { run } = await hostCaller.call<ModeRunResult>("modes.get", { sessionId: input.sessionId });
+      // A persistent Goal session starts a new Goal run when no run is open;
+      // while a Goal run is already open, an implicit reply continues it via
+      // `claimTurn` unless `startGoal: true` explicitly requests replacement.
+      const newGoal = input.origin === "user" && (
+        input.startGoal === true ||
+        (input.startGoal === undefined && sessionMode === "goal" && !run)
+      );
       let selected: ModeDefinition | undefined;
       let claim: ModeClaimResult;
       if (newGoal) {
