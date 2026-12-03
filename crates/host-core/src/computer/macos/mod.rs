@@ -16,13 +16,20 @@
 
 mod ffi;
 
+use std::collections::HashSet;
+use std::path::Path;
+use std::process::Command;
+use std::thread;
+use std::time::Duration;
+
 use ffi::*;
 
 use super::backend::{
     Desktop, DesktopError, Dispatched, Measured, RawInspection, RawTarget, TargetRef,
 };
 use super::{
-    Action, ActionKind, Capabilities, Fidelity, Node, PermissionState, Rect, MAX_LABEL_CHARS,
+    Action, ActionKind, Capabilities, Fidelity, LaunchableApp, Node, PermissionState, Rect,
+    MAX_LABEL_CHARS,
 };
 
 pub struct MacDesktop;
@@ -233,6 +240,7 @@ impl MacDesktop {
                     app_name,
                     title,
                     bounds,
+                    minimized: false,
                     elevated: false,
                 });
             }
@@ -257,7 +265,18 @@ impl MacDesktop {
             .or_else(|| attribute_string(element, "AXLabel"))
             .map(|value| value.chars().take(MAX_LABEL_CHARS).collect::<String>())
             .filter(|value| !value.trim().is_empty());
-        let has_value = attribute(element, "AXValue").is_some();
+        let is_secure = role == "AXSecureTextField";
+        let raw_value = attribute(element, "AXValue");
+        let has_value = raw_value.is_some();
+        let value = if is_secure {
+            None
+        } else {
+            raw_value
+                .as_ref()
+                .and_then(|v| cf_string_value(v.as_ref()))
+                .map(|s| s.chars().take(MAX_LABEL_CHARS).collect::<String>())
+                .filter(|s| !s.trim().is_empty())
+        };
         let enabled = attribute_bool(element, "AXEnabled").unwrap_or(true);
         let focused = attribute_bool(element, "AXFocused").unwrap_or(false);
         let bounds = match (
@@ -274,26 +293,37 @@ impl MacDesktop {
         };
         let names = action_names(element);
         let mut actions = supported_actions(&names);
-        // A settable value is how text gets entered without typing into
-        // whatever happens to have focus.
-        if has_value && enabled {
+        if has_value && enabled && !is_secure {
             actions.push(ActionKind::SetValue);
         }
-        let index = nodes.len();
-        nodes.push(Node {
-            uid: make_uid(path, &role, label.as_deref()),
-            role,
-            label,
-            has_value,
-            enabled,
-            focused,
-            bounds,
-            parent,
-            actions,
-        });
+        let pure_container = matches!(
+            role.as_str(),
+            "AXGroup" | "AXScrollArea" | "AXSplitGroup" | "AXLayoutArea" | "AXLayoutItem"
+        );
+        let emit = focused
+            || !actions.is_empty()
+            || (!pure_container && (label.is_some() || value.is_some()));
+        let emitted_parent = if emit {
+            let index = nodes.len();
+            nodes.push(Node {
+                uid: make_uid(path, &role, label.as_deref()),
+                role,
+                label,
+                has_value,
+                value,
+                enabled,
+                focused,
+                bounds,
+                parent,
+                actions,
+            });
+            Some(index)
+        } else {
+            parent
+        };
         for (child_index, child) in children(element).into_iter().enumerate() {
             path.push(child_index);
-            let truncated = self.walk(child.as_ref(), path, Some(index), nodes, max_nodes);
+            let truncated = self.walk(child.as_ref(), path, emitted_parent, nodes, max_nodes);
             path.pop();
             if truncated {
                 return true;
@@ -392,6 +422,203 @@ impl MacDesktop {
         }
         Ok(())
     }
+
+    fn click_point(x: f64, y: f64, right: bool, double: bool) -> Result<(), DesktopError> {
+        let pt = CGPoint { x, y };
+        let (down_type, up_type, button) = if right {
+            (kCGEventRightMouseDown, kCGEventRightMouseUp, kCGMouseButtonRight)
+        } else {
+            (kCGEventLeftMouseDown, kCGEventLeftMouseUp, kCGMouseButtonLeft)
+        };
+        let clicks = if double && !right { 2 } else { 1 };
+        unsafe {
+            let moved = CGEventCreateMouseEvent(std::ptr::null(), kCGEventMouseMoved, pt, button);
+            if !moved.is_null() {
+                CGEventPost(kCGHIDEventTap, moved);
+                CFRelease(moved);
+            }
+            for state in 1..=clicks {
+                let down = CGEventCreateMouseEvent(std::ptr::null(), down_type, pt, button);
+                let up = CGEventCreateMouseEvent(std::ptr::null(), up_type, pt, button);
+                if down.is_null() || up.is_null() {
+                    if !down.is_null() {
+                        CFRelease(down);
+                    }
+                    if !up.is_null() {
+                        CFRelease(up);
+                    }
+                    return Err(DesktopError::Failed("mouse event".into()));
+                }
+                CGEventSetIntegerValueField(down, kCGMouseEventClickState, state);
+                CGEventSetIntegerValueField(up, kCGMouseEventClickState, state);
+                CGEventPost(kCGHIDEventTap, down);
+                CGEventPost(kCGHIDEventTap, up);
+                CFRelease(down);
+                CFRelease(up);
+            }
+        }
+        Ok(())
+    }
+
+    fn drag_points(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<(), DesktopError> {
+        unsafe {
+            let start = CGPoint { x: x1, y: y1 };
+            let down = CGEventCreateMouseEvent(
+                std::ptr::null(),
+                kCGEventLeftMouseDown,
+                start,
+                kCGMouseButtonLeft,
+            );
+            if down.is_null() {
+                return Err(DesktopError::Failed("drag down event".into()));
+            }
+            CGEventPost(kCGHIDEventTap, down);
+            CFRelease(down);
+
+            const STEPS: usize = 10;
+            for step in 1..=STEPS {
+                let t = (step as f64) / (STEPS as f64);
+                let pt = CGPoint {
+                    x: x1 + (x2 - x1) * t,
+                    y: y1 + (y2 - y1) * t,
+                };
+                let drag = CGEventCreateMouseEvent(
+                    std::ptr::null(),
+                    kCGEventLeftMouseDragged,
+                    pt,
+                    kCGMouseButtonLeft,
+                );
+                if !drag.is_null() {
+                    CGEventPost(kCGHIDEventTap, drag);
+                    CFRelease(drag);
+                }
+                thread::sleep(Duration::from_millis(8));
+            }
+
+            let end = CGPoint { x: x2, y: y2 };
+            let up = CGEventCreateMouseEvent(
+                std::ptr::null(),
+                kCGEventLeftMouseUp,
+                end,
+                kCGMouseButtonLeft,
+            );
+            if up.is_null() {
+                return Err(DesktopError::Failed("drag up event".into()));
+            }
+            CGEventPost(kCGHIDEventTap, up);
+            CFRelease(up);
+        }
+        Ok(())
+    }
+
+    fn scroll_at_point(x: f64, y: f64, dx: f64, dy: f64) -> Result<(), DesktopError> {
+        unsafe {
+            let moved = CGEventCreateMouseEvent(
+                std::ptr::null(),
+                kCGEventMouseMoved,
+                CGPoint { x, y },
+                kCGMouseButtonLeft,
+            );
+            if !moved.is_null() {
+                CGEventPost(kCGHIDEventTap, moved);
+                CFRelease(moved);
+            }
+            let event = CGEventCreateScrollWheelEvent(
+                std::ptr::null(),
+                kCGScrollEventUnitPixel,
+                2,
+                (-dy).round() as i32,
+                (-dx).round() as i32,
+            );
+            if event.is_null() {
+                return Err(DesktopError::Failed("scroll event".into()));
+            }
+            CGEventPost(kCGHIDEventTap, event);
+            CFRelease(event);
+        }
+        Ok(())
+    }
+
+    fn type_unicode_text(text: &str) -> Result<(), DesktopError> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        for chunk in units.chunks(20) {
+            unsafe {
+                let down = CGEventCreateKeyboardEvent(std::ptr::null(), 0, 1);
+                let up = CGEventCreateKeyboardEvent(std::ptr::null(), 0, 0);
+                if down.is_null() || up.is_null() {
+                    if !down.is_null() {
+                        CFRelease(down);
+                    }
+                    if !up.is_null() {
+                        CFRelease(up);
+                    }
+                    return Err(DesktopError::Failed("unicode key event".into()));
+                }
+                CGEventKeyboardSetUnicodeString(down, chunk.len(), chunk.as_ptr());
+                CGEventKeyboardSetUnicodeString(up, chunk.len(), chunk.as_ptr());
+                CGEventPost(kCGHIDEventTap, down);
+                CGEventPost(kCGHIDEventTap, up);
+                CFRelease(down);
+                CFRelease(up);
+            }
+        }
+        Ok(())
+    }
+
+    fn raise_window(&self, target: &TargetRef) {
+        if let Ok(window) = self.window_element(target) {
+            let _ = self.perform_ax_action(window.as_ref(), "AXRaise");
+        }
+        let app = unsafe { AXUIElementCreateApplication(target.pid) };
+        if !app.is_null() {
+            let owned = CfOwned(app);
+            if let Some(attr) = CfString::new("AXFrontmost") {
+                unsafe {
+                    let _ = AXUIElementSetAttributeValue(
+                        owned.as_ref(),
+                        attr.as_ref(),
+                        kCFBooleanTrue,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn discover_macos_apps() -> Vec<LaunchableApp> {
+    let mut apps = Vec::new();
+    let mut seen = HashSet::new();
+    let mut dirs_to_scan = vec![
+        (std::path::PathBuf::from("/Applications"), "applications"),
+        (std::path::PathBuf::from("/System/Applications"), "applications"),
+    ];
+    if let Some(home) = dirs::home_dir() {
+        dirs_to_scan.push((home.join("Desktop"), "desktop"));
+        dirs_to_scan.push((home.join("Applications"), "applications"));
+    }
+    for (dir, source) in dirs_to_scan {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("app") {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let key = stem.to_lowercase();
+            if seen.insert(key) {
+                apps.push(LaunchableApp {
+                    name: stem.to_string(),
+                    target: path.to_string_lossy().to_string(),
+                    source: source.to_string(),
+                });
+            }
+        }
+    }
+    apps
 }
 
 /// Modifier bits as `CGEventFlags`.
@@ -497,6 +724,7 @@ impl Desktop for MacDesktop {
             // The capture path is Chromium's in main, so the host reports what
             // it knows: the window list works without a capture grant.
             capture: PermissionState::NotRequested,
+            elevated: None,
             session_type: None,
             input_unsupported_reason: None,
         }
@@ -554,6 +782,43 @@ impl Desktop for MacDesktop {
         unsafe { IsSecureEventInputEnabled() != 0 }
     }
 
+    fn focus_target(&self, target: &TargetRef) -> Result<(), DesktopError> {
+        self.raise_window(target);
+        Ok(())
+    }
+
+    fn list_apps(&self) -> Result<Vec<LaunchableApp>, DesktopError> {
+        Ok(discover_macos_apps())
+    }
+
+    fn launch_target(&self, target: &str) -> Result<(), DesktopError> {
+        let status = if Path::new(target).exists() {
+            Command::new("open").arg(target).status()
+        } else {
+            Command::new("open").args(["-a", target]).status()
+        }
+        .map_err(|err| DesktopError::Failed(format!("failed to launch app: {err}")))?;
+        if !status.success() {
+            return Err(DesktopError::Failed(format!(
+                "open exited with status {status}"
+            )));
+        }
+        Ok(())
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), DesktopError> {
+        let status = Command::new("open")
+            .arg(url)
+            .status()
+            .map_err(|err| DesktopError::Failed(format!("failed to open url: {err}")))?;
+        if !status.success() {
+            return Err(DesktopError::Failed(format!(
+                "open url exited with status {status}"
+            )));
+        }
+        Ok(())
+    }
+
     fn perform(
         &self,
         target: &TargetRef,
@@ -566,35 +831,119 @@ impl Desktop for MacDesktop {
             self.press_keys(target.pid, keys)?;
             return Ok(Dispatched::WindowEvent);
         }
-        let window = self.window_element(target)?;
-        let uid = uid.ok_or(DesktopError::ElementNotFound)?;
-        let (resolved, _bounds) = self.resolve(window.as_ref(), uid)?;
-        let element = resolved.as_ref();
-        match kind {
-            ActionKind::Click | ActionKind::DoubleClick => {
-                self.perform_ax_action(element, "AXPress")?;
-                if kind == ActionKind::DoubleClick {
-                    self.perform_ax_action(element, "AXPress")?;
+        if kind == ActionKind::Drag {
+            let measured = self.measure(target)?;
+            let start = action.point.ok_or(DesktopError::NotActionable)?;
+            let end = action.to_point.ok_or(DesktopError::NotActionable)?;
+            self.raise_window(target);
+            Self::drag_points(
+                measured.bounds.x + start.x,
+                measured.bounds.y + start.y,
+                measured.bounds.x + end.x,
+                measured.bounds.y + end.y,
+            )?;
+            return Ok(Dispatched::WindowEvent);
+        }
+        if let Some(uid) = uid {
+            let window = self.window_element(target)?;
+            let (resolved, bounds) = self.resolve(window.as_ref(), uid)?;
+            let element = resolved.as_ref();
+            let center = bounds.map(|b| (b.x + b.width / 2.0, b.y + b.height / 2.0));
+            match kind {
+                ActionKind::Click => {
+                    if self.perform_ax_action(element, "AXPress").is_ok() {
+                        return Ok(Dispatched::AccessibilityAction);
+                    }
+                    if let Some((cx, cy)) = center {
+                        self.raise_window(target);
+                        Self::click_point(cx, cy, false, false)?;
+                        return Ok(Dispatched::WindowEvent);
+                    }
+                    return Err(DesktopError::NotActionable);
                 }
+                ActionKind::DoubleClick => {
+                    if let Some((cx, cy)) = center {
+                        self.raise_window(target);
+                        Self::click_point(cx, cy, false, true)?;
+                        return Ok(Dispatched::WindowEvent);
+                    }
+                    self.perform_ax_action(element, "AXPress")?;
+                    self.perform_ax_action(element, "AXPress")?;
+                    return Ok(Dispatched::AccessibilityAction);
+                }
+                ActionKind::RightClick => {
+                    if self.perform_ax_action(element, "AXShowMenu").is_ok() {
+                        return Ok(Dispatched::AccessibilityAction);
+                    }
+                    if let Some((cx, cy)) = center {
+                        self.raise_window(target);
+                        Self::click_point(cx, cy, true, false)?;
+                        return Ok(Dispatched::WindowEvent);
+                    }
+                    return Err(DesktopError::NotActionable);
+                }
+                ActionKind::Select => {
+                    self.perform_ax_action(element, "AXPick")?;
+                    return Ok(Dispatched::AccessibilityAction);
+                }
+                ActionKind::SetValue => {
+                    let text = action.text.as_deref().ok_or(DesktopError::NotActionable)?;
+                    if self.set_value(element, text).is_ok() {
+                        return Ok(Dispatched::AccessibilityAction);
+                    }
+                    if let Some((cx, cy)) = center {
+                        self.raise_window(target);
+                        Self::click_point(cx, cy, false, false)?;
+                        self.press_keys(target.pid, &["cmd+a".into()])?;
+                        Self::type_unicode_text(text)?;
+                        return Ok(Dispatched::WindowEvent);
+                    }
+                    return Err(DesktopError::NotActionable);
+                }
+                ActionKind::Scroll => {
+                    let scroll = action.scroll.ok_or(DesktopError::NotActionable)?;
+                    let name = if scroll.dy >= 0.0 {
+                        "AXIncrement"
+                    } else {
+                        "AXDecrement"
+                    };
+                    if self.perform_ax_action(element, name).is_ok() {
+                        return Ok(Dispatched::AccessibilityAction);
+                    }
+                    if let Some((cx, cy)) = center {
+                        self.raise_window(target);
+                        Self::scroll_at_point(cx, cy, scroll.dx, scroll.dy)?;
+                        return Ok(Dispatched::WindowEvent);
+                    }
+                    return Err(DesktopError::NotActionable);
+                }
+                ActionKind::PressKeys | ActionKind::Drag => unreachable!("handled above"),
             }
-            ActionKind::RightClick => self.perform_ax_action(element, "AXShowMenu")?,
-            ActionKind::Select => self.perform_ax_action(element, "AXPick")?,
+        }
+
+        // Coordinate-targeted fallback on macOS.
+        let measured = self.measure(target)?;
+        let point = action.point.ok_or(DesktopError::ElementNotFound)?;
+        let sx = measured.bounds.x + point.x;
+        let sy = measured.bounds.y + point.y;
+        self.raise_window(target);
+        match kind {
+            ActionKind::Click | ActionKind::Select => Self::click_point(sx, sy, false, false)?,
+            ActionKind::DoubleClick => Self::click_point(sx, sy, false, true)?,
+            ActionKind::RightClick => Self::click_point(sx, sy, true, false)?,
             ActionKind::SetValue => {
                 let text = action.text.as_deref().ok_or(DesktopError::NotActionable)?;
-                self.set_value(element, text)?;
+                Self::click_point(sx, sy, false, false)?;
+                self.press_keys(target.pid, &["cmd+a".into()])?;
+                Self::type_unicode_text(text)?;
             }
             ActionKind::Scroll => {
                 let scroll = action.scroll.ok_or(DesktopError::NotActionable)?;
-                let name = if scroll.dy >= 0.0 {
-                    "AXIncrement"
-                } else {
-                    "AXDecrement"
-                };
-                self.perform_ax_action(element, name)?;
+                Self::scroll_at_point(sx, sy, scroll.dx, scroll.dy)?;
             }
-            ActionKind::PressKeys => unreachable!("handled above"),
+            ActionKind::PressKeys | ActionKind::Drag => unreachable!("handled above"),
         }
-        Ok(Dispatched::AccessibilityAction)
+        Ok(Dispatched::WindowEvent)
     }
 }
 

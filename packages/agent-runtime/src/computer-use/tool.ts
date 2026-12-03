@@ -29,10 +29,10 @@ export const computerUseParameters = {
 };
 
 export const computerUseDescription = [
-  "Operate native desktop applications on the user's computer through the OS accessibility layer.",
-  "Give a single concrete task in `instruction`; StarAI will prompt the user directly for approval or OS accessibility permission if needed before running the steps.",
-  "You do not choose the window, and you cannot click coordinates yourself: the runtime binds the target window, and every step is re-validated against it.",
-  "Use `observeOnly` to read the window without changing it.",
-  "If the user declines permission or the call returns a COMPUTER_* error (such as COMPUTER_DISABLED, COMPUTER_OS_PERMISSION_MISSING, or COMPUTER_STOPPED_BY_USER), report the reason clearly instead of retrying.",
-  "This is not a substitute for Bash, file tools, or the browser tool when those are better suited. Use it when the user asks for native GUI desktop control.",
+  "Operate native desktop applications on the user's computer through StarAI's hybrid accessibility + vision automation engine.",
+  "It can directly launch desktop shortcuts or installed apps even when covered by other windows, restore minimized windows, switch between windows, click/drag/scroll via labeled UI elements or visual coordinates, and type Chinese or Unicode text.",
+  "Give a single concrete task in `instruction`; StarAI will prompt the user directly for approval or OS permission if needed before running the steps.",
+  "Use `observeOnly` to read the active window without changing it.",
+  "If the user declines permission or the call returns a COMPUTER_* error (such as COMPUTER_DISABLED, COMPUTER_OS_PERMISSION_MISSING, COMPUTER_TARGET_ELEVATED, or COMPUTER_STOPPED_BY_USER), report the reason clearly instead of retrying.",
+  "For pure web-browsing tasks where the built-in browser tool suffices, prefer the browser tool; use Computer when the user asks to launch or operate native desktop apps or system GUIs.",
 ].join(" ");

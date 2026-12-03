@@ -2,10 +2,9 @@
  * The bounded perceive-decide-act loop (ADR 0342 §9).
  *
  * Electron-independent on purpose: everything the loop needs — observing,
- * acting, asking the bound model, drawing the cursor — arrives as an injected
- * dependency, so the schema, the validation, the step limits, and the stop
- * conditions are testable against scripted model answers without a provider,
- * a window, or a running app.
+ * acting, launching apps/URLs, asking the bound model, drawing the cursor —
+ * arrives as an injected dependency, so the schema, validation, step limits,
+ * and stop conditions are testable without a provider, window, or running app.
  *
  * The loop decides nothing about authority. It cannot widen a scope, raise a
  * budget, or retry past a refusal: the host re-checks every action anyway, and
@@ -16,6 +15,7 @@ import {
   type ComputerAction,
   type ComputerActResult,
   type ComputerCursorEvent,
+  type ComputerOpenAppResult,
   type ComputerRunOutcome,
   type ComputerRunResult,
   type ComputerStepRecord,
@@ -31,13 +31,19 @@ import {
 
 export type ComputerLoopDeps = {
   /**
-   * Fresh accessibility tree, grant view, window list, and capture when pixels
-   * are allowed. A `targetId` asks the host to bind that window first; the host
-   * re-applies every refusal, so this is a request, not a move.
+   * Fresh accessibility tree, grant view, window list, launchable app list,
+   * and capture when pixels are allowed. A `targetId` asks the host to bind
+   * (and restore/focus) that window first; the host re-applies every refusal.
    */
   observe: (targetId?: string) => Promise<Observation>;
   /** One host action. It throws a coded error when the host refuses. */
   act: (action: ComputerAction, expectedRevision: number) => Promise<ComputerActResult>;
+  /** Launch or focus a desktop shortcut / installed application by name. */
+  openApp?: (app: string) => Promise<ComputerOpenAppResult>;
+  /** Open an http/https URL in the user's browser and bind to it. */
+  openUrl?: (url: string) => Promise<ComputerOpenAppResult>;
+  /** Pause briefly while an app launches or UI settles. */
+  wait?: (ms: number) => Promise<void>;
   /** One request to the bound model. Returns raw text; the loop parses it. */
   decide: (request: DecisionRequest) => Promise<string>;
   onStep?: (step: ComputerStepRecord) => void;
@@ -102,9 +108,11 @@ function summarize(
   modelSummary?: string,
   errorCodeValue?: string,
 ): string {
-  // Reading is not doing: observations and window switches never appear as
-  // something the agent changed on the user's machine.
-  const ran = steps.filter((step) => step.action !== "observe" && step.action !== "switch");
+  // Reading/waiting is not doing: observations, window switches, and waits never
+  // appear as something the agent changed on the user's machine.
+  const ran = steps.filter(
+    (step) => step.action !== "observe" && step.action !== "switch" && step.action !== "wait",
+  );
   const done = ran.filter((step) => step.ok);
   const lines: string[] = [];
   lines.push(
@@ -133,7 +141,13 @@ function summarize(
       lines.push("Stopped to ask the user a question.");
       break;
     case "failed":
-      lines.push(`Stopped after a refusal${errorCodeValue ? ` (${errorCodeValue})` : ""}.`);
+      if (errorCodeValue === "COMPUTER_TARGET_ELEVATED") {
+        lines.push(
+          "Stopped because the target window runs with Administrator privileges (COMPUTER_TARGET_ELEVATED). Relaunch StarAI as Administrator in Settings > Behavior > Computer use, or run the target app without Administrator privileges.",
+        );
+      } else {
+        lines.push(`Stopped after a refusal${errorCodeValue ? ` (${errorCodeValue})` : ""}.`);
+      }
       break;
   }
   if (modelSummary) {
@@ -141,6 +155,10 @@ function summarize(
     lines.push(`Model's account: ${modelSummary}`);
   }
   return lines.join(" ");
+}
+
+function defaultWait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function runComputerLoop(
@@ -191,7 +209,9 @@ export async function runComputerLoop(
     };
   }
 
-  deps.onCursor?.({ kind: "show", grantId: observation.grant.grantId, bounds: observation.grant.bounds });
+  if (observation.grant.targetId) {
+    deps.onCursor?.({ kind: "show", grantId: observation.grant.grantId, bounds: observation.grant.bounds });
+  }
 
   try {
     while (index < maxSteps) {
@@ -235,17 +255,100 @@ export async function runComputerLoop(
         };
       }
 
+      if (answer.kind === "wait") {
+        const waitFn = deps.wait ?? defaultWait;
+        await waitFn(answer.ms);
+        record({ index, action: "wait", ok: true, target: `${answer.ms}ms` });
+        index += 1;
+        if (index >= maxSteps) break;
+        observation = await deps.observe();
+        if (observation.grant.targetId) {
+          deps.onCursor?.({
+            kind: "show",
+            grantId: observation.grant.grantId,
+            bounds: observation.grant.bounds,
+          });
+        }
+        continue;
+      }
+
+      if (answer.kind === "open_app" || answer.kind === "open_url") {
+        const targetText = answer.kind === "open_app" ? answer.app : answer.url;
+        const launcher = answer.kind === "open_app" ? deps.openApp : deps.openUrl;
+        if (!launcher) {
+          const code = "COMPUTER_PLATFORM_UNSUPPORTED";
+          record({ index, action: answer.kind, ok: false, errorCode: code, target: targetText });
+          repeatedRefusals = code === lastRefusal ? repeatedRefusals + 1 : 1;
+          lastRefusal = code;
+          if (repeatedRefusals >= MAX_REPEATED_REFUSALS) {
+            return {
+              outcome: "failed",
+              summary: summarize("failed", steps, undefined, code),
+              steps,
+              errorCode: code,
+            };
+          }
+          index += 1;
+          continue;
+        }
+        try {
+          const opened = await launcher(targetText);
+          record({
+            index,
+            action: answer.kind,
+            ok: true,
+            target: opened.appName || targetText,
+          });
+          observation = await deps.observe(opened.targetId);
+          if (observation.grant.targetId) {
+            deps.onCursor?.({
+              kind: "show",
+              grantId: observation.grant.grantId,
+              bounds: observation.grant.bounds,
+            });
+          }
+          repeatedRefusals = 0;
+          lastRefusal = undefined;
+        } catch (error) {
+          const code = errorCode(error);
+          record({ index, action: answer.kind, ok: false, errorCode: code, target: targetText });
+          const terminal = TERMINAL_CODES[code];
+          if (terminal && GRANT_LEVEL_OUTCOMES.has(terminal)) {
+            return {
+              outcome: terminal,
+              summary: summarize(terminal, steps, undefined, code),
+              steps,
+              errorCode: code,
+            };
+          }
+          repeatedRefusals = code === lastRefusal ? repeatedRefusals + 1 : 1;
+          lastRefusal = code;
+          if (repeatedRefusals >= MAX_REPEATED_REFUSALS) {
+            return {
+              outcome: "failed",
+              summary: summarize("failed", steps, undefined, code),
+              steps,
+              errorCode: code,
+            };
+          }
+        }
+        index += 1;
+        continue;
+      }
+
       if (answer.kind === "switch") {
         const label = windowLabel(observation, answer.window) ?? `window ${answer.window}`;
         try {
           observation = await deps.observe(answer.window);
           record({ index, action: "switch", ok: true, target: label });
           // The overlay frames the window being worked on, so it moves too.
-          deps.onCursor?.({
-            kind: "show",
-            grantId: observation.grant.grantId,
-            bounds: observation.grant.bounds,
-          });
+          if (observation.grant.targetId) {
+            deps.onCursor?.({
+              kind: "show",
+              grantId: observation.grant.grantId,
+              bounds: observation.grant.bounds,
+            });
+          }
           repeatedRefusals = 0;
           lastRefusal = undefined;
         } catch (error) {
@@ -272,6 +375,29 @@ export async function runComputerLoop(
               errorCode: code,
             };
           }
+        }
+        index += 1;
+        continue;
+      }
+
+      if (!observation.grant.targetId) {
+        const reason = "no window is bound yet; call open_app, open_url, or switch first";
+        record({
+          index,
+          action: answer.action.kind,
+          ok: false,
+          errorCode: "COMPUTER_ACTION_REJECTED",
+          target: reason,
+        });
+        repeatedRefusals = reason === lastRefusal ? repeatedRefusals + 1 : 1;
+        lastRefusal = reason;
+        if (repeatedRefusals >= MAX_REPEATED_REFUSALS) {
+          return {
+            outcome: "failed",
+            summary: summarize("failed", steps, undefined, "COMPUTER_ACTION_REJECTED"),
+            steps,
+            errorCode: "COMPUTER_ACTION_REJECTED",
+          };
         }
         index += 1;
         continue;
@@ -410,6 +536,8 @@ export async function runComputerLoop(
       errorCode: code,
     };
   } finally {
-    deps.onCursor?.({ kind: "hide", grantId: observation.grant.grantId });
+    if (observation.grant.grantId) {
+      deps.onCursor?.({ kind: "hide", grantId: observation.grant.grantId });
+    }
   }
 }

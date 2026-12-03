@@ -105,6 +105,18 @@ extern "C" {
     pub(super) static kCFBooleanTrue: CFTypeRef;
 }
 
+pub(super) const kCGEventLeftMouseDown: u32 = 1;
+pub(super) const kCGEventLeftMouseUp: u32 = 2;
+pub(super) const kCGEventRightMouseDown: u32 = 3;
+pub(super) const kCGEventRightMouseUp: u32 = 4;
+pub(super) const kCGEventMouseMoved: u32 = 5;
+pub(super) const kCGEventLeftMouseDragged: u32 = 6;
+pub(super) const kCGMouseButtonLeft: u32 = 0;
+pub(super) const kCGMouseButtonRight: u32 = 1;
+pub(super) const kCGHIDEventTap: u32 = 0;
+pub(super) const kCGScrollEventUnitPixel: u32 = 0;
+pub(super) const kCGMouseEventClickState: u32 = 1;
+
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
     pub(super) fn AXIsProcessTrusted() -> Boolean;
@@ -135,7 +147,27 @@ extern "C" {
         virtual_key: u16,
         key_down: Boolean,
     ) -> CGEventRef;
+    pub(super) fn CGEventCreateMouseEvent(
+        source: CGEventSourceRef,
+        mouse_type: u32,
+        mouse_cursor_position: CGPoint,
+        mouse_button: u32,
+    ) -> CGEventRef;
+    pub(super) fn CGEventCreateScrollWheelEvent(
+        source: CGEventSourceRef,
+        units: u32,
+        wheel_count: u32,
+        wheel1: i32,
+        wheel2: i32,
+    ) -> CGEventRef;
+    pub(super) fn CGEventSetIntegerValueField(event: CGEventRef, field: u32, value: i64);
+    pub(super) fn CGEventKeyboardSetUnicodeString(
+        event: CGEventRef,
+        string_length: usize,
+        unicode_string: *const u16,
+    );
     pub(super) fn CGEventSetFlags(event: CGEventRef, flags: u64);
+    pub(super) fn CGEventPost(tap: u32, event: CGEventRef);
     pub(super) fn CGEventPostToPid(pid: i32, event: CGEventRef);
 }
 

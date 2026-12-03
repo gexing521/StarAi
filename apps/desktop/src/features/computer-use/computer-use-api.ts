@@ -55,6 +55,7 @@ export const computerUseApi = {
   },
   respondConsent: (requestId: string, decision: ComputerConsentDecision) =>
     invoke<{ ok: boolean }>(IPC.invoke.computerConsentRespond, { requestId, decision }),
+  relaunchElevated: () => invoke<{ relaunched: boolean }>(IPC.invoke.computerRelaunchElevated),
   onConsentRequest: (handler: (request: ComputerConsentRequest) => void): (() => void) => {
     const bridge = window.piDesktop;
     if (!bridge) return () => undefined;

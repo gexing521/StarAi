@@ -134,6 +134,98 @@ pub(crate) async fn handle(
             Ok(json!({ "targets": targets }))
         }
 
+        "computer.listApps" => {
+            if !settings_enabled(&state).await {
+                return Err(refusal_err(Refusal::Disabled));
+            }
+            let denylist = denylist_from_settings(&state).await;
+            let apps = tokio::task::spawn_blocking(move || {
+                let desktop = backend::active();
+                policy::list_apps(desktop.as_ref(), &denylist)
+            })
+            .await
+            .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?
+            .map_err(refusal_err)?;
+            Ok(json!({ "apps": apps }))
+        }
+
+        "computer.openApp" => {
+            if !settings_enabled(&state).await {
+                return Err(refusal_err(Refusal::Disabled));
+            }
+            let session_id = string_param(&params, "sessionId")
+                .ok_or_else(|| invalid("sessionId is required"))?;
+            let app = string_param(&params, "app")
+                .ok_or_else(|| invalid("app is required"))?;
+            let denylist = denylist_from_settings(&state).await;
+            let now = Instant::now();
+            {
+                let st = state.lock().await;
+                require_agent_session(&st, &session_id)?;
+                policy::agent_mint_allowed(st.computer_stopped_at, now).map_err(refusal_err)?;
+            }
+            let app_query = app.clone();
+            let opened = tokio::task::spawn_blocking(move || {
+                let desktop = backend::active();
+                policy::open_app(desktop.as_ref(), &denylist, &app_query)
+            })
+            .await
+            .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?
+            .map_err(refusal_err)?;
+            let st = state.lock().await;
+            audit_computer(
+                &st,
+                "computer.openApp",
+                Some(&session_id),
+                json!({
+                    "app": opened.app_name,
+                    "launched": opened.launched,
+                    "alreadyRunning": opened.already_running,
+                    "pending": opened.pending,
+                }),
+            );
+            Ok(serde_json::to_value(opened)
+                .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?)
+        }
+
+        "computer.openUrl" => {
+            if !settings_enabled(&state).await {
+                return Err(refusal_err(Refusal::Disabled));
+            }
+            let session_id = string_param(&params, "sessionId")
+                .ok_or_else(|| invalid("sessionId is required"))?;
+            let url = string_param(&params, "url")
+                .ok_or_else(|| invalid("url is required"))?;
+            let denylist = denylist_from_settings(&state).await;
+            let now = Instant::now();
+            {
+                let st = state.lock().await;
+                require_agent_session(&st, &session_id)?;
+                policy::agent_mint_allowed(st.computer_stopped_at, now).map_err(refusal_err)?;
+            }
+            let url_arg = url.clone();
+            let opened = tokio::task::spawn_blocking(move || {
+                let desktop = backend::active();
+                policy::open_url(desktop.as_ref(), &denylist, &url_arg)
+            })
+            .await
+            .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?
+            .map_err(refusal_err)?;
+            let st = state.lock().await;
+            audit_computer(
+                &st,
+                "computer.openUrl",
+                Some(&session_id),
+                json!({
+                    "launched": opened.launched,
+                    "app": opened.app_name,
+                    "pending": opened.pending,
+                }),
+            );
+            Ok(serde_json::to_value(opened)
+                .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?)
+        }
+
         "computer.grantCreate" => {
             if !settings_enabled(&state).await {
                 return Err(refusal_err(Refusal::Disabled));

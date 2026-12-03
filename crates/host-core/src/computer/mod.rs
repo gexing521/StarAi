@@ -129,6 +129,10 @@ pub enum TargetRefusal {
     NoAccessibility,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Target {
@@ -137,8 +141,32 @@ pub struct Target {
     pub title: String,
     pub app_key: String,
     pub bounds: Rect,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub minimized: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused_reason: Option<TargetRefusal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchableApp {
+    pub name: String,
+    pub target: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenAppResult {
+    pub launched: bool,
+    pub already_running: bool,
+    pub app_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pending: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,6 +177,8 @@ pub struct Capabilities {
     pub fidelity: Fidelity,
     pub accessibility: PermissionState,
     pub capture: PermissionState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elevated: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -265,6 +295,7 @@ pub enum ActionKind {
     PressKeys,
     Scroll,
     Select,
+    Drag,
 }
 
 impl ActionKind {
@@ -283,6 +314,7 @@ impl ActionKind {
             ActionKind::PressKeys => "press_keys",
             ActionKind::Scroll => "scroll",
             ActionKind::Select => "select",
+            ActionKind::Drag => "drag",
         }
     }
 }
@@ -317,6 +349,8 @@ pub struct Action {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub point: Option<Point>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_point: Option<Point>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub basis: Option<Basis>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -336,6 +370,8 @@ pub struct Node {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     pub has_value: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
     pub enabled: bool,
     pub focused: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

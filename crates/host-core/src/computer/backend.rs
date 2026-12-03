@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Action, Capabilities, Fidelity, Node, PermissionState, Rect};
+use super::{Action, Capabilities, Fidelity, LaunchableApp, Node, PermissionState, Rect};
 
 /// A platform handle for one target. The renderer never receives one of these,
 /// and a caller cannot construct one: it only comes back from `list_targets`.
@@ -31,6 +31,8 @@ pub struct RawTarget {
     pub app_name: String,
     pub title: String,
     pub bounds: Rect,
+    /// True when the window is currently minimized; switching restores it.
+    pub minimized: bool,
     /// Set when the platform itself knows the window cannot be driven, e.g. a
     /// higher-integrity owner on Windows.
     pub elevated: bool,
@@ -128,6 +130,26 @@ pub trait Desktop: Send + Sync {
         action: &Action,
     ) -> Result<Dispatched, DesktopError>;
 
+    /// Restore (if minimized) and bring a target window to the foreground.
+    fn focus_target(&self, _target: &TargetRef) -> Result<(), DesktopError> {
+        Ok(())
+    }
+
+    /// Discover desktop shortcuts, Start Menu items, and installed applications.
+    fn list_apps(&self) -> Result<Vec<LaunchableApp>, DesktopError> {
+        Ok(Vec::new())
+    }
+
+    /// Launch an application path, shortcut (`.lnk`), executable name, or app bundle.
+    fn launch_target(&self, _target: &str) -> Result<(), DesktopError> {
+        Err(DesktopError::Unsupported)
+    }
+
+    /// Open an `http://` or `https://` URL in the default browser.
+    fn open_url(&self, _url: &str) -> Result<(), DesktopError> {
+        Err(DesktopError::Unsupported)
+    }
+
     /// Process ids that belong to this application, so policy can refuse our
     /// own windows without trusting a name comparison.
     ///
@@ -174,6 +196,7 @@ impl Desktop for UnsupportedDesktop {
             fidelity: Fidelity::None,
             accessibility: PermissionState::Unsupported,
             capture: PermissionState::Unsupported,
+            elevated: None,
             session_type: None,
             input_unsupported_reason: Some(self.reason.to_string()),
         }

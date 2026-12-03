@@ -342,3 +342,48 @@ test("a host refusal keeps its own code in the tool result", async (t) => {
   assert.equal(result.ok, false);
   assert.equal(result.errorCode, "COMPUTER_SECURE_INPUT_REFUSED");
 });
+
+test("starts in launch-ready desktop mode when no window is open and opens an app via open_app", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  let openedWindow = false;
+  const h = harness({
+    grant: null,
+    grantCreate: (params) => {
+      if (!openedWindow) {
+        throw Object.assign(new Error("no usable window"), { errorCode: "COMPUTER_SCOPE_VIOLATION" });
+      }
+      return grantFixture({
+        grantId: "cug_opened",
+        targetId: params?.targetId ?? "99:1",
+        targetLabel: "WeChat",
+        appKey: "wechat.exe",
+      });
+    },
+  });
+  const baseCall = h.host.call;
+  const host = {
+    call: async (method, params) => {
+      if (method === "computer.listApps") {
+        return {
+          apps: [{ name: "微信", target: "C:\\Users\\tal\\Desktop\\微信.lnk", source: "desktop" }],
+        };
+      }
+      if (method === "computer.openApp") {
+        openedWindow = true;
+        return { launched: true, alreadyRunning: false, appName: "微信", targetId: "99:1" };
+      }
+      return baseCall(method, params);
+    },
+  };
+  const answers = ['{"kind":"open_app","app":"微信"}', '{"kind":"done","summary":"opened WeChat"}'];
+  let idx = 0;
+  const result = await createComputerUseTool(
+    deps(h, {
+      getHost: () => host,
+      complete: async () => ({ text: answers[Math.min(idx++, answers.length - 1)] }),
+    }),
+  )(input({ instruction: "打开桌面的微信" }));
+  assert.equal(result.ok, true);
+  assert.equal(result.content.outcome, "done");
+  assert.ok(result.content.steps.some((step) => step.action === "open_app" && step.ok));
+});
