@@ -561,7 +561,9 @@ function InlineCode({
         if (!localToolsAllowed) return;
         if (target.kind === "file") {
           openFileRef(target.path, baseDir, undefined, {
-            line: target.line, column: target.column,
+            line: target.line,
+            column: target.column,
+            allowDirectory: true,
           });
           return;
         }
