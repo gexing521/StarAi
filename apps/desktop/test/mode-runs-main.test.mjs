@@ -518,6 +518,14 @@ test("ordinary queued input cannot acquire Goal identity from a later input sele
   assert.equal(f.calls.length, 0);
 });
 
+test("a follow-up user turn in Goal mode replaces a blocked Goal run instead of hitting a refused claim", async () => {
+  const f = fixture({ open: run({ modeId: "goal", state: "waiting", waitReason: "blocked" }) });
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "follow-up", sessionMode: "goal", content: "try the other endpoint", origin: "user" });
+  assert.ok(f.calls.some(call => call.method === "modes.control" && call.params.action === "stop"));
+  assert.ok(f.calls.some(call => call.method === "modes.startGoal" && call.params.input === "try the other endpoint"));
+  assert.equal(f.calls.some(call => call.method === "modes.claimTurn"), false);
+});
+
 test("Goal startup validates user intent without granting runtime origin", async () => {
   const { goalStartRequested } = await import("../electron/main/runtime/goal-start.ts");
   assert.equal(goalStartRequested({ content: "normal" }), false);

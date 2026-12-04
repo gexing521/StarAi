@@ -146,12 +146,20 @@ export function createModeRunCoordinator(deps: {
       if (isPlainMode(sessionMode) && input.origin === "user" && !explicitGoal) return undefined;
       const hostCaller = host();
       const { run } = await hostCaller.call<ModeRunResult>("modes.get", { sessionId: input.sessionId });
-      // A persistent Goal session starts a new Goal run when no run is open;
-      // while a Goal run is already open, an implicit reply continues it via
-      // `claimTurn` unless `startGoal: true` explicitly requests replacement.
+      // A persistent Goal session starts a new Goal run when no run is open
+      // (or when the previous Goal run is blocked and the user replies to
+      // continue the conversation); while another Goal run is open, an implicit
+      // reply continues it via `claimTurn` unless `startGoal: true` explicitly
+      // requests replacement.
+      const blockedGoal = Boolean(
+        run &&
+          run.modeId === "goal" &&
+          run.state === "waiting" &&
+          run.waitReason === "blocked",
+      );
       const newGoal = input.origin === "user" && (
         input.startGoal === true ||
-        (input.startGoal === undefined && sessionMode === "goal" && !run)
+        (input.startGoal === undefined && sessionMode === "goal" && (!run || blockedGoal))
       );
       let selected: ModeDefinition | undefined;
       let claim: ModeClaimResult;

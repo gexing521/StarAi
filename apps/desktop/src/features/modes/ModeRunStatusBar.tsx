@@ -44,9 +44,9 @@ function useSessionModeRun(sessionId: string): ModeRun | null {
  * Status and controls of the session's open staged run, above the composer.
  *
  * When `attentionOnly` is enabled (inside the main Composer), routine active
- * runs stay hidden because live transcript progress and the composer stop
- * control already cover them. Any state that needs user intervention
- * (approval, blocker, pause, budget limit, error, or waiting for input) still
+ * runs and blocked runs stay hidden because live transcript progress and direct
+ * follow-up messages already cover them. Any state that still requires explicit
+ * bar actions (approval, pause, budget limit, error, or waiting for input)
  * surfaces here immediately.
  */
 export function ModeRunStatusBar({
