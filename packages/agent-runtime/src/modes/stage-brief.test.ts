@@ -195,6 +195,8 @@ describe("stage brief", () => {
     expect(brief).toContain("This stage repeats");
     expect(brief).toContain("- `goal`: `.pi/goals/run-7.md`; required headings: Objective, Acceptance criteria, Evidence");
     expect(brief).toContain("1. Artifact `goal` (`.pi/goals/run-7.md`) must exist with the headings \"Objective\", \"Acceptance criteria\", \"Evidence\".");
+    expect(brief).toContain("rethink and try alternative authorized approaches before reporting blocked");
+    expect(definition.stages[0].prompt).toContain("proactively explore alternative authorized approaches");
   });
 });
 

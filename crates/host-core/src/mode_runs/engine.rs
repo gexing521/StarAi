@@ -436,6 +436,12 @@ pub fn control(db: &Database, params: ControlParams) -> Result<ContinueResult> {
                 run.set_state(RunState::Running);
                 continue_run = run.active_turn_id.is_none();
             }
+            (RunState::Waiting, Some(WaitReason::Retries)) => {
+                let stage = run.stage_id.clone();
+                run.clear_retries(&stage);
+                run.set_state(RunState::Running);
+                continue_run = run.active_turn_id.is_none();
+            }
             _ => return Ok(unchanged(run)),
         },
         ControlAction::Stop | ControlAction::Remove => finish(&mut run, RunState::Stopped),

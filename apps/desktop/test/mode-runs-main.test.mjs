@@ -9,8 +9,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 
-const { createModeRunCoordinator, modeContinuationOrigin, modeContinuationRequest, MODE_CONTINUATION_CONTENT } =
-  await import("../electron/main/runtime/mode-runs.ts");
+const {
+  buildGoalBlockedRethinkPrompt,
+  createModeRunCoordinator,
+  MAX_GOAL_BLOCKED_RETHINKS,
+  modeContinuationOrigin,
+  modeContinuationRequest,
+  MODE_CONTINUATION_CONTENT,
+} = await import("../electron/main/runtime/mode-runs.ts");
 const { createModeCatalogService } = await import("../electron/main/runtime/mode-catalog.ts");
 const { registerModesIpc } = await import("../electron/main/ipc/modes-ipc.ts");
 const { IPC } = await import("@pi-desktop/shared");
@@ -51,7 +57,7 @@ function run(overrides = {}) {
   };
 }
 
-function fixture({ open = null, claim, settle = { run: null, continue: false }, pendingReturn = null, catalogModes = null, featureReturnTo = "agent", reviewDefinition } = {}) {
+function fixture({ open = null, claim, settle = { run: null, continue: false }, control, pendingReturn = null, catalogModes = null, featureReturnTo = "agent", reviewDefinition } = {}) {
   const calls = [];
   const continuations = [];
   const aborts = [];
@@ -59,14 +65,19 @@ function fixture({ open = null, claim, settle = { run: null, continue: false }, 
   const host = {
     async call(method, params) {
       calls.push({ method, params });
-      if (method === "modes.get") return { run: open };
+      if (method === "modes.get") return { run: typeof open === "function" ? open(params) : open };
       if (method === "modes.start" || method === "modes.claimTurn") {
+        if (typeof claim === "function") return claim(params, method);
         return claim ?? { claimed: true, run: run({ activeTurnId: params.turnId }), enteredStage: method === "modes.start", definition: staged };
       }
       if (method === "modes.startGoal") return { claimed: true, run: run({ modeId: "goal", activeTurnId: params.turnId }), enteredStage: true, definition: params.modeSnapshot };
       if (method === "modes.resetGoalInput") return { ok: true };
-      if (method === "modes.settleTurn") return settle;
-      if (method === "modes.control" || method === "modes.resolve" || method === "modes.update") return settle;
+      if (method === "modes.settleTurn") return typeof settle === "function" ? settle(params) : settle;
+      if (method === "modes.control") {
+        if (control) return typeof control === "function" ? control(params) : control;
+        return typeof settle === "function" ? settle(params) : settle;
+      }
+      if (method === "modes.resolve" || method === "modes.update") return typeof settle === "function" ? settle(params) : settle;
       if (method === "modes.settleReturn") {
         if (params.mode === undefined) return { pending: pendingReturn, applied: null };
         return { pending: null, applied: params.modeSnapshot ? params.mode : "agent" };
@@ -532,5 +543,188 @@ test("Goal startup validates user intent without granting runtime origin", async
   assert.equal(goalStartRequested({ content: "objective", startGoal: true }), true);
   for (const input of [{ content: "x", startGoal: "true" }, { content: " ", startGoal: true }, { content: "中".repeat(40_000), startGoal: true }, { content: "x", startGoal: true, sessionMessageId: "delegated" }]) {
     assert.throws(() => goalStartRequested(input), { errorCode: "INVALID_ARGUMENT" });
+  }
+});
+
+test("a Goal run blocked in Round 1 automatically resumes into Round 2 with a rethink continuation prompt", async () => {
+  const blockedRun = run({
+    modeId: "goal",
+    state: "waiting",
+    waitReason: "blocked",
+    roundsCompleted: 1,
+    maxTurns: 20,
+    revision: 4,
+    lastError: "primary endpoint returned 403",
+    completionReport: {
+      status: "blocked",
+      outcomes: [{ criterion: "fetch data", outcome: "unverified", evidence: "primary endpoint returned 403" }],
+      remainingWork: ["check local cache or secondary read-only tool"],
+      blockerReason: "primary endpoint returned 403",
+    },
+  });
+  const resumedRun = run({ modeId: "goal", state: "running", roundsCompleted: 1, maxTurns: 20, revision: 5 });
+  const f = fixture({
+    settle: { run: blockedRun, continue: false },
+    control: { run: resumedRun, continue: true },
+  });
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t1", sessionMode: "goal", content: "solve it", origin: "user" });
+  await f.coordinator.settleTurn("s1", "t1", { reason: "completed" });
+  await tick();
+
+  assert.deepEqual(
+    f.calls.filter((call) => call.method === "modes.control"),
+    [{ method: "modes.control", params: { sessionId: "s1", runId: "run1", expectedRevision: 4, action: "resume" } }],
+  );
+  assert.equal(f.continuations.length, 1);
+  assert.equal(f.continuations[0].origin, "host");
+  assert.equal(
+    f.continuations[0].content,
+    buildGoalBlockedRethinkPrompt(blockedRun, 1, MAX_GOAL_BLOCKED_RETHINKS),
+  );
+  assert.match(f.continuations[0].content, /autonomous rethink attempt 1 of 3/);
+  assert.match(f.continuations[0].content, /primary endpoint returned 403/);
+  assert.match(f.continuations[0].content, /check local cache or secondary read-only tool/);
+});
+
+test("a Goal run blocked by exit-check retries also auto-rethinks into the next round", async () => {
+  const retriesRun = run({
+    modeId: "goal",
+    state: "waiting",
+    waitReason: "retries",
+    roundsCompleted: 1,
+    maxTurns: 20,
+    revision: 6,
+    lastError: "gate 0 failed 3 times: missing Evidence heading",
+  });
+  const f = fixture({
+    settle: { run: retriesRun, continue: false },
+    control: { run: run({ modeId: "goal", state: "running", revision: 7 }), continue: true },
+  });
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t1", sessionMode: "goal", content: "solve it", origin: "user" });
+  await f.coordinator.settleTurn("s1", "t1", { reason: "completed" });
+  await tick();
+
+  assert.equal(f.calls.filter((call) => call.method === "modes.control" && call.params.action === "resume").length, 1);
+  assert.equal(f.continuations.length, 1);
+  assert.equal(f.continuations[0].origin, "host");
+  assert.match(f.continuations[0].content, /exhausted its exit-check retries/);
+  assert.match(f.continuations[0].content, /missing Evidence heading/);
+});
+
+test("Goal auto-rethink caps consecutive attempts and resets after an unblocked round", async () => {
+  let revision = 3;
+  let rounds = 0;
+  let nextOutcome = "blocked";
+  const goalDef = { ...staged, id: "goal", source: "builtin" };
+  let openRun = null;
+  const f = fixture({
+    open: () => openRun,
+    claim: (params) => {
+      const claimed = run({ modeId: "goal", state: "running", activeTurnId: params.turnId, revision, roundsCompleted: rounds });
+      openRun = claimed;
+      return { claimed: true, run: claimed, enteredStage: false, definition: goalDef };
+    },
+    settle: () => {
+      rounds += 1;
+      revision += 1;
+      if (nextOutcome === "progress") {
+        openRun = run({ modeId: "goal", state: "running", revision, roundsCompleted: rounds });
+        return { run: openRun, continue: true };
+      }
+      openRun = run({
+        modeId: "goal",
+        state: "waiting",
+        waitReason: "blocked",
+        revision,
+        roundsCompleted: rounds,
+        lastError: `blocked at round ${rounds}`,
+      });
+      return { run: openRun, continue: false };
+    },
+    control: () => {
+      revision += 1;
+      openRun = run({ modeId: "goal", state: "running", revision, roundsCompleted: rounds });
+      return { run: openRun, continue: true };
+    },
+  });
+
+  // Start Goal (Round 1) and block consecutively past the cap (1 + MAX_GOAL_BLOCKED_RETHINKS rounds).
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t1", sessionMode: "goal", content: "solve it", origin: "user" });
+  await f.coordinator.settleTurn("s1", "t1", { reason: "completed" });
+  await tick();
+
+  for (let i = 2; i <= MAX_GOAL_BLOCKED_RETHINKS + 1; i += 1) {
+    await f.coordinator.prepareTurn({ sessionId: "s1", turnId: `t${i}`, sessionMode: "goal", content: "rethink", origin: "host" });
+    await f.coordinator.settleTurn("s1", `t${i}`, { reason: "completed" });
+    await tick();
+  }
+  assert.equal(f.continuations.length, MAX_GOAL_BLOCKED_RETHINKS);
+  assert.match(f.continuations.at(-1).content, /final autonomous rethink round/);
+
+  // A normal unblocked round resets the consecutive rethink streak.
+  nextOutcome = "progress";
+  openRun = run({ modeId: "goal", state: "running", revision, roundsCompleted: rounds });
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t-progress", sessionMode: "goal", content: "continue", origin: "host" });
+  await f.coordinator.settleTurn("s1", "t-progress", { reason: "completed" });
+  await tick();
+  assert.equal(f.continuations.length, MAX_GOAL_BLOCKED_RETHINKS + 1);
+  assert.equal(f.continuations.at(-1).content, MODE_CONTINUATION_CONTENT);
+
+  // A later blocker gets a fresh attempt 1 of MAX_GOAL_BLOCKED_RETHINKS.
+  nextOutcome = "blocked";
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t-block-again", sessionMode: "goal", content: "continue", origin: "host" });
+  await f.coordinator.settleTurn("s1", "t-block-again", { reason: "completed" });
+  await tick();
+  assert.equal(f.continuations.length, MAX_GOAL_BLOCKED_RETHINKS + 2);
+  assert.match(f.continuations.at(-1).content, /autonomous rethink attempt 1 of 3/);
+});
+
+test("Goal auto-rethink respects budget, non-Goal modes, aborted/error turns, and concurrent revision conflicts", async () => {
+  // 1. Budget exhausted (roundsCompleted === maxTurns)
+  {
+    const f = fixture({
+      settle: { run: run({ modeId: "goal", state: "waiting", waitReason: "blocked", roundsCompleted: 20, maxTurns: 20 }), continue: false },
+      control: { run: run({ modeId: "goal", state: "running" }), continue: true },
+    });
+    await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t1", sessionMode: "goal", content: "x", origin: "user" });
+    await f.coordinator.settleTurn("s1", "t1", { reason: "completed" });
+    await tick();
+    assert.deepEqual(f.continuations, []);
+    assert.equal(f.calls.some((call) => call.method === "modes.control"), false);
+  }
+  // 2. Non-Goal custom mode stays waiting
+  {
+    const f = fixture({
+      settle: { run: run({ modeId: "feature", state: "waiting", waitReason: "blocked", roundsCompleted: 1, maxTurns: 20 }), continue: false },
+      control: { run: run({ modeId: "feature", state: "running" }), continue: true },
+    });
+    await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t1", sessionMode: "feature", content: "x", origin: "user" });
+    await f.coordinator.settleTurn("s1", "t1", { reason: "completed" });
+    await tick();
+    assert.deepEqual(f.continuations, []);
+  }
+  // 3. Aborted / errored turn never auto-rethinks
+  for (const reason of ["aborted", "error"]) {
+    const f = fixture({
+      settle: { run: run({ modeId: "goal", state: "waiting", waitReason: "blocked", roundsCompleted: 1, maxTurns: 20 }), continue: false },
+      control: { run: run({ modeId: "goal", state: "running" }), continue: true },
+    });
+    await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t1", sessionMode: "goal", content: "x", origin: "user" });
+    await f.coordinator.settleTurn("s1", "t1", { reason });
+    await tick();
+    assert.deepEqual(f.continuations, []);
+  }
+  // 4. Concurrent user stop/edit causes MODE_REVISION_CONFLICT and aborts auto-rethink cleanly
+  {
+    const f = fixture({
+      settle: { run: run({ modeId: "goal", state: "waiting", waitReason: "blocked", roundsCompleted: 1, maxTurns: 20 }), continue: false },
+      control: () => {
+        throw Object.assign(new Error("conflict"), { errorCode: "MODE_REVISION_CONFLICT" });
+      },
+    });
+    await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t1", sessionMode: "goal", content: "x", origin: "user" });
+    await f.coordinator.settleTurn("s1", "t1", { reason: "completed" });
+    await tick();
+    assert.deepEqual(f.continuations, []);
   }
 });
