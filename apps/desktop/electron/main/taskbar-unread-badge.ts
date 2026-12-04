@@ -16,6 +16,7 @@ const REFRESH_AFTER_INVOKE = new Set<string>([
   IPC.invoke.notificationMarkRead,
   IPC.invoke.notificationMarkAllRead,
   IPC.invoke.notificationClear,
+  IPC.invoke.sessionDelete,
 ]);
 
 /**

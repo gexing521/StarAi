@@ -32,3 +32,39 @@ export function listableSessions<T extends Pick<SessionSummary, "scheduledRun">>
 ): T[] {
   return sessions.filter((session) => !isAutomationSession(session));
 }
+
+/** Session ids that currently have at least one unread task notification. */
+export function unreadNotificationSessionIds(
+  notifications: readonly { sessionId: string; readAt?: string | null }[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const notification of notifications) {
+    if (!notification.readAt && notification.sessionId) {
+      ids.add(notification.sessionId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Unread notification count belonging to automation (scheduled-run) sessions.
+ * Because those transcripts are deliberately hidden from sidebar project lists,
+ * the Scheduled navigation row surfaces their unread count instead.
+ */
+export function unreadAutomationNotificationCount(
+  sessions: readonly Pick<SessionSummary, "id" | "scheduledRun">[],
+  notifications: readonly { sessionId: string; readAt?: string | null }[],
+): number {
+  const automationIds = new Set<string>();
+  for (const session of sessions) {
+    if (isAutomationSession(session)) automationIds.add(session.id);
+  }
+  if (automationIds.size === 0) return 0;
+  let count = 0;
+  for (const notification of notifications) {
+    if (!notification.readAt && automationIds.has(notification.sessionId)) {
+      count += 1;
+    }
+  }
+  return count;
+}

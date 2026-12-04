@@ -33,6 +33,7 @@ export function ScheduledRunHistory({
   loaded = true,
   error = "",
   selectedRunId,
+  unreadSessionIds,
   busy,
   locale,
   onSelectRun,
@@ -42,6 +43,7 @@ export function ScheduledRunHistory({
   loaded?: boolean;
   error?: string;
   selectedRunId: string | null;
+  unreadSessionIds?: ReadonlySet<string>;
   busy: boolean;
   locale: string;
   onSelectRun: (runId: string) => void;
@@ -68,6 +70,9 @@ export function ScheduledRunHistory({
               const selected = run.id === selectedRunId;
               const duration = runDurationMs(run);
               const sessionId = run.sessionId;
+              const unread = Boolean(
+                run.status !== "running" && sessionId && unreadSessionIds?.has(sessionId),
+              );
               const meta = [
                 formatMoment(run.startedAt, locale),
                 duration === null ? "" : formatDuration(duration),
@@ -85,7 +90,12 @@ export function ScheduledRunHistory({
                       <RunStatusGlyph status={run.status} />
                     </span>
                     <span className="scheduled-run-body">
-                      <span className="scheduled-run-state">{t(RUN_STATUS_I18N_KEYS[run.status])}</span>
+                      <span className="scheduled-run-state">
+                        {t(RUN_STATUS_I18N_KEYS[run.status])}
+                        {unread ? (
+                          <span className="scheduled-unread-dot" data-scheduled-unread-dot aria-hidden />
+                        ) : null}
+                      </span>
                       <span className="scheduled-run-meta">{meta.join(" · ")}</span>
                     </span>
                     <IconChevronDown

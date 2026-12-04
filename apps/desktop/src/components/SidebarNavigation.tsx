@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { sidebarModuleVisible } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
 import { useUpdateState } from "../hooks/use-update-state";
 import { api } from "../lib/api";
+import { unreadAutomationNotificationCount } from "../lib/session-origin";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
 import { useAppStore } from "../stores/app-store";
 import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
@@ -27,6 +28,12 @@ export function SidebarPrimaryNav({
   const setPage = useAppStore((s) => s.setPage);
   const navBack = useAppStore((s) => s.navBack);
   const canNavBack = useAppStore((s) => s.canNavBack);
+  const sessions = useAppStore((s) => s.sessions);
+  const notifications = useAppStore((s) => s.notifications);
+  const scheduledUnreadCount = useMemo(
+    () => unreadAutomationNotificationCount(sessions, notifications),
+    [sessions, notifications],
+  );
   const scheduledTasksEnabled = useAppStore(
     (s) => s.settings?.scheduledTasksEnabled !== false,
   );
@@ -71,6 +78,16 @@ export function SidebarPrimaryNav({
         >
           <IconClock size={15} aria-hidden />
           <span className="sidebar-primary-label">{t("scheduled.title")}</span>
+          {scheduledUnreadCount > 0 ? (
+            <span
+              className="sidebar-primary-unread"
+              data-scheduled-unread={scheduledUnreadCount}
+              aria-hidden
+            >
+              <span className="sidebar-primary-unread-dot" />
+              <span>{scheduledUnreadCount > 99 ? "99+" : scheduledUnreadCount}</span>
+            </span>
+          ) : null}
         </button>
       )}
       {showPluginMarket && (

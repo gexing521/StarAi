@@ -511,3 +511,52 @@ test("every session list the user can enter drops a run's transcript", async () 
     assert.match(tray, /trayVisibleSessions\(listed\.sessions\)/);
   });
 });
+
+test("unread automation notifications surface on scheduled navigation, rail, and history, and clear when viewed in place", async () => {
+  await withVite(async (server) => {
+    const origin = await server.ssrLoadModule("/src/lib/session-origin.ts");
+    const sessions = [
+      { id: "plain-1", scheduledRun: false },
+      { id: "sched-1", scheduledRun: true },
+      { id: "sched-2", scheduledRun: true },
+    ];
+    const notifications = [
+      { sessionId: "plain-1", readAt: null },
+      { sessionId: "sched-1", readAt: null },
+      { sessionId: "sched-2", readAt: "2026-12-04T01:00:00.000Z" },
+    ];
+    assert.equal(origin.unreadAutomationNotificationCount(sessions, notifications), 1);
+    assert.deepEqual([...origin.unreadNotificationSessionIds(notifications)], ["plain-1", "sched-1"]);
+
+    const runningRun = { ...RUN_FAILED, id: "run-running", taskId: TASK_B.id, status: "running", endedAt: null };
+    const unreadIds = new Set([RUN_COMPLETED.sessionId, runningRun.sessionId]);
+    const rail = await render(server, "/src/features/scheduled/ScheduledTaskRail.tsx", "ScheduledTaskRail", {
+      tasks: [TASK_A, TASK_B],
+      latestRuns: new Map([[TASK_A.id, RUN_COMPLETED], [TASK_B.id, runningRun]]),
+      selectedTaskId: TASK_A.id,
+      unreadSessionIds: unreadIds,
+      now: NOW,
+      locale: "en",
+      onSelect() {},
+    });
+    assert.equal((rail.match(/data-scheduled-unread-dot/g) ?? []).length, 1);
+
+    const history = await render(server, "/src/features/scheduled/ScheduledRunHistory.tsx", "ScheduledRunHistory", {
+      runs: [RUN_COMPLETED, runningRun],
+      selectedRunId: RUN_COMPLETED.id,
+      unreadSessionIds: unreadIds,
+      busy: false,
+      locale: "en",
+      onSelectRun() {},
+      onOpenSession() {},
+    });
+    assert.equal((history.match(/data-scheduled-unread-dot/g) ?? []).length, 1);
+
+    const transcriptSource = await readFile(
+      new URL("../src/features/scheduled/ScheduledRunTranscript.tsx", import.meta.url),
+      "utf8",
+    );
+    assert.match(transcriptSource, /acknowledgeSessionOutcome\(sessionId\)/);
+    assert.match(transcriptSource, /window\.addEventListener\("focus", acknowledgeIfFocused\)/);
+  });
+});

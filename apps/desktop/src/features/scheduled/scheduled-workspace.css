@@ -142,6 +142,17 @@
   animation: scheduled-live-pulse 1.6s var(--motion-ease-standard) infinite;
 }
 
+.scheduled-unread-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-full);
+  background: var(--ds-accent);
+  vertical-align: middle;
+  margin-left: 4px;
+}
+
 @keyframes scheduled-live-pulse {
   0%,
   100% {

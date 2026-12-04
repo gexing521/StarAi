@@ -435,3 +435,18 @@ test("D295 inbox still counts failures only while shell uses full unreadCount", 
   // Shell badge path reads host unreadCount (completed + failed) — 3 here.
   assert.equal(rows.filter((row) => row.readAt == null).length, 3);
 });
+
+test("macOS: deleting a session refreshes the badge count", async () => {
+  const h = harness({ platform: "darwin", unreadCount: 1 });
+  try {
+    await h.badge.refresh();
+    assert.deepEqual(h.badgeCounts, [1]);
+
+    h.setUnreadCount(0);
+    h.badge.observeInvoke(IPC.invoke.sessionDelete);
+    await waitFor(() => h.badgeCounts.length === 2);
+    assert.deepEqual(h.badgeCounts, [1, 0]);
+  } finally {
+    h.dispose();
+  }
+});

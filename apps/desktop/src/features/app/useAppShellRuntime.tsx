@@ -807,6 +807,13 @@ export function useAppShellRuntime() {
       // to a row that is already present/acknowledged. Do not surface a native
       // banner for an event the store intentionally rejected.
       if (!accepted) return;
+      if (
+        !useAppStore
+          .getState()
+          .sessions.some((session) => session.id === notification.sessionId)
+      ) {
+        void useAppStore.getState().refreshSessions().catch(() => undefined);
+      }
       playNotificationChime();
       const failed = notification.kind === "task.failed";
       const title = t(
