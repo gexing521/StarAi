@@ -476,8 +476,9 @@ Plugins and Scheduled destinations beside Settings. Scheduled uses a clock
 action with a localized accessible name and active state. Projects is managed
 through Settings → Project archive.
 
-Section-level create and sort controls stay visually quiet at rest and reveal
-when the owning Sessions or Projects toolbar is hovered or keyboard-focused.
+The Projects toolbar New project button is always visible when its module is
+enabled, including before hover/focus and after window blur. Other section-level
+actions reveal when their owning toolbar is hovered or keyboard-focused.
 Project-group `+` and overflow controls follow the same hover/focus treatment;
 their hit areas remain in the layout so revealing them does not shift labels.
 

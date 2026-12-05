@@ -502,8 +502,9 @@ journeys cover successful reads, saves and directory browsing.
   5) Pin one project and one conversation. 6) Archive another conversation
   and project. 7) Enable Show archived and restore both. 8) Restart the app.
   9) Delete a disposable conversation through the distinct Delete action.
-- **Expected**: Section create and sort controls are visually quiet at rest and
-  reveal on toolbar hover or keyboard focus; project `+` and overflow actions
+- **Expected**: The Projects toolbar New project button is visible at rest,
+  without hover or keyboard focus. Other section actions reveal on toolbar
+  hover or keyboard focus; project-group `+` and overflow actions
   follow the same rule without shifting labels. Sort precedes New Chat in the
   Sessions toolbar; the sort menu remains content-sized, opens to the trigger's
   right without flipping left, and

@@ -314,11 +314,12 @@ test("sessions toolbar puts sorting before new-session creation", () => {
   assert.ok(sortIndex < newSessionIndex);
 });
 
-test("sidebar action icons stay quiet until their toolbar or row is hovered", () => {
+test("project creation stays visible while secondary actions reveal on hover", () => {
   const toolbarButton = globalStyles.match(
     /\.sidebar-toolbar-button\s*\{[^}]+\}/s,
   )?.[0] ?? "";
   assert.match(toolbarButton, /opacity:\s*0/);
+  assert.match(globalStyles, /\.sidebar-toolbar-button\[data-action="new-project"\]\s*\{\s*opacity:\s*1;/);
   assert.match(
     globalStyles,
     /\.sidebar-list-toolbar:hover \.sidebar-toolbar-button,[\s\S]*?\.sidebar-list-toolbar:focus-within \.sidebar-toolbar-button,[\s\S]*?opacity:\s*1;/,
