@@ -3,14 +3,16 @@
 //! - Top-level window enumeration including minimized windows (`EnumWindows` + `GetWindowPlacement` + DWM bounds + integrity-level checks)
 //! - Occlusion-proof application discovery (User/Public Desktop shortcuts, Start Menu, Registry App Paths) & launching via `ShellExecuteW`
 //! - Reliable foreground activation (`ShowWindow(SW_RESTORE)` + `AttachThreadInput` + `BringWindowToTop` + `SetForegroundWindow`)
-//! - Hybrid input via UIA patterns + `SendInput` (click, double-click, right-click, smooth drag, scroll, hotkeys) + clipboard-assisted CJK/Unicode text input with clipboard restoration
+//! - UIA patterns and window-targeted pointer messages; hotkeys/text use keyboard input with clipboard restoration
 //!
 //! Coordinates returned by this backend are physical screen pixels under
 //! Per-Monitor DPI Awareness v2 so `DwmGetWindowAttribute`, UI Automation
-//! `CurrentBoundingRectangle`, and `SendInput` (`MOUSEEVENTF_VIRTUALDESK`) all
-//! share one exact coordinate space.
+//! `CurrentBoundingRectangle` share screen coordinates, converted to client pixels
+//! only when dispatching window-targeted pointer messages.
 
 #![allow(non_snake_case)]
+
+mod pointer;
 
 use std::collections::HashSet;
 use std::ffi::c_void;
@@ -23,7 +25,7 @@ use std::time::Duration;
 use walkdir::WalkDir;
 use windows::core::{w, BOOL, BSTR, HRESULT, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, GlobalFree, ERROR_INSUFFICIENT_BUFFER, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT,
+    CloseHandle, GlobalFree, ERROR_INSUFFICIENT_BUFFER, HANDLE, HGLOBAL, HWND, LPARAM, RECT,
     RPC_E_CHANGED_MODE, S_FALSE, S_OK,
 };
 use windows::Win32::Graphics::Dwm::{
@@ -69,37 +71,29 @@ use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN,
-    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-    MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+    VIRTUAL_KEY,
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_PublicDesktop,
     SHGetKnownFolderPath, ShellExecuteW, KF_FLAG_DEFAULT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetCursorPos, GetForegroundWindow,
-    GetShellWindow, GetSystemMetrics, GetWindowLongW, GetWindowPlacement, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, SetForegroundWindow, ShowWindow, ASFW_ANY, GWL_EXSTYLE, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SW_SHOWNORMAL,
-    WINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetForegroundWindow, GetShellWindow,
+    GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindow,
+    ASFW_ANY, GWL_EXSTYLE, SW_RESTORE, SW_SHOWNORMAL, WINDOWPLACEMENT, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use super::backend::{
     Desktop, DesktopError, Dispatched, Measured, RawInspection, RawTarget, TargetRef,
 };
-use super::motion::{
-    plan_human_drag, plan_human_move, CLICK_HOLD_MS, DOUBLE_CLICK_GAP_MS, DRAG_HOLD_BEFORE_MOVE_MS,
-    SETTLE_BEFORE_CLICK_MS, SETTLE_BEFORE_RELEASE_MS, SETTLE_BEFORE_SCROLL_MS,
-};
 use super::uid::{identity_digest, make_uid, parse_uid};
 use super::windows_logic::{
-    extract_process_names, horizontal_wheel_delta, is_elevated_integrity_rid,
-    normalize_virtual_desktop_coord, parse_chord, should_emit_uia_node, should_use_clipboard_paste,
-    supported_actions, uia_control_type_role, vertical_wheel_delta, UiaPatternFlags, VK_CONTROL,
-    VK_MENU,
+    extract_process_names, is_elevated_integrity_rid, parse_chord, should_emit_uia_node,
+    should_use_clipboard_paste, supported_actions, uia_control_type_role, UiaPatternFlags,
+    VK_CONTROL, VK_MENU,
 };
 use super::{
     Action, ActionKind, Capabilities, Fidelity, LaunchableApp, Node, PermissionState, Rect,
@@ -391,99 +385,6 @@ impl WindowsDesktop {
         Ok((current, snapshot.bounds, snapshot.flags.is_password))
     }
 
-    fn current_cursor_pos() -> Option<(f64, f64)> {
-        let mut pt = POINT::default();
-        unsafe { GetCursorPos(&mut pt) }
-            .ok()
-            .map(|()| (pt.x as f64, pt.y as f64))
-    }
-
-    fn move_cursor_human(x: f64, y: f64) -> Result<(i32, i32), DesktopError> {
-        let virtual_screen = virtual_screen_rect()?;
-        let (target_nx, target_ny) = normalize_virtual_desktop_coord(x, y, virtual_screen)
-            .ok_or(DesktopError::NotActionable)?;
-        let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-
-        let Some(start) = Self::current_cursor_pos() else {
-            send_inputs(&[mouse_input(target_nx, target_ny, 0, move_flags)])?;
-            return Ok((target_nx, target_ny));
-        };
-
-        for wp in plan_human_move(start, (x, y)) {
-            if let Some((nx, ny)) = normalize_virtual_desktop_coord(wp.x, wp.y, virtual_screen) {
-                send_inputs(&[mouse_input(nx, ny, 0, move_flags)])?;
-            }
-            if wp.delay_ms > 0 {
-                thread::sleep(Duration::from_millis(wp.delay_ms));
-            }
-        }
-        Ok((target_nx, target_ny))
-    }
-
-    fn click_point(x: f64, y: f64, right: bool, double: bool) -> Result<(), DesktopError> {
-        let (nx, ny) = Self::move_cursor_human(x, y)?;
-        let (down_flag, up_flag) = if right {
-            (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
-        } else {
-            (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
-        };
-        let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-        let clicks = if double && !right { 2 } else { 1 };
-
-        thread::sleep(Duration::from_millis(SETTLE_BEFORE_CLICK_MS));
-        for click_idx in 0..clicks {
-            if click_idx > 0 {
-                thread::sleep(Duration::from_millis(DOUBLE_CLICK_GAP_MS));
-            }
-            send_inputs(&[mouse_input(nx, ny, 0, move_flags | down_flag)])?;
-            thread::sleep(Duration::from_millis(CLICK_HOLD_MS));
-            send_inputs(&[mouse_input(nx, ny, 0, move_flags | up_flag)])?;
-        }
-        Ok(())
-    }
-
-    fn drag_points(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<(), DesktopError> {
-        let virtual_screen = virtual_screen_rect()?;
-        let (nx1, ny1) = Self::move_cursor_human(x1, y1)?;
-        let (nx2, ny2) = normalize_virtual_desktop_coord(x2, y2, virtual_screen)
-            .ok_or(DesktopError::NotActionable)?;
-        let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-
-        thread::sleep(Duration::from_millis(SETTLE_BEFORE_CLICK_MS));
-        send_inputs(&[mouse_input(nx1, ny1, 0, move_flags | MOUSEEVENTF_LEFTDOWN)])?;
-        thread::sleep(Duration::from_millis(DRAG_HOLD_BEFORE_MOVE_MS));
-
-        for wp in plan_human_drag((x1, y1), (x2, y2)) {
-            if let Some((ix, iy)) = normalize_virtual_desktop_coord(wp.x, wp.y, virtual_screen) {
-                send_inputs(&[mouse_input(ix, iy, 0, move_flags)])?;
-            }
-            if wp.delay_ms > 0 {
-                thread::sleep(Duration::from_millis(wp.delay_ms));
-            }
-        }
-
-        thread::sleep(Duration::from_millis(SETTLE_BEFORE_RELEASE_MS));
-        send_inputs(&[mouse_input(nx2, ny2, 0, move_flags | MOUSEEVENTF_LEFTUP)])
-    }
-
-    fn scroll_at_point(x: f64, y: f64, dx: f64, dy: f64) -> Result<(), DesktopError> {
-        Self::move_cursor_human(x, y)?;
-        thread::sleep(Duration::from_millis(SETTLE_BEFORE_SCROLL_MS));
-        let mut inputs = Vec::with_capacity(2);
-        let v_delta = vertical_wheel_delta(dy);
-        if v_delta != 0 {
-            inputs.push(mouse_input(0, 0, v_delta as u32, MOUSEEVENTF_WHEEL));
-        }
-        let h_delta = horizontal_wheel_delta(dx);
-        if h_delta != 0 {
-            inputs.push(mouse_input(0, 0, h_delta as u32, MOUSEEVENTF_HWHEEL));
-        }
-        if inputs.is_empty() {
-            return Ok(());
-        }
-        send_inputs(&inputs)
-    }
-
     fn press_keys(hwnd: HWND, chords: &[String]) -> Result<(), DesktopError> {
         let parsed = chords
             .iter()
@@ -699,8 +600,8 @@ impl Desktop for WindowsDesktop {
         if kind == ActionKind::Drag {
             let start = action.point.ok_or(DesktopError::NotActionable)?;
             let end = action.to_point.ok_or(DesktopError::NotActionable)?;
-            focus_window(hwnd);
-            Self::drag_points(
+            pointer::drag(
+                hwnd,
                 measured.bounds.x + start.x,
                 measured.bounds.y + start.y,
                 measured.bounds.x + end.x,
@@ -723,9 +624,6 @@ impl Desktop for WindowsDesktop {
                 let center = bounds
                     .filter(|b| b.width > 0.0 && b.height > 0.0)
                     .map(|b| (b.x + b.width / 2.0, b.y + b.height / 2.0));
-                if let Some((cx, cy)) = center {
-                    let _ = Self::move_cursor_human(cx, cy);
-                }
 
                 match kind {
                     ActionKind::Click => {
@@ -733,16 +631,14 @@ impl Desktop for WindowsDesktop {
                             return Ok(Dispatched::AccessibilityAction);
                         }
                         if let Some((cx, cy)) = center {
-                            focus_window(hwnd);
-                            Self::click_point(cx, cy, false, false)?;
+                            pointer::click(hwnd, cx, cy, false, false)?;
                             return Ok(Dispatched::WindowEvent);
                         }
                         Err(DesktopError::NotActionable)
                     }
                     ActionKind::DoubleClick => {
                         if let Some((cx, cy)) = center {
-                            focus_window(hwnd);
-                            Self::click_point(cx, cy, false, true)?;
+                            pointer::click(hwnd, cx, cy, false, true)?;
                             return Ok(Dispatched::WindowEvent);
                         }
                         if try_uia_invoke(&element) {
@@ -753,8 +649,7 @@ impl Desktop for WindowsDesktop {
                     }
                     ActionKind::RightClick => {
                         let (cx, cy) = center.ok_or(DesktopError::NotActionable)?;
-                        focus_window(hwnd);
-                        Self::click_point(cx, cy, true, false)?;
+                        pointer::click(hwnd, cx, cy, true, false)?;
                         Ok(Dispatched::WindowEvent)
                     }
                     ActionKind::Select => {
@@ -762,8 +657,7 @@ impl Desktop for WindowsDesktop {
                             return Ok(Dispatched::AccessibilityAction);
                         }
                         if let Some((cx, cy)) = center {
-                            focus_window(hwnd);
-                            Self::click_point(cx, cy, false, false)?;
+                            pointer::click(hwnd, cx, cy, false, false)?;
                             return Ok(Dispatched::WindowEvent);
                         }
                         Err(DesktopError::NotActionable)
@@ -778,13 +672,13 @@ impl Desktop for WindowsDesktop {
                         focus_window(hwnd);
                         if unsafe { element.SetFocus() }.is_err() {
                             if let Some((cx, cy)) = center {
-                                Self::click_point(cx, cy, false, false)?;
+                                pointer::click(hwnd, cx, cy, false, false)?;
                             } else {
                                 return Err(DesktopError::NotActionable);
                             }
                         } else if let Some((cx, cy)) = center {
                             // Some Electron/WeChat inputs acknowledge SetFocus without placing caret.
-                            let _ = Self::click_point(cx, cy, false, false);
+                            pointer::click(hwnd, cx, cy, false, false)?;
                         }
                         Self::select_all_and_type(hwnd, text)?;
                         Ok(Dispatched::WindowEvent)
@@ -798,8 +692,7 @@ impl Desktop for WindowsDesktop {
                             measured.bounds.x + measured.bounds.width / 2.0,
                             measured.bounds.y + measured.bounds.height / 2.0,
                         ));
-                        focus_window(hwnd);
-                        Self::scroll_at_point(cx, cy, scroll.dx, scroll.dy)?;
+                        pointer::scroll(hwnd, cx, cy, scroll.dx, scroll.dy)?;
                         Ok(Dispatched::WindowEvent)
                     }
                     ActionKind::PressKeys | ActionKind::Drag => unreachable!("handled above"),
@@ -811,21 +704,21 @@ impl Desktop for WindowsDesktop {
         let point = action.point.ok_or(DesktopError::ElementNotFound)?;
         let sx = measured.bounds.x + point.x;
         let sy = measured.bounds.y + point.y;
-        focus_window(hwnd);
         match kind {
-            ActionKind::Click => Self::click_point(sx, sy, false, false)?,
-            ActionKind::DoubleClick => Self::click_point(sx, sy, false, true)?,
-            ActionKind::RightClick => Self::click_point(sx, sy, true, false)?,
-            ActionKind::Select => Self::click_point(sx, sy, false, false)?,
+            ActionKind::Click => pointer::click(hwnd, sx, sy, false, false)?,
+            ActionKind::DoubleClick => pointer::click(hwnd, sx, sy, false, true)?,
+            ActionKind::RightClick => pointer::click(hwnd, sx, sy, true, false)?,
+            ActionKind::Select => pointer::click(hwnd, sx, sy, false, false)?,
             ActionKind::SetValue => {
                 let text = action.text.as_deref().ok_or(DesktopError::NotActionable)?;
-                Self::click_point(sx, sy, false, false)?;
+                focus_window(hwnd);
+                pointer::click(hwnd, sx, sy, false, false)?;
                 thread::sleep(Duration::from_millis(40));
                 Self::select_all_and_type(hwnd, text)?;
             }
             ActionKind::Scroll => {
                 let scroll = action.scroll.ok_or(DesktopError::NotActionable)?;
-                Self::scroll_at_point(sx, sy, scroll.dx, scroll.dy)?;
+                pointer::scroll(hwnd, sx, sy, scroll.dx, scroll.dy)?;
             }
             ActionKind::PressKeys | ActionKind::Drag => unreachable!("handled above"),
         }
@@ -1208,24 +1101,6 @@ fn window_normal_bounds(hwnd: HWND) -> Option<Rect> {
     })
 }
 
-fn virtual_screen_rect() -> Result<Rect, DesktopError> {
-    let x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
-    let y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
-    let width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
-    let height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
-    if width < 1 || height < 1 {
-        return Err(DesktopError::Failed(
-            "virtual screen metrics unavailable".into(),
-        ));
-    }
-    Ok(Rect {
-        x: f64::from(x),
-        y: f64::from(y),
-        width: f64::from(width),
-        height: f64::from(height),
-    })
-}
-
 /// Reliable Win32 foreground activation: restores minimized windows and bridges
 /// Windows' foreground lock via `AttachThreadInput` + `BringWindowToTop` +
 /// Alt-tap fallback so occluded windows actually move in front of every other window.
@@ -1557,27 +1432,6 @@ fn set_clipboard_text(text: &str) -> Result<(), DesktopError> {
         let _ = CloseClipboard();
     }
     Ok(())
-}
-
-fn mouse_input(
-    dx: i32,
-    dy: i32,
-    mouse_data: u32,
-    flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS,
-) -> INPUT {
-    INPUT {
-        r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
-            mi: MOUSEINPUT {
-                dx,
-                dy,
-                mouseData: mouse_data,
-                dwFlags: flags,
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    }
 }
 
 fn vk_input(vk: u16, key_up: bool) -> INPUT {

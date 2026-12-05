@@ -2883,3 +2883,22 @@ session data is used.
   `codemodeEnabled`, and Electron main forwards it only in Agent mode.
 - Specs: `03-runtime/03-tools-and-permissions.md` §2.2, `04-ux/06-settings-ia.md`.
 - Acceptance: C / E / Security / Quality. Milestone: M6+. Status: automated.
+
+## StarAI upgrade defaults and Windows pointer isolation
+
+- Start with an existing profile whose app default is Agent or Plan. Upgrade and
+  verify a new conversation and existing idle conversations use Goal. Running
+  turns, open staged tasks and Plan approvals retain their mode until settled;
+  verify pending changes survive restart and apply after task completion. Select
+  another default and conversation mode explicitly after migration, then restart:
+  both choices must persist. Verify models, permissions, order and transcript
+  bytes are unchanged. Failed initialization must not leave its completion marker;
+  failed conversation conversion must retain its pending entry for retry.
+- On Windows, click, select, set a value, scroll and drag in a disposable target
+  app. UIA actions and coordinate mouse fallback must not move the physical
+  cursor. Button/drag messages use target-client coordinates (including child
+  windows), wheel coordinates use screen pixels, and negative-monitor coordinates
+  must not wrap. Keep keyboard/paste focus behavior distinct from pointer input.
+- Automated: `db::starai_defaults::tests`, `computer::windows_pointer::tests`,
+  `rpc::modes_rpc::tests::starai_upgrade_waits_for_staged_task_settlement`,
+  and Windows-only `computer::windows::pointer::tests`.

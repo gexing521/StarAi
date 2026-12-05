@@ -623,3 +623,76 @@ async fn completion_report_rpc_completed_keeps_command_gate_and_blocked_settles_
         .unwrap();
     assert_eq!(run.wire(), settled["run"]);
 }
+
+#[tokio::test]
+async fn starai_upgrade_waits_for_staged_task_settlement() {
+    let h = Harness::new("agent");
+    h.configure("checks", Some(checks())).await.unwrap();
+    let started = h.start("upgrade-turn").await;
+    let run_id = started["run"]["id"].as_str().unwrap();
+    {
+        let app = h.state.lock().await;
+        // Reproduce an existing profile at the upgrade boundary.
+        app.db
+            .kv_delete("staraiMigrations", "goalDefaultV1")
+            .unwrap();
+        crate::db::starai_defaults::migrate(&app.db).unwrap();
+        assert_eq!(
+            sessions::get_session(&app.db, &h.session_id)
+                .unwrap()
+                .unwrap()
+                .summary
+                .mode,
+            "checks"
+        );
+    }
+    let paused = h
+        .call(
+            "modes.control",
+            json!({
+                "sessionId": h.session_id, "runId": run_id,
+                "expectedRevision": started["run"]["revision"], "action": "pause"
+            }),
+        )
+        .await
+        .unwrap();
+    {
+        let app = h.state.lock().await;
+        assert_eq!(
+            sessions::get_session(&app.db, &h.session_id)
+                .unwrap()
+                .unwrap()
+                .summary
+                .mode,
+            "checks"
+        );
+    }
+    h.call(
+        "modes.control",
+        json!({
+            "sessionId": h.session_id, "runId": run_id,
+            "expectedRevision": paused["run"]["revision"], "action": "stop"
+        }),
+    )
+    .await
+    .unwrap();
+    let app = h.state.lock().await;
+    assert_eq!(
+        sessions::get_session(&app.db, &h.session_id)
+            .unwrap()
+            .unwrap()
+            .summary
+            .mode,
+        "goal"
+    );
+    let snapshot: Option<String> = app
+        .db
+        .conn()
+        .query_row(
+            "SELECT mode_snapshot_hash FROM sessions WHERE id=?1",
+            [&h.session_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(snapshot.is_none());
+}

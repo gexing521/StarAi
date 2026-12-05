@@ -138,6 +138,7 @@ impl AppState {
             Ok(count) => tracing::info!(count, "paused mode runs with stale claims"),
             Err(error) => tracing::error!(%error, "mode run recovery failed"),
         }
+        crate::db::starai_defaults::migrate(&db)?;
         let secrets = SecretStore::open(data_dir)?;
         // The marketplace channel is read before the manager builds its first
         // catalog, so a source configured for networks without GitHub access

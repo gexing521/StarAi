@@ -227,6 +227,16 @@ so the real system cursor never warps. The user keeps their mouse and keyboard
 while the agent works, and a platform path that could only act by warping the
 real pointer is refused rather than taken.
 
+On Windows, UI Automation patterns run without preliminary pointer movement.
+Coordinate fallbacks post mouse messages to the granted HWND or its descendant,
+using client-relative coordinates for buttons/drag and screen-relative coordinates
+for wheel messages. These paths never use global mouse `SendInput` or warp the
+cursor. Drag delivery retains the same child target and attempts button release
+on failure. Out-of-range message coordinates are rejected instead of wrapping.
+Applications that do not accept window messages may require an accessibility
+path; there is no silent fallback to the user's real mouse. Keyboard/paste paths
+still activate the target and are not background keyboard automation.
+
 A separate frameless, transparent, click-through, always-on-top overlay window
 draws the agent's own cursor: it travels to the element about to be acted on and
 shows a press when the action is dispatched. The overlay is visualization only.

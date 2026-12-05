@@ -28,6 +28,7 @@ pub(crate) mod uid;
 #[cfg(target_os = "windows")]
 mod windows;
 pub(crate) mod windows_logic;
+mod windows_pointer;
 
 use std::time::{Duration, Instant};
 
