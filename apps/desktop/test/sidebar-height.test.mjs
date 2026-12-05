@@ -131,7 +131,7 @@ app.whenReady().then(async () => {
 
   wc.setZoomFactor(3);
   const extreme = await inspect();
-  assert.ok(extreme.outerOverflow > 0);
+  assert.ok(extreme.outerOverflow > 0, JSON.stringify(extreme));
   assert.equal(extreme.outerScroll, "auto");
   await evaluate("document.querySelector('[data-nav=settings]').scrollIntoView()");
   assert.ok((await inspect()).settings);
