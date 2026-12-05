@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.6",
+    highlights: [
+      "StarAI-Gruppen chinesischer Modelle verwenden jetzt ein Kontextfenster von 1M und standardmäßig die Denkstufe max, angepasst an die unterstützten Stufen. Andere Gruppen behalten ihre bisherigen Grenzen und Standardwerte.",
+      "Bei einer Blockade können Zielaufgaben innerhalb des verbleibenden Budgets bis zu drei alternative Ansätze versuchen. Folgenachrichten können einen blockierten Lauf ersetzen; der Blockierungsstatus belegt nicht mehr das Eingabefeld.",
+      "Ungelesene geplante Aufgaben werden einheitlich in der Seitenleiste und Aufgabenliste markiert. Beim Öffnen des Laufs wird die Markierung entfernt.",
+    ],
+  },
+  {
     version: "0.0.5",
     highlights: [
       "Neue Chats starten im Ziel-Modus und bleiben auch nach Abschluss, Stopp oder Entfernen eines Laufs aktiv, zeigen Endergebnisse direkt außerhalb eingeklappter Schritte und blenden die Statusleiste nur bei Bedarf ein; Verzeichnislinks außerhalb von Projekten lassen sich direkt im System-Dateimanager öffnen, anzeigen und kopieren.",

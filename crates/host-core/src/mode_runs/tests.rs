@@ -666,3 +666,32 @@ fn completing_a_stage_requires_the_claim_and_declared_artifacts() {
         .to_string()
         .starts_with("MODE_ARTIFACT_UNKNOWN"));
 }
+
+#[test]
+fn resume_clears_stage_retries_and_continues_a_retries_blocked_run() {
+    let fx = fixture();
+    let sid = session(&fx, "agent");
+    configure(&fx.db, &sid, "flow", Some(&flow())).unwrap();
+    let run = start_run(&fx, &sid, "t1").run;
+
+    // `draft`'s `require` gate has retries: 1, so the second failure blocks with WaitReason::Retries.
+    let first = complete(&fx, &run, "t1", None).unwrap();
+    assert!(matches!(first.status, StageStatus::Failed { .. }));
+    let second = complete(&fx, &first.run, "t1", plan_artifact("# Plan\nonly")).unwrap();
+    assert!(matches!(second.status, StageStatus::Blocked { .. }));
+    let settled = settle(&fx, &second.run, "t1", TurnOutcome::Completed);
+    assert!(!settled.continue_run);
+    assert_eq!(settled.run.state, RunState::Waiting);
+    assert_eq!(settled.run.wait_reason, Some(WaitReason::Retries));
+    assert!(!settled.run.retry_counts.is_empty());
+
+    let resumed = control_run(&fx, &settled.run, ControlAction::Resume).unwrap();
+    assert!(resumed.continue_run);
+    assert!(resumed.changed);
+    assert_eq!(resumed.run.state, RunState::Running);
+    assert_eq!(resumed.run.wait_reason, None);
+    assert!(resumed.run.retry_counts.is_empty());
+
+    let next = claim(&fx, &resumed.run, "t2", Origin::Host);
+    assert!(next.claimed);
+}

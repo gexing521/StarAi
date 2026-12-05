@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.6",
+    highlights: [
+      "Los grupos de modelos chinos de StarAI ahora usan una ventana de contexto de 1M y razonamiento max por defecto, ajustado a los niveles compatibles. Los demás grupos conservan sus límites y valores predeterminados.",
+      "Las tareas de objetivo bloqueadas pueden probar hasta tres enfoques alternativos dentro del presupuesto restante. Los mensajes de seguimiento pueden sustituir una ejecución bloqueada, cuyo estado ya no ocupa el cuadro de entrada.",
+      "Los indicadores de tareas programadas no leídas se muestran de forma coherente en la barra lateral y la lista de tareas, y desaparecen al abrir la ejecución.",
+    ],
+  },
+  {
     version: "0.0.5",
     highlights: [
       "Los chats nuevos usan el modo Objetivo por defecto y permanecen en él tras completar, detener o quitar una ejecución, mostrando el resumen final fuera de los pasos plegados y manteniendo la barra de estado discreta hasta requerir intervención; los enlaces a carpetas fuera del proyecto ahora se abren, muestran y copian directamente en el explorador del sistema.",

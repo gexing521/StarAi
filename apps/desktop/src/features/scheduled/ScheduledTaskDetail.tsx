@@ -36,6 +36,7 @@ export function ScheduledTaskDetail({
   runsLoaded = true,
   runsError = "",
   selectedRunId,
+  unreadSessionIds,
   running,
   runningKnown = true,
   busy,
@@ -54,6 +55,7 @@ export function ScheduledTaskDetail({
   runsLoaded?: boolean;
   runsError?: string;
   selectedRunId: string | null;
+  unreadSessionIds?: ReadonlySet<string>;
   running: boolean;
   runningKnown?: boolean;
   busy: boolean;
@@ -180,6 +182,7 @@ export function ScheduledTaskDetail({
         loaded={runsLoaded}
         error={runsError}
         selectedRunId={selectedRun?.id ?? null}
+        unreadSessionIds={unreadSessionIds}
         busy={busy}
         locale={locale}
         onSelectRun={onSelectRun}

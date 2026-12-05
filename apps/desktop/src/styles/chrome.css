@@ -1498,7 +1498,8 @@
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  overflow: hidden;
+  /* Preserve outer scrolling when child sections reach their minimum heights. */
+  overflow: visible;
   padding: 2px 2px 4px;
 }
 

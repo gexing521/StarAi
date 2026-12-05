@@ -2591,3 +2591,22 @@ Image-model marking explains chat/default-menu exclusion and distinguishes gener
 - **Acceptance:** Offline runtime/contract validation.
 - **Milestone:** Maintenance.
 - **Status:** Candidate validation recorded in `docs/project/pi-152-adoption.md`.
+
+### StarAI managed context and domestic thinking defaults
+
+- **Steps**: Sign in with an existing account whose non-Claude binding has a
+  saved 256,000-token window in a domestic group. Refresh the account catalog, select a domestic
+  DeepSeek model, and send a new chat without an explicit thinking preference.
+  Repeat after saving an erroneous 1M GPT binding, with an explicit `low`
+  preference, and with a model supporting only
+  `low`/`high`. Check Claude and GPT routes as controls.
+- **Expected**: Account synchronization saves 1,000,000-token windows for domestic
+  groups. Other groups retain the original rule: Claude models use 1M and
+  other models use 256K; an erroneous 1M GPT binding is restored to 256K.
+  Launch passes the configured window to the runtime.
+  Domestic default requests use `max`; explicit `low` stays `low`, and a model
+  without `max` uses its highest enabled level. Claude defaults to `medium`
+  and GPT to `high`. Published safety ceilings and upstream limits still apply.
+- **Automation**: Host `star_ai_context_windows_replace_seed_and_cache_for_existing_groups`,
+  shared thinking-level tests, and `star-ai-first-chat-launch.test.mjs` cover
+  persistence refresh, default resolution, and launch-to-request serialization.

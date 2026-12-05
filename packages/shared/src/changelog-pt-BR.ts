@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.6",
+    highlights: [
+      "Os grupos de modelos chineses do StarAI agora usam uma janela de contexto de 1M e raciocínio max por padrão, ajustado aos níveis compatíveis. Os demais grupos mantêm seus limites e padrões anteriores.",
+      "Tarefas de objetivo bloqueadas podem tentar até três abordagens alternativas dentro do orçamento restante. Mensagens de acompanhamento podem substituir uma execução bloqueada, e o status de bloqueio não ocupa mais o campo de entrada.",
+      "Os indicadores de tarefas agendadas não lidas aparecem de forma consistente na barra lateral e na lista de tarefas e são removidos ao abrir a execução.",
+    ],
+  },
+  {
     version: "0.0.5",
     highlights: [
       "Novas conversas usam o modo Objetivo por padrão e permanecem nele após concluir, parar ou remover uma execução, exibindo o resumo final fora das etapas recolhidas enquanto a barra de status aparece apenas quando há necessidade de intervenção; links para pastas fora do projeto agora abrem, revelam e copiam diretamente no gerenciador de arquivos do sistema.",

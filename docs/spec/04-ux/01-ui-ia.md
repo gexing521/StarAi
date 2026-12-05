@@ -48,6 +48,8 @@ destination, chat as the home surface, tools and permissions inline.
   non-destructive pin/archive actions, an independent conversation-branch
   command, and sortable views. Projects not retained in the sidebar remain
   discoverable through Settings → Project archive.
+  At high zoom, the outer sidebar body scrolls once inner lists reach their
+  minimum heights, keeping project rows and Settings reachable without clipping.
   Collapsible to an icon rail (Cmd/Ctrl+B). Its expanded column is user-resizable
   from 240px to 520px (default 275px); dragging below 160px collapses it.
 - **Product identity**: runtime shell copy uses `PI-Desktop`; the home hero and

@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.6",
+    highlights: [
+      "StarAI domestic model groups now use a 1M context window and default to max reasoning, clamped to supported levels. Other groups retain their previous context limits and reasoning defaults.",
+      "Goal runs can try up to three alternative approaches after a blocker while respecting the remaining budget. Follow-up messages can replace a blocked run, and blocked status no longer occupies the composer.",
+      "Scheduled task unread indicators now appear consistently in the sidebar and task list, and clear when you view the run.",
+    ],
+  },
+  {
     version: "0.0.5",
     highlights: [
       "New chats default to Goal mode and stay in Goal mode after finishing, stopping, or removing a run, surfacing final summaries outside collapsed steps while keeping the status bar quiet until intervention is needed; scratch and non-project directory links now open, reveal, and copy directly in the OS file manager.",

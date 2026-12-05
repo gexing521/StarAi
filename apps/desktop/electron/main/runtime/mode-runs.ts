@@ -15,6 +15,7 @@ import type {
   ModeControlRequest,
   ModeDefinition,
   ModeResolveRequest,
+  ModeRun,
   ModeRunResult,
   ModeSettleResult,
   ModeTurnContext,
@@ -39,6 +40,75 @@ function isPlainMode(mode: string): boolean {
  * user message; the stage brief in the system prompt carries the details. */
 export const MODE_CONTINUATION_CONTENT =
   "Continue the current stage of the active mode run. Follow the stage brief in the system instructions.";
+
+/** Consecutive autonomous rethink turns a Goal run may take after hitting a
+ * model-reported blocker or exit-check retry limit before waiting for the user.
+ * Resets whenever a turn makes normal unblocked progress or the user intervenes. */
+export const MAX_GOAL_BLOCKED_RETHINKS = 3;
+
+const RETHINK_REASON_MAX_CHARS = 1_500;
+const RETHINK_REMAINING_MAX_ITEMS = 6;
+const RETHINK_REMAINING_ITEM_MAX_CHARS = 240;
+
+function truncateRethinkText(text: string, maxChars: number): string {
+  return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
+}
+
+function isGoalBlockedForRethink(run: ModeRun | null | undefined): run is ModeRun {
+  return Boolean(
+    run &&
+      run.modeId === "goal" &&
+      run.state === "waiting" &&
+      (run.waitReason === "blocked" || run.waitReason === "retries"),
+  );
+}
+
+function hasRemainingBudget(
+  run: Pick<ModeRun, "roundsCompleted" | "maxTurns" | "tokensUsed" | "maxTokens">,
+): boolean {
+  if (run.maxTurns !== null && run.maxTurns !== undefined && run.roundsCompleted >= run.maxTurns) {
+    return false;
+  }
+  if (run.maxTokens !== null && run.maxTokens !== undefined && run.tokensUsed >= run.maxTokens) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Model-facing continuation prompt when a Goal run hits a blocker or exhausts
+ * exit-check retries. Never persisted as a user message; instructs the model
+ * to step back and explore alternative authorized approaches in the next round.
+ */
+export function buildGoalBlockedRethinkPrompt(
+  run: Pick<ModeRun, "roundsCompleted" | "waitReason" | "lastError" | "completionReport">,
+  attempt: number,
+  maxAttempts = MAX_GOAL_BLOCKED_RETHINKS,
+): string {
+  const reasonRaw = run.completionReport?.blockerReason?.trim() || run.lastError?.trim() || "";
+  const reason = reasonRaw ? truncateRethinkText(reasonRaw, RETHINK_REASON_MAX_CHARS) : "";
+  const remaining = (run.completionReport?.remainingWork ?? [])
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, RETHINK_REMAINING_MAX_ITEMS)
+    .map((item) => `- ${truncateRethinkText(item, RETHINK_REMAINING_ITEM_MAX_CHARS)}`);
+  const trigger =
+    run.waitReason === "retries"
+      ? `Round ${run.roundsCompleted} exhausted its exit-check retries and was blocked.`
+      : `Round ${run.roundsCompleted} reported a blocker before completing the goal.`;
+  const lines = [
+    `${trigger} The host automatically resumed this Goal run for autonomous rethink attempt ${attempt} of ${maxAttempts}.`,
+    ...(reason ? [`Previous blocker/error: ${reason}`] : []),
+    ...(remaining.length ? ["Remaining work:", ...remaining] : []),
+    "Do NOT stop yet and do NOT repeat the exact same failed approach.",
+    "Step back, diagnose why the previous approach failed or hit a constraint, and actively search for a genuinely different authorized approach: explore alternative tools, files, logs, caches, APIs, problem decompositions, or workarounds to move the goal forward.",
+    "Keep every safety boundary intact: never fabricate evidence, never bypass real access controls or permissions, and never silently redefine the user's objective.",
+    attempt < maxAttempts
+      ? "Try a substantially different authorized strategy in this round instead of immediately reporting blocked again."
+      : "This is the final autonomous rethink round. Try any remaining untried authorized approach; only if every legitimate path is genuinely exhausted and user intervention is strictly required, call CompleteStage with report.status blocked summarizing every approach you tried and exactly what the user needs to provide or decide.",
+  ];
+  return lines.join("\n");
+}
 
 const continuationOrigins = new WeakMap<object, Exclude<ModeTurnOrigin, "user">>();
 
@@ -87,6 +157,8 @@ export function createModeRunCoordinator(deps: {
   /** Durable turn id → the run it holds a claim on. */
   const turnRuns = new Map<string, { sessionId: string; runId: string }>();
   const pendingContinuations = new Set<string>();
+  /** Run id → consecutive autonomous rethink turns started after blocked/retries. */
+  const rethinkCounts = new Map<string, number>();
 
   function host(): HostCaller {
     const current = deps.getHost();
@@ -94,13 +166,17 @@ export function createModeRunCoordinator(deps: {
     return current;
   }
 
-  function scheduleContinuation(sessionId: string, origin: Exclude<ModeTurnOrigin, "user">): void {
+  function scheduleContinuation(
+    sessionId: string,
+    origin: Exclude<ModeTurnOrigin, "user">,
+    content: string = MODE_CONTINUATION_CONTENT,
+  ): void {
     if (deps.isQuitting() || pendingContinuations.has(sessionId)) return;
     pendingContinuations.add(sessionId);
     setTimeout(() => {
       pendingContinuations.delete(sessionId);
       if (deps.isQuitting()) return;
-      void deps.startContinuation(sessionId, origin, MODE_CONTINUATION_CONTENT).catch((error: unknown) => {
+      void deps.startContinuation(sessionId, origin, content).catch((error: unknown) => {
         // A user turn that started first owns the session; the run continues
         // from that turn's settlement instead.
         deps.logger.app("session", "warn", "mode continuation was not started", {
@@ -146,12 +222,20 @@ export function createModeRunCoordinator(deps: {
       if (isPlainMode(sessionMode) && input.origin === "user" && !explicitGoal) return undefined;
       const hostCaller = host();
       const { run } = await hostCaller.call<ModeRunResult>("modes.get", { sessionId: input.sessionId });
-      // A persistent Goal session starts a new Goal run when no run is open;
-      // while a Goal run is already open, an implicit reply continues it via
-      // `claimTurn` unless `startGoal: true` explicitly requests replacement.
+      // A persistent Goal session starts a new Goal run when no run is open
+      // (or when the previous Goal run is blocked and the user replies to
+      // continue the conversation); while another Goal run is open, an implicit
+      // reply continues it via `claimTurn` unless `startGoal: true` explicitly
+      // requests replacement.
+      const blockedGoal = Boolean(
+        run &&
+          run.modeId === "goal" &&
+          run.state === "waiting" &&
+          run.waitReason === "blocked",
+      );
       const newGoal = input.origin === "user" && (
         input.startGoal === true ||
-        (input.startGoal === undefined && sessionMode === "goal" && !run)
+        (input.startGoal === undefined && sessionMode === "goal" && (!run || blockedGoal))
       );
       let selected: ModeDefinition | undefined;
       let claim: ModeClaimResult;
@@ -191,6 +275,10 @@ export function createModeRunCoordinator(deps: {
       if (!claim.claimed || !claim.run) {
         if (input.origin !== "user") throw Object.assign(new Error("mode run claim rejected"), { errorCode: "MODE_CLAIM_REJECTED" });
         return undefined;
+      }
+      if (input.origin === "user") {
+        if (run) rethinkCounts.delete(run.id);
+        rethinkCounts.delete(claim.run.id);
       }
       turnRuns.set(input.turnId, { sessionId: input.sessionId, runId: claim.run.id });
       const definition = claim.definition ?? selected;
@@ -255,7 +343,48 @@ export function createModeRunCoordinator(deps: {
         outcome: end.reason,
         ...(end.reason === "error" && end.errorCode ? { error: end.errorCode } : {}),
       });
-      if (result.continue) scheduleContinuation(sessionId, "host");
+      if (result.continue) {
+        rethinkCounts.delete(entry.runId);
+        scheduleContinuation(sessionId, "host");
+        return;
+      }
+      const settledRun = result.run;
+      if (!settledRun || settledRun.state === "finished" || settledRun.state === "stopped") {
+        rethinkCounts.delete(entry.runId);
+        return;
+      }
+      if (
+        end.reason !== "completed" ||
+        deps.isQuitting() ||
+        !isGoalBlockedForRethink(settledRun) ||
+        !hasRemainingBudget(settledRun)
+      ) {
+        return;
+      }
+      const previousAttempts = rethinkCounts.get(settledRun.id) ?? 0;
+      if (previousAttempts >= MAX_GOAL_BLOCKED_RETHINKS) return;
+      const attempt = previousAttempts + 1;
+      try {
+        const resumed = await host().call<ModeSettleResult>("modes.control", {
+          sessionId,
+          runId: settledRun.id,
+          expectedRevision: settledRun.revision,
+          action: "resume",
+        });
+        if (!resumed.continue) return;
+        rethinkCounts.set(settledRun.id, attempt);
+        scheduleContinuation(
+          sessionId,
+          "host",
+          buildGoalBlockedRethinkPrompt(settledRun, attempt, MAX_GOAL_BLOCKED_RETHINKS),
+        );
+      } catch (error: unknown) {
+        deps.logger.app("session", "warn", "goal blocked rethink resume skipped", {
+          sessionId,
+          data: String((error as { errorCode?: string; data?: { errorCode?: string } })?.data?.errorCode
+            ?? (error as { errorCode?: string })?.errorCode ?? error),
+        });
+      }
     },
 
     async get(sessionId: string): Promise<ModeRunResult> {
@@ -265,6 +394,7 @@ export function createModeRunCoordinator(deps: {
     async control(request: ModeControlRequest): Promise<ModeSettleResult> {
       const active = [...turnRuns.entries()].find(([, entry]) => entry.sessionId === request.sessionId && entry.runId === request.runId);
       const result = await host().call<ModeSettleResult>("modes.control", request);
+      rethinkCounts.delete(request.runId);
       const warn = (message: string) => (error: unknown) => {
         deps.logger.app("session", "warn", message, { sessionId: request.sessionId, data: String(error) });
       };

@@ -1353,3 +1353,12 @@
 ## E2E-ISSUE-1707
 
 Use synthetic Darwin x64/arm64 uname responses through production SSH bootstrap, serialize its code/details as IPC does, and resolve the renderer error. The platform explanation appears, no checksum or upload occurs. Linux and other bootstrap failures keep existing messages. Coverage: remote-host-ssh-bootstrap.test.mjs and remote-host-errors.test.mjs.
+
+## StarAI release branch gate
+
+- Prepare the version and all shipped changelog locales on `master`.
+- Integrate the verified preparation into `main`; the release script rejects
+  tag creation from any other branch.
+- The tag workflow accepts only a commit reachable from `origin/main` and
+  still requires the tag, package versions, and release documents to agree.
+- Preparation alone does not push a version tag or publish installers.

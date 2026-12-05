@@ -84,7 +84,11 @@ export function createQueueSlice({
 
   function hasOpenGoalRun(sessionId: string): boolean {
     const run = useModesStore.getState().runs[sessionId];
-    return Boolean(run && isModeRunOpen(run.state) && run.modeId === "goal");
+    if (!run || !isModeRunOpen(run.state) || run.modeId !== "goal") return false;
+    // A model-reported blocker does not accept an implicit claimTurn; let the
+    // user's follow-up prompt replace the blocked run cleanly instead.
+    if (run.state === "waiting" && run.waitReason === "blocked") return false;
+    return true;
   }
 
   function toQueuedPrompt(entry: QueuedTurnSummary): QueuedPrompt {

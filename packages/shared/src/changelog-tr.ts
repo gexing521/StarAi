@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.6",
+    highlights: [
+      "StarAI Çin modeli grupları artık 1M bağlam penceresi ve desteklenen düzeylere uyarlanan varsayılan max düşünme düzeyini kullanır. Diğer grupların önceki sınırları ve varsayılanları korunur.",
+      "Hedef görevleri engellendiğinde kalan bütçe içinde en fazla üç alternatif yaklaşım deneyebilir. Takip mesajları engellenen çalışmanın yerini alabilir; engel durumu artık giriş alanını kaplamaz.",
+      "Zamanlanmış görevlerin okunmamış göstergeleri kenar çubuğunda ve görev listesinde tutarlı biçimde gösterilir ve çalışma açıldığında temizlenir.",
+    ],
+  },
+  {
     version: "0.0.5",
     highlights: [
       "Yeni sohbetler varsayılan olarak Hedef kipinde başlar ve bir çalıştırma tamamlandığında, durdurulduğunda veya kaldırıldığında bu kipte kalır; son özet daraltılmış adımların dışında doğrudan gösterilir ve durum çubuğu yalnızca müdahale gerektiğinde görünür. Proje dışı ve geçici klasör bağlantıları artık doğrudan sistem dosya yöneticisinde açılır, gösterilir ve kopyalanır.",

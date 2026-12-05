@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ScheduledTask } from "@pi-desktop/shared";
 import { useAppStore } from "../stores/app-store";
+import { unreadNotificationSessionIds } from "../lib/session-origin";
 import { Button, Panel } from "../components/ui";
 import { IconClock } from "../components/icons";
 import { ScheduledEditor, type ScheduledDraft } from "../features/scheduled/ScheduledEditor";
@@ -24,6 +25,11 @@ export function ScheduledPage() {
   const setPage = useAppStore((s) => s.setPage);
   const currentWorkspacePath = useAppStore((s) => s.workspace?.path ?? "");
   const providers = useAppStore((s) => s.providers);
+  const notifications = useAppStore((s) => s.notifications);
+  const unreadSessionIds = useMemo(
+    () => unreadNotificationSessionIds(notifications),
+    [notifications],
+  );
   const [editor, setEditor] = useState<ScheduledTask | "new" | null>(null);
   const workspace = useScheduledWorkspace((message) => showToast(message, { variant: "error" }));
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -126,6 +132,7 @@ export function ScheduledPage() {
               latestRunsLoaded={workspace.latestRunsLoaded}
               latestRunsError={workspace.latestRunsError}
               selectedTaskId={selectedTaskId}
+              unreadSessionIds={unreadSessionIds}
               now={now}
               locale={locale}
               onSelect={workspace.selectTask}
@@ -137,6 +144,7 @@ export function ScheduledPage() {
                 runsLoaded={workspace.runsLoaded}
                 runsError={workspace.runsError}
                 selectedRunId={selectedRunId}
+                unreadSessionIds={unreadSessionIds}
                 running={workspace.taskIsRunning(selectedTask.id)}
                 runningKnown={workspace.latestRunsLoaded && !workspace.latestRunsError}
                 busy={busy}

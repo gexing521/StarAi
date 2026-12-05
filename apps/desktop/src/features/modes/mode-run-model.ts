@@ -44,11 +44,13 @@ export function modeRunStateKey(run: Pick<ModeRun, "state" | "waitReason">): Mod
 
 /**
  * Whether an open mode run needs explicit user attention above the composer
- * (approval, blocker, pause, budget limit, error, or waiting for input).
- * Routine active execution stays inside the quiet composer toolbar chip.
+ * (approval, pause, budget limit, error, or waiting for input). Routine active
+ * runs and blocked runs stay hidden because the transcript already explains a
+ * blocker and the user continues the conversation directly.
  */
 export function modeRunNeedsAttention(run: Pick<ModeRun, "state" | "waitReason">): boolean {
-  return modeRunStateKey(run) !== "running";
+  const stateKey = modeRunStateKey(run);
+  return stateKey !== "running" && stateKey !== "blocked";
 }
 
 /**

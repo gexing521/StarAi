@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ScheduledTaskRun, UiMessage } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
+import { useAppStore } from "../../stores/app-store";
 
 /**
  * Bounded read of a run's transcript. The page never loads a whole session:
@@ -62,6 +63,16 @@ function TranscriptMessage({ message }: { message: UiMessage }) {
 export function ScheduledRunTranscript({ run }: { run: ScheduledTaskRun }) {
   const { t } = useTranslation();
   const sessionId = run.sessionId;
+  const acknowledgeSessionOutcome = useAppStore((s) => s.acknowledgeSessionOutcome);
+  const hasUnreadOutcome = useAppStore((s) =>
+    Boolean(
+      sessionId &&
+        (s.sessionOutcomes[sessionId] ||
+          s.notifications.some(
+            (item) => item.sessionId === sessionId && !item.readAt,
+          )),
+    ),
+  );
   const [reading, setReading] = useState<Reading>(EMPTY_READING);
   const mounted = useRef(false);
   const revision = useRef(0);
@@ -115,6 +126,22 @@ export function ScheduledRunTranscript({ run }: { run: ScheduledTaskRun }) {
     const timer = setInterval(() => void read(), LIVE_REFRESH_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [read, run.status, sessionId, run.endedAt]);
+
+  // Reviewing a completed/failed run in place counts as reading its task
+  // notification so the OS Dock/taskbar badge clears without forcing a separate
+  // click into the chat view. If the window is unfocused when a run finishes,
+  // keep the badge until the user brings the window back into focus.
+  useEffect(() => {
+    if (!sessionId || !hasUnreadOutcome || run.status === "running") return;
+    const acknowledgeIfFocused = () => {
+      if (typeof document !== "undefined" && !document.hasFocus()) return;
+      void acknowledgeSessionOutcome(sessionId).catch(() => undefined);
+    };
+    acknowledgeIfFocused();
+    if (typeof window === "undefined") return;
+    window.addEventListener("focus", acknowledgeIfFocused);
+    return () => window.removeEventListener("focus", acknowledgeIfFocused);
+  }, [acknowledgeSessionOutcome, hasUnreadOutcome, run.status, sessionId]);
 
   if (!sessionId) {
     return <p className="scheduled-hint">{t("scheduled.runContentUnavailable")}</p>;

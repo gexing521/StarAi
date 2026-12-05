@@ -34,6 +34,7 @@ export function ScheduledTaskRail({
   latestRunsLoaded = true,
   latestRunsError = "",
   selectedTaskId,
+  unreadSessionIds,
   now,
   locale,
   onSelect,
@@ -43,6 +44,7 @@ export function ScheduledTaskRail({
   latestRunsLoaded?: boolean;
   latestRunsError?: string;
   selectedTaskId: string | null;
+  unreadSessionIds?: ReadonlySet<string>;
   now: number;
   locale: string;
   onSelect: (taskId: string) => void;
@@ -65,6 +67,9 @@ export function ScheduledTaskRail({
           const clock = cadenceHasClock(task.cadence) ? formatScheduleClock(task.schedule) : null;
           const cadence = cadenceLabel(t, task);
           const running = latest?.status === "running";
+          const unread = Boolean(
+            !running && latest?.sessionId && unreadSessionIds?.has(latest.sessionId),
+          );
           return (
             <li key={task.id}>
               <button
@@ -79,6 +84,8 @@ export function ScheduledTaskRail({
                     <span className="scheduled-task-live" aria-hidden>
                       <IconDot size={10} />
                     </span>
+                  ) : unread ? (
+                    <span className="scheduled-unread-dot" data-scheduled-unread-dot aria-hidden />
                   ) : null}
                   {!task.enabled && (
                     <span className="scheduled-task-paused">{t("scheduled.disabled")}</span>

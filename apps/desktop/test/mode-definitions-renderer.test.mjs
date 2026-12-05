@@ -161,12 +161,16 @@ test("a model-reported blocker uses the existing blocked label and requires expl
   });
 });
 
-test("routine running runs stay hidden while intervention states surface above the composer", () => {
-  assert.equal(runModel.modeRunNeedsAttention({ state: "running" }), false);
-  for (const run of [
-    { state: "waiting", waitReason: "approval" },
+test("routine running and blocked runs stay hidden while explicit intervention states surface above the composer", () => {
+  for (const hidden of [
+    { state: "running" },
     { state: "waiting", waitReason: "blocked" },
     { state: "waiting", waitReason: "retries" },
+  ]) {
+    assert.equal(runModel.modeRunNeedsAttention(hidden), false, JSON.stringify(hidden));
+  }
+  for (const run of [
+    { state: "waiting", waitReason: "approval" },
     { state: "waiting", waitReason: "turn_end" },
     { state: "waiting", waitReason: "error" },
     { state: "paused" },
