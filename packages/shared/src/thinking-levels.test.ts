@@ -177,7 +177,7 @@ describe("session thinking omit", () => {
     ).toBe("off");
   });
 
-  it("defaults StarAI claude groups to medium and all other groups/providers to high", () => {
+  it("defaults StarAI Claude to medium, domestic to max, and other providers to high", () => {
     expect(
       defaultThinkingLevelForProvider({
         id: "starai-managed-abc",
@@ -210,6 +210,14 @@ describe("session thinking omit", () => {
         name: "claude",
       }),
     ).toBe("high");
+    for (const group of ["国产模型", "deepseek", "glm", "kimi", "qwen", "doubao", "minimax", "通义", "智谱", "豆包", "文心", "混元", "hunyuan", "ernie"]) {
+      expect(defaultThinkingLevelForProvider({ id: "starai-managed-test", starAiGroup: { id: group } })).toBe("max");
+      expect(defaultThinkingLevelForProvider({ id: "starai-managed-test", name: group })).toBe("max");
+      expect(defaultThinkingLevelForProvider({ id: "custom-provider", name: group })).toBe("high");
+    }
+    expect(initialThinkingLevelForBinding(undefined, ["low", "high", "max"], "max")).toBe("max");
+    expect(initialThinkingLevelForBinding(undefined, ["low", "high"], "max")).toBe("high");
+    expect(initialThinkingLevelForBinding({ defaultThinkingLevel: "low" }, ["low", "high", "max"], "max")).toBe("low");
     expect(defaultThinkingLevelForProvider(undefined)).toBe("high");
 
     expect(

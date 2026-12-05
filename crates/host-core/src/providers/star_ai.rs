@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 pub const ID: &str = "starai-managed";
 const DIRECTORY: &str = "starAiDirectory";
 const DEFAULT_STARAI_MAX_TOKENS: u32 = 64_000;
+const DEFAULT_STARAI_CONTEXT_WINDOW: u32 = 1_000_000;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,20 +97,6 @@ fn group_id(account: &str, group: &str) -> String {
 
 fn safe_name(s: &str) -> bool {
     !s.is_empty() && s.trim() == s && !s.chars().any(char::is_control)
-}
-
-fn context_window(model_id: &str) -> u32 {
-    // A relay can namespace its wire ID (e.g. anthropic/claude-sonnet-4-6
-    // or us.anthropic.claude-opus-4-6-v1). Match the complete family token.
-    let model = model_id.rsplit('/').next().unwrap_or(model_id);
-    if model
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|part| part.eq_ignore_ascii_case("claude"))
-    {
-        1_000_000
-    } else {
-        256_000
-    }
 }
 
 fn validate(input: &Configure, previous: Option<&Value>) -> Result<()> {
@@ -230,7 +217,7 @@ fn apply(
                     ids.map(|id| {
                         json!({
                             "id": id,
-                            "contextWindow": context_window(id),
+                            "contextWindow": DEFAULT_STARAI_CONTEXT_WINDOW,
                             "contextWindowSource": "user",
                             "maxTokens": DEFAULT_STARAI_MAX_TOKENS,
                             "maxTokensSource": "catalog"
@@ -366,12 +353,12 @@ mod tests {
             "notclaude-chat"
         ]);
         configure(&db, &secrets, config(vec![g.clone()], Some(&g), false)).unwrap();
-        // Earlier builds wrote a generic binding with no origin or token limit.
+        // Existing accounts retain the old fixed window until the next sync.
         db.conn()
             .execute(
                 "UPDATE providers SET config_json=?1 WHERE id=?2",
                 params![
-                    json!({"models":[{"id":"shared","contextWindow":128000}]}).to_string(),
+                    json!({"models":[{"id":"shared","contextWindow":256000,"contextWindowSource":"user"}]}).to_string(),
                     id
                 ],
             )
@@ -386,10 +373,10 @@ mod tests {
         assert_eq!(
             windows,
             vec![
-                ("shared", 256_000),
+                ("shared", 1_000_000),
                 ("anthropic/Claude-Sonnet-4-6", 1_000_000),
                 ("us.anthropic.claude-opus-4-6-v1", 1_000_000),
-                ("notclaude-chat", 256_000)
+                ("notclaude-chat", 1_000_000)
             ]
         );
         assert!(p.models.iter().all(|m| {

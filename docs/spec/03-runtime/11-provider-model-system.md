@@ -73,6 +73,17 @@ provider keep their binding. Custom providers can launch during account sync.
 When an empty chat inherits a model, sending waits for that chat's model
 selection to be saved. A failed save leaves the prompt available to retry.
 
+StarAI-managed model bindings use a fixed 1,000,000-token context window for
+all model families. Each account catalog sync replaces older saved windows,
+including the former 256,000-token non-Claude default. The output limit remains
+catalog-owned with a 64,000-token fallback; published request-safety ceilings
+and upstream limits still apply.
+
+Without an explicit model/session effort, StarAI domestic groups (the shared
+service classifier) default to `max`, Claude groups to `medium`, and other
+groups/providers to `high`. The default is clamped to the model's enabled
+thinking ladder. Explicit session/model choices remain authoritative.
+
 For signed-in StarAI accounts, Electron Main sends chat to
 `https://starlinkaisite.com/pg/chat/completions` with the model and group from
 the bound account route. Generic groups identify the app with `User-Agent:
