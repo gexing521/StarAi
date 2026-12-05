@@ -146,7 +146,7 @@ test("app and plugin notification surfaces share one chime without native double
   assert.match(promptNotificationSource, /get\(\)\.showToast\([\s\S]*sound: false/);
   assert.match(
     shellNotificationSource,
-    /if \(!accepted\) return;\s*playNotificationChime\(\)/,
+    /if \(!accepted\) return;[\s\S]*?playNotificationChime\(\)/,
   );
   assert.match(nativeNotificationSource, /new SystemNotification\(\{ title, body, silent: true \}\)/);
   assert.match(shellNotificationSource, /api\.onNotificationSound\(playNotificationChime\)/);

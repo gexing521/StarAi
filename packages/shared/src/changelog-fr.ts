@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.6",
+    highlights: [
+      "Les groupes de modèles chinois StarAI utilisent désormais un contexte de 1M et le raisonnement max par défaut, adapté aux niveaux pris en charge. Les autres groupes conservent leurs limites et réglages précédents.",
+      "Les tâches Objectif bloquées peuvent essayer jusqu’à trois approches alternatives dans le budget restant. Un message de suivi peut remplacer une exécution bloquée, dont le statut n’occupe plus la zone de saisie.",
+      "Les indicateurs de tâches planifiées non lues sont harmonisés dans la barre latérale et la liste des tâches, et disparaissent à l’ouverture de l’exécution.",
+    ],
+  },
+  {
     version: "0.0.5",
     highlights: [
       "Les nouvelles conversations démarrent par défaut en mode Objectif et y restent après l'achèvement, l'arrêt ou la suppression d'une exécution, en affichant le résumé final hors des étapes repliées tout en gardant la barre d'état discrète jusqu'à une intervention nécessaire ; les liens vers des dossiers hors projet s'ouvrent, s'affichent et se copient directement dans le gestionnaire de fichiers du système.",
