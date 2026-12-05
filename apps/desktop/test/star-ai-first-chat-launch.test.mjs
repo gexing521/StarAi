@@ -100,8 +100,9 @@ test("managed accounts inherit published effort levels in outgoing chat requests
 
   for (const modelId of ["gpt-6.2-astra", "claude-haiku-5-5", "deepseek-v4.1-flash", "deepseek-v4-pro"]) {
     await t.test(modelId, async () => {
-      const binding = { id: modelId, thinkingLevels: [], contextWindow: 1_000_000, contextWindowSource: "user" };
       const domestic = modelId.startsWith("deepseek-");
+      const contextWindow = domestic || modelId.startsWith("claude-") ? 1_000_000 : 256_000;
+      const binding = { id: modelId, thinkingLevels: [], contextWindow, contextWindowSource: "user" };
       const defaultEffort = domestic ? "max" : "high";
       const provider = {
         id: "starai-managed-test", name: "StarAI", starAiGroup: { id: domestic ? "国产模型" : "other" }, vendorKey: "custom", apiStyle: "chat_completions",
@@ -119,7 +120,7 @@ test("managed accounts inherit published effort levels in outgoing chat requests
         }
         const { sidecarParams } = await launch({ providerId: provider.id, modelId, thinkingLevel: stored });
         assert.equal(sidecarParams.thinkingLevel, expected);
-        assert.equal(sidecarParams.provider.modelConfig.contextWindow, 1_000_000);
+        assert.equal(sidecarParams.provider.modelConfig.contextWindow, contextWindow);
         if (modelId.startsWith("deepseek-") && !offOnly) {
           assert.deepEqual(sidecarParams.provider.supportedThinkingLevels.filter(level => level !== "off"),
             ["low", "high", "max"]);

@@ -73,9 +73,12 @@ provider keep their binding. Custom providers can launch during account sync.
 When an empty chat inherits a model, sending waits for that chat's model
 selection to be saved. A failed save leaves the prompt available to retry.
 
-StarAI-managed model bindings use a fixed 1,000,000-token context window for
-all model families. Each account catalog sync replaces older saved windows,
-including the former 256,000-token non-Claude default. The output limit remains
+StarAI-managed domestic groups use a 1,000,000-token context window for all
+models in that group. Outside domestic groups, the existing model-name rule
+remains: Claude models use 1,000,000 tokens and other models use 256,000.
+Domestic group detection follows the shared service classifier, including its
+media/international-service precedence. Each account catalog sync replaces older
+saved windows, upgrading domestic groups and restoring other groups if needed. The output limit remains
 catalog-owned with a 64,000-token fallback; published request-safety ceilings
 and upstream limits still apply.
 

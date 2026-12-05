@@ -6,7 +6,6 @@ use std::collections::{HashMap, HashSet};
 pub const ID: &str = "starai-managed";
 const DIRECTORY: &str = "starAiDirectory";
 const DEFAULT_STARAI_MAX_TOKENS: u32 = 64_000;
-const DEFAULT_STARAI_CONTEXT_WINDOW: u32 = 1_000_000;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,6 +96,53 @@ fn group_id(account: &str, group: &str) -> String {
 
 fn safe_name(s: &str) -> bool {
     !s.is_empty() && s.trim() == s && !s.chars().any(char::is_control)
+}
+
+// Keep group classification aligned with shared starAiGroupService: media and
+// named international services take precedence over domestic keywords.
+fn is_domestic_group(group: &str) -> bool {
+    let name = group.to_lowercase();
+    if [
+        "生图",
+        "绘图",
+        "图像",
+        "视频",
+        "image",
+        "video",
+        "media",
+        "claude",
+        "anthropic",
+        "gemini",
+        "gpt",
+        "openai",
+        "codex",
+        "grok",
+        "xai",
+    ]
+    .iter()
+    .any(|keyword| name.contains(keyword))
+    {
+        return false;
+    }
+    [
+        "deepseek", "glm", "kimi", "qwen", "doubao", "minimax", "国产", "通义", "智谱", "豆包",
+        "文心", "混元", "hunyuan", "ernie",
+    ]
+    .iter()
+    .any(|keyword| name.contains(keyword))
+}
+
+fn context_window(group: &str, model_id: &str) -> u32 {
+    let model = model_id.rsplit('/').next().unwrap_or(model_id);
+    if is_domestic_group(group)
+        || model
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|part| part.eq_ignore_ascii_case("claude"))
+    {
+        1_000_000
+    } else {
+        256_000
+    }
 }
 
 fn validate(input: &Configure, previous: Option<&Value>) -> Result<()> {
@@ -217,7 +263,7 @@ fn apply(
                     ids.map(|id| {
                         json!({
                             "id": id,
-                            "contextWindow": DEFAULT_STARAI_CONTEXT_WINDOW,
+                            "contextWindow": context_window(&g.info.id, id),
                             "contextWindowSource": "user",
                             "maxTokens": DEFAULT_STARAI_MAX_TOKENS,
                             "maxTokensSource": "catalog"
@@ -353,12 +399,12 @@ mod tests {
             "notclaude-chat"
         ]);
         configure(&db, &secrets, config(vec![g.clone()], Some(&g), false)).unwrap();
-        // Existing accounts retain the old fixed window until the next sync.
+        // Refresh also repairs the accidentally broadened 1M window.
         db.conn()
             .execute(
                 "UPDATE providers SET config_json=?1 WHERE id=?2",
                 params![
-                    json!({"models":[{"id":"shared","contextWindow":256000,"contextWindowSource":"user"}]}).to_string(),
+                    json!({"models":[{"id":"shared","contextWindow":1000000,"contextWindowSource":"user"}]}).to_string(),
                     id
                 ],
             )
@@ -373,10 +419,10 @@ mod tests {
         assert_eq!(
             windows,
             vec![
-                ("shared", 1_000_000),
+                ("shared", 256_000),
                 ("anthropic/Claude-Sonnet-4-6", 1_000_000),
                 ("us.anthropic.claude-opus-4-6-v1", 1_000_000),
-                ("notclaude-chat", 1_000_000)
+                ("notclaude-chat", 256_000)
             ]
         );
         assert!(p.models.iter().all(|m| {
@@ -384,6 +430,60 @@ mod tests {
                 && m.max_tokens == DEFAULT_STARAI_MAX_TOKENS
                 && m.max_tokens_source.as_deref() == Some("catalog")
         }));
+    }
+
+    #[test]
+    fn star_ai_context_upgrade_is_scoped_to_domestic_groups() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("fixture.sqlite")).unwrap();
+        let secrets = SecretStore::open(dir.path()).unwrap();
+        for name in [
+            "国产模型",
+            "DeepSeek",
+            "GLM",
+            "Kimi",
+            "Qwen",
+            "doubao",
+            "MiniMax",
+            "通义",
+            "智谱",
+            "豆包",
+            "文心",
+            "混元",
+            "hunyuan",
+            "ernie",
+        ] {
+            let g = group(name, 41230);
+            let id = g["providerId"].as_str().unwrap();
+            configure(&db, &secrets, config(vec![g.clone()], Some(&g), false)).unwrap();
+            db.conn().execute(
+                "UPDATE providers SET config_json=?1 WHERE id=?2",
+                params![json!({"models":[{"id":"shared","contextWindow":256000,"contextWindowSource":"user"}]}).to_string(), id],
+            ).unwrap();
+            configure(&db, &secrets, config(vec![g.clone()], Some(&g), false)).unwrap();
+            let p = get_provider(&db, &secrets, id).unwrap().unwrap();
+            assert!(
+                p.models.iter().all(|m| m.context_window == 1_000_000),
+                "{name}"
+            );
+        }
+        for name in [
+            "gpt顶级渠道",
+            "gemini",
+            "grok",
+            "auto",
+            "default",
+            "minimax-video",
+            "gpt-qwen",
+        ] {
+            // A domestic model name alone must not upgrade another group.
+            assert_eq!(context_window(name, "deepseek-v4-pro"), 256_000, "{name}");
+            assert_eq!(
+                context_window(name, "anthropic/claude-sonnet-4-6"),
+                1_000_000,
+                "{name}"
+            );
+        }
     }
 
     #[test]
