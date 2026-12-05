@@ -348,6 +348,7 @@ export type AppState = {
   closeProject: (path: string) => Promise<void>;
   setProjectSort: (sort: ProjectSort) => void;
   reorderProjects: (paths: string[]) => void;
+  reorderSession: (sourceId: string, targetId: string, after: boolean) => void;
   getVisibleSessions: (options?: {
     projectPath?: string | null;
     includeArchived?: boolean;

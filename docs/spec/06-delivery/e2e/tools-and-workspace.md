@@ -498,7 +498,7 @@ journeys cover successful reads, saves and directory browsing.
   Hover each heading and keyboard-focus each action to confirm the controls
   reveal without moving the labels. 3) Inspect the `Sessions` toolbar and verify
   that Sort appears before New Chat. 4) Open Sort and inspect its placement,
-  then select Recently updated, Created date, Oldest first, and Name in turn.
+  then confirm that only the archive visibility option remains.
   5) Pin one project and one conversation. 6) Archive another conversation
   and project. 7) Enable Show archived and restore both. 8) Restart the app.
   9) Delete a disposable conversation through the distinct Delete action.
@@ -511,14 +511,17 @@ journeys cover successful reads, saves and directory browsing.
   narrow-viewport width cap. Pinned rows remain ahead
   of unpinned rows under every selected secondary order; in the sidebar, pinned
   project rows replace the Folder with a filled accent Star while unpinned rows
-  retain Folder. Each sort
-  produces the documented stable order; archived rows disappear from the default view but
+  retain Folder. New projects and sessions appear first, and existing rows keep
+  their saved positions after replies, title changes and selection; archived rows disappear from the default view but
   retain transcripts/project records and reappear in Show archived; restore
   returns them to the selected order; archiving the active row selects a visible
   non-archived fallback or creates the documented empty fallback instead of
   leaving hidden active context; pin/archive/sort choices survive restart; only
-  Delete removes the disposable durable session. A legacy `manual` preference
-  loads safely without exposing or implying a drag-reorder workflow.
+  Delete removes the disposable durable session. Drag a session before and after
+  a peer in the same project and drag a project title; both positions survive
+  restart. Legacy automatic preferences migrate to manual order. Covered by
+  `apps/desktop/test/sidebar-fixed-order-ui.test.mjs` (isolated Electron profile)
+  and `sidebar-fixed-order.test.mjs` (identity, insertion and persistence).
 - **Specs linked**: `03-runtime/04-data-storage.md`, `04-ux/01-ui-ia.md`,
   `04-ux/08-component-spec.md`, `04-ux/09-interaction-patterns.md`
 - **Acceptance**: C (session organization), F (persistence)

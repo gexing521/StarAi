@@ -370,8 +370,8 @@ test("persists retained project paths and per-project collapse state", () => {
     assert.equal(projectIsCollapsed("/work/a", loaded.projectMeta), true);
     assert.equal(loaded.projectMeta["/work/a"].order, 2);
     assert.equal(loaded.projectMeta["/work/b"].order, 1);
-    assert.equal(loaded.projectSort, "name");
-    assert.equal(loaded.sessionView.sort, "created");
+    assert.equal(loaded.projectSort, "manual");
+    assert.equal(loaded.sessionView.sort, "manual");
     assert.equal(loaded.sessionView.archived, true);
   } finally {
     globalThis.localStorage = previousStorage;

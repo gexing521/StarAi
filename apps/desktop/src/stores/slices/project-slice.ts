@@ -1,3 +1,4 @@
+import { reorderProjectRows, reorderSessionRows } from "../../lib/sidebar-fixed-order";
 import { forgetTranscriptReadingState } from "../../lib/transcript-reading-position";
 import i18n from "i18next";
 import type { ProjectWorkspace } from "@pi-desktop/shared";
@@ -265,6 +266,7 @@ export function createProjectSlice({
   | "toggleProjectCollapsed"
   | "setProjectSort"
   | "reorderProjects"
+  | "reorderSession"
   | "getVisibleSessions"
   | "getSortedProjects"
 > {
@@ -615,9 +617,9 @@ export function createProjectSlice({
       await get().refreshSessions();
     },
 
-    setSessionSort: (sort) => {
+    setSessionSort: (_sort) => {
       set((state) => ({
-        sessionView: { ...state.sessionView, sort, sortBy: sort },
+        sessionView: { ...state.sessionView, sort: "manual", sortBy: "manual" },
       }));
       persistCurrentSidebar(get);
     },
@@ -775,28 +777,21 @@ export function createProjectSlice({
 
     toggleProjectCollapsed: (path) => get().setProjectCollapsed(path),
 
-    setProjectSort: (sort) => {
-      set({ projectSort: sort });
+    setProjectSort: (_sort) => {
+      set({ projectSort: "manual" });
+      persistCurrentSidebar(get);
+    },
+
+    reorderSession: (sourceId, targetId, after) => {
+      set((state) => ({ sessionMeta: reorderSessionRows(state.sessions, state.sessionMeta, sourceId, targetId, after) }));
       persistCurrentSidebar(get);
     },
 
     reorderProjects: (paths) => {
-      const orderedKeys: string[] = [];
-      const seen = new Set<string>();
-      for (const path of paths) {
-        const key = normalizeProjectPath(path);
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        orderedKeys.push(key);
-      }
-      if (orderedKeys.length < 2) return;
-      set((state) => {
-        const projectMeta = { ...state.projectMeta };
-        orderedKeys.forEach((key, index) => {
-          projectMeta[key] = { ...(projectMeta[key] || {}), order: index };
-        });
-        return { projectMeta, projectSort: "manual" };
-      });
+      set((state) => ({
+        projectMeta: reorderProjectRows(paths, state.projectMeta),
+        projectSort: "manual",
+      }));
       persistCurrentSidebar(get);
     },
 

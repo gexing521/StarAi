@@ -292,14 +292,13 @@ may be retained while exactly one workspace supplies the visible shell context.
   to a non-archived sibling. With no sibling, a conversation receives a fresh
   draft in the same scope and a project clears the visible workspace; the app
   never leaves a hidden archived row as the active context.
-- **Sort** offers Recently updated (`recent`), Created date (`created`),
-  Oldest first (`oldest`), and Name (`name`). Missing/invalid values fall back
-  to `recent`. Pressing a project title and moving 8px, or ArrowUp/ArrowDown
-  on that focused title, switches project ordering to `manual` and persists a
-  contiguous order per normalized path. Archived and pinned priority remains
-  ahead of the manual order; projects without an assigned order fall back to
-  a stable path order until they are moved.
-- Each project group shows the ten most-recent rows in the active sort order
+- **Fixed order** is the StarAI default for both projects and conversations.
+  Legacy automatic preferences migrate to manual order. New rows prepend;
+  replies, titles, refreshes and navigation never promote existing rows.
+  Project-title drags (or ArrowUp/ArrowDown) and conversation-row drops save
+  positions in the sidebar preferences, including their backup. Pin/archive
+  buckets retain priority; a conversation row drop only reorders peers.
+- Each project group shows the first ten rows in the saved order
   by default; the remaining sessions fold behind a **Load N more…** control.
   The expanded list remains flat. When Session time is enabled, each project
   session row shows its title and localized last-reply age through seven
@@ -1995,8 +1994,7 @@ This does not prevent state changes — it makes them instant.
 11. Command palette traps focus; Escape returns to previous focus
 12. All animations respect `prefers-reduced-motion: reduce` — state changes are instant, no decorative motion
 13. Project/session rows support non-destructive pin/archive, independent
-    project collapse, project drag/manual reorder, and the documented
-    user-facing sort modes
+    project collapse, and persisted project/conversation drag reordering
 14. Shell chrome does not create accidental text selections, while editable
     controls and transcript/code/tool content remain selectable and copyable
 15. Retained project tabs survive restart; activating one changes the selected

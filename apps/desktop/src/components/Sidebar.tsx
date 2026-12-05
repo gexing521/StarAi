@@ -1,3 +1,4 @@
+import { compareFixedSessions } from "../lib/sidebar-fixed-order";
 import { RemoteProjectGroups } from "./remote/RemoteProjectGroups";
 import { groupRemoteProjectSessions } from "../lib/remote-project-catalog";
 import { compareProjectGroups } from "../lib/project-order";
@@ -75,7 +76,6 @@ import type { SessionSummary } from "@pi-desktop/shared";
 import type {
   ProjectMeta,
   ProjectSort,
-  SessionSort,
 } from "../lib/sidebar-preferences";
 import {
   clampSidebarWidth,
@@ -105,7 +105,6 @@ import { SidebarMenuPanel, sidebarMenuKeyDown } from "./SidebarMenuPanel";
 import {
   sidebarMenuAction,
   sidebarMenuCheck,
-  sidebarMenuGroup,
   sidebarMenuSection,
   sidebarMenuSubmenu,
   type SidebarMenuPanelContent,
@@ -188,11 +187,6 @@ function projectName(path: string, fallback?: string) {
   return parts[parts.length - 1] || path;
 }
 
-function optionalTimestamp(value?: string): number | null {
-  const parsed = value ? Date.parse(value) : NaN;
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function projectMetaFor(
   path: string,
   projectMeta: Record<string, ProjectMeta>,
@@ -207,17 +201,6 @@ function projectDomId(path: string): string {
     hash = Math.imul(hash, 16777619);
   }
   return `sidebar-project-${(hash >>> 0).toString(36)}`;
-}
-
-function compareOptionalDate(
-  a: number | null,
-  b: number | null,
-  descending: boolean,
-): number {
-  if (a === null && b === null) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  return descending ? b - a : a - b;
 }
 
 export function Sidebar({
@@ -255,7 +238,6 @@ export function Sidebar({
   const projectCollapsed = useAppStore((s) => s.projectCollapsed);
   const sessionMeta = useAppStore((s) => s.sessionMeta);
   const sessionView = useAppStore((s) => s.sessionView);
-  const projectSort = useAppStore((s) => s.projectSort);
   const runningSessions = useAppStore((s) => s.runningSessions);
   const sessionOutcomes = useAppStore((s) => s.sessionOutcomes);
   const pendingPermissions = useAppStore((s) => s.pendingPermissions);
@@ -290,15 +272,14 @@ export function Sidebar({
   const restoreSession = useAppStore((s) => s.restoreSession);
   const renameSession = useAppStore((s) => s.renameSession);
   const deleteSessionAction = useAppStore((s) => s.deleteSession);
-  const setSessionSort = useAppStore((s) => s.setSessionSort);
   const moveSessionProject = useAppStore((s) => s.moveSessionProject);
   const setSessionArchiveVisibility = useAppStore((s) => s.setSessionArchiveVisibility);
   const toggleProjectPinned = useAppStore((s) => s.toggleProjectPinned);
   const archiveProjectAction = useAppStore((s) => s.archiveProject);
   const restoreProject = useAppStore((s) => s.restoreProject);
   const setProjectCollapsed = useAppStore((s) => s.setProjectCollapsed);
-  const setProjectSort = useAppStore((s) => s.setProjectSort);
   const reorderProjects = useAppStore((s) => s.reorderProjects);
+  const reorderSession = useAppStore((s) => s.reorderSession);
   const showToast = useAppStore((s) => s.showToast);
 
   const [sortOpen, setSortOpen] = useState(false);
@@ -504,10 +485,7 @@ export function Sidebar({
   }, [selectedIds.size, sessionMenu, projectMenu, sectionMenu, sortOpen]);
 
   const showArchived = sessionView.archived;
-  const sessionSort = sessionView.sort;
-  const displaySessionSort: Exclude<SessionSort, "manual"> =
-    sessionSort === "manual" ? "recent" : sessionSort;
-  const displayProjectSort: ProjectSort = projectSort;
+  const displayProjectSort: ProjectSort = "manual";
   const activeProjectPath = normalizeProjectPath(activeProjectPathState ?? workspace?.path);
   const selectedSessionId = selectingSessionId ?? activeSessionId;
   const openProjectPaths = useMemo(
@@ -677,42 +655,8 @@ export function Sidebar({
     return candidates;
   }, [sessions, showArchived, sessionMeta]);
 
-  const compareSessions = useCallback((a: SessionSummary, b: SessionSummary) => {
-    const aMeta = sessionMeta[a.id] ?? {};
-    const bMeta = sessionMeta[b.id] ?? {};
-    const archiveOrder = Number(sessionArchived(a, aMeta)) - Number(sessionArchived(b, bMeta));
-    if (archiveOrder !== 0) return archiveOrder;
-    const pinOrder = Number(sessionPinned(b, bMeta)) - Number(sessionPinned(a, aMeta));
-    if (pinOrder !== 0) return pinOrder;
-    if (displaySessionSort === "name") {
-      const byName = taskTitle(a.title).localeCompare(taskTitle(b.title), undefined, {
-        sensitivity: "base",
-      });
-      if (byName !== 0) return byName;
-    } else if (displaySessionSort === "oldest") {
-      const byCreated = compareOptionalDate(
-        optionalTimestamp(a.createdAt),
-        optionalTimestamp(b.createdAt),
-        false,
-      );
-      if (byCreated !== 0) return byCreated;
-    } else if (displaySessionSort === "created") {
-      const byCreated = compareOptionalDate(
-        optionalTimestamp(a.createdAt),
-        optionalTimestamp(b.createdAt),
-        true,
-      );
-      if (byCreated !== 0) return byCreated;
-    } else {
-      const byRecent = compareOptionalDate(
-        optionalTimestamp(a.updatedAt),
-        optionalTimestamp(b.updatedAt),
-        true,
-      );
-      if (byRecent !== 0) return byRecent;
-    }
-    return a.id.localeCompare(b.id);
-  }, [displaySessionSort, sessionMeta, taskTitle]);
+  const compareSessions = useCallback((a: SessionSummary, b: SessionSummary) =>
+    compareFixedSessions(a, b, sessionMeta), [sessionMeta]);
 
   // With the pinned section hidden, pins stay in their own project or
   // session list (still sorted first) instead of disappearing.
@@ -1017,8 +961,8 @@ export function Sidebar({
     () => selectRecentSessions(
       [...temporarySessions, ...projectEntries.flatMap((entry) => entry.sessions)],
       pinnedSessionIds,
-    ),
-    [temporarySessions, projectEntries, pinnedSessionIds],
+    ).sort(compareSessions),
+    [temporarySessions, projectEntries, pinnedSessionIds, compareSessions],
   );
   const {
     visibleSessions: visibleRecentSessions,
@@ -1244,12 +1188,6 @@ export function Sidebar({
         updateProjectSessionExpansion(previous, normalized, false),
       );
     }
-  };
-
-  const setSort = (next: SessionSort) => {
-    setSessionSort(next);
-    setProjectSort(next);
-    closeMenus();
   };
 
   const toggleShowArchived = () => {
@@ -1666,17 +1604,6 @@ export function Sidebar({
     sidebarMenuKeyDown(event, closeMenus);
   };
 
-  const menuSortLabel = (value: Exclude<SessionSort, "manual"> | "created") =>
-    value === "recent"
-      ? t("nav.sortRecent", { defaultValue: "Recently updated" })
-      : value === "oldest"
-        ? t("nav.sortOldest", { defaultValue: "Oldest first" })
-        : value === "name"
-          ? t("nav.sortName", { defaultValue: "Name" })
-          : t("nav.sortCreated", { defaultValue: "Created date" });
-
-
-
   const sessionMenuContent = useCallback(
     (session: SessionSummary): SidebarMenuPanelContent => {
       const meta = sessionMeta[session.id] ?? {};
@@ -1958,18 +1885,8 @@ export function Sidebar({
 
   const sortMenuContent = useMemo(
     (): SidebarMenuPanelContent => ({
-      label: t("nav.sortSessions", { defaultValue: "Sort sessions" }),
+      label: t("nav.viewOptions", { defaultValue: "View" }),
       items: [
-        sidebarMenuGroup({
-          id: "sort",
-          label: t("nav.sortSessions", { defaultValue: "Sort sessions" }),
-          options: (["recent", "oldest", "name", "created"] as const).map((value) => ({
-            id: `sort-${value}`,
-            label: menuSortLabel(value),
-            selected: displaySessionSort === value,
-            onSelect: () => setSort(value),
-          })),
-        }),
         sidebarMenuSection({
           id: "view",
           label: t("nav.viewOptions", { defaultValue: "View" }),
@@ -1982,7 +1899,7 @@ export function Sidebar({
         }),
       ],
     }),
-    [displaySessionSort, menuSortLabel, setSort, showArchived, t, toggleShowArchived],
+    [showArchived, t, toggleShowArchived],
   );
 
   const beginSessionDrag = useCallback(
@@ -2131,10 +2048,9 @@ export function Sidebar({
       : t("nav.hoverCardTemporarySpace");
     const active = page === "chat" && selectedSessionId === session.id;
     const archived = sessionArchived(session, meta);
-    const running = Boolean(runningSessions[session.id]);
     const hasPendingPermission = (pendingPermissions[session.id]?.length ?? 0) > 0;
     const status = sidebarSessionStatus({
-      running,
+      running: Boolean(runningSessions[session.id]),
       selected: active,
       outcome: sessionOutcomes[session.id],
       hasPendingPermission,
@@ -2151,15 +2067,26 @@ export function Sidebar({
         key={session.id}
         className={`thread-item ${active ? "active" : ""} ${archived ? "archived" : ""} ${draggingSessionId === session.id ? "is-dragging" : ""} ${selectedIds.has(session.id) ? "selected" : ""} ${options?.recent && normalizedProjectPath ? "recent-project-session" : ""}`}
         data-sidebar-session-row={session.id}
-        draggable={!running && !isRemoteSession(session)}
+        draggable
         onDragStart={(event) => {
-          if (running || isRemoteSession(session)) {
-            event.preventDefault();
-            return;
-          }
           beginSessionDrag(event, session.id);
         }}
         onDragEnd={endSessionDrag}
+        onDragOver={(event) => {
+          if (!sessionIdForDragOver(event.dataTransfer, draggingSessionId)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = "move";
+        }}
+        onDrop={(event) => {
+          const sourceId = sessionIdFromDrag(event.dataTransfer);
+          if (!sourceId) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const rect = event.currentTarget.getBoundingClientRect();
+          reorderSession(sourceId, session.id, event.clientY > rect.top + rect.height / 2);
+          endSessionDrag();
+        }}
         onClick={(event) => {
           const target = event.target as HTMLElement | null;
           if (target?.closest("button, [data-action]")) return;
@@ -2789,8 +2716,8 @@ export function Sidebar({
                       type="button"
                       className={`sidebar-toolbar-button ${sortOpen ? "active" : ""}`}
                       data-action="session-sort"
-                      ariaLabel={t("nav.sortSessions", { defaultValue: "Sort sessions" })}
-                      tooltip={t("nav.sortSessions", { defaultValue: "Sort sessions" })}
+                      ariaLabel={t("nav.viewOptions", { defaultValue: "View" })}
+                      tooltip={t("nav.viewOptions", { defaultValue: "View" })}
                       aria-haspopup="menu"
                       aria-expanded={sortOpen}
                       onClick={(event) => {

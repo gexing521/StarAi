@@ -257,7 +257,7 @@ test("sidebar row menus expose hover submenus for related actions", () => {
     /const projectMenuContent = useCallback\([\s\S]*?\n    \[\n[\s\S]*?\n    \],\n  \);/,
   )?.[0] ?? "";
   const sortMenu = sidebarSource.match(
-    /const sortMenuContent = useMemo\([\s\S]*?\n    \[displaySessionSort[\s\S]*?\n  \);/,
+    /const sortMenuContent = useMemo\([\s\S]*?\n    \[showArchived[\s\S]*?\n  \);/,
   )?.[0] ?? "";
 
   assert.ok(sessionMenu, "session menu content must exist");
@@ -281,8 +281,9 @@ test("sidebar row menus expose hover submenus for related actions", () => {
   assert.match(projectMenu, /id: "project-git"[\s\S]*?icon: <IconBranch size=\{14\} \/>/);
   assert.match(projectMenu, /copyTextToClipboard\(entry\.displayPath \?\? entry\.path\)/);
 
-  /* The sort popover is two labelled groups instead of a title plus loose rows. */
-  assert.match(sortMenu, /id: "sort"/);
+  /* Automatic sorting is retired; the view popover retains archive visibility. */
+  assert.doesNotMatch(sortMenu, /id: "sort"/);
+  assert.match(sortMenu, /id: "toggle-show-archived"/);
   assert.match(sortMenu, /id: "view"/);
   assert.doesNotMatch(sidebarSource, /className="sidebar-popover-title"/);
   assert.doesNotMatch(sidebarSource, /className="sidebar-popover-divider"/);

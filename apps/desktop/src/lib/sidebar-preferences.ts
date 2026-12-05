@@ -156,16 +156,8 @@ function cleanPaths(value: unknown): string[] {
   }
   return output;
 }
-function sessionSort(value: unknown): SessionSort {
-  return value === "created" || value === "oldest" || value === "name" || value === "manual"
-    ? value
-    : "recent";
-}
-function projectSort(value: unknown): ProjectSort {
-  return value === "created" || value === "oldest" || value === "name" || value === "manual"
-    ? value
-    : "recent";
-}
+function sessionSort(_value: unknown): SessionSort { return "manual"; }
+function projectSort(_value: unknown): ProjectSort { return "manual"; }
 
 export function loadSidebarPreferences(raw: unknown = read(SIDEBAR_PREFERENCES_KEY)): SidebarPreferences {
   const root = object(raw) ? raw : {};

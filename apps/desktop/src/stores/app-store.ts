@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { reconcileSidebarOrder } from "../lib/sidebar-fixed-order";
 import type {
   AppSettings,
   ModelInfo,
@@ -474,6 +475,15 @@ export const useAppStore = create<AppState>((set, get) => {
 
 /** Reconcile reading views and canonical caches at the same publication boundary. */
 useAppStore.subscribe((state, previous) => {
+  if (state.ready && (state.ready !== previous.ready || state.sessions !== previous.sessions
+    || state.openProjectPaths !== previous.openProjectPaths || state.sessionMeta !== previous.sessionMeta
+    || state.projectMeta !== previous.projectMeta)) {
+    const ordered = reconcileSidebarOrder(state);
+    if (ordered.sessionMeta !== state.sessionMeta || ordered.projectMeta !== state.projectMeta) {
+      useAppStore.setState(ordered);
+      persistCurrentSidebar(useAppStore.getState);
+    }
+  }
   transcriptReading.reconcile(state, previous);
   sessionRuntime.syncTranscriptProjection(state, previous);
 });
