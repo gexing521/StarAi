@@ -45,6 +45,27 @@
   --ds-sidebar-active-fg: #ffffff;
   --ds-sidebar-active-muted: color-mix(in oklab, #ffffff 62%, transparent);
   --ds-sidebar-active-hover-bg: color-mix(in oklab, #ffffff 10%, transparent);
+  /* Windows layered desktop shell (windows-shell.css): soft outer canvas + floating workspace cards. */
+  --ds-win-shell-bg: #111114;
+  --ds-win-shell-sheen: radial-gradient(
+    120% 90% at 0% 0%,
+    color-mix(in oklab, #ffffff 4%, transparent),
+    transparent 58%
+  );
+  --ds-win-pane-border: color-mix(in oklab, var(--gray-0) 9%, transparent);
+  --ds-win-pane-highlight: color-mix(in oklab, var(--gray-0) 6%, transparent);
+  --ds-win-pane-shadow:
+    0 2px 12px rgba(0, 0, 0, 0.34),
+    0 1px 2px rgba(0, 0, 0, 0.24);
+  --ds-win-frame-border: color-mix(in oklab, var(--gray-0) 11%, transparent);
+  --ds-win-frame-highlight: color-mix(in oklab, var(--gray-0) 9%, transparent);
+  --ds-win-frame-border-blur: color-mix(in oklab, var(--gray-0) 6%, transparent);
+  --ds-win-active-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --ds-win-control-close-hover-bg: #e03e3e;
+  --ds-win-control-close-hover-fg: #ffffff;
+  --ds-win-shell-inset: 6px;
+  --ds-win-pane-radius: var(--radius-md-plus);
+  --ds-win-frame-radius: var(--radius-xs);
   --ds-thinking-high-chip-bg: linear-gradient(
     115deg,
     rgba(251, 113, 133, 0.3) 0%,
@@ -241,6 +262,8 @@
   --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
   --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-fluid: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-spring: cubic-bezier(0.22, 1.15, 0.36, 1);
   /* Global type scale (D343). 1 = product ramp; Appearance multiplies --text-*. */
   --font-scale: 1;
 }
@@ -258,6 +281,25 @@
   --ds-sidebar-active-fg: #111111;
   --ds-sidebar-active-muted: #5d5d5d;
   --ds-sidebar-active-hover-bg: color-mix(in oklab, #111111 8%, transparent);
+  --ds-win-shell-bg: #f2f3f6;
+  --ds-win-shell-sheen: radial-gradient(
+    120% 90% at 0% 0%,
+    color-mix(in oklab, #ffffff 78%, transparent),
+    transparent 60%
+  );
+  --ds-win-pane-border: color-mix(in oklab, #1a1c1f 7.5%, transparent);
+  --ds-win-pane-highlight: color-mix(in oklab, #ffffff 90%, transparent);
+  --ds-win-pane-shadow:
+    0 2px 10px rgba(15, 23, 42, 0.045),
+    0 1px 2px rgba(15, 23, 42, 0.03);
+  --ds-win-frame-border: color-mix(in oklab, #1a1c1f 10%, transparent);
+  --ds-win-frame-highlight: color-mix(in oklab, #ffffff 85%, transparent);
+  --ds-win-frame-border-blur: color-mix(in oklab, #1a1c1f 6%, transparent);
+  --ds-win-active-pill-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.06),
+    0 0 0 0.5px rgba(15, 23, 42, 0.04);
+  --ds-win-control-close-hover-bg: #e03e3e;
+  --ds-win-control-close-hover-fg: #ffffff;
   --ds-thinking-high-chip-bg: linear-gradient(
     115deg,
     rgba(251, 113, 133, 0.24) 0%,
@@ -398,7 +440,8 @@
   --radius-full: 9999px;
   --radius-round: 50%;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text",
+    "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono",
     monospace;
 

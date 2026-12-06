@@ -1,0 +1,452 @@
+/*
+  Windows desktop visual architecture — transforms the frameless Windows shell
+  from flat, square-edged panes into a layered, organically rounded workspace:
+
+  - Soft tinted outer shell canvas with subtle ambient sheen (non-scenic themes)
+    cradling floating 16px-rounded main-pane and work-panel cards.
+  - Ambient 1px inner window frame rim + top catchlight matching Windows 11's
+    native rounded outer silhouette, receding cleanly when unfocused or maximized.
+  - Pixel-aligned floating rounded-capsule hover/press feedback inside the
+    top-right window-control hit band while keeping full corner Fitts's law area.
+  - Smooth fluid curves, refined active pills, sleek scrollbars, and subtle
+    tactile feedback across controls, dialogs, and popovers.
+*/
+
+:root[data-platform="win32"] {
+  --ds-work-panel-toggle-right: calc(
+    var(--ds-window-controls-width) + var(--ds-work-panel-toggle-inset) +
+      var(--ds-win-shell-inset)
+  );
+}
+
+:root[data-platform="win32"][data-win-maximized="true"] {
+  --ds-win-shell-inset: 0px;
+}
+
+/* ============================================================================
+ * Outer shell canvas & ambient window frame rim
+ * ========================================================================== */
+
+:root[data-platform="win32"]:not([data-plugin-theme]) .app-shell {
+  background-color: var(--ds-win-shell-bg);
+  background-image: var(--ds-win-shell-sheen);
+  background-repeat: no-repeat;
+}
+
+/* Subtle inner window frame highlight around the frameless DWM edge. */
+:root[data-platform="win32"] .app-shell::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  pointer-events: none;
+  border-radius: var(--ds-win-frame-radius);
+  box-shadow:
+    inset 0 0 0 1px var(--ds-win-frame-border),
+    inset 0 1px 0 0 var(--ds-win-frame-highlight);
+  transition:
+    box-shadow var(--motion-duration-normal) var(--motion-ease-fluid),
+    border-radius var(--motion-duration-fast) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"][data-win-focused="false"] .app-shell::after {
+  box-shadow: inset 0 0 0 1px var(--ds-win-frame-border-blur);
+}
+
+:root[data-platform="win32"][data-win-maximized="true"] .app-shell::after {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* ============================================================================
+ * Seamless sidebar seated on the outer shell canvas (no rigid dividing wall)
+ * ========================================================================== */
+
+:root[data-platform="win32"]:not([data-plugin-theme]) .sidebar.sidebar-surface {
+  background-color: transparent;
+  background-image: var(--ds-bg-sidebar-image, none);
+  border-right: 0;
+}
+
+:root[data-platform="win32"] .sidebar {
+  padding-top: var(--ds-win-shell-inset);
+  padding-bottom: var(--ds-win-shell-inset);
+  transition: padding var(--motion-duration-normal) var(--motion-ease-fluid);
+}
+
+/* Keep the exiting sidebar opaque during collapse so the frameless backing
+   never peeks through the wipe (sidebar-out-windows). */
+:root[data-platform="win32"]:not([data-plugin-theme]) .sidebar.is-exiting {
+  background-color: var(--ds-win-shell-bg);
+}
+
+:root[data-platform="win32"] .sidebar.is-entering {
+  animation-duration: 240ms;
+  animation-timing-function: var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .sidebar.is-exiting {
+  animation-duration: 180ms;
+  animation-timing-function: var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .sidebar-header {
+  padding: 0 10px;
+}
+
+:root[data-platform="win32"] .brand {
+  gap: 8px;
+  padding: 0 8px 0 5px;
+  border-radius: var(--radius-sm);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-fluid),
+    transform var(--motion-duration-fast) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .brand:active {
+  transform: scale(0.97);
+}
+
+:root[data-platform="win32"] .brand-logo {
+  border-radius: var(--radius-2xs);
+}
+
+:root[data-platform="win32"] .sidebar-primary-item,
+:root[data-platform="win32"] .thread-item,
+:root[data-platform="win32"] .sidebar-session-group-header,
+:root[data-platform="win32"] .footer-settings,
+:root[data-platform="win32"] .footer-star-ai-balance-btn,
+:root[data-platform="win32"] .footer-build {
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-fluid),
+    color var(--motion-duration-fast) var(--motion-ease-fluid),
+    box-shadow var(--motion-duration-fast) var(--motion-ease-fluid),
+    transform var(--motion-duration-fast) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .sidebar-primary-item:active,
+:root[data-platform="win32"] .footer-settings:active,
+:root[data-platform="win32"] .footer-star-ai-balance-btn:active {
+  transform: scale(0.985);
+}
+
+:root[data-platform="win32"] .sidebar-primary-item.active,
+:root[data-platform="win32"] .sidebar-card .thread-item.active,
+:root[data-platform="win32"] .sidebar-card .footer-settings.active {
+  box-shadow: var(--ds-win-active-pill-shadow);
+}
+
+/* ============================================================================
+ * Floating rounded workspace cards (.main-pane & .work-panel)
+ * ========================================================================== */
+
+:root[data-platform="win32"] .main-pane {
+  margin: var(--ds-win-shell-inset) var(--ds-win-shell-inset)
+    var(--ds-win-shell-inset) 0;
+  border-radius: var(--ds-win-pane-radius);
+  overflow: clip;
+  box-shadow:
+    0 0 0 1px var(--ds-win-pane-border),
+    var(--ds-win-pane-shadow);
+  transition:
+    margin var(--motion-duration-normal) var(--motion-ease-fluid),
+    border-radius var(--motion-duration-normal) var(--motion-ease-fluid),
+    box-shadow var(--motion-duration-normal) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .app-shell.sidebar-collapsed .main-pane {
+  margin-left: var(--ds-win-shell-inset);
+}
+
+/* Maximized Windows keeps flush right/bottom edges for Fitts's law while
+   retaining an organic top-left shoulder curve beside the sidebar. */
+:root[data-platform="win32"][data-win-maximized="true"] .main-pane {
+  margin: 0;
+  border-radius: var(--ds-win-pane-radius) 0 0 0;
+  box-shadow: -1px 0 0 0 var(--ds-win-pane-border);
+}
+
+:root[data-platform="win32"][data-win-maximized="true"]
+  .app-shell.sidebar-collapsed
+  .main-pane {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Keep the conversation topbar, route titlebar, and floating work-panel toggle
+   locked to the inset workspace card's top edge and corner radius. Only round
+   the top-right of the topbar when the work panel closes the gap on the right;
+   otherwise the topbar continues flush into the work-panel toggle and controls. */
+:root[data-platform="win32"] .conversation-topbar {
+  top: var(--ds-win-shell-inset);
+  border-radius: var(--ds-win-pane-radius) 0 0 0;
+}
+
+:root[data-platform="win32"] .app-shell:has(.work-panel) .conversation-topbar {
+  border-radius: var(--ds-win-pane-radius) var(--ds-win-pane-radius) 0 0;
+}
+
+:root[data-platform="win32"][data-win-maximized="true"] .conversation-topbar,
+:root[data-platform="win32"][data-win-maximized="true"]
+  .app-shell:has(.work-panel)
+  .conversation-topbar {
+  border-radius: var(--ds-win-pane-radius) 0 0 0;
+}
+
+:root[data-platform="win32"][data-win-maximized="true"]
+  .app-shell.sidebar-collapsed
+  .conversation-topbar {
+  border-radius: 0;
+}
+
+:root[data-platform="win32"] .main-titlebar {
+  border-radius: var(--ds-win-pane-radius) 0 0 0;
+}
+
+:root[data-platform="win32"] .main-titlebar.work-panel-open {
+  border-radius: var(--ds-win-pane-radius) var(--ds-win-pane-radius) 0 0;
+}
+
+:root[data-platform="win32"][data-win-maximized="true"] .main-titlebar {
+  border-radius: var(--ds-win-pane-radius) 0 0 0;
+}
+
+:root[data-platform="win32"][data-win-maximized="true"]
+  .app-shell.sidebar-collapsed
+  .main-titlebar {
+  border-radius: 0;
+}
+
+:root[data-platform="win32"] .app-work-panel-toggle {
+  top: calc(9px + var(--ds-win-shell-inset));
+  transition:
+    top var(--motion-duration-normal) var(--motion-ease-fluid),
+    right var(--motion-duration-normal) var(--motion-ease-fluid),
+    background var(--motion-duration-fast) var(--motion-ease-fluid),
+    color var(--motion-duration-fast) var(--motion-ease-fluid),
+    transform var(--motion-duration-fast) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .work-panel {
+  margin: var(--ds-win-shell-inset) var(--ds-win-shell-inset)
+    var(--ds-win-shell-inset) 0;
+  height: calc(100% - var(--ds-win-shell-inset) * 2);
+  border-radius: var(--ds-win-pane-radius);
+  box-shadow:
+    0 0 0 1px var(--ds-win-pane-border),
+    var(--ds-win-pane-shadow);
+  animation-timing-function: var(--motion-ease-fluid);
+  transition:
+    margin var(--motion-duration-normal) var(--motion-ease-fluid),
+    border-radius var(--motion-duration-normal) var(--motion-ease-fluid),
+    box-shadow var(--motion-duration-normal) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .work-panel-main {
+  border-radius: inherit;
+  overflow: clip;
+}
+
+:root[data-platform="win32"]
+  .app-shell.work-panel-maximized.sidebar-collapsed
+  .work-panel {
+  margin-left: var(--ds-win-shell-inset);
+}
+
+:root[data-platform="win32"][data-win-maximized="true"] .work-panel {
+  margin: 0;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: -1px 0 0 0 var(--ds-win-pane-border);
+}
+
+:root[data-platform="win32"][data-win-maximized="true"]
+  .app-shell.work-panel-maximized:not(.sidebar-collapsed)
+  .work-panel {
+  border-radius: var(--ds-win-pane-radius) 0 0 0;
+}
+
+:root[data-platform="win32"]
+  .app-shell
+  > :where(.app-chat-shell)
+  > .window-chrome-row {
+  top: var(--ds-win-shell-inset);
+}
+
+/* ============================================================================
+ * Silky Windows 11 caption controls (floating rounded pill inside full hit box)
+ * ========================================================================== */
+
+:root[data-platform="win32"] .window-controls {
+  top: var(--ds-win-shell-inset);
+  right: var(--ds-win-shell-inset);
+  padding-right: 4px;
+  border-radius: 0 var(--ds-win-pane-radius) 0 0;
+  transition:
+    top var(--motion-duration-normal) var(--motion-ease-fluid),
+    right var(--motion-duration-normal) var(--motion-ease-fluid),
+    border-radius var(--motion-duration-normal) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"][data-win-maximized="true"] .window-controls,
+:root[data-platform="win32"] .app-shell:has(> .startup-recovery) > .window-controls {
+  top: 0;
+  right: 0;
+  border-radius: 0;
+}
+
+:root[data-platform="win32"] .window-control-btn {
+  position: relative;
+  color: color-mix(in oklab, var(--ds-text-primary) 64%, transparent);
+  transition: color var(--motion-duration-fast) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"][data-win-focused="false"] .window-control-btn {
+  color: color-mix(in oklab, var(--ds-text-primary) 38%, transparent);
+}
+
+/* Visual hover/active capsule aligns vertically (top/bottom 9px -> 28px tall)
+   with .app-work-panel-toggle and .ct-icon-btn while keeping the entire 46px
+   button strip clickable for Fitts's law edge targeting. */
+:root[data-platform="win32"] .window-control-btn::before {
+  content: "";
+  position: absolute;
+  inset: 9px 2px;
+  border-radius: var(--radius-xs);
+  background: var(--ds-bg-hover);
+  opacity: 0;
+  transform: scale(0.9);
+  pointer-events: none;
+  transition:
+    opacity var(--motion-duration-fast) var(--motion-ease-fluid),
+    transform var(--motion-duration-fast) var(--motion-ease-fluid),
+    background var(--motion-duration-fast) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .window-control-btn > svg {
+  position: relative;
+  z-index: 1;
+  transition:
+    transform var(--motion-duration-fast) var(--motion-ease-fluid),
+    color var(--motion-duration-fast) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .window-control-btn:hover {
+  background: transparent;
+  color: var(--ds-text-primary);
+}
+
+:root[data-platform="win32"] .window-control-btn:hover::before {
+  opacity: 1;
+  transform: scale(1);
+}
+
+:root[data-platform="win32"] .window-control-btn:active::before {
+  transform: scale(0.93);
+  background: var(--ds-bg-active);
+}
+
+:root[data-platform="win32"] .window-control-btn:active > svg {
+  transform: scale(0.92);
+}
+
+:root[data-platform="win32"] .window-control-btn.window-control-close::before {
+  background: var(--ds-win-control-close-hover-bg);
+}
+
+:root[data-platform="win32"] .window-control-btn.window-control-close:hover {
+  background: transparent;
+  color: var(--ds-win-control-close-hover-fg);
+}
+
+:root[data-platform="win32"]
+  .window-control-btn.window-control-close:active::before {
+  background: var(--ds-win-control-close-hover-bg);
+  transform: scale(0.93);
+}
+
+/* ============================================================================
+ * Tactile micro-interactions, elevated dialogs & sleek Windows scrollbars
+ * ========================================================================== */
+
+:root[data-platform="win32"] .ct-icon-btn:active:not(:disabled),
+:root[data-platform="win32"] .app-work-panel-toggle:active:not(:disabled),
+:root[data-platform="win32"] .title-nav-btn:active:not(:disabled),
+:root[data-platform="win32"] .icon-btn:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+:root[data-platform="win32"] .composer-shell {
+  box-shadow:
+    0 0 0 1px var(--ds-win-pane-border),
+    var(--ds-shadow-composer);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-fluid),
+    box-shadow var(--motion-duration-normal) var(--motion-ease-fluid),
+    transform var(--motion-duration-normal) var(--motion-ease-fluid);
+}
+
+:root[data-platform="win32"] .composer-shell:focus-within {
+  box-shadow:
+    0 0 0 1px var(--ds-border-strong),
+    0 8px 26px color-mix(in oklab, var(--ds-text-primary) 9%, transparent);
+}
+
+:root[data-platform="win32"] .dialog,
+:root[data-platform="win32"] .search-dialog,
+:root[data-platform="win32"] .settings-dialog {
+  border-radius: var(--radius-xl);
+  box-shadow:
+    inset 0 1px 0 0 var(--ds-win-pane-highlight),
+    var(--ds-shadow-dialog);
+}
+
+:root[data-platform="win32"] .sidebar-row-menu,
+:root[data-platform="win32"] .sidebar-popover,
+:root[data-platform="win32"] .notification-popover {
+  border-radius: var(--radius-md-plus);
+  box-shadow:
+    inset 0 1px 0 0 var(--ds-win-pane-highlight),
+    var(--ds-shadow-dialog);
+}
+
+/* Refined floating pill scrollbars on Windows. */
+:root[data-platform="win32"] ::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+:root[data-platform="win32"] ::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--radius-full);
+  background-clip: content-box;
+}
+
+/* ============================================================================
+ * Reduced-motion accessibility
+ * ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-platform="win32"] .app-shell::after,
+  :root[data-platform="win32"] .sidebar,
+  :root[data-platform="win32"] .main-pane,
+  :root[data-platform="win32"] .work-panel,
+  :root[data-platform="win32"] .window-controls,
+  :root[data-platform="win32"] .window-control-btn,
+  :root[data-platform="win32"] .window-control-btn::before,
+  :root[data-platform="win32"] .window-control-btn > svg,
+  :root[data-platform="win32"] .app-work-panel-toggle,
+  :root[data-platform="win32"] .brand,
+  :root[data-platform="win32"] .sidebar-primary-item,
+  :root[data-platform="win32"] .footer-settings,
+  :root[data-platform="win32"] .footer-star-ai-balance-btn,
+  :root[data-platform="win32"] .footer-build {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+
+  :root[data-platform="win32"] .sidebar.is-entering,
+  :root[data-platform="win32"] .sidebar.is-exiting {
+    animation-duration: 0.01ms !important;
+  }
+}

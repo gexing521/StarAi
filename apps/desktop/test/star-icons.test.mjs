@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+
+test("light and dark brand marks are distinct 192x192 PNG assets", async () => {
+  const [light, dark] = await Promise.all([
+    readFile(new URL("../src/assets/brand/logo-light.png", import.meta.url)),
+    readFile(new URL("../src/assets/brand/logo-dark.png", import.meta.url)),
+  ]);
+  for (const [label, buf] of [
+    ["logo-light.png", light],
+    ["logo-dark.png", dark],
+  ]) {
+    assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], label);
+    assert.equal(buf.readUInt32BE(16), 192, `${label} width`);
+    assert.equal(buf.readUInt32BE(20), 192, `${label} height`);
+  }
+  assert.notDeepEqual(light, dark, "dark brand mark must not duplicate the light card");
+});
+
+test("StarAI bespoke icon library defines core shell, AI, and native caption glyphs", async () => {
+  const [starIcons, icons, controls] = await Promise.all([
+    read("../src/components/star-icons.tsx"),
+    read("../src/components/icons.tsx"),
+    read("../src/components/WindowControls.tsx"),
+  ]);
+
+  for (const symbol of [
+    "StarWindowMinimize",
+    "StarWindowMaximize",
+    "StarWindowRestore",
+    "StarWindowClose",
+    "StarNewSession",
+    "StarSidebar",
+    "StarPanel",
+    "StarPanelOpen",
+    "StarPlug",
+    "StarSettings",
+    "StarSparkles",
+    "StarBot",
+    "StarShield",
+    "StarMark",
+    "StarStop",
+  ]) {
+    assert.match(starIcons, new RegExp(`export function ${symbol}\\(`));
+  }
+
+  // Font-scale sizing helper stays shared across bespoke and Lucide icons.
+  assert.match(starIcons, /export function withScaledIconStyle\(/);
+  assert.match(starIcons, /style=\{withScaledIconStyle\(size, style\)\}/);
+  // Explicit fill props (such as pinned stars) override the default duotone wash.
+  assert.match(starIcons, /fill=\{solid \? fill : "currentColor"\}/);
+
+  for (const exported of [
+    "IconWindowMinimize",
+    "IconWindowMaximize",
+    "IconWindowRestore",
+    "IconWindowClose",
+    "IconNewSession",
+    "IconSidebar",
+    "IconPanel",
+    "IconPanelOpen",
+    "IconSettings",
+    "IconPlug",
+    "IconSparkles",
+    "IconBot",
+    "IconStar",
+    "IconStop",
+  ]) {
+    assert.match(icons, new RegExp(`export const ${exported}\\s*=`));
+  }
+
+  // Windows/Linux caption controls use dedicated restore/maximize glyphs rather
+  // than generic document-copy or square utility icons.
+  assert.match(controls, /IconWindowMinimize/);
+  assert.match(controls, /IconWindowMaximize/);
+  assert.match(controls, /IconWindowRestore/);
+  assert.match(controls, /IconWindowClose/);
+  assert.doesNotMatch(controls, /IconCopy|IconSquare/);
+  assert.match(controls, /root\.dataset\.winMaximized\s*=/);
+  assert.match(controls, /root\.dataset\.winFocused\s*=/);
+  assert.doesNotMatch(controls, /windowMaximized/);
+});
