@@ -166,6 +166,64 @@ describe("parseLoopAnswer", () => {
       parseLoopAnswer('{"kind":"action","action":{"kind":"press_keys","uid":"0.1#ab","keys":[]}}'),
     ).toMatchObject({ ok: false });
   });
+
+  it("parses zoom, batch, hover, and triple_click while refusing invalid variants", () => {
+    expect(
+      parseLoopAnswer('{"kind":"zoom","rect":{"x":100,"y":200,"width":300,"height":250},"note":"inspect toolbar"}'),
+    ).toEqual({
+      ok: true,
+      answer: {
+        kind: "zoom",
+        rect: { x: 100, y: 200, width: 300, height: 250 },
+        note: "inspect toolbar",
+      },
+    });
+    expect(parseLoopAnswer('{"kind":"zoom","reset":true}')).toEqual({
+      ok: true,
+      answer: { kind: "zoom", reset: true },
+    });
+    for (const invalidZoom of [
+      '{"kind":"zoom"}',
+      '{"kind":"zoom","rect":{"x":900,"y":0,"width":200,"height":100}}',
+      '{"kind":"zoom","rect":{"x":0,"y":0,"width":20,"height":100}}',
+      '{"kind":"zoom","reset":true,"rect":{"x":0,"y":0,"width":200,"height":200}}',
+    ]) {
+      expect(parseLoopAnswer(invalidZoom), invalidZoom).toMatchObject({ ok: false });
+    }
+
+    expect(parseLoopAnswer('{"kind":"action","action":{"kind":"hover","mark":1}}')).toEqual({
+      ok: true,
+      answer: { kind: "action", action: { kind: "hover", mark: 1 } },
+    });
+    expect(
+      parseLoopAnswer('{"kind":"action","action":{"kind":"triple_click","normPoint":{"x":120,"y":340}}}'),
+    ).toEqual({
+      ok: true,
+      answer: { kind: "action", action: { kind: "triple_click", normPoint: { x: 120, y: 340 } } },
+    });
+
+    const parsedBatch = parseLoopAnswer(
+      '{"kind":"batch","actions":[{"kind":"click","mark":1},{"kind":"set_value","mark":1,"text":"hello"},{"kind":"press_keys","keys":["enter"]}],"note":"fill and submit"}',
+    );
+    expect(parsedBatch).toEqual({
+      ok: true,
+      answer: {
+        kind: "batch",
+        note: "fill and submit",
+        actions: [
+          { kind: "click", mark: 1 },
+          { kind: "set_value", mark: 1, text: "hello" },
+          { kind: "press_keys", keys: ["enter"] },
+        ],
+      },
+    });
+    expect(parseLoopAnswer('{"kind":"batch","actions":[{"kind":"click","mark":1}]}')).toMatchObject({ ok: false });
+    expect(
+      parseLoopAnswer(
+        '{"kind":"batch","actions":[{"kind":"press_keys","keys":["a"]},{"kind":"press_keys","keys":["b"]},{"kind":"press_keys","keys":["c"]},{"kind":"press_keys","keys":["d"]},{"kind":"press_keys","keys":["e"]},{"kind":"press_keys","keys":["f"]}]}',
+      ),
+    ).toMatchObject({ ok: false });
+  });
 });
 
 describe("validateAnswerAction", () => {
@@ -259,5 +317,52 @@ describe("validateAnswerAction", () => {
       inspection([richEdit]),
     );
     expect(result.ok).toBe(true);
+  });
+
+  it("maps zoomed normPoint coordinates back to full window physical bounds", () => {
+    const result = validateAnswerAction(
+      { kind: "click", normPoint: { x: 500, y: 500 } },
+      inspection([node()], { bounds: { x: 100, y: 50, width: 1000, height: 800 } }),
+      { x: 200, y: 400, width: 200, height: 200 },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Centre of [200..400, 400..600] in 0..1000 is (300, 500) -> (300px, 400px).
+    expect(result.action.point).toEqual({ x: 300, y: 400 });
+    expect(result.action.basis).toEqual({
+      revision: 3,
+      bounds: { x: 100, y: 50, width: 1000, height: 800 },
+    });
+  });
+
+  it("resolves OCR fallback marks into basis-bound window coordinates without passing a fake uid", () => {
+    const ocrNode = node({
+      uid: "ocr:1",
+      source: "ocr",
+      role: "OCR",
+      label: "发送",
+      bounds: { x: 500, y: 300, width: 80, height: 30 },
+      actions: ["click", "double_click", "triple_click", "right_click", "hover", "set_value"],
+    });
+    const result = validateAnswerAction(
+      { kind: "click", mark: 1 },
+      inspection([ocrNode], { bounds: { x: 100, y: 100, width: 800, height: 600 } }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.action.uid).toBeUndefined();
+    expect(result.action.point).toEqual({ x: 440, y: 215 });
+    expect(result.action.basis).toEqual({
+      revision: 3,
+      bounds: { x: 100, y: 100, width: 800, height: 600 },
+    });
+    expect(result.node?.label).toBe("发送");
+  });
+
+  it("allows hover and triple_click on enabled a11y nodes with bounds", () => {
+    expect(validateAnswerAction({ kind: "hover", uid: "0.1#ab" }, inspection()).ok).toBe(true);
+    expect(validateAnswerAction({ kind: "triple_click", uid: "0.1#ab" }, inspection()).ok).toBe(true);
+    const noBounds = node({ bounds: undefined });
+    expect(validateAnswerAction({ kind: "hover", uid: "0.1#ab" }, inspection([noBounds])).ok).toBe(false);
   });
 });

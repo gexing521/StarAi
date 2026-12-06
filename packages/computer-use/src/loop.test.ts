@@ -356,4 +356,145 @@ describe("runComputerLoop", () => {
     expect(seenObservations[0]).toContain("Screenshot unavailable: macOS Screen Recording permission is not granted for StarAI.");
     expect(seenHistories[1]).toContain("0. open_url on https://news.google.com/: ok");
   });
+
+  it("tracks visual frame diff, preserves model notes in history, and warns on consecutive stale actions", async () => {
+    const unchanged = new Uint8Array(64).fill(100);
+    const changed = new Uint8Array(64).fill(220);
+    let obsCount = 0;
+    const seenObservations: string[] = [];
+    const seenHistories: string[] = [];
+    const answers = [
+      '{"kind":"action","action":{"kind":"click","uid":"0.1#ab"},"note":"first try"}',
+      '{"kind":"action","action":{"kind":"click","uid":"0.1#ab"},"note":"second try"}',
+      '{"kind":"action","action":{"kind":"click","uid":"0.1#ab"},"note":"third try"}',
+      '{"kind":"done","summary":"completed"}',
+    ];
+    let step = 0;
+    const deps: ComputerLoopDeps = {
+      observe: async () => {
+        obsCount += 1;
+        // obs 1 (initial), obs 2 (after step 0 -> unchanged), obs 3 (after step 1 -> unchanged), obs 4 (after step 2 -> changed)
+        const sig = obsCount >= 4 ? changed : unchanged;
+        return observation([saveButton], {
+          grant: grant({ capture: "a11y-and-pixels" }),
+          frameSignature: sig,
+        });
+      },
+      act: async () => ({
+        grantId: "cug_1",
+        revision: 3,
+        remainingBudget: 9,
+        dispatched: "accessibility-action",
+      }),
+      decide: async (request) => {
+        seenObservations.push(request.observation);
+        seenHistories.push(request.history);
+        return answers[Math.min(step++, answers.length - 1)];
+      },
+    };
+    const result = await runComputerLoop({ instruction: "save the file", maxSteps: 6 }, deps);
+    expect(result.outcome).toBe("done");
+    expect(seenObservations[1]).toContain("Visual diff warning: the previous action produced almost no visible screen change");
+    expect(seenObservations[2]).toContain("Visual diff warning: 2 consecutive actions produced almost no visible screen change");
+    expect(seenObservations[3]).not.toContain("Visual diff warning");
+    expect(seenHistories[1]).toContain("(first try) [no visual change]");
+  });
+
+  it("zooms into a sub-region, maps zoomed coordinates back to full window bounds, and resets after acting", async () => {
+    const zoomRequests: Array<unknown> = [];
+    const acted: ComputerAction[] = [];
+    const answers = [
+      '{"kind":"zoom","rect":{"x":200,"y":200,"width":400,"height":400},"note":"inspect small icon"}',
+      '{"kind":"action","action":{"kind":"click","normPoint":{"x":500,"y":500}},"note":"click centred icon"}',
+      '{"kind":"done","summary":"clicked icon"}',
+    ];
+    let step = 0;
+    const deps: ComputerLoopDeps = {
+      observe: async (_targetId, options) => {
+        zoomRequests.push(options?.zoomRect ?? null);
+        return observation([saveButton], {
+          grant: grant({ capture: "a11y-and-pixels", bounds: { x: 0, y: 0, width: 1000, height: 1000 } }),
+          inspection: {
+            grantId: "cug_1",
+            revision: 3,
+            bounds: { x: 0, y: 0, width: 1000, height: 1000 },
+            fidelity: "full",
+            nodes: [saveButton],
+            truncated: false,
+            secureInput: false,
+          },
+          ...(options?.zoomRect ? { zoomRect: options.zoomRect } : {}),
+        });
+      },
+      act: async (action) => {
+        acted.push(action);
+        return { grantId: "cug_1", revision: 3, remainingBudget: 9, dispatched: "window-event" };
+      },
+      decide: async () => answers[Math.min(step++, answers.length - 1)],
+    };
+    const result = await runComputerLoop({ instruction: "click tiny icon" }, deps);
+    expect(result.outcome).toBe("done");
+    expect(zoomRequests).toEqual([null, { x: 200, y: 200, width: 400, height: 400 }, null]);
+    expect(acted).toHaveLength(1);
+    // Centre of zoom [200..600, 200..600] is (400, 400) on a 1000x1000 window.
+    expect(acted[0].point).toEqual({ x: 400, y: 400 });
+    // Zoom itself is a read and never counts as a dispatched machine action.
+    expect(result.summary).toContain("Dispatched 1 of 1 action");
+  });
+
+  it("refuses zoom under a11y-only capture grants", async () => {
+    const h = harness([
+      '{"kind":"zoom","rect":{"x":0,"y":0,"width":200,"height":200}}',
+      '{"kind":"done","summary":"fell back"}',
+    ]);
+    const result = await runComputerLoop({ instruction: "inspect closely" }, h.deps);
+    expect(result.outcome).toBe("done");
+    expect(result.steps[0]).toMatchObject({ action: "zoom", ok: false, errorCode: "COMPUTER_ACTION_REJECTED" });
+  });
+
+  it("executes a micro-batch in order and stops immediately when the window revision changes", async () => {
+    const inputNode: ComputerNode = {
+      uid: "0.2#cd",
+      role: "AXTextField",
+      label: "Search",
+      hasValue: true,
+      enabled: true,
+      focused: false,
+      bounds: { x: 120, y: 120, width: 200, height: 28 },
+      actions: ["click", "set_value"],
+    };
+    const acted: ComputerAction[] = [];
+    const answers = [
+      '{"kind":"batch","actions":[{"kind":"click","mark":1},{"kind":"set_value","mark":1,"text":"hello"},{"kind":"press_keys","keys":["enter"]}],"note":"search hello"}',
+      '{"kind":"done","summary":"searched"}',
+    ];
+    let step = 0;
+    const deps: ComputerLoopDeps = {
+      observe: async () => observation([inputNode]),
+      act: async (action) => {
+        acted.push(action);
+        // Simulate window revision changing on step 2 (e.g. popup resized),
+        // which must short-circuit step 3 before it dispatches blindly.
+        const rev = acted.length === 2 ? 4 : 3;
+        return { grantId: "cug_1", revision: rev, remainingBudget: 10 - acted.length, dispatched: "accessibility-action" };
+      },
+      batchStepDelayMs: 0,
+      decide: async () => answers[Math.min(step++, answers.length - 1)],
+    };
+    const result = await runComputerLoop({ instruction: "search hello" }, deps);
+    expect(result.outcome).toBe("done");
+    expect(acted.map((a) => a.kind)).toEqual(["click", "set_value"]);
+  });
+
+  it("moves the cursor overlay without emitting press on hover", async () => {
+    const h = harness([
+      '{"kind":"action","action":{"kind":"hover","uid":"0.1#ab"},"note":"reveal tooltip"}',
+      '{"kind":"done","summary":"hovered"}',
+    ]);
+    const result = await runComputerLoop({ instruction: "hover Save" }, h.deps);
+    expect(result.outcome).toBe("done");
+    expect(h.acted).toEqual([{ kind: "hover", uid: "0.1#ab" }]);
+    expect(h.cursor.some((event) => event.kind === "move")).toBe(true);
+    expect(h.cursor.some((event) => event.kind === "press")).toBe(false);
+  });
 });

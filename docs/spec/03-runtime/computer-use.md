@@ -159,15 +159,20 @@ Underneath, main drives these host operations. They are not agent-facing.
 | `computer.requestPermission` | low | Ask the OS for Accessibility from the trusted Settings window; returns capabilities, never a scope grant; unsupported backends refuse |
 | `computer.listTargets` | low | Every enumerable window, with refused ones carrying their reason, never silently dropped; main shows it to the loop, never to the renderer |
 | `computer.grantCreate` / `grantRevoke` / `grantDescribe` | low | Mint, revoke, and read the single active grant; `origin: agent` is subject to the Stop cooldown, and an absent `targetId` mints the desktop scope |
-| `computer.inspect` | low | Structured accessibility tree of the bound window: role, name, value presence, enabled, focused, bounds, per-grant opaque `uid`, declared fidelity; an optional `targetId` binds another window first |
+| `computer.inspect` | low | Structured accessibility tree of the bound window (plus open same-PID context menus, sheets, popovers, or modal popups): role, name, value presence, enabled, focused, bounds, per-grant opaque `uid`, declared fidelity; an optional `targetId` binds another window first |
+| `computer.ocr` | low | OS-native zero-model OCR (Apple Vision on macOS, `Windows.Media.Ocr` on Windows) against a granted window's clean PNG capture when the accessibility tree is sparse or partial; refused under `a11y-only` grants or secure input |
 | `computer.act` | high | One validated action addressed by `uid`, or by coordinates against a `basis`, after re-measuring the bound window |
 
-`computer.act` supports `click`, `double_click`, `right_click`, `set_value`,
-`press_keys`, `scroll`, and `select`. Each is dispatched through the platform
+`computer.act` supports `click`, `double_click`, `triple_click`, `right_click`, `hover`, `set_value`,
+`press_keys`, `scroll`, `select`, and `drag`. Each is dispatched through the platform
 accessibility action when one exists, and falls back to a window-targeted event
 only when it does not. Capture is performed in main over Chromium's
 `desktopCapturer`, cropped to the geometry host-core measured, and is refused
-under an `a11y-only` grant.
+under an `a11y-only` grant. When the accessibility tree is sparse or partial under
+`a11y-and-pixels`, main calls `computer.ocr` on the unannotated PNG and merges
+non-overlapping text boxes into the Set-of-Mark badges; clicking an OCR badge
+resolves locally to a `basis`-validated window coordinate rather than a synthetic
+native handle.
 
 Element identity is accessibility-first. A `uid` is opaque, minted per grant,
 and invalidated by a revision change. `inspect` returns no element values, only
@@ -200,18 +205,26 @@ their computer, and what that costs.
 
 The loop is a pure module in `packages/computer-use`, independent of Electron:
 
-1. Observe: the accessibility tree for the bound window, the host's window list
-   with its refusals, a scope-cropped capture when the grant allows pixels, and
-   the grant view.
-2. Decide: one request to the bound model, which must answer with exactly one
-   action against a strict schema, or `switch`, or `done`, or `ask`.
-3. Validate: the schema, then the `uid` against the current tree, the
-   coordinates against the measured geometry, the grant revision, and the
-   remaining budget. Anything outside the schema is a refusal, not an attempt.
-4. Act: one `computer.act`, then observe again. A `switch` instead re-observes
-   through the host with a `targetId`: it spends a loop step, never an action
-   budget, and a refusal from the host is recorded as that step rather than
-   ending the run.
+1. Observe: the accessibility tree for the bound window (including same-PID
+   auxiliary menus/popups), the host's window list with its refusals, a
+   scope-cropped capture (or high-resolution zoomed sub-region crop with a
+   `0..1000` coordinate grid) when the grant allows pixels, optional OS OCR text
+   boxes merged into Set-of-Mark badges for sparse UIs, a pre-annotation visual
+   diff signal against the previous full-window frame, and the grant view.
+2. Decide: one request to the bound model, which must answer against a strict
+   schema with `action`, `batch` (2..5 sequential actions), `zoom`, `switch`,
+   `open_app`, `open_url`, `wait`, `done`, or `ask`.
+3. Validate: the schema, then the `uid`/`mark` against the current tree (with
+   OCR marks resolved to `basis`-bound coordinates and zoomed `normPoint`
+   mapped back to full-window coordinates), the coordinates against the measured
+   geometry, the grant revision, and the remaining budget. Anything outside the
+   schema is a refusal, not an attempt.
+4. Act: one `computer.act` (or a bounded `batch` that stops immediately on the
+   first failure, refusal, or window revision change), then observe again. A
+   `switch` or `zoom` re-observes without spending action budget, and a refusal
+   from the host is recorded as that step rather than ending the run.
+   Consecutive input steps that produce almost no visual change surface an
+   explicit visual-diff warning in the next observation to break retry loops.
 
 The loop stops on `done`, on the step limit (the call's `maxSteps` clamped by
 the grant's action budget), on revocation, on expiry, or on repeated failure of
@@ -276,8 +289,8 @@ measured — so only inspection and input are platform work.
 
 | Platform | Inspection and input | Stage | Notes |
 |---|---|---|---|
-| macOS | `AXUIElement` actions behind the Accessibility TCC grant; `CGEventPostToPid` for keys into the granted app | 1 | Hand-declared framework FFI, no new crates; secure input refuses both capture and input. The accessibility window is joined to the `CGWindowList` entry by window id through `_AXUIElementGetWindow`, resolved with `dlsym` and falling back to a geometry match (D683) — the window server and accessibility disagree about a window's frame whenever Stage Manager shows a thumbnail, so geometry alone refuses every off-stage window. A grant's geometry is accessibility's frame, because element bounds, the coordinate clamp, the drawn cursor, and the capture crop are all in it |
-| Windows | UI Automation patterns, with window-targeted messages as the fallback | 2 | A window owned by a higher-integrity process is refused, never silently dropped |
+| macOS | `AXUIElement` actions behind the Accessibility TCC grant (including same-PID context menus, sheets, and popups); `CGEventPostToPid` for keys (full navigation, function, and symbol keys) and clipboard-preserving paste for CJK/multiline text; Apple Vision `VNRecognizeTextRequest` for native OCR fallback | 1 | Hand-declared framework FFI, no new crates; secure input refuses capture, OCR, and input. The accessibility window is joined to the `CGWindowList` entry by window id through `_AXUIElementGetWindow`, resolved with `dlsym` and falling back to a geometry match (D683) — the window server and accessibility disagree about a window's frame whenever Stage Manager shows a thumbnail, so geometry alone refuses every off-stage window. A grant's geometry is accessibility's frame, because element bounds, the coordinate clamp, the drawn cursor, and the capture crop are all in it |
+| Windows | UI Automation patterns (including same-PID popup menus and modal dialogs), window-targeted messages as the fallback, and WinRT `Windows.Media.Ocr` for native OCR fallback | 2 | A window owned by a higher-integrity process is refused, never silently dropped |
 | Linux / X11 | AT-SPI actions, best effort | 2 | Requires an accessibility bus; absent toolkit support is reported, not guessed |
 | Linux / Wayland | Input refused | — | No portable synthetic input exists; capture stays available through the portal |
 

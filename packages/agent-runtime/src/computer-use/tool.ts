@@ -29,8 +29,8 @@ export const computerUseParameters = {
 };
 
 export const computerUseDescription = [
-  "Operate native desktop applications on the user's computer through StarAI's hybrid accessibility + vision automation engine.",
-  "It can directly launch desktop shortcuts or installed apps even when covered by other windows, restore minimized windows, switch between windows, click/drag/scroll via labeled UI elements or visual coordinates, and type Chinese or Unicode text.",
+  "Operate native desktop applications on the user's computer through StarAI's hybrid accessibility + native OS OCR + vision automation engine.",
+  "It can directly launch desktop shortcuts or installed apps even when covered by other windows, restore minimized windows, switch between windows, inspect open menus/popups, zoom into dense toolbars at native resolution, batch short deterministic steps, click/hover/triple-click/drag/scroll via labeled UI or OCR elements or visual coordinates, and type Chinese or Unicode text.",
   "Give a single concrete task in `instruction`; StarAI will prompt the user directly for approval or OS permission if needed before running the steps.",
   "Use `observeOnly` to read the active window without changing it.",
   "If the user declines permission or the call returns a COMPUTER_* error (such as COMPUTER_DISABLED, COMPUTER_OS_PERMISSION_MISSING, COMPUTER_TARGET_ELEVATED, or COMPUTER_STOPPED_BY_USER), report the reason clearly instead of retrying.",

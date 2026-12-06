@@ -203,6 +203,16 @@ export type ComputerOpenAppResult = {
 
 export type ComputerRect = { x: number; y: number; width: number; height: number };
 
+/** Normalized 0..1000 sub-region of a window for high-resolution zoomed inspection. */
+export type ComputerNormRect = { x: number; y: number; width: number; height: number };
+
+/** One text line or block recognized by the OS native OCR engine (0..1 image coordinates, top-left origin). */
+export type ComputerOcrBox = {
+  text: string;
+  bounds: ComputerRect;
+  confidence?: number;
+};
+
 /**
  * How much of the real UI the platform backend can see. A backend that can
  * only enumerate top-level windows reports `partial` so an empty result is not
@@ -276,6 +286,8 @@ export type ComputerGrantView = {
 export type ComputerNode = {
   uid: string;
   role: string;
+  /** Origin of this node: omitted or `"a11y"` for native accessibility elements; `"ocr"` for OS OCR fallback boxes. */
+  source?: "a11y" | "ocr";
   /** Accessible name, truncated. Absent when the platform exposes none. */
   label?: string;
   /** Whether a value exists. */
@@ -306,7 +318,9 @@ export type ComputerInspection = {
 export type ComputerActionKind =
   | "click"
   | "double_click"
+  | "triple_click"
   | "right_click"
+  | "hover"
   | "set_value"
   | "press_keys"
   | "scroll"
@@ -353,10 +367,14 @@ export type ComputerActResult = {
 /** One step the loop completed, as reported back to the user-facing summary. */
 export type ComputerStepRecord = {
   index: number;
-  /** `switch`, `open_app`, `open_url`, `wait` coordinate windows/apps without spending action budget. */
-  action: ComputerActionKind | "observe" | "switch" | "open_app" | "open_url" | "wait" | "done" | "ask";
+  /** `switch`, `open_app`, `open_url`, `wait`, `zoom` coordinate windows/views without spending action budget. */
+  action: ComputerActionKind | "observe" | "switch" | "open_app" | "open_url" | "wait" | "zoom" | "done" | "ask";
   /** Element label or coordinate description; never a typed value. */
   target?: string;
+  /** Short bounded model intent note; never a typed value. */
+  note?: string;
+  /** Post-action frame change ratio in 0..1 when visual diffing is available. */
+  visualChange?: number;
   ok: boolean;
   errorCode?: string;
 };

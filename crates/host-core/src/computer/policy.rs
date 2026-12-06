@@ -867,7 +867,11 @@ pub fn validate_action(
                 ));
             }
         }
-        ActionKind::Click | ActionKind::DoubleClick | ActionKind::RightClick => {}
+        ActionKind::Click
+        | ActionKind::DoubleClick
+        | ActionKind::TripleClick
+        | ActionKind::RightClick
+        | ActionKind::Hover => {}
     }
     Ok(kind)
 }

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
@@ -431,6 +432,47 @@ pub(crate) async fn handle(
                 .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?)
         }
 
+        "computer.ocr" => {
+            if !settings_enabled(&state).await {
+                return Err(refusal_err(Refusal::Disabled));
+            }
+            let grant_id =
+                string_param(&params, "grantId").ok_or_else(|| invalid("grantId is required"))?;
+            let session_id = string_param(&params, "sessionId");
+            let png_base64 = string_param(&params, "pngBase64")
+                .ok_or_else(|| invalid("pngBase64 is required"))?;
+            let max_encoded = (computer::ocr::MAX_OCR_IMAGE_BYTES / 3 + 1) * 4 + 64;
+            if png_base64.len() > max_encoded {
+                return Err(invalid("pngBase64 exceeds size limit"));
+            }
+            let now = Instant::now();
+            {
+                let mut st = state.lock().await;
+                let grant = policy::usable_grant(
+                    st.computer_grant.as_mut(),
+                    &grant_id,
+                    session_id.as_deref(),
+                    now,
+                )
+                .map_err(refusal_err)?;
+                if grant.capture != CaptureMode::A11yAndPixels {
+                    return Err(refusal_err(Refusal::ScopeViolation));
+                }
+                if desktop.secure_input_active() {
+                    return Err(refusal_err(Refusal::SecureInputRefused));
+                }
+                grant.last_activity = now;
+            }
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(png_base64.as_bytes())
+                .map_err(|_| invalid("pngBase64 is not valid base64"))?;
+            let boxes = tokio::task::spawn_blocking(move || computer::ocr::recognize_png(&bytes))
+                .await
+                .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?
+                .map_err(|error| rpc_err(1000, error, "COMPUTER_ACTION_REJECTED"))?;
+            Ok(json!({ "boxes": boxes }))
+        }
+
         "computer.act" => {
             let grant_id =
                 string_param(&params, "grantId").ok_or_else(|| invalid("grantId is required"))?;
@@ -609,5 +651,65 @@ mod tests {
             require_agent_session(&state, &custom.id).unwrap_err().data.unwrap()["errorCode"],
             "TOOL_DISABLED_IN_PLAN"
         );
+    }
+
+    #[tokio::test]
+    async fn computer_ocr_rpc_refuses_when_disabled_or_under_a11y_only_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = Arc::new(Mutex::new(AppState::open(dir.path()).unwrap()));
+
+        // Disabled by default -> COMPUTER_DISABLED.
+        let disabled = handle(
+            Arc::clone(&state),
+            "computer.ocr",
+            json!({ "grantId": "cug_1", "pngBase64": "iVBORw0KGgo=" }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(disabled.data.unwrap()["errorCode"], "COMPUTER_DISABLED");
+
+        // Enable computer use and install an a11y-only grant -> COMPUTER_SCOPE_VIOLATION.
+        {
+            let mut st = state.lock().await;
+            st.db
+                .set_setting("app", &json!({ "computerUse": { "enabled": true } }))
+                .unwrap();
+            let now = Instant::now();
+            st.computer_grant = Some(computer::Grant {
+                grant_id: "cug_a11y".into(),
+                revision: 1,
+                scope: computer::GrantScope::Desktop,
+                target: computer::TargetRef {
+                    target_id: "1:1".into(),
+                    pid: 1,
+                    window: 1,
+                    app_key: "example".into(),
+                },
+                target_label: "Example".into(),
+                bounds: computer::Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 400.0,
+                    height: 300.0,
+                },
+                input_policy: InputPolicy::AutonomousInScope,
+                capture: CaptureMode::A11yOnly,
+                remaining_budget: Some(5),
+                session_id: "s1".into(),
+                created_at: chrono::Utc::now().to_rfc3339(),
+                last_activity: now,
+                idle_expiry: Duration::from_secs(60),
+                state: computer::GrantState::Active,
+            });
+        }
+
+        let scope_err = handle(
+            Arc::clone(&state),
+            "computer.ocr",
+            json!({ "grantId": "cug_a11y", "sessionId": "s1", "pngBase64": "iVBORw0KGgo=" }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(scope_err.data.unwrap()["errorCode"], "COMPUTER_SCOPE_VIOLATION");
     }
 }

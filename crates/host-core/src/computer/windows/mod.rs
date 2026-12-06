@@ -12,18 +12,17 @@
 
 #![allow(non_snake_case)]
 
+mod apps;
 mod pointer;
+mod popups;
 
-use std::collections::HashSet;
 use std::ffi::c_void;
 use std::mem::size_of;
-use std::path::{Path, PathBuf};
 use std::ptr::copy_nonoverlapping;
 use std::thread;
 use std::time::Duration;
 
-use walkdir::WalkDir;
-use windows::core::{w, BOOL, BSTR, HRESULT, PCWSTR, PWSTR};
+use windows::core::{BOOL, BSTR, HRESULT, PWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, GlobalFree, ERROR_INSUFFICIENT_BUFFER, HANDLE, HGLOBAL, HWND, LPARAM, RECT,
     RPC_E_CHANGED_MODE, S_FALSE, S_OK,
@@ -36,8 +35,7 @@ use windows::Win32::Security::{
     TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
-    COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
@@ -47,10 +45,6 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
-use windows::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER,
-    HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
-};
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS,
 };
@@ -74,22 +68,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
     VIRTUAL_KEY,
 };
-use windows::Win32::UI::Shell::{
-    FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_PublicDesktop,
-    SHGetKnownFolderPath, ShellExecuteW, KF_FLAG_DEFAULT,
-};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetForegroundWindow, GetShellWindow,
     GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindow,
-    ASFW_ANY, GWL_EXSTYLE, SW_RESTORE, SW_SHOWNORMAL, WINDOWPLACEMENT, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    ASFW_ANY, GWL_EXSTYLE, SW_RESTORE, WINDOWPLACEMENT, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
 };
 
 use super::backend::{
     Desktop, DesktopError, Dispatched, Measured, RawInspection, RawTarget, TargetRef,
 };
-use super::uid::{identity_digest, make_uid, parse_uid};
+use super::uid::{identity_digest, make_scoped_uid, make_uid, parse_scoped_uid};
 use super::windows_logic::{
     extract_process_names, is_elevated_integrity_rid, parse_chord, should_emit_uia_node,
     should_use_clipboard_paste, supported_actions, uia_control_type_role, UiaPatternFlags,
@@ -107,7 +97,6 @@ const MAX_TREE_DEPTH: usize = 36;
 /// stay responsive while container pruning keeps all `MAX_NODES` slots for
 /// actionable/semantic elements.
 const MAX_VISITED_UIA_NODES: usize = 3_000;
-const MAX_DISCOVERED_APPS: usize = 200;
 
 /// Default Medium integrity RID (SECURITY_MANDATORY_MEDIUM_RID).
 const MEDIUM_INTEGRITY_RID: u32 = 0x2000;
@@ -143,7 +132,11 @@ impl WindowsDesktop {
         Ok(hwnd)
     }
 
-    fn measure_hwnd(&self, hwnd: HWND, expected_pid: Option<i32>) -> Result<Measured, DesktopError> {
+    fn measure_hwnd(
+        &self,
+        hwnd: HWND,
+        expected_pid: Option<i32>,
+    ) -> Result<Measured, DesktopError> {
         if !unsafe { IsWindow(Some(hwnd)).as_bool() }
             || !unsafe { IsWindowVisible(hwnd).as_bool() }
             || is_window_cloaked(hwnd)
@@ -274,6 +267,7 @@ impl WindowsDesktop {
         &self,
         walker: &IUIAutomationTreeWalker,
         element: &IUIAutomationElement,
+        scope: Option<&str>,
         path: &mut Vec<usize>,
         parent: Option<usize>,
         nodes: &mut Vec<Node>,
@@ -308,8 +302,14 @@ impl WindowsDesktop {
             snapshot.bounds.is_some(),
         ) {
             let index = nodes.len();
+            let uid = match scope {
+                Some(prefix) => {
+                    make_scoped_uid(prefix, path, snapshot.role, snapshot.label.as_deref())
+                }
+                None => make_uid(path, snapshot.role, snapshot.label.as_deref()),
+            };
             nodes.push(Node {
-                uid: make_uid(path, snapshot.role, snapshot.label.as_deref()),
+                uid,
                 role: snapshot.role.to_string(),
                 label: snapshot.label,
                 has_value: snapshot.has_value,
@@ -339,6 +339,7 @@ impl WindowsDesktop {
             let truncated = self.walk_uia(
                 walker,
                 &child,
+                scope,
                 path,
                 emitted_index,
                 nodes,
@@ -358,12 +359,26 @@ impl WindowsDesktop {
 
     fn resolve_uia_element(
         &self,
+        uia: &IUIAutomation,
         walker: &IUIAutomationTreeWalker,
-        root: &IUIAutomationElement,
+        primary_hwnd: HWND,
+        expected_pid: i32,
         uid: &str,
-    ) -> Result<(IUIAutomationElement, Option<Rect>, bool), DesktopError> {
-        let (path, digest) = parse_uid(uid).ok_or(DesktopError::ElementNotFound)?;
-        let mut current = root.clone();
+    ) -> Result<(HWND, IUIAutomationElement, Option<Rect>, bool), DesktopError> {
+        let (scope, path, digest) = parse_scoped_uid(uid).ok_or(DesktopError::ElementNotFound)?;
+        let target_hwnd = match scope {
+            None => primary_hwnd,
+            Some(prefix) => {
+                let raw = prefix
+                    .strip_prefix("popup:")
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .ok_or(DesktopError::ElementNotFound)?;
+                popups::verify_same_pid_popup(raw, expected_pid)
+                    .ok_or(DesktopError::ElementNotFound)?
+            }
+        };
+        let mut current = unsafe { uia.ElementFromHandle(target_hwnd) }
+            .map_err(|_| DesktopError::ElementNotFound)?;
         for target_index in path {
             let mut child_opt = unsafe { walker.GetFirstChildElement(&current).ok() };
             let mut idx = 0usize;
@@ -382,7 +397,12 @@ impl WindowsDesktop {
         if identity_digest(snapshot.role, snapshot.label.as_deref()) != digest {
             return Err(DesktopError::ElementNotFound);
         }
-        Ok((current, snapshot.bounds, snapshot.flags.is_password))
+        Ok((
+            target_hwnd,
+            current,
+            snapshot.bounds,
+            snapshot.flags.is_password,
+        ))
     }
 
     fn press_keys(hwnd: HWND, chords: &[String]) -> Result<(), DesktopError> {
@@ -509,15 +529,15 @@ impl Desktop for WindowsDesktop {
     }
 
     fn list_apps(&self) -> Result<Vec<LaunchableApp>, DesktopError> {
-        Ok(discover_windows_apps())
+        Ok(apps::discover_windows_apps())
     }
 
     fn launch_target(&self, target: &str) -> Result<(), DesktopError> {
-        shell_open(target)
+        apps::shell_open(target)
     }
 
     fn open_url(&self, url: &str) -> Result<(), DesktopError> {
-        shell_open(url)
+        apps::shell_open(url)
     }
 
     fn inspect(&self, target: &TargetRef, max_nodes: usize) -> Result<RawInspection, DesktopError> {
@@ -527,15 +547,17 @@ impl Desktop for WindowsDesktop {
         }
         self.measure_hwnd(hwnd, Some(target.pid))?;
         with_uia(|uia| {
-            let root = unsafe { uia.ElementFromHandle(hwnd) }.map_err(|_| DesktopError::TargetGone)?;
+            let root =
+                unsafe { uia.ElementFromHandle(hwnd) }.map_err(|_| DesktopError::TargetGone)?;
             let walker = unsafe { uia.ControlViewWalker() }
                 .map_err(|err| DesktopError::Failed(format!("UIA ControlViewWalker: {err}")))?;
             let mut nodes = Vec::new();
             let mut path = Vec::new();
             let mut visited = 0usize;
-            let truncated = self.walk_uia(
+            let mut truncated = self.walk_uia(
                 &walker,
                 &root,
+                None,
                 &mut path,
                 None,
                 &mut nodes,
@@ -543,6 +565,33 @@ impl Desktop for WindowsDesktop {
                 0,
                 &mut visited,
             );
+            if !truncated && nodes.len() < max_nodes {
+                for popup_hwnd in popups::find_same_pid_popups(hwnd, target.pid) {
+                    if nodes.len() >= max_nodes || visited >= MAX_VISITED_UIA_NODES {
+                        truncated = true;
+                        break;
+                    }
+                    let Ok(popup_root) = (unsafe { uia.ElementFromHandle(popup_hwnd) }) else {
+                        continue;
+                    };
+                    let scope = format!("popup:{}", popup_hwnd.0 as usize as u64);
+                    path.clear();
+                    if self.walk_uia(
+                        &walker,
+                        &popup_root,
+                        Some(&scope),
+                        &mut path,
+                        None,
+                        &mut nodes,
+                        max_nodes,
+                        0,
+                        &mut visited,
+                    ) {
+                        truncated = true;
+                        break;
+                    }
+                }
+            }
             Ok(RawInspection {
                 nodes,
                 truncated,
@@ -554,9 +603,8 @@ impl Desktop for WindowsDesktop {
     fn secure_input_active(&self) -> bool {
         // 1. If the input desktop cannot be opened (UAC secure desktop, lock screen),
         // fail closed so no inspection or input happens on a credential screen.
-        let desktop = unsafe {
-            OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS)
-        };
+        let desktop =
+            unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) };
         match desktop {
             Ok(handle) => {
                 let _ = unsafe { CloseDesktop(handle) };
@@ -613,11 +661,10 @@ impl Desktop for WindowsDesktop {
         // Element-targeted path (preferred over coordinate actions).
         if let Some(uid) = uid {
             return with_uia(|uia| {
-                let root =
-                    unsafe { uia.ElementFromHandle(hwnd) }.map_err(|_| DesktopError::TargetGone)?;
                 let walker = unsafe { uia.ControlViewWalker() }
                     .map_err(|err| DesktopError::Failed(format!("UIA ControlViewWalker: {err}")))?;
-                let (element, bounds, is_password) = self.resolve_uia_element(&walker, &root, uid)?;
+                let (action_hwnd, element, bounds, is_password) =
+                    self.resolve_uia_element(uia, &walker, hwnd, target.pid, uid)?;
                 if is_password {
                     return Err(DesktopError::NotActionable);
                 }
@@ -626,19 +673,24 @@ impl Desktop for WindowsDesktop {
                     .map(|b| (b.x + b.width / 2.0, b.y + b.height / 2.0));
 
                 match kind {
+                    ActionKind::Hover => {
+                        let (cx, cy) = center.ok_or(DesktopError::NotActionable)?;
+                        pointer::hover(action_hwnd, cx, cy)?;
+                        Ok(Dispatched::WindowEvent)
+                    }
                     ActionKind::Click => {
                         if try_uia_click(&element) {
                             return Ok(Dispatched::AccessibilityAction);
                         }
                         if let Some((cx, cy)) = center {
-                            pointer::click(hwnd, cx, cy, false, false)?;
+                            pointer::click(action_hwnd, cx, cy, false, false)?;
                             return Ok(Dispatched::WindowEvent);
                         }
                         Err(DesktopError::NotActionable)
                     }
                     ActionKind::DoubleClick => {
                         if let Some((cx, cy)) = center {
-                            pointer::click(hwnd, cx, cy, false, true)?;
+                            pointer::click(action_hwnd, cx, cy, false, true)?;
                             return Ok(Dispatched::WindowEvent);
                         }
                         if try_uia_invoke(&element) {
@@ -647,9 +699,14 @@ impl Desktop for WindowsDesktop {
                         }
                         Err(DesktopError::NotActionable)
                     }
+                    ActionKind::TripleClick => {
+                        let (cx, cy) = center.ok_or(DesktopError::NotActionable)?;
+                        pointer::triple_click(action_hwnd, cx, cy)?;
+                        Ok(Dispatched::WindowEvent)
+                    }
                     ActionKind::RightClick => {
                         let (cx, cy) = center.ok_or(DesktopError::NotActionable)?;
-                        pointer::click(hwnd, cx, cy, true, false)?;
+                        pointer::click(action_hwnd, cx, cy, true, false)?;
                         Ok(Dispatched::WindowEvent)
                     }
                     ActionKind::Select => {
@@ -657,7 +714,7 @@ impl Desktop for WindowsDesktop {
                             return Ok(Dispatched::AccessibilityAction);
                         }
                         if let Some((cx, cy)) = center {
-                            pointer::click(hwnd, cx, cy, false, false)?;
+                            pointer::click(action_hwnd, cx, cy, false, false)?;
                             return Ok(Dispatched::WindowEvent);
                         }
                         Err(DesktopError::NotActionable)
@@ -669,18 +726,18 @@ impl Desktop for WindowsDesktop {
                         }
                         // Fallback for Chromium/Electron/WeChat/Feishu rich inputs:
                         // bring window forward, focus/click element, and paste/type.
-                        focus_window(hwnd);
+                        focus_window(action_hwnd);
                         if unsafe { element.SetFocus() }.is_err() {
                             if let Some((cx, cy)) = center {
-                                pointer::click(hwnd, cx, cy, false, false)?;
+                                pointer::click(action_hwnd, cx, cy, false, false)?;
                             } else {
                                 return Err(DesktopError::NotActionable);
                             }
                         } else if let Some((cx, cy)) = center {
                             // Some Electron/WeChat inputs acknowledge SetFocus without placing caret.
-                            pointer::click(hwnd, cx, cy, false, false)?;
+                            pointer::click(action_hwnd, cx, cy, false, false)?;
                         }
-                        Self::select_all_and_type(hwnd, text)?;
+                        Self::select_all_and_type(action_hwnd, text)?;
                         Ok(Dispatched::WindowEvent)
                     }
                     ActionKind::Scroll => {
@@ -692,7 +749,7 @@ impl Desktop for WindowsDesktop {
                             measured.bounds.x + measured.bounds.width / 2.0,
                             measured.bounds.y + measured.bounds.height / 2.0,
                         ));
-                        pointer::scroll(hwnd, cx, cy, scroll.dx, scroll.dy)?;
+                        pointer::scroll(action_hwnd, cx, cy, scroll.dx, scroll.dy)?;
                         Ok(Dispatched::WindowEvent)
                     }
                     ActionKind::PressKeys | ActionKind::Drag => unreachable!("handled above"),
@@ -705,8 +762,10 @@ impl Desktop for WindowsDesktop {
         let sx = measured.bounds.x + point.x;
         let sy = measured.bounds.y + point.y;
         match kind {
+            ActionKind::Hover => pointer::hover(hwnd, sx, sy)?,
             ActionKind::Click => pointer::click(hwnd, sx, sy, false, false)?,
             ActionKind::DoubleClick => pointer::click(hwnd, sx, sy, false, true)?,
+            ActionKind::TripleClick => pointer::triple_click(hwnd, sx, sy)?,
             ActionKind::RightClick => pointer::click(hwnd, sx, sy, true, false)?,
             ActionKind::Select => pointer::click(hwnd, sx, sy, false, false)?,
             ActionKind::SetValue => {
@@ -766,7 +825,9 @@ impl ComGuard {
                 should_uninit: false,
             })
         } else {
-            Err(DesktopError::Failed(format!("CoInitializeEx failed: {hr:?}")))
+            Err(DesktopError::Failed(format!(
+                "CoInitializeEx failed: {hr:?}"
+            )))
         }
     }
 }
@@ -779,7 +840,9 @@ impl Drop for ComGuard {
     }
 }
 
-fn with_uia<T>(f: impl FnOnce(&IUIAutomation) -> Result<T, DesktopError>) -> Result<T, DesktopError> {
+fn with_uia<T>(
+    f: impl FnOnce(&IUIAutomation) -> Result<T, DesktopError>,
+) -> Result<T, DesktopError> {
     let _guard = ComGuard::enter()?;
     let uia: IUIAutomation =
         unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
@@ -809,20 +872,22 @@ fn read_element_snapshot(element: &IUIAutomationElement) -> ElementSnapshot {
     let is_password = unsafe { element.CurrentIsPassword() }
         .map(|b| b.as_bool())
         .unwrap_or(false);
-    let bounds = unsafe { element.CurrentBoundingRectangle() }.ok().and_then(|r| {
-        let width = f64::from(r.right - r.left);
-        let height = f64::from(r.bottom - r.top);
-        if width > 0.0 && height > 0.0 {
-            Some(Rect {
-                x: f64::from(r.left),
-                y: f64::from(r.top),
-                width,
-                height,
-            })
-        } else {
-            None
-        }
-    });
+    let bounds = unsafe { element.CurrentBoundingRectangle() }
+        .ok()
+        .and_then(|r| {
+            let width = f64::from(r.right - r.left);
+            let height = f64::from(r.bottom - r.top);
+            if width > 0.0 && height > 0.0 {
+                Some(Rect {
+                    x: f64::from(r.left),
+                    y: f64::from(r.top),
+                    width,
+                    height,
+                })
+            } else {
+                None
+            }
+        });
 
     let invoke =
         unsafe { element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
@@ -835,16 +900,16 @@ fn read_element_snapshot(element: &IUIAutomationElement) -> ElementSnapshot {
     }
     .is_ok();
     let expand_collapse = unsafe {
-        element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
-            UIA_ExpandCollapsePatternId,
-        )
+        element
+            .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
     }
     .is_ok();
     let scroll =
         unsafe { element.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId) }
             .is_ok();
     let value_pattern =
-        unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }.ok();
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+            .ok();
     let value_exists = value_pattern.is_some();
     let value_read_only = value_pattern
         .as_ref()
@@ -916,9 +981,8 @@ fn try_uia_click(element: &IUIAutomationElement) -> bool {
         }
     }
     if let Ok(pattern) = unsafe {
-        element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
-            UIA_ExpandCollapsePatternId,
-        )
+        element
+            .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
     } {
         let state = unsafe { pattern.CurrentExpandCollapseState() }.ok();
         let res = if state == Some(ExpandCollapseState_Expanded) {
@@ -952,9 +1016,8 @@ fn try_uia_select(
         return false;
     };
     if let Ok(expand) = unsafe {
-        element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
-            UIA_ExpandCollapsePatternId,
-        )
+        element
+            .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
     } {
         let _ = unsafe { expand.Expand() };
     }
@@ -1123,9 +1186,11 @@ fn focus_window(hwnd: HWND) {
         };
         let target_tid = GetWindowThreadProcessId(hwnd, None);
 
-        let attached_fg = fg_tid != 0 && fg_tid != cur_tid
-            && AttachThreadInput(cur_tid, fg_tid, true).as_bool();
-        let attached_target = target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid
+        let attached_fg =
+            fg_tid != 0 && fg_tid != cur_tid && AttachThreadInput(cur_tid, fg_tid, true).as_bool();
+        let attached_target = target_tid != 0
+            && target_tid != cur_tid
+            && target_tid != fg_tid
             && AttachThreadInput(cur_tid, target_tid, true).as_bool();
 
         let _ = BringWindowToTop(hwnd);
@@ -1150,253 +1215,28 @@ fn focus_window(hwnd: HWND) {
     }
 }
 
-fn known_folder_path(folder_id: &windows::core::GUID) -> Option<PathBuf> {
-    unsafe {
-        let raw = SHGetKnownFolderPath(folder_id, KF_FLAG_DEFAULT, None).ok()?;
-        let path_str = raw.to_string().ok();
-        CoTaskMemFree(Some(raw.0 as *const c_void));
-        path_str.filter(|s| !s.is_empty()).map(PathBuf::from)
-    }
-}
-
-fn scan_shortcuts_dir(
-    dir: &Path,
-    source: &str,
-    max_depth: usize,
-    seen: &mut HashSet<String>,
-    out: &mut Vec<LaunchableApp>,
-) {
-    if !dir.is_dir() || out.len() >= MAX_DISCOVERED_APPS {
-        return;
-    }
-    for entry in WalkDir::new(dir)
-        .max_depth(max_depth)
-        .follow_links(false)
-        .into_iter()
-        .flatten()
-    {
-        if out.len() >= MAX_DISCOVERED_APPS {
-            break;
-        }
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let path = entry.path();
-        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
-            continue;
-        };
-        let ext_lower = ext.to_ascii_lowercase();
-        if !matches!(ext_lower.as_str(), "lnk" | "exe" | "url" | "appref-ms") {
-            continue;
-        }
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let name = stem.trim();
-        if name.is_empty() {
-            continue;
-        }
-        let lower_name = name.to_lowercase();
-        if lower_name.contains("uninstall") || lower_name.contains("卸载") {
-            continue;
-        }
-        if seen.insert(lower_name) {
-            out.push(LaunchableApp {
-                name: name.to_string(),
-                target: path.to_string_lossy().to_string(),
-                source: source.to_string(),
-            });
-        }
-    }
-}
-
-fn scan_registry_app_paths(root: HKEY, seen: &mut HashSet<String>, out: &mut Vec<LaunchableApp>) {
-    if out.len() >= MAX_DISCOVERED_APPS {
-        return;
-    }
-    let mut base_key = HKEY::default();
-    if unsafe {
-        RegOpenKeyExW(
-            root,
-            w!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"),
-            Some(0),
-            KEY_READ,
-            &mut base_key,
-        )
-    }
-    .is_err()
-    {
-        return;
-    }
-
-    let mut index = 0u32;
-    let mut name_buf = [0u16; 260];
-    while out.len() < MAX_DISCOVERED_APPS {
-        let mut name_len = name_buf.len() as u32;
-        if unsafe {
-            RegEnumKeyExW(
-                base_key,
-                index,
-                Some(PWSTR(name_buf.as_mut_ptr())),
-                &mut name_len,
-                None,
-                None,
-                None,
-                None,
-            )
-        }
-        .is_err()
-        {
-            break;
-        }
-        index += 1;
-        let subkey_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
-        let stem = subkey_name
-            .strip_suffix(".exe")
-            .or_else(|| subkey_name.strip_suffix(".EXE"))
-            .unwrap_or(&subkey_name)
-            .trim();
-        if stem.is_empty() {
-            continue;
-        }
-        let lower_stem = stem.to_lowercase();
-        if seen.contains(&lower_stem) {
-            continue;
-        }
-
-        let wide_sub: Vec<u16> = subkey_name
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let mut sub_key = HKEY::default();
-        if unsafe {
-            RegOpenKeyExW(
-                base_key,
-                PCWSTR(wide_sub.as_ptr()),
-                Some(0),
-                KEY_READ,
-                &mut sub_key,
-            )
-        }
-        .is_ok()
-        {
-            let mut value_type = REG_VALUE_TYPE::default();
-            let mut data_buf = [0u8; 1024];
-            let mut data_len = data_buf.len() as u32;
-            let resolved = if unsafe {
-                RegQueryValueExW(
-                    sub_key,
-                    PCWSTR::null(),
-                    None,
-                    Some(&mut value_type),
-                    Some(data_buf.as_mut_ptr()),
-                    Some(&mut data_len),
-                )
-            }
-            .is_ok()
-                && (value_type == REG_SZ || value_type == REG_EXPAND_SZ)
-                && data_len >= 2
-            {
-                let u16_slice = unsafe {
-                    std::slice::from_raw_parts(
-                        data_buf.as_ptr() as *const u16,
-                        (data_len as usize) / 2,
-                    )
-                };
-                let end = u16_slice
-                    .iter()
-                    .position(|&c| c == 0)
-                    .unwrap_or(u16_slice.len());
-                let raw_path = String::from_utf16_lossy(&u16_slice[..end]);
-                raw_path.trim().trim_matches('"').to_string()
-            } else {
-                String::new()
-            };
-            unsafe {
-                let _ = RegCloseKey(sub_key);
-            }
-            if !resolved.is_empty() && seen.insert(lower_stem) {
-                out.push(LaunchableApp {
-                    name: stem.to_string(),
-                    target: resolved,
-                    source: "registry".into(),
-                });
-            }
-        }
-    }
-    unsafe {
-        let _ = RegCloseKey(base_key);
-    }
-}
-
-/// Discover Desktop shortcuts (user + public, including OneDrive Desktop via
-/// KnownFolder), Start Menu shortcuts (user + all users), and Registry App Paths.
-fn discover_windows_apps() -> Vec<LaunchableApp> {
-    let mut apps = Vec::new();
-    let mut seen = HashSet::new();
-
-    if let Some(user_desktop) = known_folder_path(&FOLDERID_Desktop) {
-        scan_shortcuts_dir(&user_desktop, "desktop", 2, &mut seen, &mut apps);
-    }
-    if let Some(home_desktop) = dirs::desktop_dir() {
-        scan_shortcuts_dir(&home_desktop, "desktop", 2, &mut seen, &mut apps);
-    }
-    if let Some(public_desktop) = known_folder_path(&FOLDERID_PublicDesktop) {
-        scan_shortcuts_dir(&public_desktop, "desktop", 2, &mut seen, &mut apps);
-    }
-    if let Some(user_programs) = known_folder_path(&FOLDERID_Programs) {
-        scan_shortcuts_dir(&user_programs, "start-menu", 3, &mut seen, &mut apps);
-    }
-    if let Some(common_programs) = known_folder_path(&FOLDERID_CommonPrograms) {
-        scan_shortcuts_dir(&common_programs, "start-menu", 3, &mut seen, &mut apps);
-    }
-    scan_registry_app_paths(HKEY_CURRENT_USER, &mut seen, &mut apps);
-    scan_registry_app_paths(HKEY_LOCAL_MACHINE, &mut seen, &mut apps);
-
-    apps
-}
-
-fn shell_open(target: &str) -> Result<(), DesktopError> {
-    let wide: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
-    let result = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            PCWSTR(wide.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    if (result.0 as isize) <= 32 {
-        return Err(DesktopError::Failed(format!(
-            "ShellExecuteW failed to open target (code {})",
-            result.0 as isize
-        )));
-    }
-    Ok(())
-}
-
 fn read_clipboard_text() -> Option<String> {
     unsafe {
         if OpenClipboard(None).is_err() {
             return None;
         }
-        let text = GetClipboardData(u32::from(CF_UNICODETEXT.0)).ok().and_then(|handle| {
-            let hglobal = HGLOBAL(handle.0);
-            let ptr = GlobalLock(hglobal) as *const u16;
-            if ptr.is_null() {
-                return None;
-            }
-            let mut len = 0usize;
-            while *ptr.add(len) != 0 && len < 65_536 {
-                len += 1;
-            }
-            let slice = std::slice::from_raw_parts(ptr, len);
-            let value = String::from_utf16_lossy(slice);
-            let _ = GlobalUnlock(hglobal);
-            Some(value)
-        });
+        let text = GetClipboardData(u32::from(CF_UNICODETEXT.0))
+            .ok()
+            .and_then(|handle| {
+                let hglobal = HGLOBAL(handle.0);
+                let ptr = GlobalLock(hglobal) as *const u16;
+                if ptr.is_null() {
+                    return None;
+                }
+                let mut len = 0usize;
+                while *ptr.add(len) != 0 && len < 65_536 {
+                    len += 1;
+                }
+                let slice = std::slice::from_raw_parts(ptr, len);
+                let value = String::from_utf16_lossy(slice);
+                let _ = GlobalUnlock(hglobal);
+                Some(value)
+            });
         let _ = CloseClipboard();
         text
     }
@@ -1406,8 +1246,7 @@ fn set_clipboard_text(text: &str) -> Result<(), DesktopError> {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let bytes = wide.len() * size_of::<u16>();
     unsafe {
-        OpenClipboard(None)
-            .map_err(|_| DesktopError::Failed("OpenClipboard failed".into()))?;
+        OpenClipboard(None).map_err(|_| DesktopError::Failed("OpenClipboard failed".into()))?;
         let _ = EmptyClipboard();
         let hglobal = match GlobalAlloc(GMEM_MOVEABLE, bytes) {
             Ok(mem) => mem,

@@ -78,6 +78,14 @@ fn point(x: f64, y: f64) -> Result<POINT, DesktopError> {
     Ok(POINT { x, y })
 }
 
+pub(super) fn hover(root: HWND, x: f64, y: f64) -> Result<(), DesktopError> {
+    let at = point(x, y)?;
+    let hwnd = recipient(root, at)?;
+    post(root, hwnd, WM_MOUSEMOVE, 0, at, false)?;
+    thread::sleep(Duration::from_millis(40));
+    Ok(())
+}
+
 pub(super) fn click(
     root: HWND,
     x: f64,
@@ -103,6 +111,25 @@ pub(super) fn click(
         thread::sleep(Duration::from_millis(CLICK_HOLD_MS));
         post(root, hwnd, WM_LBUTTONUP, 0, at, false)?;
     }
+    Ok(())
+}
+
+pub(super) fn triple_click(root: HWND, x: f64, y: f64) -> Result<(), DesktopError> {
+    let at = point(x, y)?;
+    let hwnd = recipient(root, at)?;
+    post(root, hwnd, WM_MOUSEMOVE, 0, at, false)?;
+    thread::sleep(Duration::from_millis(SETTLE_BEFORE_CLICK_MS));
+    post(root, hwnd, WM_LBUTTONDOWN, 1, at, false)?;
+    thread::sleep(Duration::from_millis(CLICK_HOLD_MS));
+    post(root, hwnd, WM_LBUTTONUP, 0, at, false)?;
+    thread::sleep(Duration::from_millis(DOUBLE_CLICK_GAP_MS));
+    post(root, hwnd, WM_LBUTTONDBLCLK, 1, at, false)?;
+    thread::sleep(Duration::from_millis(CLICK_HOLD_MS));
+    post(root, hwnd, WM_LBUTTONUP, 0, at, false)?;
+    thread::sleep(Duration::from_millis(DOUBLE_CLICK_GAP_MS));
+    post(root, hwnd, WM_LBUTTONDOWN, 1, at, false)?;
+    thread::sleep(Duration::from_millis(CLICK_HOLD_MS));
+    post(root, hwnd, WM_LBUTTONUP, 0, at, false)?;
     Ok(())
 }
 
