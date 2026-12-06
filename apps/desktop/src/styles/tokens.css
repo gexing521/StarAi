@@ -63,9 +63,25 @@
   --ds-win-active-pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
   --ds-win-control-close-hover-bg: #e03e3e;
   --ds-win-control-close-hover-fg: #ffffff;
+  /* StarAI aurora soft-color duotone icon palette (light theme). */
+  --ds-icon-cyan: #0284c7;
+  --ds-icon-indigo: #4f46e5;
+  --ds-icon-violet: #7c3aed;
+  --ds-icon-rose: #e11d48;
+  --ds-icon-amber: #d97706;
+  --ds-icon-emerald: #059669;
+  --ds-icon-teal: #0d9488;
   --ds-win-shell-inset: 6px;
   --ds-win-pane-radius: var(--radius-md-plus);
   --ds-win-frame-radius: var(--radius-xs);
+  /* StarAI aurora soft-color duotone icon palette (dark theme). */
+  --ds-icon-cyan: #38bdf8;
+  --ds-icon-indigo: #818cf8;
+  --ds-icon-violet: #c084fc;
+  --ds-icon-rose: #fb7185;
+  --ds-icon-amber: #fbbf24;
+  --ds-icon-emerald: #34d399;
+  --ds-icon-teal: #2dd4bf;
   --ds-thinking-high-chip-bg: linear-gradient(
     115deg,
     rgba(251, 113, 133, 0.3) 0%,
@@ -300,6 +316,14 @@
     0 0 0 0.5px rgba(15, 23, 42, 0.04);
   --ds-win-control-close-hover-bg: #e03e3e;
   --ds-win-control-close-hover-fg: #ffffff;
+  /* StarAI aurora soft-color duotone icon palette (light theme). */
+  --ds-icon-cyan: #0284c7;
+  --ds-icon-indigo: #4f46e5;
+  --ds-icon-violet: #7c3aed;
+  --ds-icon-rose: #e11d48;
+  --ds-icon-amber: #d97706;
+  --ds-icon-emerald: #059669;
+  --ds-icon-teal: #0d9488;
   --ds-thinking-high-chip-bg: linear-gradient(
     115deg,
     rgba(251, 113, 133, 0.24) 0%,

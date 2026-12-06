@@ -50,8 +50,21 @@ test("StarAI bespoke icon library defines core shell, AI, and native caption gly
   // Font-scale sizing helper stays shared across bespoke and Lucide icons.
   assert.match(starIcons, /export function withScaledIconStyle\(/);
   assert.match(starIcons, /style=\{withScaledIconStyle\(size, style\)\}/);
-  // Explicit fill props (such as pinned stars) override the default duotone wash.
-  assert.match(starIcons, /fill=\{solid \? fill : "currentColor"\}/);
+  // Explicit fill props (such as pinned stars/pins) are honored cleanly.
+  assert.match(starIcons, /fill=\{solid \? fill : ROSE\}/);
+
+  // Brand soft-color duotone accents resolve through theme-adaptive tokens in
+  // both dark and light themes.
+  const tokensCss = await read("../src/styles/tokens.css");
+  const lightStart = tokensCss.indexOf(':root[data-theme="light"] {');
+  const themeStart = tokensCss.indexOf("@theme {");
+  const darkBlock = tokensCss.slice(0, lightStart);
+  const lightBlock = tokensCss.slice(lightStart, themeStart);
+  for (const tone of ["cyan", "indigo", "violet", "rose", "amber", "emerald", "teal"]) {
+    assert.match(darkBlock, new RegExp(`--ds-icon-${tone}:`), `dark defines --ds-icon-${tone}`);
+    assert.match(lightBlock, new RegExp(`--ds-icon-${tone}:`), `light defines --ds-icon-${tone}`);
+    assert.match(starIcons, new RegExp(`var\\(--ds-icon-${tone},`), `star-icons uses --ds-icon-${tone}`);
+  }
 
   for (const exported of [
     "IconWindowMinimize",
@@ -66,8 +79,18 @@ test("StarAI bespoke icon library defines core shell, AI, and native caption gly
     "IconPlug",
     "IconSparkles",
     "IconBot",
+    "IconTarget",
+    "IconShield",
+    "IconListChecks",
+    "IconWorkflow",
     "IconStar",
     "IconStop",
+    "IconInfo",
+    "IconImage",
+    "IconKey",
+    "IconLink",
+    "IconWrench",
+    "IconPullRequest",
   ]) {
     assert.match(icons, new RegExp(`export const ${exported}\\s*=`));
   }

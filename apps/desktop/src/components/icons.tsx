@@ -26,12 +26,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
-  GitPullRequestArrow,
   GripVertical,
-  Image,
-  Info,
-  KeyRound,
-  Link,
   LogOut,
   MicOff,
   Minus,
@@ -58,7 +53,6 @@ import {
   Video,
   Volume2,
   Webhook,
-  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -78,7 +72,11 @@ import {
   StarFolder,
   StarFolderOpen,
   StarGlobe,
+  StarImage,
+  StarInfo,
+  StarKey,
   StarKeyboard,
+  StarLink,
   StarListChecks,
   StarMark,
   StarMic,
@@ -93,6 +91,7 @@ import {
   StarPin,
   StarPlug,
   StarPlus,
+  StarPullRequest,
   StarSearch,
   StarServer,
   StarSettings,
@@ -109,6 +108,7 @@ import {
   StarWindowMinimize,
   StarWindowRestore,
   StarWorkflow,
+  StarWrench,
   StarZap,
   type StarIconProps,
 } from "./star-icons";
@@ -185,8 +185,8 @@ export const IconGlobe = StarGlobe;
 export const IconBranch = StarBranch;
 export const IconTerminal = StarTerminal;
 export const IconPencil = icon(PencilLine);
-export const IconWrench = icon(Wrench);
-export const IconPullRequest = icon(GitPullRequestArrow);
+export const IconWrench = StarWrench;
+export const IconPullRequest = StarPullRequest;
 export const IconClock = StarClock;
 export const IconAt = icon(AtSign);
 export const IconSettings = StarSettings;
@@ -224,7 +224,7 @@ export const IconChevronUp = icon(ChevronUp);
 export const IconUndo2 = icon(Undo2);
 export const IconCloudDown = StarCloudDown;
 export const IconDownload = icon(Download);
-export const IconImage = icon(Image);
+export const IconImage = StarImage;
 export const IconCamera = icon(Camera);
 /* Composer attachment chips: one glyph per file family. */
 export const IconSheet = icon(FileSpreadsheet);
@@ -241,7 +241,7 @@ export const IconPlug = StarPlug;
 export const IconSlash = icon(Slash);
 export const IconUser = icon(UserRound);
 /** A signed-in vendor account, as opposed to a pasted key. */
-export const IconKey = icon(KeyRound);
+export const IconKey = StarKey;
 export const IconLogOut = icon(LogOut);
 export const IconSparkles = StarSparkles;
 export const IconListChecks = StarListChecks;
@@ -250,10 +250,10 @@ export const IconTarget = StarTarget;
 export const IconBrowser = StarBrowser;
 export const IconHook = icon(Webhook);
 export const IconWorkflow = StarWorkflow;
-export const IconLink = icon(Link);
+export const IconLink = StarLink;
 export const IconPalette = StarPalette;
 export const IconPerson = icon(Smile);
-export const IconInfo = icon(Info);
+export const IconInfo = StarInfo;
 export const IconServer = StarServer;
 export const IconSun = icon(Sun);
 export const IconMoon = icon(Moon);
