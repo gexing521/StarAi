@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.7",
+    highlights: [
+      "New chats default to Agent mode with an upgraded autonomous end-to-end execution prompt, the default context window rises to 256K with renamed StarAI provider compatibility, and Claude channels use the official Claude Code CLI identity prompt.",
+      "Upgraded Computer Use with visual diffing, zoom crops, micro-batching, OS-native OCR Set-of-Marks, and isolated Windows mouse input; refreshed internal icons in StarAI aurora duotone with polished Windows window chrome, humanized error guidance, and persistent sidebar ordering.",
+      "Fixed streaming auto-scroll pulling readers back down when scrolling up, preserved Windows backslashes in Markdown file links and images, removed the redundant mode status bar above the composer, and fixed Goal continuation loops.",
+    ],
+  },
+  {
     version: "0.0.6",
     highlights: [
       "StarAI domestic model groups now use a 1M context window and default to max reasoning, clamped to supported levels. Other groups retain their previous context limits and reasoning defaults.",

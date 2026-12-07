@@ -32,6 +32,7 @@ mod session_collaboration_migration;
 mod session_fast_mode_migration;
 mod session_mode_migration;
 mod session_title_source_migration;
+pub(crate) mod starai_defaults;
 mod tool_image_storage_migration;
 mod worktree_migration;
 pub(crate) use migrations::{

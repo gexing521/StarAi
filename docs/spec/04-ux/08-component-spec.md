@@ -476,8 +476,9 @@ Plugins and Scheduled destinations beside Settings. Scheduled uses a clock
 action with a localized accessible name and active state. Projects is managed
 through Settings → Project archive.
 
-Section-level create and sort controls stay visually quiet at rest and reveal
-when the owning Sessions or Projects toolbar is hovered or keyboard-focused.
+The Projects toolbar New project button is always visible when its module is
+enabled, including before hover/focus and after window blur. Other section-level
+actions reveal when their owning toolbar is hovered or keyboard-focused.
 Project-group `+` and overflow controls follow the same hover/focus treatment;
 their hit areas remain in the layout so revealing them does not shift labels.
 
@@ -721,12 +722,12 @@ visually distinct from list content.
   control. The sort menu and every other body-level sidebar menu remain
   content-sized and open 4px to the right of their trigger or pointer. Their
   left edge never flips to the trigger's left side; the surface has a viewport
-  width cap for narrow windows. The sort choices remain Recently updated,
-  Created date, Oldest first, and Name; the chosen session sort orders global
-  pins internally without date headers. Pinned projects still precede unpinned
-  projects within the project sort.
-  Project rows have no reorder grip. Pressing the project title and moving
-  8px starts a pointer reorder and selects the persisted `manual` project order without changing the session sort.
+  width cap for narrow windows. StarAI fixes project and conversation order;
+  the view popover only exposes archive visibility. New rows are prepended,
+  existing rows retain their persisted positions through activity and restart,
+  and pinned rows remain ahead of unpinned rows. Project rows have no reorder
+  grip: pressing the title and moving 8px reorders it. Conversation row drops
+  insert before/after a peer within the same project and pin/archive bucket.
 - When a session hover card is revealed for the active project, the renderer
   re-reads the host workspace metadata before displaying the card so an
   externally changed Git branch is current. This refresh does not activate a

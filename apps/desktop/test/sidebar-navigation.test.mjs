@@ -257,7 +257,7 @@ test("sidebar row menus expose hover submenus for related actions", () => {
     /const projectMenuContent = useCallback\([\s\S]*?\n    \[\n[\s\S]*?\n    \],\n  \);/,
   )?.[0] ?? "";
   const sortMenu = sidebarSource.match(
-    /const sortMenuContent = useMemo\([\s\S]*?\n    \[displaySessionSort[\s\S]*?\n  \);/,
+    /const sortMenuContent = useMemo\([\s\S]*?\n    \[showArchived[\s\S]*?\n  \);/,
   )?.[0] ?? "";
 
   assert.ok(sessionMenu, "session menu content must exist");
@@ -281,8 +281,9 @@ test("sidebar row menus expose hover submenus for related actions", () => {
   assert.match(projectMenu, /id: "project-git"[\s\S]*?icon: <IconBranch size=\{14\} \/>/);
   assert.match(projectMenu, /copyTextToClipboard\(entry\.displayPath \?\? entry\.path\)/);
 
-  /* The sort popover is two labelled groups instead of a title plus loose rows. */
-  assert.match(sortMenu, /id: "sort"/);
+  /* Automatic sorting is retired; the view popover retains archive visibility. */
+  assert.doesNotMatch(sortMenu, /id: "sort"/);
+  assert.match(sortMenu, /id: "toggle-show-archived"/);
   assert.match(sortMenu, /id: "view"/);
   assert.doesNotMatch(sidebarSource, /className="sidebar-popover-title"/);
   assert.doesNotMatch(sidebarSource, /className="sidebar-popover-divider"/);
@@ -313,11 +314,12 @@ test("sessions toolbar puts sorting before new-session creation", () => {
   assert.ok(sortIndex < newSessionIndex);
 });
 
-test("sidebar action icons stay quiet until their toolbar or row is hovered", () => {
+test("project creation stays visible while secondary actions reveal on hover", () => {
   const toolbarButton = globalStyles.match(
     /\.sidebar-toolbar-button\s*\{[^}]+\}/s,
   )?.[0] ?? "";
   assert.match(toolbarButton, /opacity:\s*0/);
+  assert.match(globalStyles, /\.sidebar-toolbar-button\[data-action="new-project"\]\s*\{\s*opacity:\s*1;/);
   assert.match(
     globalStyles,
     /\.sidebar-list-toolbar:hover \.sidebar-toolbar-button,[\s\S]*?\.sidebar-list-toolbar:focus-within \.sidebar-toolbar-button,[\s\S]*?opacity:\s*1;/,

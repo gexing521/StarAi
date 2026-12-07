@@ -773,6 +773,11 @@
     transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
+/* Project creation is a primary entry point, visible without hover or focus. */
+.sidebar-toolbar-button[data-action="new-project"] {
+  opacity: 1;
+}
+
 .sidebar-list-toolbar:hover .sidebar-toolbar-button,
 .sidebar-list-toolbar:focus-within .sidebar-toolbar-button,
 .sidebar-toolbar-button:hover,

@@ -6,7 +6,7 @@ const key = "pi.desktop.sidebarPreferences";
 const preferences = (paths = ["/work/alpha", "/work/beta"]) => ({
   sessionMeta: { conversation: { pinned: true } },
   projectMeta: { "/work/alpha": { collapsed: true, order: 1 } },
-  projectSort: "manual", sessionView: { sort: "recent", archived: false },
+  projectSort: "manual", sessionView: { sort: "manual", archived: false },
   openProjectPaths: paths,
 });
 

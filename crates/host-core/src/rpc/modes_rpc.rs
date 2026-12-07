@@ -147,6 +147,7 @@ pub(super) async fn handle(
             ))
         }
     };
+    crate::db::starai_defaults::retry_pending(&st.db);
     drop(guard);
     if let Some(run) = changed {
         notify(tx, &run).await;

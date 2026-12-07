@@ -4304,6 +4304,7 @@ pub fn end_turn_settling(
         }
         _ => None,
     };
+    crate::db::starai_defaults::retry_pending(db);
     Ok(EndTurnResult {
         updated: n > 0,
         notification,

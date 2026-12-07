@@ -21,6 +21,7 @@ pub mod backend;
 #[cfg(target_os = "macos")]
 mod macos;
 pub(crate) mod motion;
+pub mod ocr;
 pub mod policy;
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,7 @@ pub(crate) mod uid;
 #[cfg(target_os = "windows")]
 mod windows;
 pub(crate) mod windows_logic;
+mod windows_pointer;
 
 use std::time::{Duration, Instant};
 
@@ -291,7 +293,9 @@ fn expiry_iso(
 pub enum ActionKind {
     Click,
     DoubleClick,
+    TripleClick,
     RightClick,
+    Hover,
     SetValue,
     PressKeys,
     Scroll,
@@ -310,7 +314,9 @@ impl ActionKind {
         match self {
             ActionKind::Click => "click",
             ActionKind::DoubleClick => "double_click",
+            ActionKind::TripleClick => "triple_click",
             ActionKind::RightClick => "right_click",
+            ActionKind::Hover => "hover",
             ActionKind::SetValue => "set_value",
             ActionKind::PressKeys => "press_keys",
             ActionKind::Scroll => "scroll",

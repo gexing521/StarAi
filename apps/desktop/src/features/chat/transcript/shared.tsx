@@ -12,11 +12,8 @@ import type {
   MessageUsage,
   UiMessage,
 } from "@pi-desktop/shared";
-import {
-  formatCompactTokenCount,
-  isCertificateVerificationError,
-} from "@pi-desktop/shared";
-import { isStarAiChatForbidden } from "../../../lib/chat-launch-error";
+import { formatCompactTokenCount } from "@pi-desktop/shared";
+import { resolveChatErrorPresentation } from "../../../lib/chat-error-presentation";
 import { useOpenChatFileRef, useOpenPreviewTarget } from "../../../hooks/use-preview-target";
 import { useChatFileMenu } from "../../../hooks/use-chat-file-menu";
 import { ContextMenu } from "../../../components/ContextMenu";
@@ -238,27 +235,23 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
   const error = message.error;
   if (!error || dismissed) return null;
   const details = error.details && typeof error.details === "object"
-    ? error.details as { networkCode?: unknown; providerStatus?: unknown }
+    ? error.details as { networkCode?: unknown; providerStatus?: unknown; phase?: unknown }
     : undefined;
   const networkCode = typeof details?.networkCode === "string" ? details.networkCode : undefined;
-  const certificateFailure =
-    error.code === "NETWORK_ERROR" && isCertificateVerificationError(networkCode);
-  const starAiForbidden = isStarAiChatForbidden({
-    code: error.code,
-    message: error.message,
-    providerId: message.providerId,
-    providerStatus: details?.providerStatus,
-  });
-  let localizedKey = `errors.${error.code}`;
-  if (certificateFailure) localizedKey = "errors.providerCertificate";
-  if (starAiForbidden) localizedKey = "errors.starAiChatForbidden";
-  const localized = t(localizedKey);
-  const summary = localized === localizedKey ? t("chat.responseFailed") : localized;
-  const configurationError = !starAiForbidden && [
-    "MODEL_NOT_CONFIGURED",
-    "PROVIDER_SECRET_MISSING",
-    "PROVIDER_UNAUTHORIZED",
-  ].includes(error.code);
+  const presentation = resolveChatErrorPresentation(
+    {
+      code: error.code,
+      message: error.message,
+      providerId: message.providerId,
+      providerStatus: details?.providerStatus,
+      networkCode,
+      phase: details?.phase,
+    },
+    t,
+  );
+  const localized = t(presentation.summaryKey);
+  const summary = localized === presentation.summaryKey ? t("chat.responseFailed") : localized;
+  const configurationError = presentation.configurationError;
 
   return (
     <section className="message-error" aria-label={t("chat.responseError")}>
@@ -268,10 +261,7 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
         </span>
         <div className="message-error-copy">
           <strong>{summary}</strong>
-          <code>
-            {starAiForbidden ? "HTTP 403" : error.code}
-            {networkCode ? ` · ${networkCode}` : ""}
-          </code>
+          <code>{presentation.badgeText}</code>
         </div>
         <div className="message-error-actions">
           <button

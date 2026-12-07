@@ -15,6 +15,7 @@
 #![allow(non_snake_case)]
 
 mod ffi;
+mod input;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -27,10 +28,6 @@ use ffi::*;
 
 use super::backend::{
     Desktop, DesktopError, Dispatched, Measured, RawInspection, RawTarget, TargetRef,
-};
-use super::motion::{
-    plan_human_drag, plan_human_move, CLICK_HOLD_MS, DOUBLE_CLICK_GAP_MS, DRAG_HOLD_BEFORE_MOVE_MS,
-    SETTLE_BEFORE_CLICK_MS, SETTLE_BEFORE_RELEASE_MS, SETTLE_BEFORE_SCROLL_MS,
 };
 use super::{
     Action, ActionKind, Capabilities, Fidelity, LaunchableApp, Node, PermissionState, Rect,
@@ -293,12 +290,14 @@ impl MacDesktop {
         Ok(targets)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn walk(
         &self,
         element: AXUIElementRef,
+        scope: Option<&str>,
         path: &mut Vec<usize>,
         parent: Option<usize>,
-        window_bounds: Option<Rect>,
+        clip_bounds: Option<Rect>,
         depth: usize,
         visited: &mut usize,
         nodes: &mut Vec<Node>,
@@ -365,7 +364,7 @@ impl MacDesktop {
                 | "AXListMarker"
                 | "AXDivider"
         );
-        let offscreen = match (bounds, window_bounds) {
+        let offscreen = match (bounds, clip_bounds) {
             (Some(b), Some(wb)) if !focused && depth > 0 => {
                 b.width < 1.0
                     || b.height < 1.0
@@ -382,8 +381,12 @@ impl MacDesktop {
                 || (!pure_container && (label.is_some() || value.is_some())));
         let emitted_parent = if emit {
             let index = nodes.len();
+            let uid = match scope {
+                Some(prefix) => make_scoped_uid(prefix, path, &role, label.as_deref()),
+                None => make_uid(path, &role, label.as_deref()),
+            };
             nodes.push(Node {
-                uid: make_uid(path, &role, label.as_deref()),
+                uid,
                 role,
                 label,
                 has_value,
@@ -405,9 +408,10 @@ impl MacDesktop {
             path.push(child_index);
             let truncated = self.walk(
                 child.as_ref(),
+                scope,
                 path,
                 emitted_parent,
-                window_bounds,
+                clip_bounds,
                 depth + 1,
                 visited,
                 nodes,
@@ -421,15 +425,171 @@ impl MacDesktop {
         false
     }
 
-    /// Re-walk a `uid` path and verify the identity digest still matches.
+    fn element_bounds(element: AXUIElementRef) -> Option<Rect> {
+        let position = attribute_point(element, "AXPosition")?;
+        let size = attribute_size(element, "AXSize")?;
+        (size.width >= 1.0 && size.height >= 1.0).then_some(Rect {
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+        })
+    }
+
+    /// Find an active context menu owned by the target application, if open.
+    fn active_menu_root(app: AXUIElementRef, window: AXUIElementRef) -> Option<CfOwned> {
+        for container in [window, app] {
+            if let Some(menu) = attribute(container, "AXShownMenuUIElement") {
+                return Some(menu);
+            }
+        }
+        if let Some(focused) = attribute(app, "AXFocusedUIElement") {
+            let mut cursor = focused;
+            for _ in 0..8 {
+                let role = attribute_string(cursor.as_ref(), "AXRole").unwrap_or_default();
+                if role == "AXMenu" {
+                    return Some(cursor);
+                }
+                let Some(parent) = attribute(cursor.as_ref(), "AXParent") else {
+                    break;
+                };
+                cursor = parent;
+            }
+        }
+        None
+    }
+
+    /// Collect sheets attached to `window` plus same-PID popup/dialog/popover
+    /// windows so context menus, dropdowns, and dialogs stay inspectable.
+    fn auxiliary_roots(
+        app: AXUIElementRef,
+        window: AXUIElementRef,
+        target: &TargetRef,
+    ) -> Vec<(String, CfOwned)> {
+        let mut roots = Vec::new();
+        if let Some(menu) = Self::active_menu_root(app, window) {
+            roots.push(("menu".to_string(), menu));
+        }
+        if let Some(sheets) = attribute(window, "AXSheets") {
+            unsafe {
+                if CFGetTypeID(sheets.as_ref()) == CFArrayGetTypeID() {
+                    let count = CFArrayGetCount(sheets.as_ref()).min(4);
+                    for index in 0..count {
+                        let sheet = CFArrayGetValueAtIndex(sheets.as_ref(), index);
+                        if !sheet.is_null() {
+                            roots.push((format!("sheet:{index}"), CfOwned(CFRetain(sheet))));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(windows) = attribute(app, "AXWindows") {
+            unsafe {
+                if CFGetTypeID(windows.as_ref()) == CFArrayGetTypeID() {
+                    let count = CFArrayGetCount(windows.as_ref()).min(12);
+                    for index in 0..count {
+                        let candidate = CFArrayGetValueAtIndex(windows.as_ref(), index);
+                        if candidate.is_null() {
+                            continue;
+                        }
+                        let Some(win_id) = ax_window_id(candidate) else {
+                            continue;
+                        };
+                        if u64::from(win_id) == target.window {
+                            continue;
+                        }
+                        let role = attribute_string(candidate, "AXRole").unwrap_or_default();
+                        let subrole = attribute_string(candidate, "AXSubrole").unwrap_or_default();
+                        let is_auxiliary =
+                            matches!(role.as_str(), "AXPopover" | "AXSheet" | "AXMenu")
+                                || matches!(
+                                    subrole.as_str(),
+                                    "AXDialog"
+                                        | "AXSystemDialog"
+                                        | "AXFloatingWindow"
+                                        | "AXSystemFloatingWindow"
+                                        | "AXSheet"
+                                );
+                        if is_auxiliary {
+                            roots.push((format!("win:{win_id}"), CfOwned(CFRetain(candidate))));
+                        }
+                    }
+                }
+            }
+        }
+        roots
+    }
+
+    fn resolve_scope_root(
+        &self,
+        target: &TargetRef,
+        window: AXUIElementRef,
+        scope: Option<&str>,
+    ) -> Result<CfOwned, DesktopError> {
+        let Some(scope) = scope else {
+            // SAFETY: `window` is a live retained AXUIElementRef owned by the caller.
+            return Ok(CfOwned(unsafe { CFRetain(window) }));
+        };
+        let app = unsafe { AXUIElementCreateApplication(target.pid) };
+        if app.is_null() {
+            return Err(DesktopError::TargetGone);
+        }
+        let app = CfOwned(app);
+        if scope == "menu" {
+            return Self::active_menu_root(app.as_ref(), window)
+                .ok_or(DesktopError::ElementNotFound);
+        }
+        if let Some(sheet_idx) = scope
+            .strip_prefix("sheet:")
+            .and_then(|s| s.parse::<isize>().ok())
+        {
+            let sheets = attribute(window, "AXSheets").ok_or(DesktopError::ElementNotFound)?;
+            unsafe {
+                if CFGetTypeID(sheets.as_ref()) != CFArrayGetTypeID()
+                    || sheet_idx < 0
+                    || sheet_idx >= CFArrayGetCount(sheets.as_ref())
+                {
+                    return Err(DesktopError::ElementNotFound);
+                }
+                let sheet = CFArrayGetValueAtIndex(sheets.as_ref(), sheet_idx);
+                if sheet.is_null() {
+                    return Err(DesktopError::ElementNotFound);
+                }
+                return Ok(CfOwned(CFRetain(sheet)));
+            }
+        }
+        if let Some(win_id) = scope
+            .strip_prefix("win:")
+            .and_then(|s| s.parse::<u32>().ok())
+        {
+            let windows =
+                attribute(app.as_ref(), "AXWindows").ok_or(DesktopError::ElementNotFound)?;
+            unsafe {
+                if CFGetTypeID(windows.as_ref()) != CFArrayGetTypeID() {
+                    return Err(DesktopError::ElementNotFound);
+                }
+                let count = CFArrayGetCount(windows.as_ref());
+                for index in 0..count {
+                    let candidate = CFArrayGetValueAtIndex(windows.as_ref(), index);
+                    if !candidate.is_null() && ax_window_id(candidate) == Some(win_id) {
+                        return Ok(CfOwned(CFRetain(candidate)));
+                    }
+                }
+            }
+        }
+        Err(DesktopError::ElementNotFound)
+    }
+
+    /// Re-walk a `uid` path (on either the primary window or a same-PID
+    /// auxiliary popup/menu) and verify the identity digest still matches.
     fn resolve(
         &self,
+        target: &TargetRef,
         window: AXUIElementRef,
         uid: &str,
     ) -> Result<(CfOwned, Option<Rect>), DesktopError> {
-        let (path, digest) = parse_uid(uid).ok_or(DesktopError::ElementNotFound)?;
-        // SAFETY: the window reference is owned by the caller for this call.
-        let mut current = CfOwned(unsafe { CFRetain(window) });
+        let (scope, path, digest) = parse_scoped_uid(uid).ok_or(DesktopError::ElementNotFound)?;
+        let mut current = self.resolve_scope_root(target, window, scope)?;
         for index in &path {
             let mut kids = children(current.as_ref());
             if *index >= kids.len() {
@@ -448,18 +608,7 @@ impl MacDesktop {
             // The position still exists but holds something else now.
             return Err(DesktopError::ElementNotFound);
         }
-        let bounds = match (
-            attribute_point(element, "AXPosition"),
-            attribute_size(element, "AXSize"),
-        ) {
-            (Some(position), Some(size)) => Some(Rect {
-                x: position.x,
-                y: position.y,
-                width: size.width,
-                height: size.height,
-            }),
-            _ => None,
-        };
+        let bounds = Self::element_bounds(element);
         Ok((current, bounds))
     }
 
@@ -489,204 +638,6 @@ impl MacDesktop {
         }
     }
 
-    /// Post one key chord to the granted process. The event never enters the
-    /// HID tap, so it cannot land in another application if focus moves.
-    fn press_keys(&self, pid: i32, chords: &[String]) -> Result<(), DesktopError> {
-        for chord in chords {
-            let (flags, key) = parse_chord(chord).ok_or(DesktopError::NotActionable)?;
-            for down in [1u8, 0u8] {
-                // SAFETY: a null source is documented as "use a private
-                // source"; the event is released before the next iteration.
-                let event = unsafe { CGEventCreateKeyboardEvent(std::ptr::null(), key, down) };
-                if event.is_null() {
-                    return Err(DesktopError::Failed("key event".into()));
-                }
-                // SAFETY: the event is ours until it is released.
-                unsafe {
-                    CGEventSetFlags(event, flags);
-                    CGEventPostToPid(pid, event);
-                    CFRelease(event);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn current_cursor_pos() -> Option<(f64, f64)> {
-        unsafe {
-            let event = CGEventCreate(std::ptr::null());
-            if event.is_null() {
-                return None;
-            }
-            let loc = CGEventGetLocation(event);
-            CFRelease(event);
-            if loc.x.is_finite() && loc.y.is_finite() {
-                Some((loc.x, loc.y))
-            } else {
-                None
-            }
-        }
-    }
-
-    fn move_cursor_human(x: f64, y: f64) {
-        let waypoints = match Self::current_cursor_pos() {
-            Some(start) => plan_human_move(start, (x, y)),
-            None => vec![super::motion::MouseWaypoint { x, y, delay_ms: 0 }],
-        };
-        unsafe {
-            for wp in waypoints {
-                let moved = CGEventCreateMouseEvent(
-                    std::ptr::null(),
-                    kCGEventMouseMoved,
-                    CGPoint { x: wp.x, y: wp.y },
-                    kCGMouseButtonLeft,
-                );
-                if !moved.is_null() {
-                    CGEventPost(kCGHIDEventTap, moved);
-                    CFRelease(moved);
-                }
-                if wp.delay_ms > 0 {
-                    thread::sleep(Duration::from_millis(wp.delay_ms));
-                }
-            }
-        }
-    }
-
-    fn click_point(x: f64, y: f64, right: bool, double: bool) -> Result<(), DesktopError> {
-        Self::move_cursor_human(x, y);
-        thread::sleep(Duration::from_millis(SETTLE_BEFORE_CLICK_MS));
-        let pt = CGPoint { x, y };
-        let (down_type, up_type, button) = if right {
-            (kCGEventRightMouseDown, kCGEventRightMouseUp, kCGMouseButtonRight)
-        } else {
-            (kCGEventLeftMouseDown, kCGEventLeftMouseUp, kCGMouseButtonLeft)
-        };
-        let clicks = if double && !right { 2 } else { 1 };
-        unsafe {
-            for state in 1..=clicks {
-                if state > 1 {
-                    thread::sleep(Duration::from_millis(DOUBLE_CLICK_GAP_MS));
-                }
-                let down = CGEventCreateMouseEvent(std::ptr::null(), down_type, pt, button);
-                let up = CGEventCreateMouseEvent(std::ptr::null(), up_type, pt, button);
-                if down.is_null() || up.is_null() {
-                    if !down.is_null() {
-                        CFRelease(down);
-                    }
-                    if !up.is_null() {
-                        CFRelease(up);
-                    }
-                    return Err(DesktopError::Failed("mouse event".into()));
-                }
-                CGEventSetIntegerValueField(down, kCGMouseEventClickState, state);
-                CGEventSetIntegerValueField(up, kCGMouseEventClickState, state);
-                CGEventPost(kCGHIDEventTap, down);
-                CFRelease(down);
-                thread::sleep(Duration::from_millis(CLICK_HOLD_MS));
-                CGEventPost(kCGHIDEventTap, up);
-                CFRelease(up);
-            }
-        }
-        Ok(())
-    }
-
-    fn drag_points(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<(), DesktopError> {
-        Self::move_cursor_human(x1, y1);
-        thread::sleep(Duration::from_millis(SETTLE_BEFORE_CLICK_MS));
-        unsafe {
-            let start = CGPoint { x: x1, y: y1 };
-            let down = CGEventCreateMouseEvent(
-                std::ptr::null(),
-                kCGEventLeftMouseDown,
-                start,
-                kCGMouseButtonLeft,
-            );
-            if down.is_null() {
-                return Err(DesktopError::Failed("drag down event".into()));
-            }
-            CGEventPost(kCGHIDEventTap, down);
-            CFRelease(down);
-            thread::sleep(Duration::from_millis(DRAG_HOLD_BEFORE_MOVE_MS));
-
-            for wp in plan_human_drag((x1, y1), (x2, y2)) {
-                let drag = CGEventCreateMouseEvent(
-                    std::ptr::null(),
-                    kCGEventLeftMouseDragged,
-                    CGPoint { x: wp.x, y: wp.y },
-                    kCGMouseButtonLeft,
-                );
-                if !drag.is_null() {
-                    CGEventPost(kCGHIDEventTap, drag);
-                    CFRelease(drag);
-                }
-                if wp.delay_ms > 0 {
-                    thread::sleep(Duration::from_millis(wp.delay_ms));
-                }
-            }
-
-            thread::sleep(Duration::from_millis(SETTLE_BEFORE_RELEASE_MS));
-            let end = CGPoint { x: x2, y: y2 };
-            let up = CGEventCreateMouseEvent(
-                std::ptr::null(),
-                kCGEventLeftMouseUp,
-                end,
-                kCGMouseButtonLeft,
-            );
-            if up.is_null() {
-                return Err(DesktopError::Failed("drag up event".into()));
-            }
-            CGEventPost(kCGHIDEventTap, up);
-            CFRelease(up);
-        }
-        Ok(())
-    }
-
-    fn scroll_at_point(x: f64, y: f64, dx: f64, dy: f64) -> Result<(), DesktopError> {
-        Self::move_cursor_human(x, y);
-        thread::sleep(Duration::from_millis(SETTLE_BEFORE_SCROLL_MS));
-        unsafe {
-            let event = CGEventCreateScrollWheelEvent(
-                std::ptr::null(),
-                kCGScrollEventUnitPixel,
-                2,
-                (-dy).round() as i32,
-                (-dx).round() as i32,
-            );
-            if event.is_null() {
-                return Err(DesktopError::Failed("scroll event".into()));
-            }
-            CGEventPost(kCGHIDEventTap, event);
-            CFRelease(event);
-        }
-        Ok(())
-    }
-
-    fn type_unicode_text(text: &str) -> Result<(), DesktopError> {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        for chunk in units.chunks(20) {
-            unsafe {
-                let down = CGEventCreateKeyboardEvent(std::ptr::null(), 0, 1);
-                let up = CGEventCreateKeyboardEvent(std::ptr::null(), 0, 0);
-                if down.is_null() || up.is_null() {
-                    if !down.is_null() {
-                        CFRelease(down);
-                    }
-                    if !up.is_null() {
-                        CFRelease(up);
-                    }
-                    return Err(DesktopError::Failed("unicode key event".into()));
-                }
-                CGEventKeyboardSetUnicodeString(down, chunk.len(), chunk.as_ptr());
-                CGEventKeyboardSetUnicodeString(up, chunk.len(), chunk.as_ptr());
-                CGEventPost(kCGHIDEventTap, down);
-                CGEventPost(kCGHIDEventTap, up);
-                CFRelease(down);
-                CFRelease(up);
-            }
-        }
-        Ok(())
-    }
-
     fn raise_window(&self, target: &TargetRef) {
         if let Ok(window) = self.window_element(target) {
             let _ = self.perform_ax_action(window.as_ref(), "AXRaise");
@@ -696,11 +647,8 @@ impl MacDesktop {
             let owned = CfOwned(app);
             if let Some(attr) = CfString::new("AXFrontmost") {
                 unsafe {
-                    let _ = AXUIElementSetAttributeValue(
-                        owned.as_ref(),
-                        attr.as_ref(),
-                        kCFBooleanTrue,
-                    );
+                    let _ =
+                        AXUIElementSetAttributeValue(owned.as_ref(), attr.as_ref(), kCFBooleanTrue);
                 }
             }
         }
@@ -712,7 +660,10 @@ fn discover_macos_apps() -> Vec<LaunchableApp> {
     let mut seen = HashSet::new();
     let mut dirs_to_scan = vec![
         (std::path::PathBuf::from("/Applications"), "applications"),
-        (std::path::PathBuf::from("/System/Applications"), "applications"),
+        (
+            std::path::PathBuf::from("/System/Applications"),
+            "applications",
+        ),
     ];
     if let Some(home) = dirs::home_dir() {
         dirs_to_scan.push((home.join("Desktop"), "desktop"));
@@ -741,91 +692,6 @@ fn discover_macos_apps() -> Vec<LaunchableApp> {
         }
     }
     apps
-}
-
-/// Modifier bits as `CGEventFlags`.
-const FLAG_SHIFT: u64 = 0x0002_0000;
-const FLAG_CONTROL: u64 = 0x0004_0000;
-const FLAG_OPTION: u64 = 0x0008_0000;
-const FLAG_COMMAND: u64 = 0x0010_0000;
-
-/// Map a chord like `cmd+a` onto flags and a virtual key code.
-///
-/// The accepted set is deliberately small: a key the table does not name is a
-/// refusal, so a model cannot reach an arbitrary system shortcut by spelling.
-fn parse_chord(chord: &str) -> Option<(u64, u16)> {
-    let mut flags = 0u64;
-    let mut key: Option<u16> = None;
-    for part in chord.split('+') {
-        let token = part.trim().to_ascii_lowercase();
-        match token.as_str() {
-            "" => return None,
-            "cmd" | "command" | "meta" => flags |= FLAG_COMMAND,
-            "shift" => flags |= FLAG_SHIFT,
-            "alt" | "option" | "opt" => flags |= FLAG_OPTION,
-            "ctrl" | "control" => flags |= FLAG_CONTROL,
-            other => {
-                if key.is_some() {
-                    return None;
-                }
-                key = virtual_key(other);
-                key?;
-            }
-        }
-    }
-    key.map(|value| (flags, value))
-}
-
-fn virtual_key(name: &str) -> Option<u16> {
-    let code = match name {
-        "a" => 0,
-        "b" => 11,
-        "c" => 8,
-        "d" => 2,
-        "e" => 14,
-        "f" => 3,
-        "g" => 5,
-        "h" => 4,
-        "i" => 34,
-        "j" => 38,
-        "k" => 40,
-        "l" => 37,
-        "m" => 46,
-        "n" => 45,
-        "o" => 31,
-        "p" => 35,
-        "q" => 12,
-        "r" => 15,
-        "s" => 1,
-        "t" => 17,
-        "u" => 32,
-        "v" => 9,
-        "w" => 13,
-        "x" => 7,
-        "y" => 16,
-        "z" => 6,
-        "0" => 29,
-        "1" => 18,
-        "2" => 19,
-        "3" => 20,
-        "4" => 21,
-        "5" => 23,
-        "6" => 22,
-        "7" => 26,
-        "8" => 28,
-        "9" => 25,
-        "return" | "enter" => 36,
-        "tab" => 48,
-        "space" => 49,
-        "delete" | "backspace" => 51,
-        "escape" | "esc" => 53,
-        "left" => 123,
-        "right" => 124,
-        "down" => 125,
-        "up" => 126,
-        _ => return None,
-    };
-    Some(code)
 }
 
 impl Desktop for MacDesktop {
@@ -889,23 +755,14 @@ impl Desktop for MacDesktop {
 
     fn inspect(&self, target: &TargetRef, max_nodes: usize) -> Result<RawInspection, DesktopError> {
         let window = self.window_element(target)?;
-        let window_bounds = match (
-            attribute_point(window.as_ref(), "AXPosition"),
-            attribute_size(window.as_ref(), "AXSize"),
-        ) {
-            (Some(position), Some(size)) if size.width >= 1.0 && size.height >= 1.0 => Some(Rect {
-                x: position.x,
-                y: position.y,
-                width: size.width,
-                height: size.height,
-            }),
-            _ => self.cg_bounds(target),
-        };
+        let window_bounds =
+            Self::element_bounds(window.as_ref()).or_else(|| self.cg_bounds(target));
         let mut nodes = Vec::new();
         let mut path = Vec::new();
         let mut visited = 0usize;
-        let truncated = self.walk(
+        let mut truncated = self.walk(
             window.as_ref(),
+            None,
             &mut path,
             None,
             window_bounds,
@@ -914,6 +771,38 @@ impl Desktop for MacDesktop {
             &mut nodes,
             max_nodes,
         );
+        // Include open context menus, sheets, popovers, and modal dialogs owned
+        // by the same PID so popup items are visible and actionable via AXPress.
+        if !truncated && nodes.len() < max_nodes {
+            let app = unsafe { AXUIElementCreateApplication(target.pid) };
+            if !app.is_null() {
+                let app = CfOwned(app);
+                for (scope, aux_root) in
+                    Self::auxiliary_roots(app.as_ref(), window.as_ref(), target)
+                {
+                    if nodes.len() >= max_nodes || visited >= MAX_VISITED_AX_NODES {
+                        truncated = true;
+                        break;
+                    }
+                    let aux_bounds = Self::element_bounds(aux_root.as_ref());
+                    path.clear();
+                    if self.walk(
+                        aux_root.as_ref(),
+                        Some(&scope),
+                        &mut path,
+                        None,
+                        aux_bounds,
+                        0,
+                        &mut visited,
+                        &mut nodes,
+                        max_nodes,
+                    ) {
+                        truncated = true;
+                        break;
+                    }
+                }
+            }
+        }
         Ok(RawInspection {
             nodes,
             truncated,
@@ -972,7 +861,7 @@ impl Desktop for MacDesktop {
         let kind = action.kind.ok_or(DesktopError::NotActionable)?;
         if kind == ActionKind::PressKeys {
             let keys = action.keys.as_ref().ok_or(DesktopError::NotActionable)?;
-            self.press_keys(target.pid, keys)?;
+            input::press_keys(target.pid, keys)?;
             return Ok(Dispatched::WindowEvent);
         }
         if kind == ActionKind::Drag {
@@ -980,7 +869,7 @@ impl Desktop for MacDesktop {
             let start = action.point.ok_or(DesktopError::NotActionable)?;
             let end = action.to_point.ok_or(DesktopError::NotActionable)?;
             self.raise_window(target);
-            Self::drag_points(
+            input::drag_points(
                 measured.bounds.x + start.x,
                 measured.bounds.y + start.y,
                 measured.bounds.x + end.x,
@@ -990,22 +879,28 @@ impl Desktop for MacDesktop {
         }
         if let Some(uid) = uid {
             let window = self.window_element(target)?;
-            let (resolved, bounds) = self.resolve(window.as_ref(), uid)?;
+            let (resolved, bounds) = self.resolve(target, window.as_ref(), uid)?;
             let element = resolved.as_ref();
             let center = bounds
                 .filter(|b| b.width > 0.0 && b.height > 0.0)
                 .map(|b| (b.x + b.width / 2.0, b.y + b.height / 2.0));
             if let Some((cx, cy)) = center {
-                Self::move_cursor_human(cx, cy);
+                input::move_cursor_human(cx, cy);
             }
             match kind {
+                ActionKind::Hover => {
+                    let (cx, cy) = center.ok_or(DesktopError::NotActionable)?;
+                    self.raise_window(target);
+                    input::hover_point(cx, cy);
+                    return Ok(Dispatched::WindowEvent);
+                }
                 ActionKind::Click => {
                     if self.perform_ax_action(element, "AXPress").is_ok() {
                         return Ok(Dispatched::AccessibilityAction);
                     }
                     if let Some((cx, cy)) = center {
                         self.raise_window(target);
-                        Self::click_point(cx, cy, false, false)?;
+                        input::click_point(cx, cy, false, 1)?;
                         return Ok(Dispatched::WindowEvent);
                     }
                     return Err(DesktopError::NotActionable);
@@ -1013,12 +908,18 @@ impl Desktop for MacDesktop {
                 ActionKind::DoubleClick => {
                     if let Some((cx, cy)) = center {
                         self.raise_window(target);
-                        Self::click_point(cx, cy, false, true)?;
+                        input::click_point(cx, cy, false, 2)?;
                         return Ok(Dispatched::WindowEvent);
                     }
                     self.perform_ax_action(element, "AXPress")?;
                     self.perform_ax_action(element, "AXPress")?;
                     return Ok(Dispatched::AccessibilityAction);
+                }
+                ActionKind::TripleClick => {
+                    let (cx, cy) = center.ok_or(DesktopError::NotActionable)?;
+                    self.raise_window(target);
+                    input::click_point(cx, cy, false, 3)?;
+                    return Ok(Dispatched::WindowEvent);
                 }
                 ActionKind::RightClick => {
                     if self.perform_ax_action(element, "AXShowMenu").is_ok() {
@@ -1026,7 +927,7 @@ impl Desktop for MacDesktop {
                     }
                     if let Some((cx, cy)) = center {
                         self.raise_window(target);
-                        Self::click_point(cx, cy, true, false)?;
+                        input::click_point(cx, cy, true, 1)?;
                         return Ok(Dispatched::WindowEvent);
                     }
                     return Err(DesktopError::NotActionable);
@@ -1042,9 +943,9 @@ impl Desktop for MacDesktop {
                     }
                     if let Some((cx, cy)) = center {
                         self.raise_window(target);
-                        Self::click_point(cx, cy, false, false)?;
-                        self.press_keys(target.pid, &["cmd+a".into()])?;
-                        Self::type_unicode_text(text)?;
+                        input::click_point(cx, cy, false, 1)?;
+                        input::press_keys(target.pid, &["cmd+a".into()])?;
+                        input::type_text_reliable(target.pid, text)?;
                         return Ok(Dispatched::WindowEvent);
                     }
                     return Err(DesktopError::NotActionable);
@@ -1061,7 +962,7 @@ impl Desktop for MacDesktop {
                     }
                     if let Some((cx, cy)) = center {
                         self.raise_window(target);
-                        Self::scroll_at_point(cx, cy, scroll.dx, scroll.dy)?;
+                        input::scroll_at_point(cx, cy, scroll.dx, scroll.dy)?;
                         return Ok(Dispatched::WindowEvent);
                     }
                     return Err(DesktopError::NotActionable);
@@ -1077,18 +978,20 @@ impl Desktop for MacDesktop {
         let sy = measured.bounds.y + point.y;
         self.raise_window(target);
         match kind {
-            ActionKind::Click | ActionKind::Select => Self::click_point(sx, sy, false, false)?,
-            ActionKind::DoubleClick => Self::click_point(sx, sy, false, true)?,
-            ActionKind::RightClick => Self::click_point(sx, sy, true, false)?,
+            ActionKind::Hover => input::hover_point(sx, sy),
+            ActionKind::Click | ActionKind::Select => input::click_point(sx, sy, false, 1)?,
+            ActionKind::DoubleClick => input::click_point(sx, sy, false, 2)?,
+            ActionKind::TripleClick => input::click_point(sx, sy, false, 3)?,
+            ActionKind::RightClick => input::click_point(sx, sy, true, 1)?,
             ActionKind::SetValue => {
                 let text = action.text.as_deref().ok_or(DesktopError::NotActionable)?;
-                Self::click_point(sx, sy, false, false)?;
-                self.press_keys(target.pid, &["cmd+a".into()])?;
-                Self::type_unicode_text(text)?;
+                input::click_point(sx, sy, false, 1)?;
+                input::press_keys(target.pid, &["cmd+a".into()])?;
+                input::type_text_reliable(target.pid, text)?;
             }
             ActionKind::Scroll => {
                 let scroll = action.scroll.ok_or(DesktopError::NotActionable)?;
-                Self::scroll_at_point(sx, sy, scroll.dx, scroll.dy)?;
+                input::scroll_at_point(sx, sy, scroll.dx, scroll.dy)?;
             }
             ActionKind::PressKeys | ActionKind::Drag => unreachable!("handled above"),
         }
@@ -1109,6 +1012,28 @@ mod tests {
     }
 
     #[test]
+    fn scoped_uids_round_trip_auxiliary_surfaces() {
+        let menu_uid = make_scoped_uid("menu", &[2, 1], "AXMenuItem", Some("Copy"));
+        assert_eq!(
+            parse_scoped_uid(&menu_uid),
+            Some((
+                Some("menu"),
+                vec![2, 1],
+                identity_digest("AXMenuItem", Some("Copy"))
+            ))
+        );
+        let win_uid = make_scoped_uid("win:99", &[0], "AXButton", Some("OK"));
+        assert_eq!(
+            parse_scoped_uid(&win_uid),
+            Some((
+                Some("win:99"),
+                vec![0],
+                identity_digest("AXButton", Some("OK"))
+            ))
+        );
+    }
+
+    #[test]
     fn a_uid_whose_element_changed_identity_does_not_verify() {
         let uid = make_uid(&[1], "AXButton", Some("Save"));
         let (_, digest) = parse_uid(&uid).expect("parse");
@@ -1118,29 +1043,18 @@ mod tests {
 
     #[test]
     fn malformed_uids_are_refused() {
-        for uid in ["", "abc", "1.2", "1.x#ff", "1.2#zz", "-1#ff", "1.2#"] {
-            assert!(parse_uid(uid).is_none(), "accepted {uid}");
+        for uid in [
+            "", "abc", "1.2", "1.x#ff", "1.2#zz", "-1#ff", "1.2#", ":1#ff",
+        ] {
+            assert!(parse_scoped_uid(uid).is_none(), "accepted {uid}");
         }
     }
 
     #[test]
     fn the_scope_root_has_an_empty_path() {
-        // The inspection emits the window itself as a node, so its uid is a
-        // digest with no path. Acting on it is allowed and simply does
-        // whatever the window offers, which is usually nothing.
         let uid = make_uid(&[], "AXWindow", Some("Document"));
         let (path, _) = parse_uid(&uid).expect("root uid");
         assert!(path.is_empty());
-    }
-
-    #[test]
-    fn chords_accept_known_keys_and_refuse_everything_else() {
-        assert_eq!(parse_chord("cmd+a"), Some((FLAG_COMMAND, 0)));
-        assert_eq!(parse_chord("Shift+Tab"), Some((FLAG_SHIFT, 48)));
-        assert_eq!(parse_chord("escape"), Some((0, 53)));
-        for chord in ["", "cmd", "cmd+", "cmd+a+b", "f13", "eject", "power"] {
-            assert!(parse_chord(chord).is_none(), "accepted {chord}");
-        }
     }
 
     #[test]

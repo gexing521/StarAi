@@ -504,4 +504,6 @@ pub(super) fn supported_actions(names: &[String]) -> Vec<ActionKind> {
     actions
 }
 
-pub(super) use super::super::uid::{identity_digest, make_uid, parse_uid};
+#[cfg(test)]
+pub(super) use super::super::uid::parse_uid;
+pub(super) use super::super::uid::{identity_digest, make_scoped_uid, make_uid, parse_scoped_uid};

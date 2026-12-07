@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.7",
+    highlights: [
+      "新对话默认切换为智能体模式并优化端到端自主执行提示词，默认上下文窗口提升至 256K 并兼容改名后的 StarAI 服务商，Claude 渠道统一采用官方 Claude Code CLI 身份提示词。",
+      "升级 Computer Use 桌面控制（视觉差异对比、局部放大裁剪、微批处理、系统原生 OCR 标注及 Windows 鼠标输入隔离）；全新设计极光双色应用图标并优化 Windows 窗口细节、人性化错误重试引导与侧边栏位置持久化。",
+      "修复流式生成期间向上滚动被自动拉回底部的问题，修复 Windows 下 Markdown 文件链接与图片路径反斜杠丢失，精简输入栏上方冗余运行状态栏并修复目标模式续跑循环。",
+    ],
+  },
+  {
     version: "0.0.6",
     highlights: [
       "StarAI 国产模型分组的上下文窗口提升至 1M，默认思考强度设为 max，并按模型支持的档位调整；其他分组保持原有上下文限制和默认思考强度。",

@@ -429,3 +429,35 @@ test("an idempotent Goal retry never repeats the accepted replacement callback",
   assert.equal(replacements, 1);
   assert.equal(f.persistedQueue.size, 1);
 });
+
+test("finishTurn reports per-turn toolCalls to onTurnEnded without leaking across turns", async () => {
+  const ended = [];
+  const f = fixture({
+    onTurnEnded: async (sessionId, turnId, end) => {
+      ended.push({ sessionId, turnId, end });
+    },
+  });
+  await f.bridge.queue.push({ sessionId: SESSION, content: "second turn" });
+  f.coordination.recordTurnToolCall(SESSION, FIRST_TURN);
+  f.coordination.recordTurnToolCall(SESSION, FIRST_TURN);
+
+  const first = f.finish("completed");
+  await setImmediate();
+  f.writes[0].resolve({ ok: true });
+  await first;
+  await setImmediate();
+
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0].turnId, FIRST_TURN);
+  assert.equal(ended[0].end.toolCalls, 2);
+
+  // Second turn executes no tools → reports toolCalls: 0 (first turn's count did not leak).
+  const second = f.finish("completed");
+  await setImmediate();
+  f.writes[1].resolve({ ok: true });
+  await second;
+  await setImmediate();
+
+  assert.equal(ended.length, 2);
+  assert.equal(ended[1].end.toolCalls, 0);
+});

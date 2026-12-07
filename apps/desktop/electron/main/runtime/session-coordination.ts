@@ -57,6 +57,12 @@ export function createSessionCoordination({
   const turnSettlements = new Map<string, Set<() => void>>();
   const activeTurnUsages = new Map<string, MessageUsage>();
   /**
+   * (sessionId, turnId) -> number of tool calls observed during that turn.
+   * Keyed by composite turn id so late events from an older turn never leak
+   * into a newer turn.
+   */
+  const activeTurnToolCounts = new Map<string, number>();
+  /**
    * (sessionId, turnId) -> the in-flight finalization for that turn. Keyed by
    * the composite turn key, not by the session, so a late terminal event for an
    * older turn can never claim or release a newer turn's record.
@@ -198,6 +204,32 @@ export function createSessionCoordination({
     if (next) activeTurnUsages.set(sessionId, next);
   }
 
+  function recordTurnToolCall(
+    sessionId: string,
+    turnId: string | null | undefined,
+  ): void {
+    if (typeof turnId !== "string") return;
+    const id = sessionId.trim();
+    const turn = turnId.trim();
+    if (!id || !turn) return;
+    const key = planSubmissionTurnKey(id, turn);
+    activeTurnToolCounts.set(key, (activeTurnToolCounts.get(key) ?? 0) + 1);
+  }
+
+  function takeTurnToolCalls(
+    sessionId: string,
+    turnId: string | null | undefined,
+  ): number {
+    if (typeof turnId !== "string") return 0;
+    const id = sessionId.trim();
+    const turn = turnId.trim();
+    if (!id || !turn) return 0;
+    const key = planSubmissionTurnKey(id, turn);
+    const count = activeTurnToolCounts.get(key) ?? 0;
+    activeTurnToolCounts.delete(key);
+    return count;
+  }
+
   const activeToolCallKey = (sessionId: string, toolCallId: string) =>
     sessionId + ":" + toolCallId;
 
@@ -280,6 +312,7 @@ export function createSessionCoordination({
   function releaseTurnClaims(sessionId: string, turnId: string): void {
     const key = planSubmissionTurnKey(sessionId.trim(), turnId.trim());
     pendingAbortReasons.delete(key);
+    activeTurnToolCounts.delete(key);
     const waiters = turnSettlements.get(key);
     if (!waiters) return;
     turnSettlements.delete(key);
@@ -369,6 +402,8 @@ export function createSessionCoordination({
     isStaleTranscriptEvent,
     forgetTranscriptRewriteHistory,
     addActiveTurnUsage,
+    recordTurnToolCall,
+    takeTurnToolCalls,
     activeToolCallKey,
     planSubmissionTurnKey,
     waitForTurnSettlement,

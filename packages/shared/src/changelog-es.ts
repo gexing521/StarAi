@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.7",
+    highlights: [
+      "Los chats nuevos usan el modo Agente por defecto con un prompt reforzado de ejecución autónoma de principio a fin, la ventana de contexto predeterminada sube a 256K con compatibilidad para proveedores renombrados de StarAI y los canales Claude usan el prompt oficial de identidad de Claude Code CLI.",
+      "Computer Use incorpora comparación visual, recortes con zoom, microlotes, etiquetas OCR nativas del sistema y aislamiento de entrada del ratón en Windows; nuevos iconos internos en duotono aurora, mejoras en la ventana de Windows, mensajes de error más claros y orden persistente en la barra lateral.",
+      "Se corrigió el desplazamiento automático que tiraba hacia abajo al subir durante la transmisión, se conservan las barras invertidas de Windows en enlaces e imágenes Markdown, se quitó la barra de estado redundante sobre el cuadro de entrada y se corrigieron bucles de continuación en modo Objetivo.",
+    ],
+  },
+  {
     version: "0.0.6",
     highlights: [
       "Los grupos de modelos chinos de StarAI ahora usan una ventana de contexto de 1M y razonamiento max por defecto, ajustado a los niveles compatibles. Los demás grupos conservan sus límites y valores predeterminados.",

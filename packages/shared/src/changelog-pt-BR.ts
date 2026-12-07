@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.7",
+    highlights: [
+      "Novas conversas agora usam o modo Agente por padrão com prompt aprimorado de execução autônoma de ponta a ponta, a janela de contexto padrão sobe para 256K com compatibilidade para provedores StarAI renomeados e os canais Claude usam o prompt oficial do Claude Code CLI.",
+      "Computer Use ganhou comparação visual, recorte com zoom, microlotes, marcações OCR nativas do sistema e isolamento de entrada do mouse no Windows; ícones redesenhados em duotono aurora, janela do Windows aprimorada, mensagens de erro mais claras e ordem persistente na barra lateral.",
+      "Corrigido o auto-scroll que puxava para baixo ao rolar para cima durante a geração, preservadas as barras invertidas do Windows em links e imagens Markdown, removida a barra de status redundante acima do campo de entrada e corrigidos loops de continuação no modo Objetivo.",
+    ],
+  },
+  {
     version: "0.0.6",
     highlights: [
       "Os grupos de modelos chineses do StarAI agora usam uma janela de contexto de 1M e raciocínio max por padrão, ajustado aos níveis compatíveis. Os demais grupos mantêm seus limites e padrões anteriores.",

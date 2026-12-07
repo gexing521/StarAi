@@ -498,12 +498,13 @@ journeys cover successful reads, saves and directory browsing.
   Hover each heading and keyboard-focus each action to confirm the controls
   reveal without moving the labels. 3) Inspect the `Sessions` toolbar and verify
   that Sort appears before New Chat. 4) Open Sort and inspect its placement,
-  then select Recently updated, Created date, Oldest first, and Name in turn.
+  then confirm that only the archive visibility option remains.
   5) Pin one project and one conversation. 6) Archive another conversation
   and project. 7) Enable Show archived and restore both. 8) Restart the app.
   9) Delete a disposable conversation through the distinct Delete action.
-- **Expected**: Section create and sort controls are visually quiet at rest and
-  reveal on toolbar hover or keyboard focus; project `+` and overflow actions
+- **Expected**: The Projects toolbar New project button is visible at rest,
+  without hover or keyboard focus. Other section actions reveal on toolbar
+  hover or keyboard focus; project-group `+` and overflow actions
   follow the same rule without shifting labels. Sort precedes New Chat in the
   Sessions toolbar; the sort menu remains content-sized, opens to the trigger's
   right without flipping left, and
@@ -511,14 +512,17 @@ journeys cover successful reads, saves and directory browsing.
   narrow-viewport width cap. Pinned rows remain ahead
   of unpinned rows under every selected secondary order; in the sidebar, pinned
   project rows replace the Folder with a filled accent Star while unpinned rows
-  retain Folder. Each sort
-  produces the documented stable order; archived rows disappear from the default view but
+  retain Folder. New projects and sessions appear first, and existing rows keep
+  their saved positions after replies, title changes and selection; archived rows disappear from the default view but
   retain transcripts/project records and reappear in Show archived; restore
   returns them to the selected order; archiving the active row selects a visible
   non-archived fallback or creates the documented empty fallback instead of
   leaving hidden active context; pin/archive/sort choices survive restart; only
-  Delete removes the disposable durable session. A legacy `manual` preference
-  loads safely without exposing or implying a drag-reorder workflow.
+  Delete removes the disposable durable session. Drag a session before and after
+  a peer in the same project and drag a project title; both positions survive
+  restart. Legacy automatic preferences migrate to manual order. Covered by
+  `apps/desktop/test/sidebar-fixed-order-ui.test.mjs` (isolated Electron profile)
+  and `sidebar-fixed-order.test.mjs` (identity, insertion and persistence).
 - **Specs linked**: `03-runtime/04-data-storage.md`, `04-ux/01-ui-ia.md`,
   `04-ux/08-component-spec.md`, `04-ux/09-interaction-patterns.md`
 - **Acceptance**: C (session organization), F (persistence)
@@ -2879,3 +2883,22 @@ session data is used.
   `codemodeEnabled`, and Electron main forwards it only in Agent mode.
 - Specs: `03-runtime/03-tools-and-permissions.md` §2.2, `04-ux/06-settings-ia.md`.
 - Acceptance: C / E / Security / Quality. Milestone: M6+. Status: automated.
+
+## StarAI upgrade defaults and Windows pointer isolation
+
+- Start with an existing profile whose app default is Agent or Plan. Upgrade and
+  verify a new conversation and existing idle conversations use Goal. Running
+  turns, open staged tasks and Plan approvals retain their mode until settled;
+  verify pending changes survive restart and apply after task completion. Select
+  another default and conversation mode explicitly after migration, then restart:
+  both choices must persist. Verify models, permissions, order and transcript
+  bytes are unchanged. Failed initialization must not leave its completion marker;
+  failed conversation conversion must retain its pending entry for retry.
+- On Windows, click, select, set a value, scroll and drag in a disposable target
+  app. UIA actions and coordinate mouse fallback must not move the physical
+  cursor. Button/drag messages use target-client coordinates (including child
+  windows), wheel coordinates use screen pixels, and negative-monitor coordinates
+  must not wrap. Keep keyboard/paste focus behavior distinct from pointer input.
+- Automated: `db::starai_defaults::tests`, `computer::windows_pointer::tests`,
+  `rpc::modes_rpc::tests::starai_upgrade_waits_for_staged_task_settlement`,
+  and Windows-only `computer::windows::pointer::tests`.

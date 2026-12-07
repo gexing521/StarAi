@@ -906,7 +906,7 @@ fn prompt_enhancement_template_error(field: &str, value: &Value) -> Option<Strin
 }
 
 const DEFAULT_APP_THEME: &str = "light";
-const DEFAULT_APP_MODE: &str = "goal";
+const DEFAULT_APP_MODE: &str = "agent";
 
 fn normalize_settings_value(mut value: Value) -> Value {
     let permission = sessions::global_permission_mode(Some(&value));
@@ -4109,7 +4109,8 @@ async fn handle_request(
                 } else {
                     None
                 };
-                st.plans
+                let resolution = st
+                    .plans
                     .resolve(
                         &st.db,
                         crate::plans::PlanResolveParams {
@@ -4123,7 +4124,9 @@ async fn handle_request(
                             target_permission_mode: target,
                         },
                     )
-                    .map_err(plan_rpc_err)?
+                    .map_err(plan_rpc_err)?;
+                crate::db::starai_defaults::retry_pending(&st.db);
+                resolution
             };
             let state_name = if resolution.status == plans::STATUS_APPROVED {
                 "inactive"
@@ -4201,14 +4204,17 @@ async fn handle_request(
                 .ok_or_else(|| rpc_err(1002, "status required", "INVALID_PARAMS"))?;
             let execution = {
                 let st = state.lock().await;
-                st.plans
+                let execution = st
+                    .plans
                     .finish_execution(
                         &st.db,
                         execution_id,
                         status,
                         params.get("errorCode").and_then(|v| v.as_str()),
                     )
-                    .map_err(plan_rpc_err)?
+                    .map_err(plan_rpc_err)?;
+                crate::db::starai_defaults::retry_pending(&st.db);
+                execution
             };
             emit_notification(
                 &tx,
@@ -4245,6 +4251,7 @@ async fn handle_request(
                 } else {
                     None
                 };
+                crate::db::starai_defaults::retry_pending(&st.db);
                 (changed, kind)
             };
             if changed {

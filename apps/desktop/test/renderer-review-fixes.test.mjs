@@ -53,7 +53,10 @@ test("the crash fallback never interprets the error as markup", () => {
 
 test("window controls draw through the icon wrappers", () => {
   assert.doesNotMatch(windowControls, /from "lucide-react"/);
-  assert.match(windowControls, /import \{ IconClose, IconCopy, IconMinus, IconSquare \} from "\.\/icons";/);
+  assert.match(
+    windowControls,
+    /import \{\s*IconWindowClose,\s*IconWindowMaximize,\s*IconWindowMinimize,\s*IconWindowRestore,?\s*\} from "\.\/icons";/,
+  );
 });
 
 

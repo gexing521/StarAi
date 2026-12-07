@@ -1,48 +1,64 @@
 import * as electron from "electron";
-import type { ComputerNode, ComputerPermissionState, ComputerRect } from "@pi-desktop/shared";
+import type {
+  ComputerNode,
+  ComputerNormRect,
+  ComputerPermissionState,
+  ComputerRect,
+} from "@pi-desktop/shared";
+import {
+  cropAndScaleBgra,
+  DIGIT_GLYPHS,
+  drawZoomGridBgra,
+  sampleFrameSignature,
+} from "./vision";
 
 /**
- * Scope-cropped capture with Set-of-Mark (SoM) overlays for computer use (ADR 0342 §11).
+ * Scope-cropped capture with Set-of-Mark (SoM) overlays, pre-annotation visual
+ * diff signatures, and native-resolution zoomed crops for computer use (ADR 0342 §11).
  *
  * Chromium's `desktopCapturer` captures the granted window cleanly across
- * Windows and macOS. When interactive accessibility nodes are present, we draw
- * crisp numbered red badges (`1`, `2`, ...) directly onto the BGRA bitmap so
- * any multimodal model (Claude, GPT, Gemini, Qwen) can address elements by
- * mark index without pixel-guessing drift under HiDPI scaling.
+ * Windows and macOS. When interactive accessibility or native OS OCR nodes are
+ * present, we draw crisp numbered red badges (`1`, `2`, ...) directly onto the
+ * BGRA bitmap so any multimodal model can address elements by mark index
+ * without pixel-guessing drift under HiDPI scaling.
  */
 
 /** Longest side of the image handed to the model. */
 const MAX_CAPTURE_EDGE = 1_280;
+/** Highest source capture edge requested before cropping a zoomed sub-region. */
+const MAX_ZOOM_SOURCE_EDGE = 3_840;
 /** Cap on SoM badges drawn onto one screenshot so dense UIs stay readable. */
 const MAX_SOM_MARKS = 80;
-
-/** 3x5 bitmap glyphs for digits 0-9 (3 bits wide x 5 rows, MSB left). */
-const DIGIT_GLYPHS: readonly number[][] = [
-  [0b111, 0b101, 0b101, 0b101, 0b111], // 0
-  [0b010, 0b110, 0b010, 0b010, 0b111], // 1
-  [0b111, 0b001, 0b111, 0b100, 0b111], // 2
-  [0b111, 0b001, 0b111, 0b001, 0b111], // 3
-  [0b101, 0b101, 0b111, 0b001, 0b001], // 4
-  [0b111, 0b100, 0b111, 0b001, 0b111], // 5
-  [0b111, 0b100, 0b111, 0b101, 0b111], // 6
-  [0b111, 0b001, 0b010, 0b010, 0b010], // 7
-  [0b111, 0b101, 0b111, 0b101, 0b111], // 8
-  [0b111, 0b101, 0b111, 0b001, 0b111], // 9
-];
 
 export type CapturedWindow = {
   mimeType: string;
   base64: string;
   width?: number;
   height?: number;
+  /** Pre-annotation downsampled luminance grid for visual diffing. */
+  frameSignature?: Uint8Array;
 };
 
-function thumbnailSize(bounds: ComputerRect): { width: number; height: number } {
+function thumbnailSize(
+  bounds: ComputerRect,
+  zoomRect?: ComputerNormRect,
+): { width: number; height: number } {
   const width = Math.max(1, Math.round(bounds.width));
   const height = Math.max(1, Math.round(bounds.height));
   const longest = Math.max(width, height);
-  if (longest <= MAX_CAPTURE_EDGE) return { width, height };
-  const scale = MAX_CAPTURE_EDGE / longest;
+  const maxEdge = zoomRect
+    ? Math.min(
+        MAX_ZOOM_SOURCE_EDGE,
+        Math.max(
+          MAX_CAPTURE_EDGE,
+          Math.round(
+            MAX_CAPTURE_EDGE * Math.max(1_000 / Math.max(40, zoomRect.width), 1_000 / Math.max(40, zoomRect.height)),
+          ),
+        ),
+      )
+    : MAX_CAPTURE_EDGE;
+  if (longest <= maxEdge) return { width, height };
+  const scale = maxEdge / longest;
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
@@ -165,7 +181,7 @@ function drawNumberBadgeBgra(
 }
 
 /**
- * Overlay Set-of-Mark numbered boxes onto a BGRA window bitmap.
+ * Overlay Set-of-Mark numbered boxes onto a BGRA window bitmap (or zoomed crop).
  *
  * The mark number is always `index + 1` in `nodes`, matching `[1]`, `[2]`, ...
  * in the text observation. Overlapping badges are skipped to keep dense UIs legible.
@@ -176,6 +192,7 @@ export function annotateBitmapWithMarks(
   imgHeight: number,
   windowBounds: ComputerRect,
   nodes: readonly ComputerNode[],
+  zoomRect?: ComputerNormRect,
 ): number {
   if (
     imgWidth < 16
@@ -186,8 +203,14 @@ export function annotateBitmapWithMarks(
   ) {
     return 0;
   }
-  const scaleX = imgWidth / windowBounds.width;
-  const scaleY = imgHeight / windowBounds.height;
+  const viewX = zoomRect ? windowBounds.x + (zoomRect.x / 1_000) * windowBounds.width : windowBounds.x;
+  const viewY = zoomRect ? windowBounds.y + (zoomRect.y / 1_000) * windowBounds.height : windowBounds.y;
+  const viewW = zoomRect ? (zoomRect.width / 1_000) * windowBounds.width : windowBounds.width;
+  const viewH = zoomRect ? (zoomRect.height / 1_000) * windowBounds.height : windowBounds.height;
+  if (viewW < 1 || viewH < 1) return 0;
+
+  const scaleX = imgWidth / viewW;
+  const scaleY = imgHeight / viewH;
   const placedBadges: { x: number; y: number; w: number; h: number }[] = [];
   let drawn = 0;
 
@@ -196,14 +219,14 @@ export function annotateBitmapWithMarks(
     if (!node.bounds || !node.enabled) continue;
     if (node.actions.length === 0 && !node.focused) continue;
 
-    const rx = Math.round((node.bounds.x - windowBounds.x) * scaleX);
-    const ry = Math.round((node.bounds.y - windowBounds.y) * scaleY);
+    const rx = Math.round((node.bounds.x - viewX) * scaleX);
+    const ry = Math.round((node.bounds.y - viewY) * scaleY);
     const rw = Math.round(node.bounds.width * scaleX);
     const rh = Math.round(node.bounds.height * scaleY);
     if (rw < 6 || rh < 6) continue;
     if (rx >= imgWidth || ry >= imgHeight || rx + rw <= 0 || ry + rh <= 0) continue;
 
-    // Skip near-full-window boxes so the frame outline doesn't add noise.
+    // Skip near-full-view boxes so the frame outline doesn't add noise.
     if (rw > imgWidth * 0.94 && rh > imgHeight * 0.94) continue;
 
     const clampedX = Math.max(0, rx);
@@ -226,8 +249,12 @@ export function annotateBitmapWithMarks(
     );
     if (collides) continue;
 
-    // Rose-red border (#E11D48 -> B=72, G=29, R=225)
-    drawRectOutlineBgra(bitmap, imgWidth, imgHeight, clampedX, clampedY, clampedW, clampedH, 72, 29, 225);
+    // Rose-red border (#E11D48 -> B=72, G=29, R=225) for a11y, amber-orange for OCR fallback.
+    if (node.source === "ocr") {
+      drawRectOutlineBgra(bitmap, imgWidth, imgHeight, clampedX, clampedY, clampedW, clampedH, 12, 118, 234);
+    } else {
+      drawRectOutlineBgra(bitmap, imgWidth, imgHeight, clampedX, clampedY, clampedW, clampedH, 72, 29, 225);
+    }
     const badge = drawNumberBadgeBgra(bitmap, imgWidth, imgHeight, candidateX, candidateY, mark);
     placedBadges.push(badge);
     drawn += 1;
@@ -255,6 +282,12 @@ export async function captureGrantedWindow(input: {
   targetId: string;
   bounds: ComputerRect;
   nodes?: readonly ComputerNode[];
+  zoomRect?: ComputerNormRect;
+  /**
+   * Optional hook invoked with the clean, unannotated PNG base64 before SoM
+   * badges are drawn (used for OS native OCR fallback enrichment).
+   */
+  enrichNodes?: (cleanPngBase64: string) => Promise<readonly ComputerNode[] | undefined>;
   log?: (message: string, data?: Record<string, unknown>) => void;
 }): Promise<CapturedWindow | undefined> {
   try {
@@ -263,7 +296,7 @@ export async function captureGrantedWindow(input: {
     if (!desktopCapturer) return undefined;
     const sources = await desktopCapturer.getSources({
       types: ["window"],
-      thumbnailSize: thumbnailSize(input.bounds),
+      thumbnailSize: thumbnailSize(input.bounds, input.zoomRect),
       fetchWindowIcons: false,
     });
     const id = captureSourceIdFor(sources, input.targetId);
@@ -273,34 +306,96 @@ export async function captureGrantedWindow(input: {
 
     const size = typeof source.thumbnail.getSize === "function" ? source.thumbnail.getSize() : undefined;
     const nativeImage = (electron as { nativeImage?: typeof import("electron").nativeImage }).nativeImage;
-    if (
-      input.nodes
-      && input.nodes.length > 0
-      && size
+    const canEditBitmap = Boolean(
+      size
       && size.width > 0
       && size.height > 0
       && typeof source.thumbnail.toBitmap === "function"
-      && typeof nativeImage?.createFromBitmap === "function"
-    ) {
-      const bitmap = Buffer.from(source.thumbnail.toBitmap());
-      const drawn = annotateBitmapWithMarks(bitmap, size.width, size.height, input.bounds, input.nodes);
-      if (drawn > 0) {
-        const annotated = nativeImage.createFromBitmap(bitmap, {
-          width: size.width,
-          height: size.height,
+      && typeof nativeImage?.createFromBitmap === "function",
+    );
+
+    let effectiveNodes = input.nodes;
+    let cleanPngBase64: string | undefined;
+    const getCleanPngBase64 = (): string => {
+      if (cleanPngBase64 === undefined) {
+        cleanPngBase64 = source.thumbnail.toPNG().toString("base64");
+      }
+      return cleanPngBase64;
+    };
+
+    if (!input.zoomRect && input.enrichNodes) {
+      const enriched = await input.enrichNodes(getCleanPngBase64()).catch(() => undefined);
+      if (enriched) {
+        effectiveNodes = enriched;
+      }
+    }
+
+    if (canEditBitmap && size && nativeImage) {
+      const rawBitmap = Buffer.from(source.thumbnail.toBitmap());
+      const frameSignature = !input.zoomRect
+        ? sampleFrameSignature(rawBitmap, size.width, size.height)
+        : undefined;
+
+      let workBitmap: Uint8Array = rawBitmap;
+      let workWidth = size.width;
+      let workHeight = size.height;
+      let mutated = false;
+
+      if (input.zoomRect) {
+        const cropped = cropAndScaleBgra(
+          rawBitmap,
+          size.width,
+          size.height,
+          input.zoomRect,
+          MAX_CAPTURE_EDGE,
+        );
+        if (cropped) {
+          workBitmap = cropped.bitmap;
+          workWidth = cropped.width;
+          workHeight = cropped.height;
+          drawZoomGridBgra(workBitmap, workWidth, workHeight);
+          mutated = true;
+        }
+      }
+
+      if (effectiveNodes && effectiveNodes.length > 0) {
+        const drawn = annotateBitmapWithMarks(
+          workBitmap,
+          workWidth,
+          workHeight,
+          input.bounds,
+          effectiveNodes,
+          input.zoomRect,
+        );
+        if (drawn > 0) mutated = true;
+      }
+
+      if (mutated) {
+        const annotated = nativeImage.createFromBitmap(Buffer.from(workBitmap), {
+          width: workWidth,
+          height: workHeight,
         });
         return {
           mimeType: "image/png",
           base64: annotated.toPNG().toString("base64"),
-          width: size.width,
-          height: size.height,
+          width: workWidth,
+          height: workHeight,
+          ...(frameSignature ? { frameSignature } : {}),
         };
       }
+
+      return {
+        mimeType: "image/png",
+        base64: getCleanPngBase64(),
+        width: size.width,
+        height: size.height,
+        ...(frameSignature ? { frameSignature } : {}),
+      };
     }
 
     return {
       mimeType: "image/png",
-      base64: source.thumbnail.toPNG().toString("base64"),
+      base64: getCleanPngBase64(),
       ...(size ? { width: size.width, height: size.height } : {}),
     };
   } catch (error) {

@@ -2233,3 +2233,25 @@ upgrade chain first. Reopening schema 33 does not repeat the repair or replace
 the backup. Mode snapshots, permissions, and staged-run contracts are unchanged.
 Older Host binaries reject schema 33; retain the compatible backup rather than
 deleting application data or manually lowering the version marker.
+
+### StarAI Agent-default upgrade
+
+After startup recovery, `staraiMigrations/agentDefaultV1` records a one-time
+upgrade to `app.defaultMode = "agent"`, overriding earlier installations that
+retained a Goal/Plan default (including profiles previously upgraded by
+`goalDefaultV1`). In the same transaction it clears any leftover
+`staraiGoalSessionsPendingV1` entries and records the previous default and the
+original mode/snapshot of every existing non-deleted, non-Agent conversation,
+including archived ones. Each conversation is queued in
+`staraiAgentSessionsPendingV1` and switches to Agent when idle. Its old snapshot
+binding is cleared; the definition itself is retained. Each switch and pending
+entry removal commit atomically. A running turn, an open staged task (including
+paused/waiting tasks), or an unresolved Plan approval defers that conversation.
+Pending changes are retried at startup and turn/staged-task settlement. The
+upgrade never terminates a task to change its mode.
+
+Permissions, models, timestamps, ordering and transcripts are unchanged. Later
+explicit default and conversation-mode choices survive restart; conversations
+created after the initial upgrade are not swept. This uses existing KV storage
+and does not change SQLite's schema version. New installs use the same Agent
+default.

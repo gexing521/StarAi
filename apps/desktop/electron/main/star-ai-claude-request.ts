@@ -6,7 +6,8 @@ const record = (value: unknown): RecordValue =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : {};
 
 const billingText = `x-anthropic-billing-header: cc_version=${STARAI_CLAUDE_CODE_VERSION}.e7e; cc_entrypoint=sdk-cli;`;
-const identityText = "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+const identityText =
+  "You are Claude Code, Anthropic's official CLI for Claude. You are an interactive agent that helps users with software engineering tasks. Use the instructions below and the tools available to you to assist the user.";
 
 /** Adapt the OpenAI request before the relay converts it to Claude Messages. */
 export function prepareStarAiClaudeRequest(

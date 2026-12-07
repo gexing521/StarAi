@@ -305,11 +305,19 @@ destination, chat as the home surface, tools and permissions inline.
   preview even without an open project. Back returns to the no-project browsing
   state. Branches preserve referenced pasted/imported inputs as child-owned
   copies; deleting the source task does not break these previews.
-- **Sort**: user-facing modes are Recently updated, Created date, Oldest
-  first, and Name. Pinned rows precede unpinned rows. Project groups switch
-  to `manual` by dragging a title or using ArrowUp/ArrowDown on that
-  title. Session `manual` remains a compatibility value.
-- **Conversation list**: each project group shows the ten most-recent sessions
+- **Fixed order (StarAI)**: project groups and their conversations use persisted
+  manual positions. New projects and conversations are prepended; receiving a
+  reply, renaming, selecting, refreshing, or restarting never promotes existing
+  rows. Existing manual positions survive the upgrade; legacy automatic modes
+  migrate to fixed order. Previously unranked conversations are initialized by
+  creation date (newest first), then stored. New rows precede existing rows within
+  their pin/archive bucket. The view menu only controls archived visibility.
+  Drag a project title (or use ArrowUp/ArrowDown) to save its position. Drop a
+  conversation on a peer row's upper/lower half to insert before/after it. Row
+  reordering stays within the same project and pin/archive bucket; dropping on
+  a project heading retains the explicit move-to-project action. Positions are
+  mirrored in the existing sidebar preferences backup and require no DB change.
+- **Conversation list**: each project group shows the first ten sessions
   in the active sort order by default; the remainder folds behind a **Load N
   more…** row. The list has no time-group headings. Rows show the title and a
   localized last-reply age through seven calendar days, then a concrete date;

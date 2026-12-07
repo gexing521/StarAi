@@ -12,7 +12,7 @@ const THINKING_PROTOCOLS: &[&str] = &["legacy", "adaptive"];
 /// row always falls back to the documented rule instead of a third state no
 /// reader understands.
 const MODEL_LIMIT_SOURCES: &[&str] = &["catalog", "user"];
-pub(crate) const DEFAULT_CONTEXT_WINDOW: u32 = 128_000;
+pub(crate) const DEFAULT_CONTEXT_WINDOW: u32 = 256_000;
 pub(crate) const DEFAULT_MAX_TOKENS: u32 = 8_192;
 
 fn normalize_model_limit_source(value: Option<&str>) -> Option<String> {

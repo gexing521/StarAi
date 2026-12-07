@@ -1,10 +1,12 @@
 import { create } from "zustand";
+import { reconcileSidebarOrder } from "../lib/sidebar-fixed-order";
 import type {
   AppSettings,
   ModelInfo,
   PlanningState,
 } from "@pi-desktop/shared";
 import {
+  DEFAULT_BUILTIN_MODE,
   migrateKeybindingOverrides,
   normalizeMode,
   PROTOCOL_VERSION,
@@ -256,7 +258,7 @@ export const useAppStore = create<AppState>((set, get) => {
               ...settingsRaw,
               defaultMode: normalizeMode(
                 (settingsRaw as { defaultMode?: unknown }).defaultMode,
-                "goal",
+                DEFAULT_BUILTIN_MODE,
               ),
               // Persisted keybindings can still name the retired window ids
               // (D438); every renderer reader sees the folded map, and the next
@@ -264,10 +266,10 @@ export const useAppStore = create<AppState>((set, get) => {
               keybindings: migrateKeybindingOverrides(settingsRaw.keybindings),
             }
           : settingsRaw;
-        // First-run default: Goal. Never force-rewrite an existing user choice
+        // First-run default: Agent. Never force-rewrite an existing user choice
         // on boot.
         if (settings && !settings.defaultMode) {
-          const next = { ...settings, defaultMode: "goal" as const };
+          const next = { ...settings, defaultMode: DEFAULT_BUILTIN_MODE };
           try {
             await api.setSettings(next);
             settings = next;
@@ -474,6 +476,15 @@ export const useAppStore = create<AppState>((set, get) => {
 
 /** Reconcile reading views and canonical caches at the same publication boundary. */
 useAppStore.subscribe((state, previous) => {
+  if (state.ready && (state.ready !== previous.ready || state.sessions !== previous.sessions
+    || state.openProjectPaths !== previous.openProjectPaths || state.sessionMeta !== previous.sessionMeta
+    || state.projectMeta !== previous.projectMeta)) {
+    const ordered = reconcileSidebarOrder(state);
+    if (ordered.sessionMeta !== state.sessionMeta || ordered.projectMeta !== state.projectMeta) {
+      useAppStore.setState(ordered);
+      persistCurrentSidebar(useAppStore.getState);
+    }
+  }
   transcriptReading.reconcile(state, previous);
   sessionRuntime.syncTranscriptProjection(state, previous);
 });

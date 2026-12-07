@@ -361,7 +361,11 @@ test("Claude identity survives retries and preserves the original system, metada
   assert.deepEqual(first.body.messages.slice(1), original.messages);
   assert.deepEqual(first.body.messages[0], { role: "system", content: [
     { type: "text", text: "x-anthropic-billing-header: cc_version=2.1.332.e7e; cc_entrypoint=sdk-cli;" },
-    { type: "text", text: "You are a Claude agent, built on Anthropic's Claude Agent SDK.", cache_control: { type: "ephemeral" } },
+    {
+      type: "text",
+      text: "You are Claude Code, Anthropic's official CLI for Claude. You are an interactive agent that helps users with software engineering tasks. Use the instructions below and the tools available to you to assist the user.",
+      cache_control: { type: "ephemeral" },
+    },
   ] });
   assert.deepEqual(first.body.tools, [{ ...original.tools[0], function: {
     ...original.tools[0].function, name: "mcp__starai__workspace_lookup",

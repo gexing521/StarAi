@@ -1,6 +1,12 @@
 import { completeOneShot, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
-import { runComputerLoop, type DecisionRequest, type Observation } from "@pi-desktop/computer-use";
 import {
+  runComputerLoop,
+  type DecisionRequest,
+  type Observation,
+  type ObserveOptions,
+} from "@pi-desktop/computer-use";
+import {
+  COMPUTER_MAX_NODES,
   COMPUTER_USE_DEFAULTS,
   validateComputerToolArgs,
   type AppSettings,
@@ -12,6 +18,8 @@ import {
   type ComputerGrantView,
   type ComputerInspection,
   type ComputerLaunchableApp,
+  type ComputerNode,
+  type ComputerOcrBox,
   type ComputerOpenAppResult,
   type ComputerRunResult,
   type ComputerStepRecord,
@@ -22,6 +30,7 @@ import type { LocalToolHandler, LocalToolResult } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { captureGrantedWindow, diagnoseCaptureUnavailable } from "./capture";
 import type { ComputerCursorOverlay } from "./cursor-overlay";
+import { mergeOcrNodes, shouldRunOcrFallback } from "./vision";
 
 /**
  * The `Computer` tool handler (ADR 0342 §1, §2).
@@ -337,7 +346,16 @@ export function createComputerUseTool(options: {
       return cachedApps.length > 0 ? cachedApps : undefined;
     };
 
-    const observe = async (targetId?: string): Promise<Observation> => {
+    // Reuse OCR boxes from the matching full-window revision during zoomed crops
+    // so zoomed observations preserve the exact same `[mark]` numbering.
+    let lastOcrCache:
+      | { targetId: string; revision: number; boxes: ComputerOcrBox[] }
+      | undefined;
+
+    const observe = async (
+      targetId?: string,
+      observeOptions?: ObserveOptions,
+    ): Promise<Observation> => {
       signal.throwIfAborted();
       try {
         if (!activeGrant) {
@@ -366,7 +384,7 @@ export function createComputerUseTool(options: {
         // `inspect` is what binds a window, so it runs first and the grant is
         // read back afterwards: the view must describe the window whose
         // elements this observation carries, not the one before the switch.
-        const inspection = await host.call<ComputerInspection>("computer.inspect", {
+        const rawInspection = await host.call<ComputerInspection>("computer.inspect", {
           grantId: currentActive.grantId,
           sessionId,
           ...(targetId ? { targetId } : {}),
@@ -395,12 +413,76 @@ export function createComputerUseTool(options: {
                   .catch(() => undefined),
                 loadApps(),
               ]);
+
+        let inspection: ComputerInspection = rawInspection;
+        let ocrCount = 0;
+        const zoomRect = observeOptions?.zoomRect;
+
+        if (
+          zoomRect
+          && lastOcrCache
+          && lastOcrCache.targetId === live.targetId
+          && lastOcrCache.revision === rawInspection.revision
+          && !rawInspection.secureInput
+        ) {
+          const merged = mergeOcrNodes(
+            rawInspection.nodes,
+            lastOcrCache.boxes,
+            live.bounds,
+            COMPUTER_MAX_NODES,
+          );
+          if (merged.addedCount > 0) {
+            inspection = { ...rawInspection, nodes: merged.nodes };
+            ocrCount = merged.addedCount;
+          }
+        }
+
+        const wantOcr =
+          !zoomRect
+          && live.capture === "a11y-and-pixels"
+          && shouldRunOcrFallback(rawInspection);
+        if (!zoomRect && !wantOcr) {
+          lastOcrCache = undefined;
+        }
+
+        const enrichNodes = wantOcr
+          ? async (cleanPngBase64: string): Promise<readonly ComputerNode[] | undefined> => {
+              const ocrResult = await host
+                .call<{ boxes: ComputerOcrBox[] }>("computer.ocr", {
+                  grantId: live.grantId,
+                  sessionId,
+                  pngBase64: cleanPngBase64,
+                })
+                .catch(() => undefined);
+              const boxes = ocrResult?.boxes;
+              if (!boxes || boxes.length === 0) {
+                lastOcrCache = undefined;
+                return undefined;
+              }
+              lastOcrCache = { targetId: live.targetId, revision: rawInspection.revision, boxes };
+              const merged = mergeOcrNodes(
+                rawInspection.nodes,
+                boxes,
+                live.bounds,
+                COMPUTER_MAX_NODES,
+              );
+              if (merged.addedCount > 0) {
+                inspection = { ...rawInspection, nodes: merged.nodes };
+                ocrCount = merged.addedCount;
+                return merged.nodes;
+              }
+              return undefined;
+            }
+          : undefined;
+
         const pixels =
           live.capture === "a11y-and-pixels"
             ? await capture({
                 targetId: live.targetId,
                 bounds: live.bounds,
                 nodes: inspection.nodes,
+                ...(zoomRect ? { zoomRect } : {}),
+                ...(enrichNodes ? { enrichNodes } : {}),
                 log: options.log,
               })
             : undefined;
@@ -413,7 +495,19 @@ export function createComputerUseTool(options: {
           inspection,
           ...(windows ? { windows } : {}),
           ...(apps ? { apps } : {}),
-          ...(pixels ? { capture: pixels } : {}),
+          ...(pixels
+            ? {
+                capture: {
+                  mimeType: pixels.mimeType,
+                  base64: pixels.base64,
+                  ...(pixels.width !== undefined ? { width: pixels.width } : {}),
+                  ...(pixels.height !== undefined ? { height: pixels.height } : {}),
+                },
+                ...(pixels.frameSignature ? { frameSignature: pixels.frameSignature } : {}),
+              }
+            : {}),
+          ...(zoomRect ? { zoomRect } : {}),
+          ...(ocrCount > 0 ? { ocrCount } : {}),
           ...(captureUnavailableReason ? { captureUnavailableReason } : {}),
         };
       } catch (error) {

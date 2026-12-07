@@ -148,6 +148,7 @@ export function stageBrief(definition: ModeDefinition, stage: ModeStage, turn: M
   const lines = [
     "# Mode run",
     `This turn belongs to run \`${turn.runId}\` of the ${definition.label} mode (\`${definition.id}\`), stage \`${stage.id}\` (${index + 1} of ${definition.stages.length}).`,
+    "This run is currently active. Earlier CompleteStage calls or finished notices in the transcript belong to previous runs and do not finish this run.",
     turn.enteredStage ? "The run entered this stage with this turn." : "The stage started in an earlier turn; continue its work.",
     originLine(turn),
     stage.permission === "agent"
@@ -176,7 +177,9 @@ export function stageBrief(definition: ModeDefinition, stage: ModeStage, turn: M
   }
   lines.push(stage.next
     ? `When the checks pass, the run advances to stage \`${stage.next}\` in a new turn.`
-    : `When the checks pass, the run finishes and the session returns to the \`${definition.returnTo}\` mode.`);
+    : definition.id === "goal" && definition.source === "builtin"
+      ? "When the checks pass, this Goal run finishes and the session stays in Goal mode ready for the next request."
+      : `When the checks pass, the run finishes and the session returns to the \`${definition.returnTo}\` mode.`);
   lines.push(
     "",
     `Call ${COMPLETE_STAGE_TOOL_NAME} with a short summary of what the stage produced and the complete Markdown of every artifact you write (\`artifacts: { <id>: <markdown> }\`) once the stage's work is done. If a check fails, fix the cause and call it again. When it reports that the stage advanced, finished, is blocked, or awaits approval, the turn ends. Your \`summary\` is shown directly to the user as the turn's final response, so write a clear, user-facing conclusion in the user's language covering key changes, results, and verification.`,

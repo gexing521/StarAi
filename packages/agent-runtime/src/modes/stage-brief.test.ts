@@ -192,9 +192,12 @@ describe("stage brief", () => {
       artifactPaths: { goal: ".pi/goals/run-7.md" },
     }));
     expect(brief).toContain("stage `work` (1 of 1)");
+    expect(brief).toContain("This run is currently active. Earlier CompleteStage calls or finished notices in the transcript belong to previous runs and do not finish this run.");
     expect(brief).toContain("This stage repeats");
     expect(brief).toContain("- `goal`: `.pi/goals/run-7.md`; required headings: Objective, Acceptance criteria, Evidence");
     expect(brief).toContain("1. Artifact `goal` (`.pi/goals/run-7.md`) must exist with the headings \"Objective\", \"Acceptance criteria\", \"Evidence\".");
+    expect(brief).toContain("When the checks pass, this Goal run finishes and the session stays in Goal mode ready for the next request.");
+    expect(brief).not.toContain("returns to the `agent` mode");
     expect(brief).toContain("rethink and try alternative authorized approaches before reporting blocked");
     expect(definition.stages[0].prompt).toContain("proactively explore alternative authorized approaches");
   });

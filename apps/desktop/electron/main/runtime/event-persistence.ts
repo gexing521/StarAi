@@ -23,6 +23,7 @@ export type EventPersistenceDependencies = {
   inflightCheckpointer: InflightCheckpointer;
   persistenceOutbox: PersistenceOutbox;
   addActiveTurnUsage: (sessionId: string, usage: any) => void;
+  recordTurnToolCall?: (sessionId: string, turnId: string | null | undefined) => void;
   logger: Logger;
   finishTurn: FinishTurn;
   /**
@@ -55,6 +56,7 @@ export function createEventPersistence({
   inflightCheckpointer,
   persistenceOutbox,
   addActiveTurnUsage,
+  recordTurnToolCall,
   logger,
   finishTurn,
   isStaleTerminalEvent,
@@ -184,11 +186,13 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
     return;
   }
   if (event.type === "tool_start") {
+    const toolTurnId = envelope.turnId ?? turnId;
+    recordTurnToolCall?.(envelope.sessionId, toolTurnId);
     activeToolCalls.set(activeToolCallKey(envelope.sessionId, event.toolCallId), {
       toolName: event.toolName,
       args: event.args,
       createdAt: new Date(envelope.ts).toISOString(),
-      turnId: envelope.turnId ?? turnId,
+      turnId: toolTurnId,
       ...toolCallLineage(envelope),
     });
     if (

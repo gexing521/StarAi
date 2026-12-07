@@ -1,18 +1,11 @@
 import type { CSSProperties, SVGProps } from "react";
 import {
   Activity,
-  AppWindow,
-  Archive,
   ArchiveRestore,
   ArrowDown,
-  ArrowUp,
   ArrowUpDown,
   ArrowUpRight,
   AtSign,
-  AudioLines,
-  Bell,
-  BookOpen,
-  Bot,
   Camera,
   Check,
   CheckCheck,
@@ -24,89 +17,103 @@ import {
   CircleCheck,
   CircleHelp,
   ClipboardPaste,
-  Clock,
-  CloudDownload,
   Code2,
-  Database,
-  Download,
   Copy,
+  Database,
   Dot,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
-  FileDiff,
   FileSpreadsheet,
-  FileText,
-  Folder,
-  FolderOpen,
-  FolderPlus,
   GripVertical,
-  Globe2,
-  GitFork,
-  GitPullRequestArrow,
-  Image,
-  Info,
-  Keyboard,
-  KeyRound,
-  Link,
-  ListChecks,
   LogOut,
-  Mic,
   MicOff,
   Minus,
-  MessageSquare,
-  MessageSquarePlus,
-  Monitor,
   Moon,
   MoreHorizontal,
   Music,
-  Palette,
-  PanelLeft,
-  PanelRight,
-  PanelRightOpen,
-  Maximize2,
-  Minimize2,
   PawPrint,
-  PhoneOff,
   PencilLine,
-  Pin,
+  PhoneOff,
   Play,
-  Plug,
-  Plus,
   Power,
   RefreshCcw,
   RefreshCw,
   RotateCw,
-  Search,
-  Server,
-  Settings,
-  Shield,
-  SlidersHorizontal,
   Slash,
   Smile,
-  Sparkles,
   Square,
-  Star,
   Sun,
-  Target,
-  Terminal,
   TextSelect,
   Trash2,
   TriangleAlert,
-  UserRound,
   Undo2,
+  UserRound,
   Video,
   Volume2,
   Webhook,
-  Workflow,
-  Wrench,
   X,
-  Zap,
   type LucideIcon,
-  type LucideProps,
 } from "lucide-react";
+import {
+  StarArchive,
+  StarArrowUp,
+  StarBell,
+  StarBookOpen,
+  StarBot,
+  StarBranch,
+  StarBrowser,
+  StarChat,
+  StarClock,
+  StarCloudDown,
+  StarDiff,
+  StarFileText,
+  StarFolder,
+  StarFolderOpen,
+  StarGlobe,
+  StarImage,
+  StarInfo,
+  StarKey,
+  StarKeyboard,
+  StarLink,
+  StarListChecks,
+  StarMark,
+  StarMic,
+  StarMonitor,
+  StarNewProject,
+  StarNewSession,
+  StarPalette,
+  StarPanel,
+  StarPanelMaximize,
+  StarPanelOpen,
+  StarPanelRestore,
+  StarPin,
+  StarPlug,
+  StarPlus,
+  StarPullRequest,
+  StarSearch,
+  StarServer,
+  StarSettings,
+  StarShield,
+  StarSidebar,
+  StarSliders,
+  StarSparkles,
+  StarStop,
+  StarTarget,
+  StarTerminal,
+  StarWaveform,
+  StarWindowClose,
+  StarWindowMaximize,
+  StarWindowMinimize,
+  StarWindowRestore,
+  StarWorkflow,
+  StarWrench,
+  StarZap,
+  type StarIconProps,
+} from "./star-icons";
 
-export type IconProps = LucideProps & SVGProps<SVGSVGElement>;
+export type IconProps = StarIconProps;
 
 /**
  * Lucide sizes are fixed px attributes. Multiply them by `--font-scale` so
@@ -133,13 +140,13 @@ function withScaledIconStyle(
   return { width: box, height: box, ...style };
 }
 
-/* Defaults (16px, 1.75 stroke) match the app's previous hand-drawn icon set. */
+/* Harmonious 1.65 stroke pairs Lucide utility glyphs with StarAI bespoke icons. */
 function icon(Lucide: LucideIcon) {
   return function Icon({ size = 16, style, ...props }: IconProps) {
     return (
       <Lucide
         size={size}
-        strokeWidth={1.75}
+        strokeWidth={1.65}
         {...props}
         style={withScaledIconStyle(size, style)}
       />
@@ -147,43 +154,50 @@ function icon(Lucide: LucideIcon) {
   };
 }
 
-export const IconPlus = icon(Plus);
+/* Frameless Windows/Linux caption glyphs (pixel-crisp 12x12 grid). */
+export const IconWindowMinimize = StarWindowMinimize;
+export const IconWindowMaximize = StarWindowMaximize;
+export const IconWindowRestore = StarWindowRestore;
+export const IconWindowClose = StarWindowClose;
+
+/* Bespoke StarAI shell, navigation, composer, and settings icons. */
+export const IconPlus = StarPlus;
 export const IconPower = icon(Power);
 export const IconPlay = icon(Play);
-export const IconBookOpen = icon(BookOpen);
+export const IconBookOpen = StarBookOpen;
 /** Paste-from-clipboard actions (MCP config import). */
 export const IconClipboard = icon(ClipboardPaste);
-export const IconArchive = icon(Archive);
+export const IconArchive = StarArchive;
 export const IconArchiveRestore = icon(ArchiveRestore);
 export const IconActivity = icon(Activity);
 export const IconArrowUpDown = icon(ArrowUpDown);
-export const IconSearch = icon(Search);
+export const IconSearch = StarSearch;
 export const IconRefresh = icon(RefreshCcw);
-export const IconChat = icon(MessageSquare);
+export const IconChat = StarChat;
 /** Session creation affordance. Keep it distinct from generic add actions. */
-export const IconNewSession = icon(MessageSquarePlus);
-export const IconFolder = icon(Folder);
-export const IconFolderOpen = icon(FolderOpen);
-export const IconNewProject = icon(FolderPlus);
+export const IconNewSession = StarNewSession;
+export const IconFolder = StarFolder;
+export const IconFolderOpen = StarFolderOpen;
+export const IconNewProject = StarNewProject;
 export const IconGripVertical = icon(GripVertical);
-export const IconFileText = icon(FileText);
-export const IconGlobe = icon(Globe2);
-export const IconBranch = icon(GitFork);
-export const IconTerminal = icon(Terminal);
+export const IconFileText = StarFileText;
+export const IconGlobe = StarGlobe;
+export const IconBranch = StarBranch;
+export const IconTerminal = StarTerminal;
 export const IconPencil = icon(PencilLine);
-export const IconWrench = icon(Wrench);
-export const IconPullRequest = icon(GitPullRequestArrow);
-export const IconClock = icon(Clock);
+export const IconWrench = StarWrench;
+export const IconPullRequest = StarPullRequest;
+export const IconClock = StarClock;
 export const IconAt = icon(AtSign);
-export const IconSettings = icon(Settings);
+export const IconSettings = StarSettings;
 export const IconHelp = icon(CircleHelp);
-export const IconPanel = icon(PanelRight);
-export const IconPanelOpen = icon(PanelRightOpen);
-export const IconPanelMaximize = icon(Maximize2);
-export const IconPanelRestore = icon(Minimize2);
-export const IconDiff = icon(FileDiff);
-export const IconSidebar = icon(PanelLeft);
-export const IconArrowUp = icon(ArrowUp);
+export const IconPanel = StarPanel;
+export const IconPanelOpen = StarPanelOpen;
+export const IconPanelMaximize = StarPanelMaximize;
+export const IconPanelRestore = StarPanelRestore;
+export const IconDiff = StarDiff;
+export const IconSidebar = StarSidebar;
+export const IconArrowUp = StarArrowUp;
 export const IconArrowDown = icon(ArrowDown);
 export const IconCopy = icon(Copy);
 /* Chat context menus: hand a message's rendered text to the platform selection. */
@@ -191,17 +205,16 @@ export const IconTextSelect = icon(TextSelect);
 export const IconCode = icon(Code2);
 export const IconDatabase = icon(Database);
 export const IconCheck = icon(Check);
-export const IconBell = icon(Bell);
-export const IconBot = icon(Bot);
-export const IconZap = icon(Zap);
+export const IconBell = StarBell;
+export const IconBot = StarBot;
+export const IconZap = StarZap;
 export const IconCheckCheck = icon(CheckCheck);
-export const IconShield = icon(Shield);
+export const IconShield = StarShield;
 export const IconChevronDown = icon(ChevronDown);
 export const IconClose = icon(X);
-/* Frameless window chrome (WindowControls): minimize / maximize / restore. */
 export const IconMinus = icon(Minus);
 export const IconSquare = icon(Square);
-export const IconSliders = icon(SlidersHorizontal);
+export const IconSliders = StarSliders;
 export const IconConfig = icon(RefreshCcw);
 export const IconChevronLeft = icon(ChevronLeft);
 export const IconExternal = icon(ExternalLink);
@@ -209,50 +222,50 @@ export const IconArrowUpRight = icon(ArrowUpRight);
 export const IconChevronRight = icon(ChevronRight);
 export const IconChevronUp = icon(ChevronUp);
 export const IconUndo2 = icon(Undo2);
-export const IconCloudDown = icon(CloudDownload);
+export const IconCloudDown = StarCloudDown;
 export const IconDownload = icon(Download);
-export const IconImage = icon(Image);
+export const IconImage = StarImage;
 export const IconCamera = icon(Camera);
 /* Composer attachment chips: one glyph per file family. */
 export const IconSheet = icon(FileSpreadsheet);
 export const IconAudio = icon(Music);
 export const IconVideo = icon(Video);
 export const IconReview = icon(RefreshCw);
-export const IconKeyboard = icon(Keyboard);
-export const IconMic = icon(Mic);
+export const IconKeyboard = StarKeyboard;
+export const IconMic = StarMic;
 export const IconMicOff = icon(MicOff);
-export const IconWaveform = icon(AudioLines);
+export const IconWaveform = StarWaveform;
 export const IconPhoneOff = icon(PhoneOff);
 export const IconVolume = icon(Volume2);
-export const IconPlug = icon(Plug);
+export const IconPlug = StarPlug;
 export const IconSlash = icon(Slash);
 export const IconUser = icon(UserRound);
 /** A signed-in vendor account, as opposed to a pasted key. */
-export const IconKey = icon(KeyRound);
+export const IconKey = StarKey;
 export const IconLogOut = icon(LogOut);
-export const IconSparkles = icon(Sparkles);
-export const IconListChecks = icon(ListChecks);
+export const IconSparkles = StarSparkles;
+export const IconListChecks = StarListChecks;
 /** Goal mode: an outcome to reach, as opposed to Plan's list of steps. */
-export const IconTarget = icon(Target);
-export const IconBrowser = icon(AppWindow);
+export const IconTarget = StarTarget;
+export const IconBrowser = StarBrowser;
 export const IconHook = icon(Webhook);
-export const IconWorkflow = icon(Workflow);
-export const IconLink = icon(Link);
-export const IconPalette = icon(Palette);
+export const IconWorkflow = StarWorkflow;
+export const IconLink = StarLink;
+export const IconPalette = StarPalette;
 export const IconPerson = icon(Smile);
-export const IconInfo = icon(Info);
-export const IconServer = icon(Server);
+export const IconInfo = StarInfo;
+export const IconServer = StarServer;
 export const IconSun = icon(Sun);
 export const IconMoon = icon(Moon);
-export const IconMonitor = icon(Monitor);
+export const IconMonitor = StarMonitor;
 export const IconPet = icon(PawPrint);
 export const IconSnapshot = icon(RotateCw);
-export const IconGear = icon(Settings);
-export const IconPin = icon(Pin);
+export const IconGear = StarSettings;
+export const IconPin = StarPin;
 export const IconMore = icon(MoreHorizontal);
 export const IconX = icon(X);
 export const IconTrash = icon(Trash2);
-export const IconStar = icon(Star);
+export const IconStar = StarMark;
 /* Toast status glyphs (see ToastHost) */
 export const IconCircleCheck = icon(CircleCheck);
 export const IconCircleAlert = icon(CircleAlert);
@@ -261,17 +274,7 @@ export const IconTriangleAlert = icon(TriangleAlert);
 export const IconEye = icon(Eye);
 export const IconEyeOff = icon(EyeOff);
 
-export function IconStop({ size = 16, style, ...props }: IconProps) {
-  return (
-    <Square
-      size={size}
-      strokeWidth={0}
-      fill="currentColor"
-      {...props}
-      style={withScaledIconStyle(size, style)}
-    />
-  );
-}
+export const IconStop = StarStop;
 
 /* Heavy round-capped stroke renders Lucide's Dot at the old filled-dot size. */
 export function IconDot({ size = 16, style, ...props }: IconProps) {

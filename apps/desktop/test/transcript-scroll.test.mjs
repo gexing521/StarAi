@@ -7,7 +7,10 @@ import {
   isHistoryRevealPosition,
   isHistoryPrefetchPosition,
   isRecentScrollGesture,
+  isVerticalScrollbarPointer,
   reduceTranscriptScroll,
+  resolveScrollGestureDirection,
+  shouldStopSmoothScrollOnInput,
   transcriptHasLayout,
 } from "../src/lib/transcript-scroll.ts";
 
@@ -234,4 +237,79 @@ test("adaptive prefetch uses read latency but remains finitely bounded", () => {
     { upwardSpeed: 1000, latencyMs: 10000 }), false);
   assert.equal(isHistoryPrefetchPosition({ ...geometry, clientHeight: 0 }, false,
     { upwardSpeed: 1000, latencyMs: 10000 }), false);
+});
+
+test("disallowing repin prevents near-bottom downward noise from re-pinning follow", () => {
+  const result = update({
+    previousScrollTop: 460,
+    scrollTop: 500 - TRANSCRIPT_REPIN_THRESHOLD_PX + 10,
+    wasPinned: false,
+    allowRepin: false,
+  });
+
+  assert.equal(result.movedDown, true);
+  assert.equal(result.pinned, false);
+  assert.equal(result.showJump, true);
+});
+
+test("resolveScrollGestureDirection classifies wheel and keyboard direction", () => {
+  assert.equal(resolveScrollGestureDirection("wheel", { deltaY: -12 }), "up");
+  assert.equal(resolveScrollGestureDirection("wheel", { deltaY: 12 }), "down");
+  assert.equal(resolveScrollGestureDirection("wheel", { deltaY: 0 }), "unknown");
+
+  for (const key of ["ArrowUp", "PageUp", "Home"]) {
+    assert.equal(resolveScrollGestureDirection("keydown", { key }), "up");
+  }
+  for (const key of ["ArrowDown", "PageDown", "End", " "]) {
+    assert.equal(resolveScrollGestureDirection("keydown", { key }), "down");
+  }
+  assert.equal(resolveScrollGestureDirection("touchmove"), "unknown");
+  assert.equal(resolveScrollGestureDirection("pointerdown"), "unknown");
+});
+
+test("shouldStopSmoothScrollOnInput skips trusted wheel/touch unless navigation is active", () => {
+  assert.equal(
+    shouldStopSmoothScrollOnInput("wheel", { isTrusted: true, navigationActive: false }),
+    false,
+  );
+  assert.equal(
+    shouldStopSmoothScrollOnInput("touchstart", { isTrusted: true, navigationActive: false }),
+    false,
+  );
+  assert.equal(
+    shouldStopSmoothScrollOnInput("touchmove", { isTrusted: true, navigationActive: false }),
+    false,
+  );
+  assert.equal(
+    shouldStopSmoothScrollOnInput("wheel", { isTrusted: true, navigationActive: true }),
+    true,
+  );
+  assert.equal(
+    shouldStopSmoothScrollOnInput("wheel", { isTrusted: false, navigationActive: false }),
+    true,
+  );
+  assert.equal(
+    shouldStopSmoothScrollOnInput("touchmove", { isTrusted: false, navigationActive: false }),
+    true,
+  );
+  assert.equal(
+    shouldStopSmoothScrollOnInput("pointerdown", { isTrusted: true, navigationActive: false }),
+    true,
+  );
+  assert.equal(
+    shouldStopSmoothScrollOnInput("keydown", { isTrusted: true, navigationActive: false }),
+    true,
+  );
+});
+
+test("isVerticalScrollbarPointer detects classic gutters and overlay scrollbars without catching content clicks", () => {
+  const classic = { left: 200, right: 1000, width: 800, clientWidth: 785 };
+  assert.equal(isVerticalScrollbarPointer(990, classic), true);
+  assert.equal(isVerticalScrollbarPointer(500, classic), false);
+
+  const overlay = { left: 200, right: 1000, width: 800, clientWidth: 800 };
+  assert.equal(isVerticalScrollbarPointer(992, overlay), true);
+  assert.equal(isVerticalScrollbarPointer(970, overlay), false);
+  assert.equal(isVerticalScrollbarPointer(0, overlay), false);
+  assert.equal(isVerticalScrollbarPointer(1005, overlay), false);
 });

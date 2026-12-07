@@ -5,6 +5,7 @@ import {
   messageHasTranscriptContent,
   vendorAccountOmitsSessionModel,
 } from "../lib/chat-launch-error";
+import { resolveChatErrorPresentation } from "../lib/chat-error-presentation";
 import { Composer } from "./Composer";
 import { HomeMascotLogo } from "./HomeMascotLogo";
 import { HomeProjectSwitcher } from "./HomeProjectSwitcher";
@@ -162,6 +163,27 @@ export const ChatSurface = memo(function ChatSurface({
     message: noticeError,
     providerId: activeSession?.providerId,
   });
+  const noticePresentation = noticeError
+    ? resolveChatErrorPresentation(
+        {
+          code: noticeCode,
+          message: noticeError,
+          providerId: activeSession?.providerId,
+        },
+        t,
+      )
+    : null;
+  const noticeText = noticePresentation
+    ? noticePresentation.quotaExhausted
+      ? t("errors.quotaExhausted")
+      : starAiNoticeForbidden
+        ? t("errors.starAiChatForbidden")
+        : t(noticePresentation.summaryKey) !== noticePresentation.summaryKey
+          ? t(noticePresentation.summaryKey)
+          : noticeCode && i18nHasError(t, noticeCode)
+            ? t(`errors.${noticeCode}`)
+            : noticeError
+    : noticeError;
   return (
     <div
       ref={surfaceRef}
@@ -235,11 +257,7 @@ export const ChatSurface = memo(function ChatSurface({
         <div className="chat-error-layer">
           <div className="chat-error-notice">
             <span title={noticeError}>
-              {starAiNoticeForbidden
-                ? t("errors.starAiChatForbidden")
-                : noticeCode && i18nHasError(t, noticeCode)
-                  ? t(`errors.${noticeCode}`)
-                  : noticeError}
+              {noticeText}
               {showVendorModelError && !error && activeSession?.modelId ? (
                 <>
                   {" "}
@@ -249,6 +267,7 @@ export const ChatSurface = memo(function ChatSurface({
             </span>
             {!isRemoteSession(activeSession) &&
               !starAiNoticeForbidden &&
+              !noticePresentation?.quotaExhausted &&
               (noticeCode === "MODEL_NOT_CONFIGURED" ||
                 noticeCode === "PROVIDER_SECRET_MISSING" ||
                 noticeCode === "PROVIDER_UNAUTHORIZED") && (

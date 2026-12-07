@@ -15,12 +15,15 @@ import {
   type ComputerActionKind,
   type ComputerInspection,
   type ComputerNode,
+  type ComputerNormRect,
 } from "@pi-desktop/shared";
 
 export const COMPUTER_ACTION_KINDS: readonly ComputerActionKind[] = [
   "click",
   "double_click",
+  "triple_click",
   "right_click",
+  "hover",
   "set_value",
   "press_keys",
   "scroll",
@@ -28,8 +31,17 @@ export const COMPUTER_ACTION_KINDS: readonly ComputerActionKind[] = [
   "drag",
 ];
 
+/** Maximum sequential actions allowed inside a single `batch` answer. */
+export const COMPUTER_MAX_BATCH_ACTIONS = 5;
+
+const MIN_ZOOM_EXTENT = 40;
+
 export type LoopAnswer =
   | { kind: "action"; action: ComputerAction; note?: string }
+  /** Execute 2..5 short sequential actions without intermediate VLM round-trips. */
+  | { kind: "batch"; actions: ComputerAction[]; note?: string }
+  /** Inspect a high-resolution crop of the bound window (or reset back to the full window). */
+  | { kind: "zoom"; rect?: ComputerNormRect; reset?: boolean; note?: string }
   /** Read / restore / focus another window of a desktop-scope grant (ADR 0344). */
   | { kind: "switch"; window: string; note?: string }
   /** Launch or focus a desktop shortcut or installed application without clearing windows. */
@@ -116,92 +128,53 @@ function parsePoint(
   return { ok: true, point: { x: point.x, y: point.y } };
 }
 
-/** Parse one answer. Unknown keys are refused so the schema cannot grow. */
-export function parseLoopAnswer(text: string): AnswerParse {
-  const extracted = extractJsonObject(text);
-  if ("ok" in extracted && extracted.ok === false) return extracted;
-  const value = (extracted as { ok: true; value: unknown }).value as Record<string, unknown>;
+function parseNormRect(
+  raw: unknown,
+): { ok: true; rect: ComputerNormRect } | { ok: false; reason: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return reject("malformed zoom rect");
+  }
+  const rect = raw as Record<string, unknown>;
+  if (Object.keys(rect).some((key) => !["x", "y", "width", "height"].includes(key))) {
+    return reject("malformed zoom rect");
+  }
+  if (
+    typeof rect.x !== "number"
+    || typeof rect.y !== "number"
+    || typeof rect.width !== "number"
+    || typeof rect.height !== "number"
+  ) {
+    return reject("malformed zoom rect");
+  }
+  if (
+    !Number.isFinite(rect.x)
+    || !Number.isFinite(rect.y)
+    || !Number.isFinite(rect.width)
+    || !Number.isFinite(rect.height)
+  ) {
+    return reject("non-finite zoom rect");
+  }
+  if (
+    rect.x < 0
+    || rect.y < 0
+    || rect.width < MIN_ZOOM_EXTENT
+    || rect.height < MIN_ZOOM_EXTENT
+    || rect.width > 1_000
+    || rect.height > 1_000
+    || rect.x + rect.width > 1_000
+    || rect.y + rect.height > 1_000
+  ) {
+    return reject("zoom rect must lie within 0..1000 with width and height at least 40");
+  }
+  return {
+    ok: true,
+    rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+  };
+}
 
-  const kind = value.kind;
-  if (kind === "done") {
-    const summary = boundedString(value.summary, MAX_SUMMARY_CHARS);
-    if (!summary) return reject("done without a summary");
-    if (Object.keys(value).some((key) => !["kind", "summary"].includes(key))) {
-      return reject("done with unexpected fields");
-    }
-    return { ok: true, answer: { kind: "done", summary } };
-  }
-  if (kind === "ask") {
-    const question = boundedString(value.question, MAX_QUESTION_CHARS);
-    if (!question) return reject("ask without a question");
-    if (Object.keys(value).some((key) => !["kind", "question"].includes(key))) {
-      return reject("ask with unexpected fields");
-    }
-    return { ok: true, answer: { kind: "ask", question } };
-  }
-  if (kind === "switch") {
-    if (Object.keys(value).some((key) => !["kind", "window", "note"].includes(key))) {
-      return reject("switch with unexpected fields");
-    }
-    const window = boundedString(value.window, 256);
-    if (!window) return reject("switch without a window");
-    const switchNote = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
-    if (value.note !== undefined && !switchNote) return reject("malformed note");
-    return {
-      ok: true,
-      answer: switchNote ? { kind: "switch", window, note: switchNote } : { kind: "switch", window },
-    };
-  }
-  if (kind === "open_app") {
-    if (Object.keys(value).some((key) => !["kind", "app", "note"].includes(key))) {
-      return reject("open_app with unexpected fields");
-    }
-    const app = boundedString(value.app, MAX_APP_CHARS);
-    if (!app) return reject("open_app without an app name");
-    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
-    if (value.note !== undefined && !note) return reject("malformed note");
-    return {
-      ok: true,
-      answer: note ? { kind: "open_app", app, note } : { kind: "open_app", app },
-    };
-  }
-  if (kind === "open_url") {
-    if (Object.keys(value).some((key) => !["kind", "url", "note"].includes(key))) {
-      return reject("open_url with unexpected fields");
-    }
-    const url = boundedString(value.url, MAX_URL_CHARS);
-    if (!url || !/^https?:\/\//i.test(url)) {
-      return reject("open_url requires an http or https URL");
-    }
-    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
-    if (value.note !== undefined && !note) return reject("malformed note");
-    return {
-      ok: true,
-      answer: note ? { kind: "open_url", url, note } : { kind: "open_url", url },
-    };
-  }
-  if (kind === "wait") {
-    if (Object.keys(value).some((key) => !["kind", "ms", "note"].includes(key))) {
-      return reject("wait with unexpected fields");
-    }
-    const rawMs = value.ms === undefined ? 1_000 : value.ms;
-    if (typeof rawMs !== "number" || !Number.isFinite(rawMs) || rawMs <= 0 || rawMs > 10_000) {
-      return reject("wait ms must be a positive number up to 10000");
-    }
-    const ms = Math.min(MAX_WAIT_MS, Math.max(MIN_WAIT_MS, Math.round(rawMs)));
-    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
-    if (value.note !== undefined && !note) return reject("malformed note");
-    return {
-      ok: true,
-      answer: note ? { kind: "wait", ms, note } : { kind: "wait", ms },
-    };
-  }
-  if (kind !== "action") return reject("unknown answer kind");
-
-  if (Object.keys(value).some((key) => !["kind", "action", "note"].includes(key))) {
-    return reject("action with unexpected fields");
-  }
-  const raw = value.action;
+function parseActionBody(
+  raw: unknown,
+): { ok: true; action: ComputerAction } | { ok: false; reason: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return reject("action without a body");
   const body = raw as Record<string, unknown>;
   const allowed = [
@@ -315,27 +288,181 @@ export function parseLoopAnswer(text: string): AnswerParse {
   if (action.kind === "select" && !action.option) return reject("select without an option");
   if (action.kind === "scroll" && !action.scroll) return reject("scroll without a delta");
 
+  return { ok: true, action };
+}
+
+/** Parse one answer. Unknown keys are refused so the schema cannot grow. */
+export function parseLoopAnswer(text: string): AnswerParse {
+  const extracted = extractJsonObject(text);
+  if ("ok" in extracted && extracted.ok === false) return extracted;
+  const value = (extracted as { ok: true; value: unknown }).value as Record<string, unknown>;
+
+  const kind = value.kind;
+  if (kind === "done") {
+    const summary = boundedString(value.summary, MAX_SUMMARY_CHARS);
+    if (!summary) return reject("done without a summary");
+    if (Object.keys(value).some((key) => !["kind", "summary"].includes(key))) {
+      return reject("done with unexpected fields");
+    }
+    return { ok: true, answer: { kind: "done", summary } };
+  }
+  if (kind === "ask") {
+    const question = boundedString(value.question, MAX_QUESTION_CHARS);
+    if (!question) return reject("ask without a question");
+    if (Object.keys(value).some((key) => !["kind", "question"].includes(key))) {
+      return reject("ask with unexpected fields");
+    }
+    return { ok: true, answer: { kind: "ask", question } };
+  }
+  if (kind === "zoom") {
+    if (Object.keys(value).some((key) => !["kind", "rect", "reset", "note"].includes(key))) {
+      return reject("zoom with unexpected fields");
+    }
+    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
+    if (value.note !== undefined && !note) return reject("malformed note");
+    if (value.reset !== undefined && typeof value.reset !== "boolean") {
+      return reject("zoom reset must be a boolean");
+    }
+    if (value.reset === true) {
+      if (value.rect !== undefined) return reject("zoom reset cannot also provide rect");
+      return { ok: true, answer: note ? { kind: "zoom", reset: true, note } : { kind: "zoom", reset: true } };
+    }
+    const parsedRect = parseNormRect(value.rect);
+    if (!parsedRect.ok) return parsedRect;
+    return {
+      ok: true,
+      answer: note ? { kind: "zoom", rect: parsedRect.rect, note } : { kind: "zoom", rect: parsedRect.rect },
+    };
+  }
+  if (kind === "switch") {
+    if (Object.keys(value).some((key) => !["kind", "window", "note"].includes(key))) {
+      return reject("switch with unexpected fields");
+    }
+    const window = boundedString(value.window, 256);
+    if (!window) return reject("switch without a window");
+    const switchNote = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
+    if (value.note !== undefined && !switchNote) return reject("malformed note");
+    return {
+      ok: true,
+      answer: switchNote ? { kind: "switch", window, note: switchNote } : { kind: "switch", window },
+    };
+  }
+  if (kind === "open_app") {
+    if (Object.keys(value).some((key) => !["kind", "app", "note"].includes(key))) {
+      return reject("open_app with unexpected fields");
+    }
+    const app = boundedString(value.app, MAX_APP_CHARS);
+    if (!app) return reject("open_app without an app name");
+    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
+    if (value.note !== undefined && !note) return reject("malformed note");
+    return {
+      ok: true,
+      answer: note ? { kind: "open_app", app, note } : { kind: "open_app", app },
+    };
+  }
+  if (kind === "open_url") {
+    if (Object.keys(value).some((key) => !["kind", "url", "note"].includes(key))) {
+      return reject("open_url with unexpected fields");
+    }
+    const url = boundedString(value.url, MAX_URL_CHARS);
+    if (!url || !/^https?:\/\//i.test(url)) {
+      return reject("open_url requires an http or https URL");
+    }
+    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
+    if (value.note !== undefined && !note) return reject("malformed note");
+    return {
+      ok: true,
+      answer: note ? { kind: "open_url", url, note } : { kind: "open_url", url },
+    };
+  }
+  if (kind === "wait") {
+    if (Object.keys(value).some((key) => !["kind", "ms", "note"].includes(key))) {
+      return reject("wait with unexpected fields");
+    }
+    const rawMs = value.ms === undefined ? 1_000 : value.ms;
+    if (typeof rawMs !== "number" || !Number.isFinite(rawMs) || rawMs <= 0 || rawMs > 10_000) {
+      return reject("wait ms must be a positive number up to 10000");
+    }
+    const ms = Math.min(MAX_WAIT_MS, Math.max(MIN_WAIT_MS, Math.round(rawMs)));
+    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
+    if (value.note !== undefined && !note) return reject("malformed note");
+    return {
+      ok: true,
+      answer: note ? { kind: "wait", ms, note } : { kind: "wait", ms },
+    };
+  }
+  if (kind === "batch") {
+    if (Object.keys(value).some((key) => !["kind", "actions", "note"].includes(key))) {
+      return reject("batch with unexpected fields");
+    }
+    if (
+      !Array.isArray(value.actions)
+      || value.actions.length < 2
+      || value.actions.length > COMPUTER_MAX_BATCH_ACTIONS
+    ) {
+      return reject(`batch requires 2 to ${COMPUTER_MAX_BATCH_ACTIONS} actions`);
+    }
+    const actions: ComputerAction[] = [];
+    for (const item of value.actions) {
+      const parsed = parseActionBody(item);
+      if (!parsed.ok) return parsed;
+      actions.push(parsed.action);
+    }
+    const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
+    if (value.note !== undefined && !note) return reject("malformed note");
+    return { ok: true, answer: note ? { kind: "batch", actions, note } : { kind: "batch", actions } };
+  }
+  if (kind !== "action") return reject("unknown answer kind");
+
+  if (Object.keys(value).some((key) => !["kind", "action", "note"].includes(key))) {
+    return reject("action with unexpected fields");
+  }
+  const parsed = parseActionBody(value.action);
+  if (!parsed.ok) return parsed;
   const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
   if (value.note !== undefined && !note) return reject("malformed note");
-  return { ok: true, answer: note ? { kind: "action", action, note } : { kind: "action", action } };
+  return { ok: true, answer: note ? { kind: "action", action: parsed.action, note } : { kind: "action", action: parsed.action } };
 }
 
 export type ValidationResult =
   | { ok: true; action: ComputerAction; node?: ComputerNode }
   | { ok: false; reason: string };
 
+function isOcrNode(node: ComputerNode): boolean {
+  return node.source === "ocr" || node.uid.startsWith("ocr:");
+}
+
+function mapNormalizedToWindowPoint(
+  norm: { x: number; y: number },
+  bounds: { width: number; height: number },
+  zoomRect?: ComputerNormRect,
+): { x: number; y: number } {
+  const winNormX = zoomRect ? zoomRect.x + (norm.x / 1_000) * zoomRect.width : norm.x;
+  const winNormY = zoomRect ? zoomRect.y + (norm.y / 1_000) * zoomRect.height : norm.y;
+  return {
+    x: Math.min(bounds.width, Math.max(0, (winNormX / 1_000) * bounds.width)),
+    y: Math.min(bounds.height, Math.max(0, (winNormY / 1_000) * bounds.height)),
+  };
+}
+
 /**
  * Bind an answer to the observation it was produced from.
  *
  * The model may only name elements it was just shown, and may only ask for an
- * action that element actually offers. A coordinate (raw or normalized 0..1000)
- * is converted into physical window pixels and attached to the basis of the
- * inspection it came from here, so HiDPI scaling never skews clicks and the
- * model cannot claim a geometry the host never measured.
+ * action that element actually offers. A coordinate (raw or normalized 0..1000,
+ * mapped through `zoomRect` when zoomed in) is converted into physical window
+ * pixels and attached to the basis of the inspection it came from here, so
+ * HiDPI scaling never skews clicks and the model cannot claim a geometry the
+ * host never measured.
+ *
+ * OCR-synthesized nodes (`source: "ocr"`) carry no native accessibility handle
+ * and are resolved locally to a basis-bound window coordinate at the text box
+ * centre so host-core applies the exact same freshness and bounds checks.
  */
 export function validateAnswerAction(
   action: ComputerAction,
   inspection: ComputerInspection,
+  zoomRect?: ComputerNormRect,
 ): ValidationResult {
   if (inspection.secureInput) return { ok: false, reason: "secure input is active" };
   const next: ComputerAction = { ...action };
@@ -352,9 +479,29 @@ export function validateAnswerAction(
     node = inspection.nodes.find((candidate) => candidate.uid === next.uid);
     if (!node) return { ok: false, reason: "the element is not in the current observation" };
     if (!node.enabled) return { ok: false, reason: "the element is disabled" };
-    if (next.kind === "set_value") {
+    if (isOcrNode(node)) {
+      if (!node.bounds || !inspection.bounds || inspection.bounds.width < 1 || inspection.bounds.height < 1) {
+        return { ok: false, reason: "the OCR element has no measured bounds" };
+      }
+      if (next.kind === "drag") {
+        return { ok: false, reason: "drag requires start and destination coordinates" };
+      }
+      const centerX = node.bounds.x + node.bounds.width / 2 - inspection.bounds.x;
+      const centerY = node.bounds.y + node.bounds.height / 2 - inspection.bounds.y;
+      delete next.uid;
+      if (next.kind !== "press_keys") {
+        next.point = {
+          x: Math.min(inspection.bounds.width, Math.max(0, centerX)),
+          y: Math.min(inspection.bounds.height, Math.max(0, centerY)),
+        };
+      }
+    } else if (next.kind === "set_value") {
       if (!node.hasValue && !node.actions.includes("set_value")) {
         return { ok: false, reason: "the element holds no value" };
+      }
+    } else if (next.kind === "hover" || next.kind === "triple_click") {
+      if (!node.actions.includes(next.kind) && !node.bounds) {
+        return { ok: false, reason: "the element has no bounds for pointer targeting" };
       }
     } else if (next.kind !== "press_keys" && !node.actions.includes(next.kind)) {
       return { ok: false, reason: "the element does not offer that action" };
@@ -365,11 +512,7 @@ export function validateAnswerAction(
     if (!inspection.bounds || inspection.bounds.width < 1 || inspection.bounds.height < 1) {
       return { ok: false, reason: "the scope has no measured bounds" };
     }
-    const { width, height } = inspection.bounds;
-    next.point = {
-      x: Math.min(width, Math.max(0, (next.normPoint.x / 1_000) * width)),
-      y: Math.min(height, Math.max(0, (next.normPoint.y / 1_000) * height)),
-    };
+    next.point = mapNormalizedToWindowPoint(next.normPoint, inspection.bounds, zoomRect);
     delete next.normPoint;
   }
 
@@ -377,11 +520,7 @@ export function validateAnswerAction(
     if (!inspection.bounds || inspection.bounds.width < 1 || inspection.bounds.height < 1) {
       return { ok: false, reason: "the scope has no measured bounds" };
     }
-    const { width, height } = inspection.bounds;
-    next.toPoint = {
-      x: Math.min(width, Math.max(0, (next.normToPoint.x / 1_000) * width)),
-      y: Math.min(height, Math.max(0, (next.normToPoint.y / 1_000) * height)),
-    };
+    next.toPoint = mapNormalizedToWindowPoint(next.normToPoint, inspection.bounds, zoomRect);
     delete next.normToPoint;
   }
 

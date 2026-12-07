@@ -157,9 +157,10 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     held.viewport = scroller.clientHeight;
     held.alignedHead = sourceHeadRef.current;
     held.top = scroller.scrollTop;
+    const moved = Math.abs(scroller.scrollTop - before) > 0.5;
     if (Math.abs(scroller.scrollTop - before) > 1) held.stableFrames = 0;
-    callbacks.current.onPosition(scroller.scrollTop);
-    return changed || Math.abs(scroller.scrollTop - before) > 0.5;
+    if (moved) callbacks.current.onPosition(scroller.scrollTop);
+    return changed || moved;
   }, [contentRef, readingHold, scrollRef, track]);
 
   const run = useCallback((action: () => void | Promise<void>, windowSize: number, page = false) => {

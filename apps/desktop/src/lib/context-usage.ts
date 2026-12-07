@@ -1,6 +1,7 @@
 import {
   contextOccupancyTokens,
   effectiveContextWindow,
+  isStarAiProviderId,
   modelWireIdsEqual,
   type ContextUsageDisplay,
   type MessageUsage,
@@ -13,7 +14,7 @@ import {
 
 export { contextOccupancyTokens };
 
-export const DEFAULT_CONTEXT_WINDOW = 128_000;
+export const DEFAULT_CONTEXT_WINDOW = 256_000;
 
 function positiveTokenCount(value: number | undefined): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -126,6 +127,26 @@ export function resolveKnownContextWindow(
     configured?.contextWindowSource,
   );
   if (configuredWindow) return configuredWindow;
+
+  // When a StarAI managed group is renamed on the relay, historical messages
+  // retain the old hashed `starai-managed-*` provider id. Fall back to an
+  // active StarAI managed provider carrying the same model id so 256K/1M
+  // models keep their true window instead of falling back to the default.
+  if (!provider && providerId && isStarAiProviderId(providerId) && modelId) {
+    for (const candidate of providers) {
+      if (!isStarAiProviderId(candidate.id)) continue;
+      const candidateCatalog = providerModels[candidate.id]?.find((model) =>
+        modelWireIdsEqual(model.modelId, modelId),
+      );
+      const candidateConfigured = bindingContextWindow(candidate, modelId);
+      const candidateWindow = effectiveContextWindow(
+        modelContextWindow(candidateCatalog),
+        candidateConfigured?.contextWindow,
+        candidateConfigured?.contextWindowSource,
+      );
+      if (candidateWindow) return candidateWindow;
+    }
+  }
 
   // An enriched provider window may describe a different configured model.
   const providerWindow = !modelId || !provider?.models?.length

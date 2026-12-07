@@ -39,7 +39,7 @@ import { PlanApprovalBar } from "./PlanApprovalBar";
 import { TaskDock } from "./TaskDock";
 import { ComposerSubagents } from "../features/chat/composer/ComposerSubagents";
 import { ComputerUseIndicator } from "../features/computer-use/ComputerUseIndicator";
-import { ModeRunStatusBar } from "../features/modes/ModeRunStatusBar";
+import { refreshModeRun } from "../features/modes/modes-sync";
 import {
   COMPOSER_MAX_VISIBLE_ROWS,
   COMPOSER_MIN_HEIGHT_PX,
@@ -532,6 +532,13 @@ export function Composer({
   // placeholder layer and `Tab` takes it (ADR 0333).
   const suggestion = useComposerSuggestion();
 
+  useEffect(() => {
+    if (!activeSessionId) return;
+    void refreshModeRun(activeSessionId).catch((error: unknown) => {
+      console.warn("[modes] run load failed", error);
+    });
+  }, [activeSessionId]);
+
   // Keep the transcript's bottom reserve in sync with the composer's real
   // height (it grows with multi-line input) so the last message sits just
   // above the box instead of far below it.
@@ -570,7 +577,6 @@ export function Composer({
         {localToolsAllowed ? (
           <ComputerUseIndicator sessionId={activeSessionId ?? null} abort={abort} />
         ) : null}
-        {activeSessionId ? <ModeRunStatusBar sessionId={activeSessionId} attentionOnly /> : null}
         {planCheckpoint?.status === "pending" ? (
           <PlanApprovalBar proposal={planCheckpoint} />
         ) : null}

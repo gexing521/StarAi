@@ -58,10 +58,17 @@ describe("mode-specific system prompts", () => {
     expect(composeModeSystemPrompt("reviewer", "base", "Review carefully.")).toBe("base\n\nReview carefully.");
   });
 
-  it("keeps Agent composition separate from Plan composition", () => {
+  it("keeps Agent composition separate from Plan composition and guides end-to-end autonomy", () => {
     const prompt = composeModeSystemPrompt("agent", "base instructions");
 
     expect(prompt).toContain("operating in Agent mode");
+    expect(prompt).toContain("Own the user's request end to end");
+    expect(prompt).toContain("Inspect first before acting or asking");
+    expect(prompt).toContain("Work autonomously to completion");
+    expect(prompt).toContain("diagnose the root cause");
+    expect(prompt).toContain("Verify your changes with concrete checks");
+    expect(prompt).toContain("Pause to ask the user only when");
+    expect(prompt).toContain("TodoWrite");
     expect(prompt).not.toContain("Do not use Write, Edit");
     expect(prompt).not.toContain("SubmitGoal");
   });

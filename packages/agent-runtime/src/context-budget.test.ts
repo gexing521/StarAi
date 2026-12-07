@@ -70,9 +70,9 @@ describe("contextBudgetFor", () => {
     });
 
     expect(budget).toEqual(fallback);
-    expect(budget.hardLimit).toBe(111_616);
+    expect(budget.hardLimit).toBe(239_616);
     expect(budget.requestHeadroom).toBe(16_384);
-    expect(budget.keepRecentTokens).toBe(22_323);
+    expect(budget.keepRecentTokens).toBe(47_923);
   });
 
   it("caps the retained tail on a very large window", () => {
