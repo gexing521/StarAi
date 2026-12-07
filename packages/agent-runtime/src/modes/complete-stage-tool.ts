@@ -171,23 +171,29 @@ function abortedError(): Error {
   return Object.assign(new Error("CompleteStage was aborted"), { errorCode: "TOOL_ABORTED" });
 }
 
+function outcomeRunTag(outcome: Exclude<ModeStageOutcome, { status: "run" }>): string {
+  const runId = typeof outcome.run?.id === "string" ? outcome.run.id.trim() : "";
+  return runId ? ` (run \`${runId}\`)` : "";
+}
+
 /** Model-facing text for a settled outcome. */
 export function describeStageOutcome(outcome: Exclude<ModeStageOutcome, { status: "run" }>): string {
+  const runTag = outcomeRunTag(outcome);
   switch (outcome.status) {
     case "failed": {
       const retries = outcome.retriesLeft === 1 ? "1 retry" : `${outcome.retriesLeft} retries`;
-      return `Exit check ${outcome.gateIndex + 1} failed: ${outcome.message}\n${retries} left before the stage is blocked. Fix the cause, then call ${COMPLETE_STAGE_TOOL_NAME} again.`;
+      return `Exit check ${outcome.gateIndex + 1} failed: ${outcome.message}\n${retries} left before the stage is blocked${runTag}. Fix the cause, then call ${COMPLETE_STAGE_TOOL_NAME} again.`;
     }
     case "advanced":
-      return `Stage complete. The run advances to stage \`${outcome.nextStageId}\` in a new turn; this turn ends now.`;
+      return `Stage complete. The run advances to stage \`${outcome.nextStageId}\` in a new turn${runTag}; this turn ends now.`;
     case "goto":
-      return `${outcome.message}\nThe run moves to stage \`${outcome.nextStageId}\` in a new turn; this turn ends now.`;
+      return `${outcome.message}\nThe run moves to stage \`${outcome.nextStageId}\` in a new turn${runTag}; this turn ends now.`;
     case "blocked":
-      return `The stage is blocked: ${outcome.message}\nThe run waits for the user; this turn ends now.`;
+      return `The stage is blocked: ${outcome.message}\nThe run waits for the user${runTag}; this turn ends now.`;
     case "awaiting_approval":
-      return "The stage's checks passed and it now awaits the user's approval; this turn ends now.";
+      return `The stage's checks passed and it now awaits the user's approval${runTag}; this turn ends now.`;
     case "finished":
-      return "All exit checks passed and the run is finished; this turn ends now.";
+      return `All exit checks passed and the run is finished${runTag}; this turn ends now.`;
   }
 }
 

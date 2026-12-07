@@ -11,8 +11,10 @@ register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 
 const {
   buildGoalBlockedRethinkPrompt,
+  buildModeContinuationPrompt,
   createModeRunCoordinator,
   MAX_GOAL_BLOCKED_RETHINKS,
+  MAX_GOAL_CONSECUTIVE_NO_TOOL_TURNS,
   modeContinuationOrigin,
   modeContinuationRequest,
   MODE_CONTINUATION_CONTENT,
@@ -225,7 +227,9 @@ test("settling a claimed turn reports tokens and starts the Host continuation", 
   const settle = calls.find((call) => call.method === "modes.settleTurn");
   assert.deepEqual(settle.params, { sessionId: "s1", runId: "run1", turnId: "t1", tokens: 125, outcome: "completed" });
   await tick();
-  assert.deepEqual(continuations, [{ sessionId: "s1", origin: "host", content: MODE_CONTINUATION_CONTENT }]);
+  assert.deepEqual(continuations, [{ sessionId: "s1", origin: "host", content: buildModeContinuationPrompt(run()) }]);
+  assert.match(continuations[0].content, /`run1`/);
+  assert.match(continuations[0].content, /`build`/);
   // A second settlement of the same turn is a no-op.
   await coordinator.settleTurn("s1", "t1", { reason: "completed" });
   assert.equal(calls.filter((call) => call.method === "modes.settleTurn").length, 1);
@@ -668,7 +672,7 @@ test("Goal auto-rethink caps consecutive attempts and resets after an unblocked 
   await f.coordinator.settleTurn("s1", "t-progress", { reason: "completed" });
   await tick();
   assert.equal(f.continuations.length, MAX_GOAL_BLOCKED_RETHINKS + 1);
-  assert.equal(f.continuations.at(-1).content, MODE_CONTINUATION_CONTENT);
+  assert.equal(f.continuations.at(-1).content, buildModeContinuationPrompt(openRun));
 
   // A later blocker gets a fresh attempt 1 of MAX_GOAL_BLOCKED_RETHINKS.
   nextOutcome = "blocked";
@@ -726,5 +730,122 @@ test("Goal auto-rethink respects budget, non-Goal modes, aborted/error turns, an
     await f.coordinator.settleTurn("s1", "t1", { reason: "completed" });
     await tick();
     assert.deepEqual(f.continuations, []);
+  }
+});
+
+test("buildModeContinuationPrompt names the active run and falls back safely", () => {
+  assert.equal(buildModeContinuationPrompt(null), MODE_CONTINUATION_CONTENT);
+  assert.equal(buildModeContinuationPrompt({ id: " ", stageId: "work" }), MODE_CONTINUATION_CONTENT);
+  const prompt = buildModeContinuationPrompt({ id: "83cf99d7", stageId: "work" });
+  assert.match(prompt, /`83cf99d7`/);
+  assert.match(prompt, /stage `work`/);
+  assert.match(prompt, /earlier CompleteStage result for a different run does not finish `83cf99d7`/);
+});
+
+test("Goal auto-continuation pauses after consecutive no-tool turns and resets after tool progress or user input", async () => {
+  let revision = 3;
+  let rounds = 0;
+  const goalDef = { ...staged, id: "goal", source: "builtin" };
+  let openRun = null;
+  const f = fixture({
+    open: () => openRun,
+    claim: (params) => {
+      const claimed = run({ modeId: "goal", stageId: "work", state: "running", activeTurnId: params.turnId, revision, roundsCompleted: rounds });
+      openRun = claimed;
+      return { claimed: true, run: claimed, enteredStage: false, definition: goalDef };
+    },
+    settle: () => {
+      rounds += 1;
+      revision += 1;
+      openRun = run({ modeId: "goal", stageId: "work", state: "running", revision, roundsCompleted: rounds });
+      return { run: openRun, continue: true };
+    },
+    control: (params) => {
+      revision += 1;
+      openRun = run({
+        modeId: "goal",
+        stageId: "work",
+        state: params.action === "pause" ? "paused" : "running",
+        revision,
+        roundsCompleted: rounds,
+      });
+      return { run: openRun, continue: params.action === "resume" };
+    },
+  });
+
+  // Round 1 (user greeting): 0 tool calls → allows 1 continuation naming the active run.
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t1", sessionMode: "goal", content: "你好", origin: "user" });
+  await f.coordinator.settleTurn("s1", "t1", { reason: "completed", toolCalls: 0 });
+  await tick();
+  assert.equal(f.continuations.length, 1);
+  assert.match(f.continuations[0].content, /`run1`/);
+  assert.equal(f.calls.some((call) => call.method === "modes.control"), false);
+
+  // Round 2 (host continuation): still 0 tool calls → circuit breaker pauses the run instead of looping.
+  assert.equal(MAX_GOAL_CONSECUTIVE_NO_TOOL_TURNS, 2);
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t2", sessionMode: "goal", content: "continue", origin: "host" });
+  await f.coordinator.settleTurn("s1", "t2", { reason: "completed", toolCalls: 0 });
+  await tick();
+  assert.equal(f.continuations.length, 1);
+  assert.deepEqual(
+    f.calls.filter((call) => call.method === "modes.control"),
+    [{ method: "modes.control", params: { sessionId: "s1", runId: "run1", expectedRevision: revision - 1, action: "pause" } }],
+  );
+
+  // After user resumes, a turn with tool calls resets the no-tool streak so work keeps running.
+  await f.coordinator.control({ sessionId: "s1", runId: "run1", expectedRevision: revision, action: "resume" });
+  await tick();
+  assert.equal(f.continuations.length, 2);
+  assert.equal(f.continuations[1].origin, "approval");
+
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t3", sessionMode: "goal", content: "continue", origin: "approval" });
+  await f.coordinator.settleTurn("s1", "t3", { reason: "completed", toolCalls: 0 });
+  await tick();
+  assert.equal(f.continuations.length, 3);
+
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t4", sessionMode: "goal", content: "continue", origin: "host" });
+  await f.coordinator.settleTurn("s1", "t4", { reason: "completed", toolCalls: 2 });
+  await tick();
+  assert.equal(f.continuations.length, 4);
+
+  // One more no-tool turn after tool progress is streak 1, not 2, so it still gets one continuation.
+  await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "t5", sessionMode: "goal", content: "continue", origin: "host" });
+  await f.coordinator.settleTurn("s1", "t5", { reason: "completed", toolCalls: 0 });
+  await tick();
+  assert.equal(f.continuations.length, 5);
+  assert.equal(f.calls.filter((call) => call.method === "modes.control" && call.params.action === "pause").length, 1);
+});
+
+test("Goal no-tool circuit breaker ignores non-Goal modes and survives revision conflict on pause", async () => {
+  // 1. Non-Goal staged mode keeps continuing even with toolCalls: 0.
+  {
+    const f = fixture({
+      open: run({ modeId: "feature" }),
+      settle: { run: run({ modeId: "feature" }), continue: true },
+    });
+    for (let i = 1; i <= 3; i += 1) {
+      await f.coordinator.prepareTurn({ sessionId: "s1", turnId: `f${i}`, sessionMode: "feature", content: "x", origin: i === 1 ? "user" : "host" });
+      await f.coordinator.settleTurn("s1", `f${i}`, { reason: "completed", toolCalls: 0 });
+      await tick();
+    }
+    assert.equal(f.continuations.length, 3);
+    assert.equal(f.calls.some((call) => call.method === "modes.control"), false);
+  }
+  // 2. Revision conflict while auto-pausing still suppresses further continuation cleanly.
+  {
+    const f = fixture({
+      open: run({ modeId: "goal", stageId: "work" }),
+      settle: { run: run({ modeId: "goal", stageId: "work", revision: 9 }), continue: true },
+      control: () => {
+        throw Object.assign(new Error("conflict"), { errorCode: "MODE_REVISION_CONFLICT" });
+      },
+    });
+    await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "g1", sessionMode: "goal", content: "你好", origin: "user" });
+    await f.coordinator.settleTurn("s1", "g1", { reason: "completed", toolCalls: 0 });
+    await tick();
+    await f.coordinator.prepareTurn({ sessionId: "s1", turnId: "g2", sessionMode: "goal", content: "continue", origin: "host" });
+    await f.coordinator.settleTurn("s1", "g2", { reason: "completed", toolCalls: 0 });
+    await tick();
+    assert.equal(f.continuations.length, 1);
   }
 });

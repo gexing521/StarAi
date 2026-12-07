@@ -151,6 +151,7 @@ describe("CompleteStage", () => {
     const result = await tool.execute("call-1", { summary: "Done" }) as { isError?: boolean; terminate?: boolean; content: Array<{ type: string; text?: string }> };
 
     expect(text(result)).toContain(fragment);
+    expect(text(result)).toContain("(run `run-1`)");
     expect(text(result)).toContain("this turn ends now");
     expect(result.terminate).toBe(true);
     expect(result.isError).toBeUndefined();

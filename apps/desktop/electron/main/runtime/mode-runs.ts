@@ -36,10 +36,30 @@ function isPlainMode(mode: string): boolean {
   return mode === "agent" || mode === "plan";
 }
 
-/** Model-facing content of a Host-started turn. It is never persisted as a
- * user message; the stage brief in the system prompt carries the details. */
+/** Model-facing fallback content of a Host-started turn when run metadata is
+ * unavailable. It is never persisted as a user message; the stage brief in the
+ * system prompt carries the details. */
 export const MODE_CONTINUATION_CONTENT =
   "Continue the current stage of the active mode run. Follow the stage brief in the system instructions.";
+
+/**
+ * Model-facing continuation content naming the active run so providers that
+ * collapse mid-conversation system messages cannot confuse this run with an
+ * earlier finished CompleteStage result in the transcript.
+ */
+export function buildModeContinuationPrompt(
+  run?: Pick<ModeRun, "id" | "stageId"> | null,
+): string {
+  const runId = run?.id?.trim();
+  if (!runId) return MODE_CONTINUATION_CONTENT;
+  const stageId = run?.stageId?.trim();
+  const stage = stageId ? ` (stage \`${stageId}\`)` : "";
+  return `Continue active mode run \`${runId}\`${stage}. Follow the Mode run brief in the system instructions; any earlier CompleteStage result for a different run does not finish \`${runId}\`.`;
+}
+
+/** Consecutive completed Goal turns with zero tool calls (neither workspace
+ * tools nor CompleteStage) before auto-continuation pauses for user input. */
+export const MAX_GOAL_CONSECUTIVE_NO_TOOL_TURNS = 2;
 
 /** Consecutive autonomous rethink turns a Goal run may take after hitting a
  * model-reported blocker or exit-check retry limit before waiting for the user.
@@ -123,7 +143,13 @@ export function modeContinuationOrigin(request: object): Exclude<ModeTurnOrigin,
 
 export type PreparedModeTurn = { modeTurn?: ModeTurnContext; definition: ModeDefinition };
 
-export type ModeTurnEnd = { reason: "completed" | "aborted" | "error"; usage?: MessageUsage; errorCode?: string };
+export type ModeTurnEnd = {
+  reason: "completed" | "aborted" | "error";
+  usage?: MessageUsage;
+  errorCode?: string;
+  /** Number of tool calls executed in this turn, when tracked by main. */
+  toolCalls?: number;
+};
 
 function totalTokens(usage: MessageUsage | undefined): number {
   if (!usage) return 0;
@@ -159,6 +185,8 @@ export function createModeRunCoordinator(deps: {
   const pendingContinuations = new Set<string>();
   /** Run id → consecutive autonomous rethink turns started after blocked/retries. */
   const rethinkCounts = new Map<string, number>();
+  /** Run id → consecutive completed Goal turns with zero tool calls. */
+  const noToolTurns = new Map<string, number>();
 
   function host(): HostCaller {
     const current = deps.getHost();
@@ -277,8 +305,12 @@ export function createModeRunCoordinator(deps: {
         return undefined;
       }
       if (input.origin === "user") {
-        if (run) rethinkCounts.delete(run.id);
+        if (run) {
+          rethinkCounts.delete(run.id);
+          noToolTurns.delete(run.id);
+        }
         rethinkCounts.delete(claim.run.id);
+        noToolTurns.delete(claim.run.id);
       }
       turnRuns.set(input.turnId, { sessionId: input.sessionId, runId: claim.run.id });
       const definition = claim.definition ?? selected;
@@ -331,7 +363,9 @@ export function createModeRunCoordinator(deps: {
       const entry = turnRuns.get(turnId);
       if (!entry || entry.sessionId !== sessionId) {
         const { run } = await this.get(sessionId);
-        if (run?.modeId === "goal" && run.state === "running" && !run.activeTurnId) scheduleContinuation(sessionId, "host");
+        if (run?.modeId === "goal" && run.state === "running" && !run.activeTurnId) {
+          scheduleContinuation(sessionId, "host", buildModeContinuationPrompt(run));
+        }
         return;
       }
       turnRuns.delete(turnId);
@@ -345,12 +379,47 @@ export function createModeRunCoordinator(deps: {
       });
       if (result.continue) {
         rethinkCounts.delete(entry.runId);
-        scheduleContinuation(sessionId, "host");
+        const settledRun = result.run;
+        if (
+          settledRun &&
+          settledRun.modeId === "goal" &&
+          end.reason === "completed" &&
+          end.toolCalls === 0
+        ) {
+          const consecutiveNoTool = (noToolTurns.get(entry.runId) ?? 0) + 1;
+          noToolTurns.set(entry.runId, consecutiveNoTool);
+          if (consecutiveNoTool >= MAX_GOAL_CONSECUTIVE_NO_TOOL_TURNS) {
+            noToolTurns.delete(entry.runId);
+            try {
+              await host().call<ModeSettleResult>("modes.control", {
+                sessionId,
+                runId: settledRun.id,
+                expectedRevision: settledRun.revision,
+                action: "pause",
+              });
+              deps.logger.app("session", "info", "goal run paused after consecutive no-tool turns", {
+                sessionId,
+                data: { runId: settledRun.id, consecutiveNoTool },
+              });
+            } catch (error: unknown) {
+              deps.logger.app("session", "warn", "goal no-tool pause skipped", {
+                sessionId,
+                data: String((error as { errorCode?: string; data?: { errorCode?: string } })?.data?.errorCode
+                  ?? (error as { errorCode?: string })?.errorCode ?? error),
+              });
+            }
+            return;
+          }
+        } else {
+          noToolTurns.delete(entry.runId);
+        }
+        scheduleContinuation(sessionId, "host", buildModeContinuationPrompt(settledRun));
         return;
       }
       const settledRun = result.run;
       if (!settledRun || settledRun.state === "finished" || settledRun.state === "stopped") {
         rethinkCounts.delete(entry.runId);
+        noToolTurns.delete(entry.runId);
         return;
       }
       if (
@@ -395,6 +464,7 @@ export function createModeRunCoordinator(deps: {
       const active = [...turnRuns.entries()].find(([, entry]) => entry.sessionId === request.sessionId && entry.runId === request.runId);
       const result = await host().call<ModeSettleResult>("modes.control", request);
       rethinkCounts.delete(request.runId);
+      noToolTurns.delete(request.runId);
       const warn = (message: string) => (error: unknown) => {
         deps.logger.app("session", "warn", message, { sessionId: request.sessionId, data: String(error) });
       };
@@ -428,7 +498,7 @@ export function createModeRunCoordinator(deps: {
           })().catch(warn("mode run remove could not release the turn"));
         }
       }
-      if (result.continue) scheduleContinuation(request.sessionId, "approval");
+      if (result.continue) scheduleContinuation(request.sessionId, "approval", buildModeContinuationPrompt(result.run));
       return result;
     },
 
@@ -439,7 +509,7 @@ export function createModeRunCoordinator(deps: {
 
     async resolve(request: ModeResolveRequest): Promise<ModeSettleResult> {
       const result = await host().call<ModeSettleResult>("modes.resolve", request);
-      if (result.continue) scheduleContinuation(request.sessionId, "approval");
+      if (result.continue) scheduleContinuation(request.sessionId, "approval", buildModeContinuationPrompt(result.run));
       return result;
     },
 

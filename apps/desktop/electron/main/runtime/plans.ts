@@ -70,7 +70,7 @@ export type PlanRuntimeDependencies = {
    * Every finalized turn, whether or not its durable end persisted. Mode runs
    * release their claim here so a failed persistence cannot strand a run.
    */
-  onTurnEnded?: (sessionId: string, turnId: string, end: { reason: TurnEndReason; usage?: MessageUsage; errorCode?: string }) => Promise<void>;
+  onTurnEnded?: (sessionId: string, turnId: string, end: { reason: TurnEndReason; usage?: MessageUsage; errorCode?: string; toolCalls?: number }) => Promise<void>;
 };
 
 export function createPlanRuntime({
@@ -118,6 +118,7 @@ const {
   peekAbortReason,
   clearAbortReason,
   releaseTurnClaims,
+  takeTurnToolCalls,
 } = coordination;
 /** The Agent Host turn state for one settled turn. */
 function hostTurnStatus(
@@ -192,6 +193,7 @@ function finishTurn(
   const reason = peekAbortReason(id, turnId) ?? status;
   const turnUsage = activeTurnUsages.get(id);
   activeTurnUsages.delete(id);
+  const turnToolCalls = takeTurnToolCalls?.(id, turnId);
   const runId = scheduledRunsBySession.get(id);
   if (runId) scheduledRunsBySession.delete(id);
   const wasPlanSubmission = planSubmissionTurnIds.has(finalizationKey);
@@ -278,6 +280,7 @@ function finishTurn(
           reason,
           ...(turnUsage ? { usage: turnUsage } : {}),
           ...(errorCode ? { errorCode } : {}),
+          ...(typeof turnToolCalls === "number" ? { toolCalls: turnToolCalls } : {}),
         });
       } catch (error) {
         logger.app("session", "warn", "mode run settlement failed", { sessionId: id, data: String(error) });
