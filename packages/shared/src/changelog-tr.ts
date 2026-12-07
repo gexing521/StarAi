@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.7",
+    highlights: [
+      "Yeni sohbetler varsayılan olarak güçlendirilmiş uçtan uca özerk yürütme istemiyle Ajan kipinde başlar; varsayılan bağlam penceresi yeniden adlandırılan StarAI sağlayıcı uyumluluğuyla 256K'ya yükselir ve Claude kanalları resmi Claude Code CLI kimlik istemini kullanır.",
+      "Computer Use; görsel fark karşılaştırma, yakınlaştırmalı kırpma, mikro toplu işlem, işletim sistemi yerel OCR SoM ve yalıtılmış Windows fare girişiyle geliştirildi. Aurora çift tonlu iç simgeler, cilalanmış Windows pencere görünümü, anlaşılır hata rehberliği ve kalıcı kenar çubuğu sırası eklendi.",
+      "Akış sırasında yukarı kaydırırken aşağı çekme sorunu düzeltildi, Windows Markdown dosya bağlantıları ve görsellerindeki ters eğik çizgiler korundu, giriş alanı üstündeki gereksiz kip durum çubuğu kaldırıldı ve Hedef kipi devam döngüleri giderildi.",
+    ],
+  },
+  {
     version: "0.0.6",
     highlights: [
       "StarAI Çin modeli grupları artık 1M bağlam penceresi ve desteklenen düzeylere uyarlanan varsayılan max düşünme düzeyini kullanır. Diğer grupların önceki sınırları ve varsayılanları korunur.",

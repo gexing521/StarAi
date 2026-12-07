@@ -276,14 +276,14 @@ test("a completed login stores the credential and configures the row", async () 
   assert.deepEqual(row.models, [
     {
       id: "claude-opus-5",
-      contextWindow: 128_000,
+      contextWindow: 256_000,
       maxTokens: 8_192,
       thinkingLevels: ["off"],
       defaultThinkingLevel: "off",
     },
     {
       id: "claude-haiku-5",
-      contextWindow: 128_000,
+      contextWindow: 256_000,
       maxTokens: 8_192,
       thinkingLevels: ["off"],
       defaultThinkingLevel: "off",
@@ -1000,7 +1000,7 @@ test("an xAI account offers the chat models its /models endpoint returns", async
     const row = host.providers.get(done.providerId);
     assert.deepEqual(row.models.map((model) => model.id), ["grok-4.6", "grok-4.7"]);
     const offered = row.models.find((model) => model.id === "grok-4.7");
-    assert.equal(offered.contextWindow, 128_000);
+    assert.equal(offered.contextWindow, 256_000);
     assert.deepEqual(offered.thinkingLevels, ["off"]);
     assert.equal(await oauth.bindingFor(done.providerId, "grok-2"), undefined);
     const binding = await oauth.bindingFor(done.providerId, "grok-4.7");
@@ -1055,7 +1055,7 @@ test("live account metadata never inherits a sibling model record", async () => 
   const done = await waitFor(events, "done");
   const binding = await oauth.bindingFor(done.providerId, "grok-4.7");
   assert.equal(binding.modelConfig.source, "generic");
-  assert.equal(binding.modelConfig.contextWindow, 128_000);
+  assert.equal(binding.modelConfig.contextWindow, 256_000);
   assert.equal(binding.modelConfig.maxTokens, 8_192);
   assert.deepEqual(binding.supportedThinkingLevels, ["off"]);
 });
@@ -1116,7 +1116,7 @@ test("a live-only Claude model does not inherit Pi metadata from its sibling", a
   assert.equal(binding.modelConfig.source, "generic");
   assert.equal(binding.modelConfig.compat, undefined);
   assert.equal(binding.modelConfig.thinkingLevelMap, undefined);
-  assert.equal(binding.modelConfig.contextWindow, 128_000);
+  assert.equal(binding.modelConfig.contextWindow, 256_000);
   assert.equal(binding.modelConfig.maxTokens, 8_192);
 });
 
@@ -1224,7 +1224,7 @@ test("legacy thinking siblings do not define an unknown model's thinking metadat
     thinkingLevelMap: undefined,
   });
   assert.equal(binding.modelConfig.source, "generic");
-  assert.equal(binding.modelConfig.contextWindow, 128_000);
+  assert.equal(binding.modelConfig.contextWindow, 256_000);
   assert.equal(binding.modelConfig.maxTokens, 8_192);
   assert.notEqual(binding.modelConfig.compat?.forceAdaptiveThinking, true);
   assert.equal(binding.modelConfig.thinkingLevelMap, undefined);
@@ -1241,7 +1241,7 @@ test("live-only models do not inherit thinking restrictions from a sibling", asy
     const binding = await liveCopilotBinding(sibling);
     const effective = modelConfigWithBinding(binding.modelConfig);
     assert.equal(binding.modelConfig.thinkingLevelMap, undefined);
-    assert.equal(effective.contextWindow, 128_000);
+    assert.equal(effective.contextWindow, 256_000);
     assert.equal(effective.maxTokens, 8_192);
   }
 });

@@ -101,7 +101,7 @@ describe("createHeadlessLaunchResolver", () => {
 
     row.models = [row.models![0]];
     const unbound = await resolver.resolve("s1", { providerId: "p1", modelId: routedId }, {});
-    expect(unbound.sidecarParams.provider.modelConfig).toMatchObject({ name: routedId, contextWindow: 128_000, maxTokens: 8_192 });
+    expect(unbound.sidecarParams.provider.modelConfig).toMatchObject({ name: routedId, contextWindow: 256_000, maxTokens: 8_192 });
     expect(unbound.sidecarParams.thinkingLevel).toBe("off");
     expect(unbound.sidecarParams.provider.modelId).toBe(routedId);
   });

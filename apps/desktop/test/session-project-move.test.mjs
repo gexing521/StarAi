@@ -91,8 +91,9 @@ test("renderer api and store expose one guarded move action", () => {
 
 test("sidebar sessions drag onto project groups without a menu fallback", () => {
   assert.match(sidebar, /const SESSION_DRAG_MIME = "application\/x-pi-desktop-session";/);
-  assert.match(sidebar, /draggable=\{!running && !isRemoteSession\(session\)\}/);
-  assert.match(sidebar, /if \(running \|\| isRemoteSession\(session\)\)[\s\S]*?event\.preventDefault\(\)/);
+  assert.match(sidebar, /data-sidebar-session-row=\{session\.id\}\s+draggable/);
+  assert.match(sidebar, /if \(sessionId\.startsWith\("remote:"\)\) return;/);
+  assert.match(sidebar, /if \(runningSessions\[sessionId\]\)[\s\S]*?nav\.moveRunningSessionBlocked/);
   assert.match(sidebar, /beginSessionDrag\(event, session\.id\)/);
   assert.match(sidebar, /onDragEnd=\{endSessionDrag\}/);
   assert.match(sidebar, /is-dragging/);

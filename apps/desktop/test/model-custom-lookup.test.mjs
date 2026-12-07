@@ -46,7 +46,7 @@ const published = {
 test("a lookup hit seeds the row with the published limits and thinking levels", () => {
   const seed = customModelSeedBinding("Claude-Opus-4.6", null);
   // Before the answer: the generic seed.
-  assert.equal(seed.contextWindow, 128_000);
+  assert.equal(seed.contextWindow, 256_000);
   assert.equal(seed.maxTokens, 8_192);
 
   const next = applyCustomModelLookup([seed], seed, published);
@@ -87,7 +87,7 @@ test("a miss keeps the generic seed and never drops the row", () => {
   const seed = customModelSeedBinding("not-published", null);
   const next = applyCustomModelLookup([seed], seed, null);
   assert.equal(next[0], seed);
-  assert.equal(next[0].contextWindow, 128_000);
+  assert.equal(next[0].contextWindow, 256_000);
   assert.equal(next[0].maxTokens, 8_192);
   assert.deepEqual(next[0].thinkingLevels, []);
 });

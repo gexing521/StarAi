@@ -72,6 +72,7 @@ const shared = load(new URL("../src/features/chat/transcript/shared.tsx", import
   "react/jsx-runtime": jsxRuntime,
   "react-i18next": { useTranslation: () => ({ t, i18n: { language: locale } }) },
   "@pi-desktop/shared": await import("@pi-desktop/shared"),
+  "../../../lib/chat-error-presentation": await import("../src/lib/chat-error-presentation.ts"),
   "../../../lib/chat-launch-error": await import("../src/lib/chat-launch-error.ts"),
   "./disclosure": {},
   "./TextShimmer": {

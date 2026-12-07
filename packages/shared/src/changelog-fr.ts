@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.7",
+    highlights: [
+      "Les nouvelles conversations démarrent en mode Agent par défaut avec un prompt renforcé d’exécution autonome de bout en bout, la fenêtre de contexte par défaut passe à 256K avec prise en charge des fournisseurs StarAI renommés et les canaux Claude utilisent le prompt officiel Claude Code CLI.",
+      "Computer Use ajoute le diff visuel, le recadrage zoomé, le micro-traitement par lots, les repères OCR natifs du système et l’isolation de la souris sous Windows ; icônes redessinées en bichromie aurore, fenêtre Windows soignée, messages d’erreur plus clairs et ordre persistant dans la barre latérale.",
+      "Correction du défilement automatique qui ramenait vers le bas en remontant pendant la génération, préservation des antislashs Windows dans les liens et images Markdown, suppression de la barre de statut redondante au-dessus de la saisie et correction des boucles de reprise en mode Objectif.",
+    ],
+  },
+  {
     version: "0.0.6",
     highlights: [
       "Les groupes de modèles chinois StarAI utilisent désormais un contexte de 1M et le raisonnement max par défaut, adapté aux niveaux pris en charge. Les autres groupes conservent leurs limites et réglages précédents.",

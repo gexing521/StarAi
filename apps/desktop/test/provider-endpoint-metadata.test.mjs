@@ -145,7 +145,7 @@ test("a relay's list reads the shipped publisher's record for a known id", async
   // An id no publisher states still lands on the generic seed.
   const unknown = byId.get("some-private-model");
   assert.equal(unknown.catalogSource, undefined);
-  assert.equal(unknown.contextWindow, 128_000);
+  assert.equal(unknown.contextWindow, 256_000);
   assert.deepEqual(unknown.capabilities, ["text"]);
 });
 
@@ -168,7 +168,7 @@ test("a model-list capacity report takes precedence over catalog limits", async 
   assert.equal(model.catalogSource, "models.dev", "catalog metadata still identifies the model");
   assert.deepEqual(cacheWrites[0].endpoint, { baseUrl: row.baseUrl, apiStyle: row.apiStyle });
   assert.equal(cacheWrites[0].models[0].reportedContextWindow, 321_000);
-  assert.equal(cacheWrites[0].models[1].contextWindow, 128_000);
+  assert.equal(cacheWrites[0].models[1].contextWindow, 256_000);
   assert.equal(cacheWrites[0].models[1].reportedContextWindow, undefined);
 });
 

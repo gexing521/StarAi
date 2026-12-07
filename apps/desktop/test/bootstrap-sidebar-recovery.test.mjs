@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
+import { DEFAULT_BUILTIN_MODE } from "@pi-desktop/shared";
 import * as sidebar from "../src/lib/sidebar-preferences.ts";
 import { settleBootstrapRequests } from "../src/lib/bootstrap-result.ts";
 
@@ -40,7 +41,7 @@ test("bootstrap recovers registered project tabs when Chromium state is missing"
       getSidebarPreferences: async () => null, setSidebarPreferences: async () => {},
       listProjects: async () => ({ projects: [{ path: "/synthetic/alpha" }, { path: "/synthetic/beta" }] }),
     },
-    normalizeMode: mode => mode, migrateKeybindingOverrides: value => value,
+    normalizeMode: mode => mode, DEFAULT_BUILTIN_MODE, migrateKeybindingOverrides: value => value,
     restoreSidebarPreferences: sidebar.restoreSidebarPreferences, sidebarPreferencesState: sidebar.sidebarPreferencesState,
     settleBootstrapRequests, PROTOCOL_VERSION: 11,
     withProjectDisplayName: value => value, projectWorkspaceFromPath: path => ({ path }),

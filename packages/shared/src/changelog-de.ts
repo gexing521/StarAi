@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.7",
+    highlights: [
+      "Neue Chats starten standardmäßig im Agent-Modus mit verbessertem Prompt für eigenständige End-to-End-Ausführung; das Standard-Kontextfenster steigt auf 256K samt Kompatibilität für umbenannte StarAI-Anbieter, und Claude-Kanäle nutzen den offiziellen Claude-Code-CLI-Identitätsprompt.",
+      "Computer Use wurde um visuelle Diffs, Zoom-Zuschnitte, Micro-Batching, native OS-OCR-Markierungen und isolierte Windows-Mauseingaben erweitert; neue Aurora-Duoton-Symbole, verfeinerte Windows-Fensterdarstellung, verständlichere Fehler- und Wiederholungshinweise sowie dauerhafte Seitenleisten-Sortierung.",
+      "Das Zurückziehen nach unten beim Hochscrollen während des Streamings wurde behoben; Windows-Backslashes in Markdown-Datei- und Bildlinks bleiben erhalten, die redundante Modus-Statusleiste über dem Eingabefeld entfällt und Fortsetzungsschleifen im Ziel-Modus wurden korrigiert.",
+    ],
+  },
+  {
     version: "0.0.6",
     highlights: [
       "StarAI-Gruppen chinesischer Modelle verwenden jetzt ein Kontextfenster von 1M und standardmäßig die Denkstufe max, angepasst an die unterstützten Stufen. Andere Gruppen behalten ihre bisherigen Grenzen und Standardwerte.",

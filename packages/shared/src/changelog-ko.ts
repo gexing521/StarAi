@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.7",
+    highlights: [
+      "새 대화의 기본 모드가 에이전트 모드로 전환되고 자율 종단간 실행 프롬프트가 강화되었으며, 기본 컨텍스트 창이 256K로 확대되고 변경된 StarAI 공급자 이름을 지원합니다. Claude 채널은 공식 Claude Code CLI 식별 프롬프트를 사용합니다.",
+      "Computer Use에 시각적 비교, 확대 자르기, 마이크로 배칭, OS 네이티브 OCR SoM 및 Windows 마우스 입력 격리를 추가했습니다. 오로라 듀오톤 내부 아이콘, Windows 창 마무리, 친절한 오류 재시도 안내 및 사이드바 위치 저장을 개선했습니다.",
+      "스트리밍 중 위로 스크롤할 때 아래로 끌려 내려가던 문제를 수정하고, Windows Markdown 파일 링크·이미지의 백슬래시를 보존하며, 입력창 위 중복 상태 표시줄을 제거하고 목표 모드 반복 루프를 수정했습니다.",
+    ],
+  },
+  {
     version: "0.0.6",
     highlights: [
       "StarAI 중국 모델 그룹의 컨텍스트 창이 1M으로 늘어나고 기본 사고 강도가 max로 설정됩니다. 지원 수준에 맞게 조정되며 다른 그룹의 기존 제한과 기본값은 유지됩니다.",
