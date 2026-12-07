@@ -634,7 +634,7 @@ async fn starai_upgrade_waits_for_staged_task_settlement() {
         let app = h.state.lock().await;
         // Reproduce an existing profile at the upgrade boundary.
         app.db
-            .kv_delete("staraiMigrations", "goalDefaultV1")
+            .kv_delete("staraiMigrations", "agentDefaultV1")
             .unwrap();
         crate::db::starai_defaults::migrate(&app.db).unwrap();
         assert_eq!(
@@ -683,7 +683,7 @@ async fn starai_upgrade_waits_for_staged_task_settlement() {
             .unwrap()
             .summary
             .mode,
-        "goal"
+        "agent"
     );
     let snapshot: Option<String> = app
         .db

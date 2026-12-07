@@ -2,7 +2,7 @@
 export type BuiltinMode = "plan" | "goal" | "agent";
 
 /** Default session mode for fresh installs and unset settings. */
-export const DEFAULT_BUILTIN_MODE: BuiltinMode = "goal";
+export const DEFAULT_BUILTIN_MODE: BuiltinMode = "agent";
 
 /**
  * A session operating mode id: a builtin, or a user mode definition id

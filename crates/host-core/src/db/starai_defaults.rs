@@ -3,24 +3,28 @@ use super::{anyhow, Database, Result};
 use serde_json::json;
 
 const NAMESPACE: &str = "staraiMigrations";
-const GOAL_DEFAULT: &str = "goalDefaultV1";
-const PENDING: &str = "staraiGoalSessionsPendingV1";
+const AGENT_DEFAULT: &str = "agentDefaultV1";
+const PENDING: &str = "staraiAgentSessionsPendingV1";
+const LEGACY_GOAL_PENDING: &str = "staraiGoalSessionsPendingV1";
 
 /// Run after startup recovery and before exposing settings. Snapshot existing
 /// conversations once; later user choices and new conversations are not reset.
 pub(crate) fn migrate(db: &Database) -> Result<()> {
-    if db.kv_get(NAMESPACE, GOAL_DEFAULT)?.is_none() {
+    if db.kv_get(NAMESPACE, AGENT_DEFAULT)?.is_none() {
         let original = db.get_setting("app")?;
         let mut settings = original.clone().unwrap_or_else(|| json!({}));
         let object = settings.as_object_mut().ok_or_else(|| {
-            anyhow!("app settings must be an object for the Goal default upgrade")
+            anyhow!("app settings must be an object for the Agent default upgrade")
         })?;
-        object.insert("defaultMode".into(), json!("goal"));
+        object.insert("defaultMode".into(), json!("agent"));
         let tx = db.conn().unchecked_transaction()?;
+        // Supersede any deferred Goal-default conversion from an earlier release
+        // so settled conversations never flip back to Goal.
+        tx.execute("DELETE FROM kv WHERE ns = ?1", [LEGACY_GOAL_PENDING])?;
         let previous = tx
             .prepare(
                 "SELECT id, mode, mode_snapshot_hash FROM sessions
-                      WHERE mode != 'goal' AND deleted_at IS NULL",
+                      WHERE mode != 'agent' AND deleted_at IS NULL",
             )?
             .query_map([], |row| {
                 Ok((
@@ -43,7 +47,7 @@ pub(crate) fn migrate(db: &Database) -> Result<()> {
         }
         db.kv_set(
             NAMESPACE,
-            GOAL_DEFAULT,
+            AGENT_DEFAULT,
             &json!({
                 "previousDefaultMode": original.as_ref().and_then(|value| value.get("defaultMode")),
                 "previousSessions": sessions
@@ -77,9 +81,9 @@ pub(crate) fn settle_pending(db: &Database) -> Result<()> {
         }
         let tx = db.conn().unchecked_transaction()?;
         // Keep timestamps, ordering, model, permission and transcript unchanged.
-        // The old definition remains stored for recovery, but cannot govern Goal.
+        // The old definition remains stored for recovery, but cannot govern Agent.
         tx.execute(
-            "UPDATE sessions SET mode='goal', mode_snapshot_hash=NULL
+            "UPDATE sessions SET mode='agent', mode_snapshot_hash=NULL
                     WHERE id=?1 AND deleted_at IS NULL",
             [&id],
         )?;
@@ -93,7 +97,7 @@ pub(crate) fn settle_pending(db: &Database) -> Result<()> {
 /// an error. Its durable pending entry allows the next settlement/startup to retry.
 pub(crate) fn retry_pending(db: &Database) {
     if let Err(error) = settle_pending(db) {
-        tracing::warn!(%error, "deferred Goal mode upgrade will retry");
+        tracing::warn!(%error, "deferred Agent mode upgrade will retry");
     }
 }
 
@@ -102,25 +106,31 @@ mod tests {
     use super::*;
     #[test]
     fn upgrades_existing_defaults_and_sessions_once_preserving_other_settings() {
-        for mode in ["agent", "plan", "chat", "goal"] {
+        for mode in ["goal", "plan", "chat", "agent"] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("pi.sqlite");
             let db = Database::open(&path).unwrap();
             let original = json!({"defaultMode": mode,"language":"zh-CN","defaultPermissionMode":"ask","theme":"dark"});
             db.set_setting("app", &original).unwrap();
+            // Simulate a profile that previously ran goalDefaultV1 with a leftover pending entry.
+            db.kv_set(NAMESPACE, "goalDefaultV1", &json!({"previousDefaultMode":"agent"}))
+                .unwrap();
             let session =
-                crate::sessions::create_session(&db, None, Some("agent".into()), None, None, None)
+                crate::sessions::create_session(&db, None, Some("goal".into()), None, None, None)
                     .unwrap();
+            db.kv_set(LEGACY_GOAL_PENDING, &session.id, &json!({"mode":"agent"}))
+                .unwrap();
             migrate(&db).unwrap();
             let settings = db.get_setting("app").unwrap().unwrap();
-            assert_eq!(settings["defaultMode"], "goal");
+            assert_eq!(settings["defaultMode"], "agent");
             assert_eq!(settings["defaultPermissionMode"], "ask");
             assert_eq!(settings["language"], "zh-CN");
             assert_eq!(settings["theme"], "dark");
             assert_eq!(
-                db.kv_get(NAMESPACE, GOAL_DEFAULT).unwrap().unwrap()["previousDefaultMode"],
+                db.kv_get(NAMESPACE, AGENT_DEFAULT).unwrap().unwrap()["previousDefaultMode"],
                 original["defaultMode"]
             );
+            assert!(db.kv_get(LEGACY_GOAL_PENDING, &session.id).unwrap().is_none());
             assert_eq!(
                 db.conn()
                     .query_row(
@@ -129,11 +139,12 @@ mod tests {
                         |r| r.get::<_, String>(0)
                     )
                     .unwrap(),
-                "goal"
+                "agent"
             );
-            db.set_setting("app", &json!({"defaultMode":"plan"}))
+            // Later explicit user choices survive restart.
+            db.set_setting("app", &json!({"defaultMode":"goal"}))
                 .unwrap();
-            crate::sessions::configure_session(&db, &session.id, "plan", None, None).unwrap();
+            crate::sessions::configure_session(&db, &session.id, "goal", None, None).unwrap();
             drop(db);
             let reopened = Database::open(&path).unwrap();
             migrate(&reopened).unwrap();
@@ -143,11 +154,11 @@ mod tests {
                     .unwrap()
                     .summary
                     .mode,
-                "plan"
+                "goal"
             );
             assert_eq!(
                 reopened.get_setting("app").unwrap().unwrap()["defaultMode"],
-                "plan"
+                "goal"
             );
         }
     }
@@ -158,13 +169,13 @@ mod tests {
         db.conn().execute_batch("CREATE TRIGGER reject_default_marker BEFORE INSERT ON kv WHEN NEW.ns='staraiMigrations' BEGIN SELECT RAISE(ABORT,'blocked'); END;").unwrap();
         assert!(migrate(&db).is_err());
         assert!(db.get_setting("app").unwrap().is_none());
-        assert!(db.kv_get(NAMESPACE, GOAL_DEFAULT).unwrap().is_none());
+        assert!(db.kv_get(NAMESPACE, AGENT_DEFAULT).unwrap().is_none());
         db.conn()
             .execute_batch("DROP TRIGGER reject_default_marker;")
             .unwrap();
         migrate(&db).unwrap();
         assert!(db.get_setting("app").unwrap().is_none());
-        assert!(db.kv_get(NAMESPACE, GOAL_DEFAULT).unwrap().is_some());
+        assert!(db.kv_get(NAMESPACE, AGENT_DEFAULT).unwrap().is_some());
     }
     #[test]
     fn running_conversation_switches_only_after_its_turn_settles() {
@@ -172,7 +183,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
             let session =
-                crate::sessions::create_session(&db, None, Some("agent".into()), None, None, None)
+                crate::sessions::create_session(&db, None, Some("goal".into()), None, None, None)
                     .unwrap();
             let turn = crate::sessions::begin_turn(&db, &session.id, None, None).unwrap();
             migrate(&db).unwrap();
@@ -182,7 +193,7 @@ mod tests {
                     .unwrap()
                     .summary
                     .mode,
-                "agent"
+                "goal"
             );
             assert!(db.kv_get(PENDING, &session.id).unwrap().is_some());
             crate::sessions::end_turn(&db, &turn, outcome, None, None, false).unwrap();
@@ -190,7 +201,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .summary;
-            assert_eq!(upgraded.mode, "goal");
+            assert_eq!(upgraded.mode, "agent");
             assert_eq!(upgraded.updated_at, session.updated_at);
             assert_eq!(upgraded.permission_mode, session.permission_mode);
             assert!(db.kv_get(PENDING, &session.id).unwrap().is_none());
@@ -201,12 +212,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pi.sqlite");
         let db = Database::open(&path).unwrap();
-        db.set_setting("app", &json!({"defaultMode":"agent"}))
+        db.set_setting("app", &json!({"defaultMode":"goal"}))
             .unwrap();
         let session = crate::sessions::create_session(
             &db,
             Some("Saved chat".into()),
-            Some("plan".into()),
+            Some("goal".into()),
             None,
             None,
             None,
@@ -224,7 +235,7 @@ mod tests {
             .summary;
         let transcript = crate::transcripts::transcript_path(dir.path(), &session.id).unwrap();
         let original_bytes = std::fs::read(&transcript).unwrap();
-        db.conn().execute_batch("CREATE TRIGGER reject_goal_upgrade BEFORE UPDATE OF mode ON sessions WHEN NEW.mode='goal' BEGIN SELECT RAISE(ABORT,'blocked'); END;").unwrap();
+        db.conn().execute_batch("CREATE TRIGGER reject_agent_upgrade BEFORE UPDATE OF mode ON sessions WHEN NEW.mode='agent' BEGIN SELECT RAISE(ABORT,'blocked'); END;").unwrap();
         assert!(migrate(&db).is_err());
         assert!(db.kv_get(PENDING, &session.id).unwrap().is_some());
         assert_eq!(
@@ -233,22 +244,22 @@ mod tests {
                 .unwrap()
                 .summary
                 .mode,
-            "plan"
+            "goal"
         );
         db.conn()
-            .execute_batch("DROP TRIGGER reject_goal_upgrade;")
+            .execute_batch("DROP TRIGGER reject_agent_upgrade;")
             .unwrap();
         drop(db);
         let app = crate::state::AppState::open(dir.path()).unwrap();
         assert_eq!(
             app.db.get_setting("app").unwrap().unwrap()["defaultMode"],
-            "goal"
+            "agent"
         );
         let upgraded = crate::sessions::get_session(&app.db, &session.id)
             .unwrap()
             .unwrap()
             .summary;
-        assert_eq!(upgraded.mode, "goal");
+        assert_eq!(upgraded.mode, "agent");
         assert_eq!(upgraded.title, "Saved chat");
         assert_eq!(upgraded.message_count, 1);
         assert_eq!(std::fs::read(transcript).unwrap(), original_bytes);

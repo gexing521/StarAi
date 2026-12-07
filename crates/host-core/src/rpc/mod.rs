@@ -906,7 +906,7 @@ fn prompt_enhancement_template_error(field: &str, value: &Value) -> Option<Strin
 }
 
 const DEFAULT_APP_THEME: &str = "light";
-const DEFAULT_APP_MODE: &str = "goal";
+const DEFAULT_APP_MODE: &str = "agent";
 
 fn normalize_settings_value(mut value: Value) -> Value {
     let permission = sessions::global_permission_mode(Some(&value));
