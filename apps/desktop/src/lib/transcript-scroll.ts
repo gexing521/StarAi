@@ -78,6 +78,8 @@ export type TranscriptScrollInput = {
   wasPinned: boolean;
   /** Movement under this many pixels is not movement. */
   tolerancePx?: number;
+  /** Whether a downward move near the bottom may re-engage follow mode. */
+  allowRepin?: boolean;
 };
 
 export type TranscriptScrollTransition = {
@@ -97,6 +99,7 @@ export function reduceTranscriptScroll({
   clientHeight,
   wasPinned,
   tolerancePx = 0,
+  allowRepin = true,
 }: TranscriptScrollInput): TranscriptScrollTransition {
   const distanceFromBottom = Math.max(
     0,
@@ -108,7 +111,7 @@ export function reduceTranscriptScroll({
   const releasedFollow = movedUp && distanceFromBottom > 0;
   const pinned = releasedFollow
     ? false
-    : wasPinned || (movedDown && nearBottom);
+    : wasPinned || (allowRepin && movedDown && nearBottom);
 
   return {
     distanceFromBottom,
@@ -150,6 +153,77 @@ export const SCROLL_GESTURE_KEYS: ReadonlySet<string> = new Set([
   "End",
   " ",
 ]);
+
+/** Keys that scroll upward toward earlier content. */
+export const UPWARD_SCROLL_GESTURE_KEYS: ReadonlySet<string> = new Set([
+  "ArrowUp",
+  "PageUp",
+  "Home",
+]);
+
+/** Keys that scroll downward toward newer content. */
+export const DOWNWARD_SCROLL_GESTURE_KEYS: ReadonlySet<string> = new Set([
+  "ArrowDown",
+  "PageDown",
+  "End",
+  " ",
+]);
+
+export type ScrollGestureDirection = "up" | "down" | "unknown";
+
+/**
+ * Direction implied by one input event before the browser delivers its async
+ * `scroll` event. Upward wheel/key intent releases follow immediately so a
+ * streaming ResizeObserver or queued rAF cannot pull the reader back down.
+ */
+export function resolveScrollGestureDirection(
+  type: ScrollInputType,
+  input: { deltaY?: number; key?: string } = {},
+): ScrollGestureDirection {
+  if (type === "wheel") {
+    if (typeof input.deltaY === "number" && input.deltaY < 0) return "up";
+    if (typeof input.deltaY === "number" && input.deltaY > 0) return "down";
+    return "unknown";
+  }
+  if (type === "keydown" && input.key !== undefined) {
+    if (UPWARD_SCROLL_GESTURE_KEYS.has(input.key)) return "up";
+    if (DOWNWARD_SCROLL_GESTURE_KEYS.has(input.key)) return "down";
+  }
+  return "unknown";
+}
+
+/**
+ * Whether an input event should explicitly cancel a browser-owned smooth
+ * scroll animation (`scrollTo({ top: scrollTop, behavior: "instant" })`).
+ *
+ * Real (`isTrusted`) wheel and touch gestures already cancel Chromium's
+ * programmatic smooth scroll on the compositor thread; calling `scrollTo`
+ * with the lagging main-thread `scrollTop` inside a passive wheel handler
+ * fights compositor scrolling and pulls the reader back down while streaming.
+ */
+export function shouldStopSmoothScrollOnInput(
+  type: ScrollInputType,
+  options: { isTrusted?: boolean; navigationActive?: boolean } = {},
+): boolean {
+  if (options.navigationActive) return true;
+  if (type === "pointerdown" || type === "keydown") return true;
+  return options.isTrusted === false;
+}
+
+/**
+ * Whether a pointerdown directly on the scroll container hit its vertical
+ * scrollbar (either a classic gutter outside `clientWidth` or a macOS overlay
+ * scrollbar along the trailing edge).
+ */
+export function isVerticalScrollbarPointer(
+  clientX: number,
+  bounds: { left: number; right: number; width: number; clientWidth: number },
+  overlayHitSlopPx = 16,
+): boolean {
+  if (bounds.width <= 0 || clientX <= 0 || clientX > bounds.right) return false;
+  if (clientX >= bounds.left + bounds.clientWidth) return true;
+  return bounds.right - clientX <= overlayHitSlopPx;
+}
 
 /** Marks a scroll container so input can be attributed to the nearest one. */
 export const SCROLL_OWNER_ATTRIBUTE = "data-scroll-owner";

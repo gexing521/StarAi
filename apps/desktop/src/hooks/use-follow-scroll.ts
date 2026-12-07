@@ -10,8 +10,12 @@ import {
 import {
   isRecentScrollGesture,
   isScrollGestureInput,
+  isVerticalScrollbarPointer,
   reduceTranscriptScroll,
+  resolveScrollGestureDirection,
+  shouldStopSmoothScrollOnInput,
   TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX,
+  type ScrollGestureDirection,
   type ScrollInputType,
 } from "../lib/transcript-scroll";
 import { readScrollInputContext, stopSmoothScroll } from "../lib/scroll-input";
@@ -46,6 +50,7 @@ export function useFollowScroll(): FollowScroll {
   const pinnedRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const lastScrollGestureAtRef = useRef(-Infinity);
+  const lastScrollGestureDirectionRef = useRef<ScrollGestureDirection>("unknown");
   const followFrameRef = useRef(0);
   const [showJump, setShowJump] = useState(false);
 
@@ -87,17 +92,63 @@ export function useFollowScroll(): FollowScroll {
 
   const markScrollGesture = useCallback(
     (event: Event) => {
+      if (
+        event instanceof WheelEvent &&
+        (event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY))
+      ) {
+        return;
+      }
       const input = readScrollInputContext(
         event,
         scrollRef.current,
         contentRef.current,
       );
       if (!isScrollGestureInput(event.type as ScrollInputType, input)) return;
-      stopSmoothScroll(scrollRef.current);
+      const eventType = event.type as ScrollInputType;
+      const direction = resolveScrollGestureDirection(eventType, {
+        deltaY: event instanceof WheelEvent ? event.deltaY : undefined,
+        key: event instanceof KeyboardEvent ? event.key : undefined,
+      });
+      lastScrollGestureDirectionRef.current = direction;
+      const scroller = scrollRef.current;
+      let scrollbarPointer = false;
+      if (
+        eventType === "pointerdown" &&
+        event instanceof PointerEvent &&
+        scroller &&
+        event.target === scroller &&
+        pinnedRef.current
+      ) {
+        const rect = scroller.getBoundingClientRect();
+        scrollbarPointer = isVerticalScrollbarPointer(event.clientX, {
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+          clientWidth: scroller.clientWidth,
+        });
+      }
+      if (
+        (direction === "up" || scrollbarPointer) &&
+        pinnedRef.current &&
+        scroller &&
+        scroller.scrollHeight > scroller.clientHeight + 1
+      ) {
+        cancelFollowScroll();
+        pinnedRef.current = false;
+        setShowJump(true);
+      } else if (
+        pinnedRef.current &&
+        (eventType === "pointerdown" || eventType === "touchstart" || eventType === "touchmove")
+      ) {
+        cancelFollowScroll();
+      }
+      if (shouldStopSmoothScrollOnInput(eventType, { isTrusted: event.isTrusted })) {
+        stopSmoothScroll(scroller);
+      }
       lastScrollGestureAtRef.current = performance.now();
       releaseDisclosureAnchor();
     },
-    [releaseDisclosureAnchor],
+    [cancelFollowScroll, releaseDisclosureAnchor],
   );
 
   useEffect(() => {
@@ -168,6 +219,7 @@ export function useFollowScroll(): FollowScroll {
       clientHeight: el.clientHeight,
       wasPinned,
       tolerancePx: gesturing ? 0 : TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX,
+      allowRepin: gesturing && lastScrollGestureDirectionRef.current !== "up",
     });
     lastScrollTopRef.current = el.scrollTop;
     if (transition.releasedFollow) cancelFollowScroll();
@@ -196,6 +248,7 @@ export function useFollowScroll(): FollowScroll {
 
   const jumpToLatest = useCallback(() => {
     releaseDisclosureAnchor();
+    lastScrollGestureDirectionRef.current = "unknown";
     pinnedRef.current = true;
     setShowJump(false);
     scrollToBottom(

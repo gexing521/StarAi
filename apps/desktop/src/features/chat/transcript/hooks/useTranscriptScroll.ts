@@ -32,9 +32,13 @@ import {
   isHistoryPrefetchPosition,
   isRecentScrollGesture,
   isScrollGestureInput,
+  isVerticalScrollbarPointer,
   reduceTranscriptScroll,
+  resolveScrollGestureDirection,
+  shouldStopSmoothScrollOnInput,
   transcriptHasLayout,
   TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX,
+  type ScrollGestureDirection,
   type ScrollInputType,
 } from "../../../../lib/transcript-scroll";
 import { readScrollInputContext, stopSmoothScroll } from "../../../../lib/scroll-input";
@@ -98,6 +102,7 @@ export function useTranscriptScroll({
   // hide transition must restore this rather than the collapsed value.
   const lastLaidOutScrollTopRef = useRef(0);
   const lastScrollGestureAtRef = useRef(-Infinity);
+  const lastScrollGestureDirectionRef = useRef<ScrollGestureDirection>("unknown");
   const wasRunningRef = useRef(isRunning);
   const followFrameRef = useRef(0);
   const [showJump, setShowJump] = useState(false);
@@ -236,23 +241,74 @@ export function useTranscriptScroll({
         contentRef.current,
       );
       if (!isScrollGestureInput(event.type as ScrollInputType, input)) return;
-      if (latestNavigation.isActive()) {
+      const eventType = event.type as ScrollInputType;
+      const navigationActive = latestNavigation.isActive();
+      if (navigationActive) {
         latestNavigation.cancel(); leaveFollow(); rememberReadingPosition();
+      }
+      const direction = resolveScrollGestureDirection(eventType, {
+        deltaY: event instanceof WheelEvent ? event.deltaY : undefined,
+        key: event instanceof KeyboardEvent ? event.key : undefined,
+      });
+      lastScrollGestureDirectionRef.current = direction;
+      const scroller = scrollRef.current;
+      let scrollbarPointer = false;
+      if (
+        eventType === "pointerdown" &&
+        event instanceof PointerEvent &&
+        scroller &&
+        event.target === scroller &&
+        pinnedRef.current
+      ) {
+        const rect = scroller.getBoundingClientRect();
+        scrollbarPointer = isVerticalScrollbarPointer(event.clientX, {
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+          clientWidth: scroller.clientWidth,
+        });
+      }
+      // Release follow immediately on explicit upward intent (or grabbing the
+      // vertical scrollbar) before any streaming ResizeObserver or follow rAF
+      // can yank the viewport back down.
+      if (
+        (direction === "up" || scrollbarPointer) &&
+        pinnedRef.current &&
+        scroller &&
+        scroller.scrollHeight > scroller.clientHeight + 1
+      ) {
+        cancelFollowScroll();
+        pinnedRef.current = false;
+        setShowJump(true);
+      } else if (
+        pinnedRef.current &&
+        (eventType === "pointerdown" || eventType === "touchstart" || eventType === "touchmove")
+      ) {
+        cancelFollowScroll();
       }
       // Settle pending geometry before the browser applies this input. A recent
       // wheel timestamp cannot distinguish its movement from a same-frame clamp.
       restoreHistoryAnchor();
       if (!(event instanceof WheelEvent) || (!event.ctrlKey && event.deltaY !== 0)) retryHistoryPaging();
       // Minimap / jump navigation runs in the browser, independently of our
-      // follow rAF. Real input must retire that animation at its current offset
-      // before its queued frames can overwrite the reader's next movement.
-      stopSmoothScroll(scrollRef.current);
+      // follow rAF. Stop it explicitly only when the browser does not cancel
+      // it natively (pointer/key, active tracked navigation, or synthetic
+      // input); real wheel/touch gestures cancel native scrolling on the
+      // compositor thread without stomping in-flight scroll progress.
+      if (
+        shouldStopSmoothScrollOnInput(eventType, {
+          isTrusted: event.isTrusted,
+          navigationActive,
+        })
+      ) {
+        stopSmoothScroll(scroller);
+      }
       cancelReadingPosition();
       lastScrollGestureAtRef.current = performance.now();
       // Real input takes the viewport back from a held disclosure position.
       releaseDisclosureAnchor();
     },
-    [cancelReadingPosition, latestNavigation, leaveFollow, releaseDisclosureAnchor, rememberReadingPosition, restoreHistoryAnchor, retryHistoryPaging],
+    [cancelFollowScroll, cancelReadingPosition, latestNavigation, leaveFollow, releaseDisclosureAnchor, rememberReadingPosition, restoreHistoryAnchor, retryHistoryPaging],
   );
 
   useEffect(() => {
@@ -469,6 +525,7 @@ export function useTranscriptScroll({
       clientHeight: el.clientHeight,
       wasPinned,
       tolerancePx: gesturing ? 0 : TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX,
+      allowRepin: gesturing && lastScrollGestureDirectionRef.current !== "up",
     });
     lastScrollTopRef.current = el.scrollTop;
     if (transition.releasedFollow) cancelFollowScroll();
@@ -503,6 +560,7 @@ export function useTranscriptScroll({
     latestNavigation.cancel(true);
     cancelHistoryPaging();
     cancelReadingPosition();
+    lastScrollGestureDirectionRef.current = "unknown";
     releaseDisclosureAnchor();
     cancelFollowScroll();
     pinnedRef.current = true;
@@ -775,6 +833,7 @@ export function useTranscriptScroll({
     cancelFollowScroll();
     releaseDisclosureAnchor();
     pinnedRef.current = true;
+    lastScrollGestureDirectionRef.current = "unknown";
     setShowJump(false);
     // A hide/eviction must still retain the accepted follow intent.
     rememberReadingPosition();
