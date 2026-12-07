@@ -1,3 +1,4 @@
+import { resolveChatErrorPresentation } from "../../../lib/chat-error-presentation";
 import { SubagentStopButton } from "./SubagentStopButton";
 import { activityGroupStartsOpen } from "../../../lib/activity-group-folding";
 import { activityTimingInputs, cachedVisibleActivityItems } from "../../../lib/transcript-activity-summary";
@@ -134,9 +135,17 @@ export function runActivityLabel(
         maxAttempts: activity.infinite ? "∞" : PROVIDER_RETRY_MAX_RETRIES,
       });
       if (activity.error?.code) {
-        const key = `errors.${activity.error.code}`;
-        const summary = t(key);
-        if (summary !== key) {
+        const presentation = resolveChatErrorPresentation(
+          {
+            code: activity.error.code,
+            message: activity.error.message,
+            providerStatus: activity.error.providerStatus,
+            networkCode: activity.error.networkCode,
+          },
+          t,
+        );
+        const summary = t(presentation.summaryKey);
+        if (summary !== presentation.summaryKey) {
           return `${summary} · ${retryBase}`;
         }
       }
@@ -560,11 +569,23 @@ export function RunActivityIndicator({ activity }: { activity: AgentActivity }) 
       observer?.disconnect();
     };
   }, [retryError]);
-  const retryErrorSummary = retryError
+  const retryErrorPresentation = retryError
+    ? resolveChatErrorPresentation(
+        {
+          code: retryError.code,
+          message: retryError.message,
+          providerStatus: retryError.providerStatus,
+          networkCode: retryError.networkCode,
+        },
+        t,
+      )
+    : undefined;
+  const retryErrorSummary = retryErrorPresentation
     ? (() => {
-        const key = `errors.${retryError.code}`;
-        const localized = t(key);
-        return localized === key ? t("chat.responseFailed") : localized;
+        const localized = t(retryErrorPresentation.summaryKey);
+        return localized === retryErrorPresentation.summaryKey
+          ? t("chat.responseFailed")
+          : localized;
       })()
     : undefined;
   const retryLabel = retryError
@@ -591,17 +612,7 @@ export function RunActivityIndicator({ activity }: { activity: AgentActivity }) 
           </span>
           <span className="message-error-copy">
             <strong>{retryErrorSummary}</strong>
-            <code>
-              {retryError.code}
-              {/* The transport errno names the failing layer (ENOTFOUND, a
-                  TLS code, a dropped socket) while the localized summary
-                  cannot; it is a technical token in the same style as the
-                  code beside it, so it needs no translation (issue #234). */}
-              {retryError.networkCode ? ` · ${retryError.networkCode}` : ""}
-              {retryError.providerStatus !== undefined
-                ? ` · HTTP ${retryError.providerStatus}`
-                : ""}
-            </code>
+            <code>{retryErrorPresentation?.badgeText ?? retryError.code}</code>
           </span>
         </span>
         <span className="run-activity-error-message selectable">
