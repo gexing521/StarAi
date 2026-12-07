@@ -106,7 +106,7 @@ test("context window prefers the selected model catalog over provider fallback",
   );
   assert.equal(
     resolveContextWindow("provider", "unknown-model", providerModels, providers),
-    128_000,
+    256_000,
   );
 });
 
@@ -128,7 +128,7 @@ test("context window does not use metadata for a different full wire id", () => 
 
   assert.equal(
     resolveContextWindow("provider", "tenant/model", providerModels, providers),
-    128_000,
+    256_000,
   );
   assert.equal(
     resolveContextWindow("provider", "model", providerModels, providers),
@@ -193,8 +193,28 @@ test("context window does not borrow a sibling route's configured binding", () =
   assert.equal(resolveContextWindow("provider", "proxy/model", {}, providers), 32_000);
   assert.equal(resolveContextWindow("provider", "model", {}, providers), 16_000);
   providers[0].models = [providers[0].models[0]];
-  assert.equal(resolveContextWindow("provider", "proxy/model", {}, providers), 128_000);
-  assert.equal(resolveContextWindow("other-provider", "model", {}, providers), 128_000);
+  assert.equal(resolveContextWindow("provider", "proxy/model", {}, providers), 256_000);
+  assert.equal(resolveContextWindow("other-provider", "model", {}, providers), 256_000);
+});
+
+test("renamed StarAI managed provider falls back to active StarAI provider carrying the same model", () => {
+  const providers = [
+    {
+      id: "starai-managed-new-group-hash",
+      models: [
+        { id: "claude-opus-5-5", contextWindow: 1_000_000, contextWindowSource: "user" },
+        { id: "gpt-6.2-astra", contextWindow: 256_000, contextWindowSource: "user" },
+      ],
+    },
+  ];
+  assert.equal(
+    resolveContextWindow("starai-managed-old-group-hash", "claude-opus-5-5", {}, providers),
+    1_000_000,
+  );
+  assert.equal(
+    resolveContextWindow("starai-managed-old-group-hash", "gpt-6.2-astra", {}, providers),
+    256_000,
+  );
 });
 
 test("context usage falls back to input and output when total is absent", () => {

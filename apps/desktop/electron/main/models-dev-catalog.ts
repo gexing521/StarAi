@@ -40,7 +40,7 @@ import { resolveBindingLimits } from "@pi-desktop/shared";
 export const MODELS_DEV_API_URL = "https://models.dev/api.json";
 export const MODELS_DEV_TIMEOUT_MS = 10_000;
 const LOOKUP_MEMO_LIMIT = 1_024;
-const DEFAULT_CONTEXT_WINDOW = 128_000;
+const DEFAULT_CONTEXT_WINDOW = 256_000;
 const DEFAULT_MAX_TOKENS = 8_192;
 const DEFAULT_THINKING_LEVELS: ThinkingLevel[] = ["low", "medium", "high"];
 const THINKING_LEVELS: readonly ThinkingLevel[] = [

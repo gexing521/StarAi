@@ -132,6 +132,6 @@ test("unknown compacted model capacity remains an explicit estimate without borr
   const messages = [message("a1", "assistant", { providerId: "p", modelId: "tenant/missing", usage })];
   const configured = [{ id: "p", models: [{ id: "missing", contextWindow: 1_000_000 }] }];
   const inspector = latestTurnContextInspector(messages, {}, configured, [mark("a1", { contextTokens: 20_619 })], { providerId: "p", modelId: "tenant/missing" });
-  assert.equal(inspector.contextWindow, 128_000);
+  assert.equal(inspector.contextWindow, 256_000);
   assert.equal(inspector.contextWindowEstimated, true);
 });

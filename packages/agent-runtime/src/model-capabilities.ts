@@ -260,7 +260,7 @@ export function genericModelConfig(
     baseUrl,
     reasoning: false,
     modalities: { input: ["text"], output: ["text"] },
-    limit: { context: 128_000, input: 128_000, output: 8_192 },
+    limit: { context: 256_000, input: 256_000, output: 8_192 },
     cost: {
       input: 0,
       output: 0,
@@ -268,7 +268,7 @@ export function genericModelConfig(
       cacheWrite: 0,
     },
     input: ["text"],
-    contextWindow: 128_000,
+    contextWindow: 256_000,
     maxTokens: 8_192,
     supportedThinkingLevels: [],
   };

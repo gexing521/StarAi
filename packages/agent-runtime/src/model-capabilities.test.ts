@@ -72,8 +72,8 @@ describe("main-supplied model capabilities", () => {
       name: "unknown-model",
       reasoning: false,
       modalities: { input: ["text"], output: ["text"] },
-      limit: { context: 128_000, input: 128_000, output: 8_192 },
-      contextWindow: 128_000,
+      limit: { context: 256_000, input: 256_000, output: 8_192 },
+      contextWindow: 256_000,
       maxTokens: 8_192,
     });
   });
@@ -137,12 +137,12 @@ describe("main-supplied model capabilities", () => {
     expect(configured.thinkingLevelMap).toMatchObject({ max: "max" });
 
     const enlarged = modelConfigWithBinding(knownModel(), {
-      contextWindow: 256_000,
+      contextWindow: 512_000,
       maxTokens: 8_192,
       thinkingLevels: [],
     });
-    expect(enlarged.contextWindow).toBe(256_000);
-    expect(enlarged.catalogContextWindow).toBe(128_000);
+    expect(enlarged.contextWindow).toBe(512_000);
+    expect(enlarged.catalogContextWindow).toBe(256_000);
 
     const unknown = modelConfigWithBinding(genericModelConfig("unknown"), {
       contextWindow: 16_000,
