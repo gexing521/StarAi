@@ -95,6 +95,12 @@ test("StarAI bespoke icon library defines core shell, AI, and native caption gly
     assert.match(icons, new RegExp(`export const ${exported}\\s*=`));
   }
 
+  // New-session affordance uses a speech-bubble + plus glyph rather than an edit stylus.
+  const newSessionFn = starIcons.match(/export function StarNewSession[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(newSessionFn, /stroke=\{INDIGO\} strokeWidth="1\.85"/);
+  assert.match(newSessionFn, /M12 7\.7v6\.1M8\.95 10\.75h6\.1/);
+  assert.doesNotMatch(newSessionFn, /compose stylus|6\.26-6\.54/);
+
   // Windows/Linux caption controls use dedicated restore/maximize glyphs rather
   // than generic document-copy or square utility icons.
   assert.match(controls, /IconWindowMinimize/);

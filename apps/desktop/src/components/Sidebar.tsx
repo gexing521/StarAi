@@ -2378,7 +2378,7 @@ export function Sidebar({
               ariaLabel={entry.active ? t("project.newTask") : t("project.openAndNewTask", { defaultValue: "Open project and create task" })}
               onClick={() => void createProjectSession(entry.path)}
             >
-              <IconNewSession size={13} />
+              <IconNewSession size={14} />
             </TooltipButton>
           ) : null}
         </div>
@@ -2633,7 +2633,7 @@ export function Sidebar({
                       ariaLabel={t("nav.newTemporarySession")}
                       onClick={() => void createSession({ projectPath: null })}
                     >
-                      <IconNewSession size={13} />
+                      <IconNewSession size={14} />
                     </TooltipButton>
                   ) : null}
                 </div>

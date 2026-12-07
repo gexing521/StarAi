@@ -280,18 +280,16 @@ export function StarPlus(props: StarIconProps) {
  * Shell Chrome & Primary Sidebar Navigation
  * ========================================================================== */
 
-/** New task: sculpted rounded pad with an aurora indigo compose stylus. */
+/** New session: sculpted speech bubble with a centered aurora indigo plus. */
 export function StarNewSession(props: StarIconProps) {
   return (
     <StarSvg {...props}>
-      <rect x="4" y="4.25" width="15.75" height="15.75" rx="3.5" fill={INDIGO} fillOpacity="0.12" stroke="none" />
-      <path d="M12.25 4.25H7.5A3.5 3.5 0 0 0 4 7.75v8.75A3.5 3.5 0 0 0 7.5 20h8.75a3.5 3.5 0 0 0 3.5-3.5v-4.75" />
       <path
-        d="M16.55 3.7a1.85 1.85 0 0 1 2.62 2.62l-6.4 6.4-3.2.72.72-3.2 6.26-6.54Z"
+        d="M7 4h10a3.5 3.5 0 0 1 3.5 3.5v6.5a3.5 3.5 0 0 1-3.5 3.5H8.3l-3.75 2.5Q3.5 20.7 3.5 19.45V7.5A3.5 3.5 0 0 1 7 4Z"
         fill={INDIGO}
-        fillOpacity="0.24"
-        stroke={INDIGO}
+        fillOpacity="0.14"
       />
+      <path d="M12 7.7v6.1M8.95 10.75h6.1" stroke={INDIGO} strokeWidth="1.85" />
     </StarSvg>
   );
 }
