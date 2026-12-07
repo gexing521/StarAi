@@ -71,7 +71,10 @@ import { useAppStore } from "../stores/app-store";
 import { useReferencedImageDataUrl } from "../lib/use-referenced-image-data-url";
 import { absoluteImagePath, remarkLocalImagePaths } from "../lib/markdown-image-paths";
 import { extractMarkdownInlineImages } from "../lib/markdown-inline-images";
-import { remarkNormalizeWrappedMarkdownLinkDestinations } from "../lib/markdown-link-destinations";
+import {
+  remarkNormalizeWrappedMarkdownLinkDestinations,
+  remarkPreserveWindowsLinkBackslashes,
+} from "../lib/markdown-link-destinations";
 import { useOpenChatFileRef } from "../hooks/use-preview-target";
 import { directionAttr } from "../lib/text-direction";
 import {
@@ -893,13 +896,13 @@ function BidiListItem({ children, ...rest }: ComponentProps<"li">) {
   return <li {...rest} dir={directionAttr(textOfChildren(children))}>{children}</li>;
 }
 
-// The grammar the block splitter parses with, plus the renderer-only rewrite
-// of local image paths. `remarkLocalImagePaths` transforms URLs and moves no
-// block boundary, so the splitter has no reason to run it.
+// The grammar the block splitter parses with, plus wrapped-link repair.
+// Local Windows backslash restoration and image-path encoding run per block
+// below so Windows paths like `C:\Users\name\.pi-desktop\...` keep their
+// separators before image/link encoders run.
 const staticRemarkPlugins = [
   ...markdownRemarkPlugins,
   remarkNormalizeWrappedMarkdownLinkDestinations,
-  remarkLocalImagePaths,
 ];
 
 // Extend the default schema only for the media elements rendered above, plus
@@ -972,6 +975,8 @@ const Block = memo(function MarkdownBlock({
   const remarkPlugins = useMemo(
     () => [
       ...staticRemarkPlugins,
+      remarkPreserveWindowsLinkBackslashes(originalRaw),
+      remarkLocalImagePaths,
       // `originalRaw` still carries the TeX `\[ … \]` delimiters so the
       // bracket-display plugin can promote them to display math after
       // remark-math parses the pre-normalized `$$ … $$` form.
