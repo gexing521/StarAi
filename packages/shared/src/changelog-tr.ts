@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.8",
+    highlights: [
+      "Kesintiler sonrası uzun oturumları yeniden açarken veya sürdürürken yaşanan tekrarlayan bağlam kaybı giderildi: sahipsiz dahili sistem satırları artık geçmişin sonuna kaymıyor, sıkıştırma sınırları yalnızca kalıcı sistem dışı mesajlara sabitleniyor ve daha önce etkilenen oturumlar yükleme sırasında otomatik olarak onarılıyor.",
+      "StarAI Claude gruplarının varsayılan akıl yürütme düzeyi high olarak yükseltildi, Claude kanalı sistem istemlerindeki artık StarAI kimlik metni temizlendi ve Anthropic/Claude istekleri 20 görseli aştığında koordinat ölçeği notu ve içerik özeti önbelleğiyle 2000 px sınırına otomatik küçültme eklendi.",
+    ],
+  },
+  {
     version: "0.0.7",
     highlights: [
       "Yeni sohbetler varsayılan olarak güçlendirilmiş uçtan uca özerk yürütme istemiyle Ajan kipinde başlar; varsayılan bağlam penceresi yeniden adlandırılan StarAI sağlayıcı uyumluluğuyla 256K'ya yükselir ve Claude kanalları resmi Claude Code CLI kimlik istemini kullanır.",

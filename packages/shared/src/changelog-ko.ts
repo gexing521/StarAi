@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.8",
+    highlights: [
+      "긴 세션을 다시 열거나 중단 후 이어갈 때 컨텍스트가 사라지던 문제를 수정했습니다. 고립된 내부 시스템 항목이 기록 끝으로 밀리지 않도록 막고, 압축 경계가 항상 일반 메시지에 고정되도록 하며, 기존에 손상된 세션도 불러올 때 자동 복구됩니다.",
+      "StarAI Claude 그룹의 기본 사고 강도를 high로 높이고 Claude 채널 시스템 프롬프트에 남아 있던 StarAI 정체성 문구를 정리했으며, Anthropic/Claude 요청에 이미지가 20장을 초과하면 좌표 배율 안내 및 해시 캐시와 함께 2000px 이하로 자동 축소하도록 개선했습니다.",
+    ],
+  },
+  {
     version: "0.0.7",
     highlights: [
       "새 대화의 기본 모드가 에이전트 모드로 전환되고 자율 종단간 실행 프롬프트가 강화되었으며, 기본 컨텍스트 창이 256K로 확대되고 변경된 StarAI 공급자 이름을 지원합니다. Claude 채널은 공식 Claude Code CLI 식별 프롬프트를 사용합니다.",

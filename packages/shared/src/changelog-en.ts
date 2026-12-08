@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.8",
+    highlights: [
+      "Fixed recurring context loss when reopening or resuming long sessions after interruptions: orphaned internal system rows no longer drift to the end of history, compaction checkpoints now anchor strictly to durable non-system messages, and previously affected sessions auto-heal on reload.",
+      "Raised StarAI Claude groups' default reasoning effort to high, cleaned residual StarAI persona text from Claude channel system prompts so the official Claude Code identity stands alone, and added automatic 2000 px downscaling with coordinate-scale notes and content-hash caching when Anthropic/Claude requests exceed 20 images.",
+    ],
+  },
+  {
     version: "0.0.7",
     highlights: [
       "New chats default to Agent mode with an upgraded autonomous end-to-end execution prompt, the default context window rises to 256K with renamed StarAI provider compatibility, and Claude channels use the official Claude Code CLI identity prompt.",

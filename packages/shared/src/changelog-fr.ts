@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.8",
+    highlights: [
+      "Correction de la perte récurrente de contexte lors de la réouverture ou reprise de longues sessions après interruption : les entrées système internes orphelines ne dérivent plus en fin d’historique, la compaction s’ancre uniquement sur des messages non système et les sessions déjà affectées sont automatiquement réparées au chargement.",
+      "L’effort de raisonnement par défaut des groupes StarAI Claude passe à high, la mention résiduelle de l’identité StarAI est retirée des prompts système des canaux Claude, et un redimensionnement automatique à 2000 px avec note d’échelle de coordonnées et cache par empreinte s’active lorsque les requêtes Anthropic/Claude dépassent 20 images.",
+    ],
+  },
+  {
     version: "0.0.7",
     highlights: [
       "Les nouvelles conversations démarrent en mode Agent par défaut avec un prompt renforcé d’exécution autonome de bout en bout, la fenêtre de contexte par défaut passe à 256K avec prise en charge des fournisseurs StarAI renommés et les canaux Claude utilisent le prompt officiel Claude Code CLI.",

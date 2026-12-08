@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.8",
+    highlights: [
+      "Se corrigió la pérdida recurrente de contexto al reabrir o reanudar sesiones largas tras interrupciones: las filas internas huérfanas del sistema ya no se desplazan al final del historial, la compactación se ancla solo a mensajes no del sistema y las sesiones afectadas anteriormente se reparan automáticamente al cargar.",
+      "El esfuerzo de razonamiento predeterminado para los grupos StarAI Claude sube a high, se eliminó el texto residual de identidad StarAI de los prompts del canal Claude y se añadió reescalado automático a 2000 px con aviso de escala de coordenadas y caché por hash cuando una solicitud Anthropic/Claude supera las 20 imágenes.",
+    ],
+  },
+  {
     version: "0.0.7",
     highlights: [
       "Los chats nuevos usan el modo Agente por defecto con un prompt reforzado de ejecución autónoma de principio a fin, la ventana de contexto predeterminada sube a 256K con compatibilidad para proveedores renombrados de StarAI y los canales Claude usan el prompt oficial de identidad de Claude Code CLI.",

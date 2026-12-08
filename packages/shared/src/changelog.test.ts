@@ -33,7 +33,7 @@ describe("changelog catalog", () => {
   it("lists StarAI stable releases newest first, starting at 0.0.1", () => {
     const versions = CHANGELOG.en.map(entry => entry.version);
     expect(versions.at(-1)).toBe("0.0.1");
-    expect(versions).toEqual(["0.0.7", "0.0.6", "0.0.5", "0.0.4", "0.0.3", "0.0.2", "0.0.1"]);
+    expect(versions).toEqual(["0.0.8", "0.0.7", "0.0.6", "0.0.5", "0.0.4", "0.0.3", "0.0.2", "0.0.1"]);
   });
 
   it("normalizes versions and resolves locales", () => {

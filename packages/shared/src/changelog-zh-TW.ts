@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.8",
+    highlights: [
+      "修復長工作階段重新開啟、切換或中斷後偶發遺失上下文的問題：阻止孤立的內部系統紀錄偏移至歷史末尾，壓縮邊界改為固定錨定在非系統訊息上，並在載入時自動修復先前受損的歷史壓縮點。",
+      "StarAI Claude 群組預設思考強度提升至 high，徹底移除 Claude 管道系統提示詞中殘留的 StarAI 身分描述；當 Anthropic / Claude 單次請求超過 20 張圖片時自動等比縮放至 2000px 以內並附上座標縮放提示與內容雜湊快取，保留原圖不失真且避免回傳 400 中斷。",
+    ],
+  },
+  {
     version: "0.0.7",
     highlights: [
       "新對話預設切換為智能體模式並最佳化端到端自主執行提示詞，預設上下文視窗提升至 256K 並相容更名後的 StarAI 服務商，Claude 管道統一採用官方 Claude Code CLI 身分提示詞。",
