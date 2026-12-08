@@ -92,8 +92,8 @@ export type DefaultThinkingProviderTarget = {
 
 /**
  * Default thinking level for a provider when no explicit model/session override
- * is set. StarAI domestic groups default to `max`, Claude groups to `medium`,
- * and all other groups and providers to `high`.
+ * is set. StarAI domestic groups default to `max`; Claude groups and all other
+ * groups and providers default to `high`.
  */
 export function defaultThinkingLevelForProvider(
   provider?: DefaultThinkingProviderTarget | null,
@@ -104,7 +104,6 @@ export function defaultThinkingLevelForProvider(
     typeof groupId === "string"
   ) {
     const service = starAiGroupService(groupId);
-    if (service === "claude") return "medium";
     if (service === "domestic") return "max";
   }
   return DEFAULT_THINKING_LEVEL;

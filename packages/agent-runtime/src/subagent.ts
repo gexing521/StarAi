@@ -68,6 +68,11 @@ import { subagentModelBinding, type SubagentProviderRetryState } from "./subagen
 import { contextBudgetFor } from "./context-budget.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
 import {
+  admitAnthropicManyImages,
+  needsAnthropicManyImageAdaptation,
+  type AnthropicImageLimitTarget,
+} from "./image-admission.js";
+import {
   delegateRetentionMode,
   delegateSummaryModels,
   prepareDelegateTurnContext,
@@ -317,8 +322,13 @@ export class SubagentRun {
       identity: DESKTOP_AGENT_IDENTITY,
       streamFn: binding.streamFn,
       getApiKey: binding.getApiKey,
-      convertToLlm: (messages) =>
-        convertToLlm(this.dedupeToolCalls(messages)),
+      convertToLlm: (messages) => {
+        const converted = convertToLlm(this.dedupeToolCalls(messages));
+        const target = this.anthropicManyImageTarget();
+        return needsAnthropicManyImageAdaptation(converted, target)
+          ? admitAnthropicManyImages(converted, target)
+          : converted;
+      },
       // The same turn-boundary context protection the session has (ADR 0299):
       // re-estimate at each boundary, compact before the next request, degrade
       // before failing. The budget derives from this run's resolved model.
@@ -502,6 +512,16 @@ export class SubagentRun {
 
   private modelBinding() {
     return this.bindingFor(this.provider, this.thinkingLevel);
+  }
+  private anthropicManyImageTarget(): AnthropicImageLimitTarget {
+    const model = this.agent?.state.model;
+    return {
+      api: model?.api,
+      modelId: model?.id ?? this.provider.modelId,
+      provider: model?.provider ?? this.provider.vendorKey,
+      providerId: this.provider.id,
+      providerName: this.provider.name,
+    };
   }
   private dedupeToolCalls(messages: AgentMessage[]): AgentMessage[] {
     const drop = dedupeToolCallMessages(messages);

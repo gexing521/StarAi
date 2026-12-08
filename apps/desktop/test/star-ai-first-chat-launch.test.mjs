@@ -101,11 +101,12 @@ test("managed accounts inherit published effort levels in outgoing chat requests
   for (const modelId of ["gpt-6.2-astra", "claude-haiku-5-5", "deepseek-v4.1-flash", "deepseek-v4-pro"]) {
     await t.test(modelId, async () => {
       const domestic = modelId.startsWith("deepseek-");
-      const contextWindow = domestic || modelId.startsWith("claude-") ? 1_000_000 : 256_000;
+      const claude = modelId.startsWith("claude-");
+      const contextWindow = domestic || claude ? 1_000_000 : 256_000;
       const binding = { id: modelId, thinkingLevels: [], contextWindow, contextWindowSource: "user" };
       const defaultEffort = domestic ? "max" : "high";
       const provider = {
-        id: "starai-managed-test", name: "StarAI", starAiGroup: { id: domestic ? "国产模型" : "other" }, vendorKey: "custom", apiStyle: "chat_completions",
+        id: "starai-managed-test", name: "StarAI", starAiGroup: { id: domestic ? "国产模型" : claude ? "claude-official" : "other" }, vendorKey: "custom", apiStyle: "chat_completions",
         baseUrl: "http://127.0.0.1:1/v1", authKind: "api_key", modelId, models: [binding],
       };
       const target = { ...provider, providerId: provider.id };

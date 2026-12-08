@@ -195,6 +195,10 @@ import {
   estimateContextTokens,
   estimateTokens,
 } from "./pi-runtime-estimates.js";
+import {
+  admitAnthropicManyImages,
+  type AnthropicImageLimitTarget,
+} from "./image-admission.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
 import { withPluginModelContext, type ReadPluginModelContext } from "./plugin-model-context.js";
 import type {
@@ -2475,9 +2479,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             sessionId: this.sessionId, turnId: this.turnId, message,
           });
         });
-        return alignRetainedReasoningIdentity(
+        const llmMessages = alignRetainedReasoningIdentity(
           convertToLlm(this.dropDuplicateToolCalls(messages)), this.reasoningReplayIdentity(),
         );
+        return admitAnthropicManyImages(llmMessages, this.anthropicManyImageTarget());
       },
       prepareRequest: ({ context }) => this.prepareToolDeclarations(context),
       // Extensions see every provider request, including the first one of a
@@ -7930,6 +7935,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     });
   }
 
+
+  private anthropicManyImageTarget(): AnthropicImageLimitTarget {
+    return {
+      api: this.model.api,
+      modelId: this.model.id,
+      provider: this.model.provider,
+      providerId: this.provider.id,
+      providerName: this.provider.name,
+    };
+  }
 
   private reasoningReplayIdentity(): ReasoningReplayIdentity {
     const requiresCompletionsReasoningReplay =

@@ -83,8 +83,8 @@ catalog-owned with a 64,000-token fallback; published request-safety ceilings
 and upstream limits still apply.
 
 Without an explicit model/session effort, StarAI domestic groups (the shared
-service classifier) default to `max`, Claude groups to `medium`, and other
-groups/providers to `high`. The default is clamped to the model's enabled
+service classifier) default to `max`, while Claude groups and all other
+groups/providers default to `high`. The default is clamped to the model's enabled
 thinking ladder. Explicit session/model choices remain authoritative.
 
 For signed-in StarAI accounts, Electron Main sends chat to
@@ -112,10 +112,12 @@ Claude streaming follows the request body `stream` field and its matching
 
 Claude chat adds one system message containing the captured SDK CLI billing
 attribution (`cc_version=2.1.332.e7e; cc_entrypoint=sdk-cli`) and SDK identity
-text blocks before the original messages. The SDK identity block carries
-ephemeral cache control. Replaying a prepared request keeps a single identity
-message. Original system prompts, tool schemas, tool call IDs, tool results,
-and explicit token limits retain their original values. Claude groups expose
+text blocks before the original messages, and strips the conflicting default
+`You are StarAI, a coding agent.` persona prefix from subsequent system
+messages so the official Claude Code identity stands alone. The SDK identity
+block carries ephemeral cache control. Replaying a prepared request keeps a
+single identity message. Original workspace instructions, tool schemas, tool
+call IDs, tool results, and explicit token limits retain their original values. Claude groups expose
 Desktop-specific tool names under `mcp__starai__` because the restricted
 upstream rejects unnamespaced extension tools even with valid client headers.
 The accepted native names and existing `mcp__` names remain unchanged.

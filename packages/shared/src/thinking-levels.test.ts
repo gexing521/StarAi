@@ -177,20 +177,20 @@ describe("session thinking omit", () => {
     ).toBe("off");
   });
 
-  it("defaults StarAI Claude to medium, domestic to max, and other providers to high", () => {
+  it("defaults StarAI domestic to max, and Claude and other providers to high", () => {
     expect(
       defaultThinkingLevelForProvider({
         id: "starai-managed-abc",
         name: "claude-official",
         starAiGroup: { id: "claude-official" },
       }),
-    ).toBe("medium");
+    ).toBe("high");
     expect(
       defaultThinkingLevelForProvider({
         id: "starai-managed-def",
         name: "anthropic",
       }),
-    ).toBe("medium");
+    ).toBe("high");
     expect(
       defaultThinkingLevelForProvider({
         id: "starai-managed-gpt",

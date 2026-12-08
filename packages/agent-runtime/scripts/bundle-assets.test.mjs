@@ -28,17 +28,38 @@ function pngChunk(type, data) {
   return Buffer.concat([length, body, checksum]);
 }
 
-function onePixelPng() {
+function solidPng(width, height) {
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(1, 0);
-  header.writeUInt32BE(1, 4);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
   header.set([8, 6, 0, 0, 0], 8);
+  const raw = Buffer.alloc((1 + width * 4) * height);
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     pngChunk("IHDR", header),
-    pngChunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255]))),
+    pngChunk("IDAT", deflateSync(raw, { level: 1 })),
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
+}
+
+async function runResizeWorker(workerPath, bytes) {
+  const worker = new Worker(workerPath);
+  try {
+    const responsePromise = once(worker, "message");
+    const inputBytes = new Uint8Array(bytes);
+    worker.postMessage(
+      {
+        inputBytes,
+        mimeType: "image/png",
+        options: { maxWidth: 2_000, maxHeight: 2_000, maxBytes: 4.5 * 1024 * 1024 },
+      },
+      [inputBytes.buffer],
+    );
+    const [response] = await responsePromise;
+    return response;
+  } finally {
+    await worker.terminate();
+  }
 }
 
 it("bundles a runnable image-resize worker and its Photon WASM asset", async () => {
@@ -52,27 +73,18 @@ it("bundles a runnable image-resize worker and its Photon WASM asset", async () 
     const wasm = await readFile(join(bundle, "chunks", "photon_rs_bg.wasm"));
     expect(wasm.byteLength).toBeGreaterThan(8);
 
-    const worker = new Worker(workerPath);
-    try {
-      const responsePromise = once(worker, "message");
-      const inputBytes = new Uint8Array(onePixelPng());
-      worker.postMessage(
-        {
-          inputBytes,
-          mimeType: "image/png",
-          options: { maxWidth: 2_000, maxHeight: 2_000, maxBytes: 4.5 * 1024 * 1024 },
-        },
-        [inputBytes.buffer],
-      );
-      const [response] = await responsePromise;
-      expect(response).toMatchObject({
-        type: "pi:image-resize-response",
-        result: { mimeType: "image/png", width: 1, height: 1, wasResized: false },
-      });
-    } finally {
-      await worker.terminate();
-    }
+    const small = await runResizeWorker(workerPath, solidPng(1, 1));
+    expect(small).toMatchObject({
+      type: "pi:image-resize-response",
+      result: { mimeType: "image/png", width: 1, height: 1, wasResized: false },
+    });
+
+    const resized = await runResizeWorker(workerPath, solidPng(2_560, 720));
+    expect(resized).toMatchObject({
+      type: "pi:image-resize-response",
+      result: { originalWidth: 2_560, originalHeight: 720, width: 2_000, height: 563, wasResized: true },
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 20_000);
