@@ -3,8 +3,14 @@ import type {
   AgentMessage,
 } from "@earendil-works/pi-agent-core";
 import type { CompactionEntry, MessageEntry } from "./pi-runtime-types.js";
+import type { UiMessage } from "@pi-desktop/shared";
 import { convertToLlm } from "./pi-runtime-messages.js";
-import { buildSessionContext } from "./session-context.js";
+import {
+  buildSessionContext,
+  resolveCompactionBoundaryIndex,
+  resolveCompactionBoundaryRowId,
+  selectCompactionThroughMessageId,
+} from "./session-context.js";
 
 function user(id: string, text: string, seq: number): MessageEntry {
   return {
@@ -220,4 +226,113 @@ describe("buildSessionContext", () => {
     expect(JSON.stringify(messages)).not.toContain("prior DeepSeek plan");
   });
 
+});
+
+function systemEntry(id: string, timestamp: number, seq: number): MessageEntry {
+  return {
+    type: "message",
+    id,
+    parentId: null,
+    seq,
+    timestamp,
+    message: { role: "system", content: "", timestamp },
+  };
+}
+
+describe("compaction boundary helpers", () => {
+  it("selects the newest non-system entry as throughMessageId", () => {
+    const entries = [
+      systemEntry("sys-0", 1000, 0),
+      user("u1", "hello", 2000),
+      assistant("a1", "world", 3000),
+      systemEntry("sys-budget", 3500, 3),
+    ];
+    expect(selectCompactionThroughMessageId(entries)).toBe("a1");
+    expect(selectCompactionThroughMessageId([systemEntry("sys-only", 1000, 0)])).toBe("sys-only");
+    expect(selectCompactionThroughMessageId([])).toBeUndefined();
+  });
+
+  it("advances across pre-compaction trailing system entries while preserving post-compaction ones", () => {
+    const entries = [
+      user("u1", "old", 1000),
+      assistant("a1", "done", 2000),
+      systemEntry("sys-expired-budget", 2500, 2),
+      systemEntry("sys-new-delta", 4500, 3),
+      user("u2", "follow up", 5000),
+    ];
+    const index = resolveCompactionBoundaryIndex(entries, {
+      throughMessageId: "a1",
+      createdAt: new Date(3000).toISOString(),
+    });
+    expect(index).toBe(2);
+    expect(entries[index]?.id).toBe("sys-expired-budget");
+  });
+
+  it("auto-heals a legacy compaction anchored to an early system row using createdAt", () => {
+    const entries = [
+      systemEntry("sys-early", 1000, 0),
+      user("u1", "before compaction", 2000),
+      assistant("a1", "before compaction reply", 3000),
+      user("u2", "after compaction question", 5000),
+      assistant("a2", "after compaction reply", 6000),
+    ];
+    const boundaryIndex = resolveCompactionBoundaryIndex(entries, {
+      throughMessageId: "sys-early",
+      createdAt: new Date(4000).toISOString(),
+    });
+    expect(boundaryIndex).toBe(2);
+    expect(entries[boundaryIndex]?.id).toBe("a1");
+
+    const withCompaction = [
+      ...entries.slice(0, boundaryIndex + 1),
+      compaction("c1", 4000),
+      ...entries.slice(boundaryIndex + 1),
+    ];
+    const messages = buildSessionContext(withCompaction).messages;
+    expect(JSON.stringify(messages)).toContain("after compaction question");
+    expect(JSON.stringify(messages)).toContain("after compaction reply");
+    expect(JSON.stringify(messages)).not.toContain("before compaction reply");
+  });
+
+  it("keeps a legitimate system-anchored compaction intact when later entries postdate createdAt", () => {
+    const entries = [
+      user("u1", "old", 1000),
+      systemEntry("sys-boundary", 2000, 1),
+      user("u2", "new", 4000),
+    ];
+    const boundaryIndex = resolveCompactionBoundaryIndex(entries, {
+      throughMessageId: "sys-boundary",
+      createdAt: new Date(3000).toISOString(),
+    });
+    expect(boundaryIndex).toBe(1);
+  });
+
+  it("heals legacy system-anchored row ids while skipping subagent and nested codemode rows", () => {
+    const rows: UiMessage[] = [
+      { id: "sys-early", role: "system", content: "", createdAt: new Date(1000).toISOString() },
+      { id: "u1", role: "user", content: "old", createdAt: new Date(2000).toISOString() },
+      { id: "a1", role: "assistant", content: "old reply", createdAt: new Date(3000).toISOString() },
+      {
+        id: "sub-1",
+        role: "assistant",
+        content: "subagent note",
+        parentToolCallId: "task-1",
+        createdAt: new Date(3500).toISOString(),
+      },
+      {
+        id: "nested-1",
+        role: "tool",
+        content: "nested tool",
+        nestedParentToolCallId: "code-1",
+        createdAt: new Date(3600).toISOString(),
+      },
+      { id: "sys-after", role: "system", content: "", createdAt: new Date(4500).toISOString() },
+      { id: "u2", role: "user", content: "recent", createdAt: new Date(5000).toISOString() },
+    ];
+    const resolved = resolveCompactionBoundaryRowId(rows, {
+      throughMessageId: "sys-early",
+      createdAt: new Date(4000).toISOString(),
+    });
+    expect(resolved).toBe("a1");
+  });
 });

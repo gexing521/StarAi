@@ -178,7 +178,12 @@ import {
   restoredToolResultContent,
 } from "./tool-result-content.js";
 import { withExplicitRequired } from "./tool-schema.js";
-import { buildSessionContext } from "./session-context.js";
+import {
+  buildSessionContext,
+  resolveCompactionBoundaryIndex,
+  resolveCompactionBoundaryRowId,
+  selectCompactionThroughMessageId,
+} from "./session-context.js";
 import {
   collectMessageFileOperations,
   executedToolCallIdsInEntries,
@@ -2243,7 +2248,7 @@ export class DesktopAgentRuntime {
     const runtimeApiKey = providerRequestKey(this.provider);
 
     this.transcriptHistory = [...(opts.history ?? [])];
-    this.fullEntries = this.historyToEntries(this.transcriptHistory, opts.compaction?.throughMessageId);
+    this.fullEntries = this.historyToEntries(this.transcriptHistory, opts.compaction);
     this.uniqueToolCalls = createToolCallIdentity(this.fullEntries.map((entry) => entry.message));
     this.activeCompaction = opts.compaction;
     this.delegationChains.hydrate(
@@ -3267,7 +3272,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * turns after a restart. Losing either (the pre-D120 tool behavior)
    * collapsed a reseeded session to bare chat text. Failed assistant turns
    * stay transcript-only. */
-  private historyToEntries(history: UiMessage[], compactionThroughMessageId?: string): MessageEntry[] {
+  private historyToEntries(
+    history: UiMessage[],
+    compaction?: Pick<ContextCompactionRecord, "throughMessageId" | "createdAt"> | string,
+  ): MessageEntry[] {
     const api = apiBindingForProviderModel(this.provider).api;
     const deepSeekCompletionsReplay =
       api === "openai-completions" &&
@@ -3297,7 +3305,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     let carrierToolSignatures = new Map<string, string>();
     let compactedCarrier: AssistantMessage | undefined;
     let previousRowId: string | undefined;
-    for (const m of orderSystemRows(history)) {
+    const orderedHistory = orderSystemRows(history);
+    const compactionThroughMessageId =
+      typeof compaction === "string"
+        ? compaction
+        : resolveCompactionBoundaryRowId(orderedHistory, compaction);
+    for (const m of orderedHistory) {
       // A carrier before this boundary is removed by context compaction. Tool
       // rows after it must reconstruct their calls on a surviving carrier.
       if (compactionThroughMessageId && previousRowId === compactionThroughMessageId) {
@@ -3470,15 +3483,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (isRecord(checkpoint.details) && checkpoint.details.systemMessageJson) {
       this.systemJournal.rememberCheckpoint(checkpoint.details.systemMessageJson);
     }
-    const throughIndex = entries.findIndex(
-      (entry) => entry.id === checkpoint.throughMessageId,
-    );
+    const throughIndex = resolveCompactionBoundaryIndex(entries, checkpoint);
     if (throughIndex < 0) return entries;
     const compactionEntry: CompactionEntry = {
       type: "compaction",
       id: checkpoint.id,
       seq: throughIndex + 1,
-      parentId: checkpoint.throughMessageId,
+      parentId: entries[throughIndex]?.id ?? checkpoint.throughMessageId,
       timestamp: timestampMs(checkpoint.createdAt),
       summary: checkpoint.summary,
       tokensBefore: checkpoint.tokensBefore,
@@ -8346,7 +8357,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       this.emitCompactionFailure(reason, undefined, failureMessage);
       return false;
     }
-    const throughMessageId = this.fullEntries.at(-1)?.id;
+    const throughMessageId = selectCompactionThroughMessageId(this.fullEntries);
     if (!throughMessageId) {
       this.emitCompactionFailure(
         reason,
@@ -8627,7 +8638,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       };
     }
 
-    const throughMessageId = this.fullEntries.at(-1)?.id;
+    const throughMessageId = selectCompactionThroughMessageId(this.fullEntries);
     if (!throughMessageId) {
       return {
         ok: false,
@@ -8671,7 +8682,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     budget: ContextBudget,
     preparation: ShapedPreparation,
   ): CheckpointBuild {
-    const throughMessageId = this.fullEntries.at(-1)?.id;
+    const throughMessageId = selectCompactionThroughMessageId(this.fullEntries);
     if (!throughMessageId) {
       return {
         ok: false,

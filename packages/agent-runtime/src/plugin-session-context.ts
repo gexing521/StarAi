@@ -7,6 +7,7 @@
  */
 
 import type { ContextCompactionRecord, UiMessage } from "@pi-desktop/shared";
+import { resolveCompactionBoundaryRowId } from "./session-context.js";
 
 export const PLUGIN_LLM_CONTEXT_MAX_CHARS = 200_000;
 export const PLUGIN_TOOL_RESULT_MAX_CHARS = 8_000;
@@ -79,7 +80,7 @@ export function pluginLlmContextFromTranscript(
   const maxToolResultChars = options.maxToolResultChars ?? PLUGIN_TOOL_RESULT_MAX_CHARS;
   let source = messages.filter((message) => !message.parentToolCallId);
 
-  const throughId = options.compaction?.throughMessageId;
+  const throughId = resolveCompactionBoundaryRowId(source, options.compaction);
   const summary = options.compaction?.summary?.trim();
   if (summary && throughId) {
     const index = source.findIndex((message) => message.id === throughId);
