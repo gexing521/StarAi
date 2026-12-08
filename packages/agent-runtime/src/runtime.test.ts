@@ -7943,6 +7943,120 @@ describe("DesktopAgentRuntime compaction restore", () => {
     await runtime.dispose();
   });
 
+  it("recovers post-compaction history when reloading a session with an orphaned system row and legacy system-anchored compaction", async () => {
+    const runtime = createRuntime({
+      history: [
+        {
+          id: "user-0",
+          role: "user",
+          content: "very old turn",
+          createdAt: "2026-12-03T06:00:00.000Z",
+          status: "complete",
+        },
+        {
+          id: "sys-orphan",
+          role: "system",
+          content: "",
+          createdAt: "2026-12-03T06:02:47.724Z",
+          modelSystem: {
+            version: 1,
+            messageJson: JSON.stringify({
+              role: "system",
+              content: "",
+              sections: { runtime: "Old system prompt" },
+              timestamp: Date.parse("2026-12-03T06:02:47.724Z"),
+            }),
+            beforeMessageId: "deleted-missing-message",
+          },
+        },
+        {
+          id: "user-1",
+          role: "user",
+          content: "pre-compaction question",
+          createdAt: "2026-12-07T03:00:00.000Z",
+          status: "complete",
+        },
+        {
+          id: "assistant-1",
+          role: "assistant",
+          content: "pre-compaction answer",
+          createdAt: "2026-12-07T03:57:29.551Z",
+          status: "complete",
+        },
+        {
+          id: "user-2",
+          role: "user",
+          content: "post-compaction question",
+          createdAt: "2026-12-08T01:41:45.379Z",
+          status: "complete",
+        },
+        {
+          id: "assistant-2",
+          role: "assistant",
+          content: "post-compaction answer",
+          createdAt: "2026-12-08T01:42:14.000Z",
+          status: "complete",
+        },
+      ],
+      compaction: {
+        id: "compact-legacy-system",
+        summary: "Summary up to Dec 7.",
+        firstKeptMessageId: "assistant-1",
+        throughMessageId: "sys-orphan",
+        tokensBefore: 180_000,
+        retainedTail: [],
+        createdAt: "2026-12-07T06:14:33.581Z",
+      },
+    });
+
+    const nonSystem = (runtime as any).agent.state.messages.filter(
+      (message: any) => message.role !== "system",
+    );
+    expect(nonSystem.map((message: any) => message.role)).toEqual([
+      "compactionSummary",
+      "user",
+      "assistant",
+    ]);
+    const serialized = JSON.stringify(nonSystem);
+    expect(serialized).toContain("Summary up to Dec 7.");
+    expect(serialized).toContain("post-compaction question");
+    expect(serialized).toContain("post-compaction answer");
+    expect(serialized).not.toContain("pre-compaction answer");
+
+    // A trailing system row must not become the anchor for the next compaction.
+    (runtime as any).fullEntries.push({
+      type: "message",
+      id: "sys-trailing-budget",
+      seq: (runtime as any).fullEntries.length,
+      parentId: "assistant-2",
+      timestamp: Date.parse("2026-12-08T01:45:00.000Z"),
+      message: {
+        role: "system",
+        content: "",
+        sections: { contextBudget: "almost full" },
+        timestamp: Date.parse("2026-12-08T01:45:00.000Z"),
+      },
+    });
+    const entries = (runtime as any).entriesWithCompaction();
+    const budget = (runtime as any).contextBudget(
+      buildSessionContext(entries).messages,
+    );
+    const preparation = (runtime as any).prepareCompactionInput(
+      entries,
+      budget,
+      20_000,
+      "completed_turn",
+    );
+    const build = (runtime as any).buildRolloverCheckpoint(
+      entries,
+      budget,
+      preparation.value,
+    );
+    expect(build.ok).toBe(true);
+    expect(build.checkpoint.throughMessageId).toBe("assistant-2");
+    await runtime.dispose();
+  });
+
   it("does not replay completed user requests after a checkpoint", async () => {
     const runtime = createRuntime({
       history: [

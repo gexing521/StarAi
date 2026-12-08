@@ -60,6 +60,34 @@ describe("pluginLlmContextFromTranscript", () => {
     expect(messages.map((row) => row.content).join("\n")).not.toContain("ancient");
   });
 
+  it("heals a legacy system-anchored compaction using createdAt", () => {
+    const { messages } = pluginLlmContextFromTranscript(
+      [
+        msg({ id: "sys-early", role: "system", content: "", createdAt: "2026-01-01T00:00:01.000Z" }),
+        msg({ id: "old-u", role: "user", content: "stale pre-compaction question", createdAt: "2026-01-01T00:00:02.000Z" }),
+        msg({ id: "old-a", role: "assistant", content: "stale pre-compaction reply", status: "complete", createdAt: "2026-01-01T00:00:03.000Z" }),
+        msg({ id: "keep-u", role: "user", content: "fresh post-compaction question", createdAt: "2026-01-01T00:00:05.000Z" }),
+      ],
+      {
+        compaction: {
+          id: "c1",
+          summary: "Earlier work summarized.",
+          throughMessageId: "sys-early",
+          tokensBefore: 1200,
+          createdAt: "2026-01-01T00:00:04.000Z",
+        },
+      },
+    );
+    expect(messages[0]).toMatchObject({
+      role: "system",
+      content: expect.stringContaining("Earlier work summarized."),
+    });
+    const combined = messages.map((row) => row.content).join("\n");
+    expect(combined).toContain("fresh post-compaction question");
+    expect(combined).not.toContain("stale pre-compaction question");
+    expect(combined).not.toContain("stale pre-compaction reply");
+  });
+
   it("strips an in-flight plugin tool row from the tail", () => {
     const { messages } = pluginLlmContextFromTranscript(
       [

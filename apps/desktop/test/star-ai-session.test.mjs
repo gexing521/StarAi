@@ -390,6 +390,64 @@ test("Claude identity survives retries and preserves the original system, metada
   assert.notEqual(restarted.session_id, identity.session_id);
 });
 
+test("Claude group requests strip the residual StarAI persona line while preserving instructions and cache_control", async () => {
+  const requests = [];
+  const account = new StarAiSession(async (url, init) => {
+    if (url.endsWith(STARAI_REFRESH)) return sessionReply();
+    requests.push(JSON.parse(init.body));
+    return Response.json({});
+  }, async () => true, "0.0.1", async () => "12345678-1234-4234-8234-123456789abc");
+  const route = { accountId: 42, group: "claude企业组", model: "claude-opus-5-5" };
+  const signal = new AbortController().signal;
+  const body = {
+    model: "claude-opus-5-5",
+    messages: [
+      {
+        role: "system",
+        content: [
+          {
+            type: "text",
+            text: "You are StarAI, a coding agent. Answer in the user's language. Be concise, direct, and actionable.\n\nKeep the workspace rules.",
+            cache_control: { type: "ephemeral" },
+          },
+        ],
+      },
+      {
+        role: "system",
+        content: 'You are the "fixer" subagent inside StarAI, working on one task delegated by the main agent.',
+      },
+      { role: "system", content: "You are StarAI, a coding agent." },
+      { role: "user", content: "Hello" },
+    ],
+  };
+
+  await account.submitChat(route, body, signal);
+  const sent = requests[0];
+  assert.equal(sent.messages[0].content[1].text.startsWith("You are Claude Code, Anthropic's official CLI for Claude."), true);
+  assert.deepEqual(sent.messages[1], {
+    role: "system",
+    content: [
+      {
+        type: "text",
+        text: "Answer in the user's language. Be concise, direct, and actionable.\n\nKeep the workspace rules.",
+        cache_control: { type: "ephemeral" },
+      },
+    ],
+  });
+  assert.deepEqual(sent.messages[2], {
+    role: "system",
+    content: 'You are the "fixer" subagent, working on one task delegated by the main agent.',
+  });
+  // System message that became empty after stripping the persona is dropped.
+  assert.deepEqual(sent.messages[3], { role: "user", content: "Hello" });
+  assert.equal(sent.messages.length, 4);
+  assert.equal(JSON.stringify(sent.messages).includes("You are StarAI"), false);
+
+  // Idempotent on retries.
+  await account.submitChat(route, sent, signal);
+  assert.deepEqual(requests[1], sent);
+});
+
 test("a logout while loading the Claude device identity prevents a stale chat request", async () => {
   const started = Promise.withResolvers();
   const identity = Promise.withResolvers();

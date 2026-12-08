@@ -15,6 +15,14 @@
  */
 export const MAX_INLINE_IMAGE_EDGE_PX = 8000;
 
+/**
+ * Anthropic lowers its per-image longest-edge ceiling from 8000 px to 2000 px
+ * once a single request carries more than 20 images across user and tool
+ * results.
+ */
+export const ANTHROPIC_MANY_IMAGE_THRESHOLD = 20;
+export const ANTHROPIC_MANY_IMAGE_MAX_EDGE_PX = 2000;
+
 export type ImageDimensions = { width: number; height: number };
 
 function u16be(bytes: Uint8Array, offset: number): number {
@@ -158,14 +166,40 @@ export function probeBase64ImageDimensions(data: string): ImageDimensions | unde
  */
 export function imageExceedsInlineDimensions(
   dimensions: ImageDimensions | undefined,
+  maxEdgePx: number = MAX_INLINE_IMAGE_EDGE_PX,
 ): dimensions is ImageDimensions {
   return (
     dimensions !== undefined &&
-    Math.max(dimensions.width, dimensions.height) > MAX_INLINE_IMAGE_EDGE_PX
+    Math.max(dimensions.width, dimensions.height) > maxEdgePx
   );
 }
 
 /** Text that takes an omitted image's place so the model knows it existed. */
-export function omittedImageNotice(dimensions: ImageDimensions): string {
-  return `[Image omitted: ${dimensions.width}x${dimensions.height} px exceeds the ${MAX_INLINE_IMAGE_EDGE_PX} px longest-edge limit for model input.]`;
+export function omittedImageNotice(
+  dimensions: ImageDimensions,
+  maxEdgePx: number = MAX_INLINE_IMAGE_EDGE_PX,
+): string {
+  return `[Image omitted: ${dimensions.width}x${dimensions.height} px exceeds the ${maxEdgePx} px longest-edge limit for model input.]`;
+}
+
+/** Note attached beside an image auto-resized for Anthropic's many-image cap. */
+export function resizedManyImageNotice(
+  original: ImageDimensions,
+  resized: ImageDimensions,
+  maxEdgePx: number = ANTHROPIC_MANY_IMAGE_MAX_EDGE_PX,
+  threshold: number = ANTHROPIC_MANY_IMAGE_THRESHOLD,
+): string {
+  const widthScale = resized.width > 0 ? original.width / resized.width : 1;
+  const heightScale = resized.height > 0 ? original.height / resized.height : 1;
+  const scale = Math.max(widthScale, heightScale);
+  return `[Image auto-resized from ${original.width}x${original.height} to ${resized.width}x${resized.height} px for Anthropic's ${maxEdgePx} px limit when a request has more than ${threshold} images. Multiply coordinates by ${scale.toFixed(2)} to map to the original image.]`;
+}
+
+/** Fallback text when an image cannot be resized under Anthropic's many-image cap. */
+export function omittedManyImageNotice(
+  dimensions: ImageDimensions,
+  maxEdgePx: number = ANTHROPIC_MANY_IMAGE_MAX_EDGE_PX,
+  threshold: number = ANTHROPIC_MANY_IMAGE_THRESHOLD,
+): string {
+  return `[Image omitted: ${dimensions.width}x${dimensions.height} px exceeds Anthropic's ${maxEdgePx} px longest-edge limit for requests with more than ${threshold} images, and automatic resizing was unavailable.]`;
 }

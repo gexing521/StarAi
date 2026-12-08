@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.8",
+    highlights: [
+      "Wiederkehrender Kontextverlust beim erneuten Öffnen oder Fortsetzen langer Sitzungen wurde behoben: verwaiste interne Systemzeilen wandern nicht mehr ans Verlaufsende, Komprimierungspunkte verankern sich nur noch an regulären Nachrichten und bereits betroffene Sitzungen werden beim Laden automatisch geheilt.",
+      "Die Standard-Denkstärke für StarAI-Claude-Gruppen steigt auf high, verbleibender StarAI-Identitätstext wird aus Claude-Systemprompts entfernt und bei Anthropic-/Claude-Anfragen mit mehr als 20 Bildern werden größere Bilder automatisch auf maximal 2000 px skaliert – samt Koordinatenhinweis und inhaltsbasiertem Cache.",
+    ],
+  },
+  {
     version: "0.0.7",
     highlights: [
       "Neue Chats starten standardmäßig im Agent-Modus mit verbessertem Prompt für eigenständige End-to-End-Ausführung; das Standard-Kontextfenster steigt auf 256K samt Kompatibilität für umbenannte StarAI-Anbieter, und Claude-Kanäle nutzen den offiziellen Claude-Code-CLI-Identitätsprompt.",

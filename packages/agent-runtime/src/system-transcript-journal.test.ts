@@ -140,4 +140,106 @@ describe("model system journal", () => {
   it.each([null, {}, { ...initial, timestamp: -1 }, { ...initial, toolsAdded: [{ name: "Read", parameters: "bad" }] }])("rejects malformed saved state", (value) => {
     expect(() => readSystemMessage(value)).toThrow("Invalid persisted model system message");
   });
+
+  it("keeps an orphaned mid-history system row near its original position instead of moving it to the tail", () => {
+    const u1: UiMessage = { id: "u1", role: "user", content: "first", createdAt: new Date(1000).toISOString() };
+    const a1: UiMessage = { id: "a1", role: "assistant", content: "reply 1", createdAt: new Date(2000).toISOString() };
+    const orphan: UiMessage = {
+      id: "sys-orphan",
+      role: "system",
+      content: "",
+      createdAt: new Date(3000).toISOString(),
+      modelSystem: {
+        version: 1,
+        messageJson: JSON.stringify({ ...initial, timestamp: 3000 }),
+        beforeMessageId: "deleted-user-row",
+      },
+    };
+    const u2: UiMessage = { id: "u2", role: "user", content: "later", createdAt: new Date(4000).toISOString() };
+    const a2: UiMessage = { id: "a2", role: "assistant", content: "reply 2", createdAt: new Date(5000).toISOString() };
+
+    const ordered = orderSystemRows([u1, a1, orphan, u2, a2]);
+    expect(ordered.map((row) => row.id)).toEqual(["u1", "a1", "sys-orphan", "u2", "a2"]);
+  });
+
+  it("keeps leading orphaned system rows ahead of surviving rows in relative order", () => {
+    const firstOrphan: UiMessage = {
+      id: "sys-1",
+      role: "system",
+      content: "",
+      createdAt: new Date(1000).toISOString(),
+      modelSystem: {
+        version: 1,
+        messageJson: JSON.stringify({ ...initial, timestamp: 1000 }),
+        beforeMessageId: "missing-1",
+      },
+    };
+    const secondOrphan: UiMessage = {
+      id: "sys-2",
+      role: "system",
+      content: "",
+      createdAt: new Date(2000).toISOString(),
+      modelSystem: {
+        version: 1,
+        messageJson: JSON.stringify({ ...initial, timestamp: 2000 }),
+        beforeMessageId: "missing-2",
+      },
+    };
+    const u2: UiMessage = { id: "u2", role: "user", content: "later", createdAt: new Date(3000).toISOString() };
+    const a2: UiMessage = { id: "a2", role: "assistant", content: "reply", createdAt: new Date(4000).toISOString() };
+
+    const ordered = orderSystemRows([firstOrphan, secondOrphan, u2, a2]);
+    expect(ordered.map((row) => row.id)).toEqual(["sys-1", "sys-2", "u2", "a2"]);
+  });
+
+  it("skips synthetic messages and falls back to durable entries when computing afterMessageId", async () => {
+    const u1: AgentMessage = { role: "user", content: "before compaction", timestamp: 1000 };
+    const u2: AgentMessage = { role: "user", content: "after compaction", timestamp: 2000 };
+    const syntheticSummary: AgentMessage = {
+      role: "compactionSummary",
+      summary: "earlier work",
+      tokensBefore: 100,
+      timestamp: 1500,
+    };
+    const deltaBeforeNext: SystemMessage = {
+      role: "system",
+      content: "",
+      sections: { runtime: "Updated" },
+      timestamp: 1800,
+    };
+    const trailingDelta: SystemMessage = {
+      role: "system",
+      content: "",
+      sections: { skills: "Extra" },
+      timestamp: 2500,
+    };
+
+    const journal = new SystemTranscriptJournal();
+    const entries = [entry(u1, "u1"), entry(u2, "u2")];
+    const rows: UiMessage[] = [];
+    await journal.persist(
+      [syntheticSummary, deltaBeforeNext, u2],
+      entries,
+      async (row) => { rows.push(row); },
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].modelSystem).toMatchObject({
+      beforeMessageId: "u2",
+      afterMessageId: "u1",
+    });
+    expect(entries.map((item) => item.id)).toEqual(["u1", rows[0].id, "u2"]);
+
+    await journal.persist(
+      [syntheticSummary, trailingDelta],
+      entries,
+      async (row) => { rows.push(row); },
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[1].modelSystem).toMatchObject({
+      afterMessageId: "u2",
+    });
+    expect(rows[1].modelSystem?.beforeMessageId).toBeUndefined();
+    expect(entries.map((item) => item.id)).toEqual(["u1", rows[0].id, "u2", rows[1].id]);
+  });
 });

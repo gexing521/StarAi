@@ -42,7 +42,8 @@ function serializedSystemMessage(message: SystemMessage): string {
 export function orderSystemRows(history: readonly UiMessage[]): UiMessage[] {
   const rows = history.filter((row) => !row.modelSystem);
   const seen = new Set<string>();
-  for (const row of history) {
+  for (let historyIndex = 0; historyIndex < history.length; historyIndex++) {
+    const row = history[historyIndex];
     if (!row.modelSystem) continue;
     if (row.role !== "system" || row.modelSystem.version !== 1) {
       throw new Error("Invalid model system record");
@@ -57,6 +58,33 @@ export function orderSystemRows(history: readonly UiMessage[]): UiMessage[] {
       if (previous >= 0) {
         index = previous + 1;
         while (rows[index]?.modelSystem) index++;
+      }
+    }
+    // If both anchor ids are missing (e.g. target row was edited, aborted, or
+    // never persisted), keep the system row near its original transcript
+    // position instead of moving it to the tail where later compactions could
+    // anchor to it.
+    if (index < 0) {
+      for (let prevIndex = historyIndex - 1; prevIndex >= 0; prevIndex--) {
+        const candidate = history[prevIndex];
+        if (candidate.modelSystem) continue;
+        const previous = rows.indexOf(candidate);
+        if (previous >= 0) {
+          index = previous + 1;
+          while (rows[index]?.modelSystem) index++;
+          break;
+        }
+      }
+    }
+    if (index < 0) {
+      for (let nextIndex = historyIndex + 1; nextIndex < history.length; nextIndex++) {
+        const candidate = history[nextIndex];
+        if (candidate.modelSystem) continue;
+        const next = rows.indexOf(candidate);
+        if (next >= 0) {
+          index = next;
+          break;
+        }
       }
     }
     rows.splice(index < 0 ? rows.length : index, 0, row);
@@ -93,10 +121,35 @@ export class SystemTranscriptJournal {
     for (let index = 0; index < messages.length; index++) {
       const message = messages[index];
       if (message.role !== "system" || this.isPersisted(message)) continue;
-      const following = messages.slice(index + 1).find((candidate) => candidate.role !== "system");
-      const nextEntry = following && entries.find((entry) => entry.message === following);
-      const preceding = messages.slice(0, index).reverse().find((candidate) => candidate.role !== "system");
-      const previousEntry = preceding && entries.find((entry) => entry.message === preceding);
+      let nextEntry: MessageEntry | undefined;
+      for (let nextIndex = index + 1; nextIndex < messages.length; nextIndex++) {
+        const candidate = messages[nextIndex];
+        if (candidate.role === "system") continue;
+        const matched = entries.find((entry) => entry.message === candidate);
+        if (matched) {
+          nextEntry = matched;
+          break;
+        }
+      }
+      let previousEntry: MessageEntry | undefined;
+      for (let prevIndex = index - 1; prevIndex >= 0; prevIndex--) {
+        const candidate = messages[prevIndex];
+        if (candidate.role === "system") continue;
+        const matched = entries.find((entry) => entry.message === candidate);
+        if (matched) {
+          previousEntry = matched;
+          break;
+        }
+      }
+      if (!previousEntry) {
+        const startIndex = nextEntry ? entries.indexOf(nextEntry) - 1 : entries.length - 1;
+        for (let entryIndex = startIndex; entryIndex >= 0; entryIndex--) {
+          if (entries[entryIndex].message.role !== "system") {
+            previousEntry = entries[entryIndex];
+            break;
+          }
+        }
+      }
       const id = this.pending.get(message) ?? randomUUID();
       this.pending.set(message, id);
       const serializedKey = serializedSystemMessage(message);
@@ -123,7 +176,15 @@ export class SystemTranscriptJournal {
         type: "message", id, seq: entries.length, parentId: null,
         timestamp: message.timestamp, message,
       };
-      const position = nextEntry ? entries.indexOf(nextEntry) : entries.length;
+      let position: number;
+      if (nextEntry) {
+        position = entries.indexOf(nextEntry);
+      } else if (previousEntry) {
+        position = entries.indexOf(previousEntry) + 1;
+        while (entries[position]?.message.role === "system") position++;
+      } else {
+        position = entries.length;
+      }
       entries.splice(position, 0, entry);
       entries.forEach((item, seq) => { item.seq = seq; item.parentId = entries[seq - 1]?.id ?? null; });
     }

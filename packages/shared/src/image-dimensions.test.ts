@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANTHROPIC_MANY_IMAGE_MAX_EDGE_PX,
+  ANTHROPIC_MANY_IMAGE_THRESHOLD,
   imageExceedsInlineDimensions,
   MAX_INLINE_IMAGE_EDGE_PX,
   omittedImageNotice,
+  omittedManyImageNotice,
   probeBase64ImageDimensions,
   probeImageDimensions,
+  resizedManyImageNotice,
 } from "./image-dimensions.js";
 
 function png(width: number, height: number): Uint8Array {
@@ -92,6 +96,24 @@ describe("image dimension admission", () => {
   it("names the omitted image's size", () => {
     expect(omittedImageNotice({ width: 780, height: 14182 })).toBe(
       "[Image omitted: 780x14182 px exceeds the 8000 px longest-edge limit for model input.]",
+    );
+  });
+
+  it("supports custom max-edge checks and formats Anthropic many-image notices", () => {
+    expect(
+      imageExceedsInlineDimensions({ width: 2560, height: 720 }, ANTHROPIC_MANY_IMAGE_MAX_EDGE_PX),
+    ).toBe(true);
+    expect(
+      imageExceedsInlineDimensions({ width: 2000, height: 720 }, ANTHROPIC_MANY_IMAGE_MAX_EDGE_PX),
+    ).toBe(false);
+    expect(ANTHROPIC_MANY_IMAGE_THRESHOLD).toBe(20);
+    expect(
+      resizedManyImageNotice({ width: 2560, height: 720 }, { width: 2000, height: 563 }),
+    ).toBe(
+      "[Image auto-resized from 2560x720 to 2000x563 px for Anthropic's 2000 px limit when a request has more than 20 images. Multiply coordinates by 1.28 to map to the original image.]",
+    );
+    expect(omittedManyImageNotice({ width: 2560, height: 720 })).toBe(
+      "[Image omitted: 2560x720 px exceeds Anthropic's 2000 px longest-edge limit for requests with more than 20 images, and automatic resizing was unavailable.]",
     );
   });
 });

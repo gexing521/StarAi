@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.8",
+    highlights: [
+      "修复长会话重开、切换或中断后偶发丢失上下文的问题：阻止孤立的内部系统记录漂移至历史末尾，压缩边界固定锚定在真实非系统消息上，并对此前已受损的历史压缩会话在加载时自动自愈恢复。",
+      "StarAI Claude 分组默认思考强度提升至 high，彻底清理 Claude 渠道系统提示词中残留的 StarAI 身份句；当 Anthropic / Claude 单次请求超过 20 张图片时自动等比缩放到 2000px 以内并附带坐标缩放提示与内容哈希缓存，保留原图无损且避免报 400 中断。",
+    ],
+  },
+  {
     version: "0.0.7",
     highlights: [
       "新对话默认切换为智能体模式并优化端到端自主执行提示词，默认上下文窗口提升至 256K 并兼容改名后的 StarAI 服务商，Claude 渠道统一采用官方 Claude Code CLI 身份提示词。",

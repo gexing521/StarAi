@@ -178,7 +178,12 @@ import {
   restoredToolResultContent,
 } from "./tool-result-content.js";
 import { withExplicitRequired } from "./tool-schema.js";
-import { buildSessionContext } from "./session-context.js";
+import {
+  buildSessionContext,
+  resolveCompactionBoundaryIndex,
+  resolveCompactionBoundaryRowId,
+  selectCompactionThroughMessageId,
+} from "./session-context.js";
 import {
   collectMessageFileOperations,
   executedToolCallIdsInEntries,
@@ -190,6 +195,10 @@ import {
   estimateContextTokens,
   estimateTokens,
 } from "./pi-runtime-estimates.js";
+import {
+  admitAnthropicManyImages,
+  type AnthropicImageLimitTarget,
+} from "./image-admission.js";
 import { convertToLlm } from "./pi-runtime-messages.js";
 import { withPluginModelContext, type ReadPluginModelContext } from "./plugin-model-context.js";
 import type {
@@ -2243,7 +2252,7 @@ export class DesktopAgentRuntime {
     const runtimeApiKey = providerRequestKey(this.provider);
 
     this.transcriptHistory = [...(opts.history ?? [])];
-    this.fullEntries = this.historyToEntries(this.transcriptHistory, opts.compaction?.throughMessageId);
+    this.fullEntries = this.historyToEntries(this.transcriptHistory, opts.compaction);
     this.uniqueToolCalls = createToolCallIdentity(this.fullEntries.map((entry) => entry.message));
     this.activeCompaction = opts.compaction;
     this.delegationChains.hydrate(
@@ -2470,9 +2479,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             sessionId: this.sessionId, turnId: this.turnId, message,
           });
         });
-        return alignRetainedReasoningIdentity(
+        const llmMessages = alignRetainedReasoningIdentity(
           convertToLlm(this.dropDuplicateToolCalls(messages)), this.reasoningReplayIdentity(),
         );
+        return admitAnthropicManyImages(llmMessages, this.anthropicManyImageTarget());
       },
       prepareRequest: ({ context }) => this.prepareToolDeclarations(context),
       // Extensions see every provider request, including the first one of a
@@ -3267,7 +3277,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * turns after a restart. Losing either (the pre-D120 tool behavior)
    * collapsed a reseeded session to bare chat text. Failed assistant turns
    * stay transcript-only. */
-  private historyToEntries(history: UiMessage[], compactionThroughMessageId?: string): MessageEntry[] {
+  private historyToEntries(
+    history: UiMessage[],
+    compaction?: Pick<ContextCompactionRecord, "throughMessageId" | "createdAt"> | string,
+  ): MessageEntry[] {
     const api = apiBindingForProviderModel(this.provider).api;
     const deepSeekCompletionsReplay =
       api === "openai-completions" &&
@@ -3297,7 +3310,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     let carrierToolSignatures = new Map<string, string>();
     let compactedCarrier: AssistantMessage | undefined;
     let previousRowId: string | undefined;
-    for (const m of orderSystemRows(history)) {
+    const orderedHistory = orderSystemRows(history);
+    const compactionThroughMessageId =
+      typeof compaction === "string"
+        ? compaction
+        : resolveCompactionBoundaryRowId(orderedHistory, compaction);
+    for (const m of orderedHistory) {
       // A carrier before this boundary is removed by context compaction. Tool
       // rows after it must reconstruct their calls on a surviving carrier.
       if (compactionThroughMessageId && previousRowId === compactionThroughMessageId) {
@@ -3470,15 +3488,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (isRecord(checkpoint.details) && checkpoint.details.systemMessageJson) {
       this.systemJournal.rememberCheckpoint(checkpoint.details.systemMessageJson);
     }
-    const throughIndex = entries.findIndex(
-      (entry) => entry.id === checkpoint.throughMessageId,
-    );
+    const throughIndex = resolveCompactionBoundaryIndex(entries, checkpoint);
     if (throughIndex < 0) return entries;
     const compactionEntry: CompactionEntry = {
       type: "compaction",
       id: checkpoint.id,
       seq: throughIndex + 1,
-      parentId: checkpoint.throughMessageId,
+      parentId: entries[throughIndex]?.id ?? checkpoint.throughMessageId,
       timestamp: timestampMs(checkpoint.createdAt),
       summary: checkpoint.summary,
       tokensBefore: checkpoint.tokensBefore,
@@ -7920,6 +7936,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
 
+  private anthropicManyImageTarget(): AnthropicImageLimitTarget {
+    return {
+      api: this.model.api,
+      modelId: this.model.id,
+      provider: this.model.provider,
+      providerId: this.provider.id,
+      providerName: this.provider.name,
+    };
+  }
+
   private reasoningReplayIdentity(): ReasoningReplayIdentity {
     const requiresCompletionsReasoningReplay =
       this.model.api === "openai-completions" &&
@@ -8346,7 +8372,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       this.emitCompactionFailure(reason, undefined, failureMessage);
       return false;
     }
-    const throughMessageId = this.fullEntries.at(-1)?.id;
+    const throughMessageId = selectCompactionThroughMessageId(this.fullEntries);
     if (!throughMessageId) {
       this.emitCompactionFailure(
         reason,
@@ -8627,7 +8653,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       };
     }
 
-    const throughMessageId = this.fullEntries.at(-1)?.id;
+    const throughMessageId = selectCompactionThroughMessageId(this.fullEntries);
     if (!throughMessageId) {
       return {
         ok: false,
@@ -8671,7 +8697,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     budget: ContextBudget,
     preparation: ShapedPreparation,
   ): CheckpointBuild {
-    const throughMessageId = this.fullEntries.at(-1)?.id;
+    const throughMessageId = selectCompactionThroughMessageId(this.fullEntries);
     if (!throughMessageId) {
       return {
         ok: false,
