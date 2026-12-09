@@ -11,7 +11,13 @@ import {
 import { createStarAiTransport } from "../electron/main/star-ai-transport.ts";
 import { starAiModelFamily } from "../../../packages/shared/src/star-ai-model-family.ts";
 
-import { STARAI_SERVICES, starAiGroupService, sortStarAiGroupsByRatio } from "../../../packages/shared/src/star-ai-services.ts";
+import {
+  STARAI_SERVICES,
+  starAiGroupService,
+  sortStarAiGroupsByRatio,
+  isStarAiDefaultGptGroup,
+  findStarAiDefaultGptGroup,
+} from "../../../packages/shared/src/star-ai-services.ts";
 
 const sessionReply = (id = 42) => Response.json({ success: true, data: {
   access_token: "session-token", access_expires_at: Math.floor(Date.now() / 1000) + 900,
@@ -101,6 +107,25 @@ test("marketplace services follow the site's group names, precedence and stable 
   assert.deepEqual(names.map(starAiGroupService), ["gpt", "claude", "gemini", "domestic", "domestic", "domestic", "grok", "media", "media", "other"]);
   const groups = ["auto", 0, 0.2, 3, 0.2].map((ratio, id) => ({id, ratio}));
   assert.deepEqual(sortStarAiGroupsByRatio(groups).map(g => g.id), [3, 2, 4, 1, 0]);
+
+  assert.equal(isStarAiDefaultGptGroup("gpt顶级渠道"), true);
+  assert.equal(isStarAiDefaultGptGroup("gpt顶级渠道[推荐]"), true);
+  assert.equal(isStarAiDefaultGptGroup("GPT顶级渠道-高速"), true);
+  assert.equal(isStarAiDefaultGptGroup("gpt满血渠道"), false);
+
+  assert.equal(
+    findStarAiDefaultGptGroup([{ id: "gpt满血渠道" }, { id: "gpt顶级渠道[推荐]" }, { id: "gpt顶级渠道" }])?.id,
+    "gpt顶级渠道",
+  );
+  assert.equal(
+    findStarAiDefaultGptGroup([{ id: "gpt满血渠道" }, { id: "GPT顶级渠道-极速" }])?.id,
+    "GPT顶级渠道-极速",
+  );
+  assert.equal(
+    findStarAiDefaultGptGroup([{ id: "gpt满血渠道" }, { id: "主站-gpt顶级渠道v2" }])?.id,
+    "主站-gpt顶级渠道v2",
+  );
+  assert.equal(findStarAiDefaultGptGroup([{ id: "gpt满血渠道" }, { id: "default" }]), undefined);
 });
 
 test("chat pins the origin, route, account and selected group", async () => {

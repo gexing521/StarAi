@@ -260,6 +260,74 @@ test("first sign-in selects Astra in the exact top GPT group and respects subseq
   } finally { account.close(); }
 });
 
+test("default GPT group matches gpt顶级渠道 even when its suffix changes on first sign-in or after rename", async () => {
+  const astra = "gpt-6.2-astra";
+  let currentTopGroup = "gpt顶级渠道[推荐]";
+  let saved = null;
+  const profile = {
+    signedIn: true,
+    prompts: 0,
+    cookies: { flushStore: async () => {} },
+    async fetch(url) {
+      const { pathname } = new URL(url);
+      if (pathname === "/api/user/auth/refresh") {
+        return Response.json({
+          success: true,
+          data: {
+            access_token: "fixture",
+            access_expires_at: Date.now() / 1000 + 900,
+            user: { id: 2, username: "SuffixTester" },
+            session: { sid: "fixture-suffix" },
+          },
+        });
+      }
+      if (pathname === "/api/user/self/groups") {
+        return Response.json({
+          success: true,
+          data: { default: {}, "gpt满血渠道": {}, [currentTopGroup]: {} },
+        });
+      }
+      if (pathname === "/api/pricing") {
+        return Response.json({
+          success: true,
+          vendors: [],
+          data: [astra, "gpt-5.4"].map((model_name) => ({
+            model_name,
+            enable_groups: ["default", "gpt满血渠道", currentTopGroup],
+          })),
+        });
+      }
+      assert.equal(pathname, "/api/user/models");
+      return Response.json({ success: true, data: [astra, "gpt-5.4"] });
+    },
+  };
+  setPartition(profile);
+  const host = {
+    async call(method, args) {
+      if (method === "settings.get") return {};
+      if (method === "providers.starAiSelection") return { selection: saved };
+      assert.equal(method, "providers.starAiConfigure");
+      saved = { accountId: args.accountId, groups: args.groups, selection: args.selection };
+    },
+  };
+  const account = createStarAiAccount(() => host, () => null);
+  try {
+    // First sign-in matches "gpt顶级渠道[推荐]" despite the suffix.
+    const first = await account.catalog();
+    assert.deepEqual([first.selection.group, first.selection.model], ["gpt顶级渠道[推荐]", astra]);
+
+    // User switches model inside the same top GPT group, then operator renames suffix.
+    const picked = await account.activate({ group: "gpt顶级渠道[推荐]", model: "gpt-5.4" });
+    assert.deepEqual([picked.catalog.selection.group, picked.catalog.selection.model], ["gpt顶级渠道[推荐]", "gpt-5.4"]);
+
+    currentTopGroup = "gpt顶级渠道-高速Pro";
+    const migrated = await account.catalog();
+    assert.deepEqual([migrated.selection.group, migrated.selection.model], ["gpt顶级渠道-高速Pro", "gpt-5.4"]);
+  } finally {
+    account.close();
+  }
+});
+
 test("a single login configures every group, routes repeated models and preserves defaults", async () => {
   let snapshot = null;
   let settings = { defaultProviderId: "custom", defaultModelId: "my-chat" };

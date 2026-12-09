@@ -32,7 +32,11 @@ import {
   thinkingProviderForModel,
 } from "../model";
 import { createLatestCommitQueue } from "../thinking-commit-queue";
-import { composerModelSections, type ComposerModelSection } from "../model-sections";
+import {
+  composerModelSections,
+  resolveSelectedServiceGroup,
+  type ComposerModelSection,
+} from "../model-sections";
 
 /** Rail section that lists the most recently used models. */
 export const RECENT_MODEL_SECTION = "recent";
@@ -178,7 +182,7 @@ export function useComposerModelMenu({
   const activeSection = section && sections.some((candidate) => candidate.id === section) ? section : defaultSection;
   const activeSource = sources.find((source) => source.id === activeSection);
   const serviceGroups = activeSource?.kind === "service" ? activeSource.groups : [];
-  const selectedGroup = serviceGroups.find((group) => group.provider.id === (groupChoice ?? provider?.id));
+  const selectedGroup = resolveSelectedServiceGroup(activeSource, groupChoice, provider?.id);
   const visibleRecents = useMemo(
     () => (!searching && activeSection === RECENT_MODEL_SECTION ? recentEntries : []),
     [activeSection, recentEntries, searching],

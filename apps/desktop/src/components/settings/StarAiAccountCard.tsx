@@ -1,6 +1,13 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { sortStarAiGroupsByRatio, sortStarAiModels, STARAI_CHAT_SERVICES, starAiGroupService, type StarAiCatalog } from "@pi-desktop/shared";
+import {
+  findStarAiDefaultGptGroup,
+  sortStarAiGroupsByRatio,
+  sortStarAiModels,
+  STARAI_CHAT_SERVICES,
+  starAiGroupService,
+  type StarAiCatalog,
+} from "@pi-desktop/shared";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
 import { StarAiSetupCatalog } from "../../features/startup/star-ai-setup-context";
 import { api } from "../../lib/api";
@@ -163,7 +170,14 @@ export function StarAiAccountCard() {
           {services.length > 0 || autoGroup ? (
             <div className="starai-account-services">
               <StarAiServiceCards options={services} value={draft.service} disabled={!!busy}
-                onChange={(id) => { if (id !== draft.service) setDraft({ service: id, group: "", model: "" }); }}
+                onChange={(id) => {
+                  if (id !== draft.service) {
+                    const defaultGroup = id === "gpt"
+                      ? findStarAiDefaultGptGroup(services.find((entry) => entry.id === "gpt")?.groups ?? [])
+                      : undefined;
+                    setDraft({ service: id, group: defaultGroup?.id ?? "", model: "" });
+                  }
+                }}
                 auto={autoGroup ? { selected: draft.group === "auto", onChange: () => {
                   if (draft.group !== "auto") setDraft({ service: null, group: "auto", model: "" });
                 } } : undefined} />
