@@ -99,9 +99,9 @@ describe("isAgentProgressOnlyAssistantTurn", () => {
     for (const text of [
       "已找到桌面项目目录，我会检查它的远程配置和发布脚本。",
       "已核对三个平台的安装包和官方下载页。接下来保留发布检查要求的版本标记。",
-      "新版首页会按“StarAI 能做什么 → 下载哪个安装包 → 第一次怎么用”组织。",
+      "我会用构思和前端设计技能确定画面，再用 SVG 做成可直接打开的 HTML。",
       "I'll now write the HTML file with the SVG.",
-      "Next, updating README.md.",
+      "Next, I'll update README.md.",
     ]) {
       expect(
         isAgentProgressOnlyAssistantTurn({ role: "assistant", content: [{ type: "text", text }] }, true),
@@ -124,6 +124,11 @@ describe("isAgentProgressOnlyAssistantTurn", () => {
       "Let me know if you want me to update the file.",
       "Should I proceed with writing the HTML?",
       "这个项目采用 Electron + React 架构。",
+      "已完成修改。下面来看看改动内容：\n- 修改了 a.ts",
+      "这个新版配置会按字母顺序排序。",
+      "已完成部署。下一步继续观察线上日志即可。",
+      "已修复完成。现在检查一下结果：测试全部通过。",
+      "Done. Now updating the README is optional.",
       "```html\n<svg></svg>\n```",
       "## Summary\nNext, I will leave this note.",
     ]) {
@@ -209,6 +214,81 @@ describe("isAgentProgressOnlyAssistantTurn", () => {
         requests[2]?.systemPrompt ||
         systemPromptContent(requests[2]?.messages ?? []);
       expect(thirdSystemText).toContain("<progress_only_recovery>");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("does not trigger progress-only continuation after a graceful stop request", async () => {
+    const runtime = new DesktopAgentRuntime({
+      host: {
+        call: vi.fn(async (method: string) =>
+          method === "tools.fileBatchCapabilities"
+            ? { version: 1, supported: false }
+            : method === "tools.execute"
+              ? { ok: true, content: "existing content" }
+              : undefined,
+        ) as never,
+      },
+      sessionId: "agent-graceful-stop-session",
+      mode: "agent",
+      provider: {
+        id: "local",
+        name: "Local",
+        baseUrl: "http://127.0.0.1:11434/v1",
+        modelId: "local-model",
+        apiKey: "",
+        authKind: "none",
+        supportsReasoning: false,
+        supportedThinkingLevels: ["off"],
+      },
+      commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
+      thinkingLevel: "off",
+      onEvent: () => undefined,
+    });
+
+    let round = 0;
+    const streamSimple = () => {
+      round += 1;
+      const toolCall: ToolCall | undefined =
+        round === 1
+          ? { type: "toolCall", id: "read-1", name: "Read", arguments: { path: "README.md" } }
+          : undefined;
+      if (round === 2) {
+        (runtime as unknown as { gracefulStopRequested: boolean }).gracefulStopRequested = true;
+      }
+      const message: AssistantMessage = {
+        role: "assistant",
+        api: "openai-completions",
+        provider: "local",
+        model: "local-model",
+        content: toolCall
+          ? [toolCall]
+          : [{ type: "text", text: "已读取 README，接下来我会按实际功能重写首页内容。" }],
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: toolCall ? "toolUse" : "stop",
+        timestamp: round,
+      };
+      const stream = createAssistantMessageEventStream();
+      queueMicrotask(() => {
+        stream.push({ type: "start", partial: message });
+        stream.push({ type: "done", reason: toolCall ? "toolUse" : "stop", message });
+        stream.end(message);
+      });
+      return stream;
+    };
+    (runtime as unknown as { models: { streamSimple: typeof streamSimple } }).models = { streamSimple };
+
+    try {
+      await runtime.prompt("帮我优化 README", "user-graceful-stop", "turn-graceful-stop");
+      expect(round).toBe(2);
     } finally {
       await runtime.dispose();
     }

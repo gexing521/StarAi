@@ -1283,12 +1283,15 @@ const PROGRESS_TERMINAL_LEAD =
  * ("let me know if you want me to proceed?").
  */
 const AGENT_PROGRESS_MAX_CHARS = 320;
-const AGENT_PROGRESS_STRUCTURED_REPLY_PATTERN = /```|^\s*#{1,6}\s/m;
+const AGENT_PROGRESS_STRUCTURED_REPLY_PATTERN =
+  /```|^\s*#{1,6}\s|\n\s*(?:[-*•]|\d+[.)、])\s/m;
+const AGENT_PROGRESS_REPORT_OR_COMPLETION_PATTERN =
+  /(?:如下|以下是|下面是|来看看|总结|即可|建议你|你可以|已完成(?:全部)?(?:修改|修复|更新|创建|生成|重写|实现|部署)|^(?:已修复|已更新|已创建|已生成|已搞定|全部完成|修改完成|修复完成|done|all done|complete(?:d)?|finished|implemented|resolved|verified)\b)/i;
 const AGENT_PROGRESS_USER_HANDOFF_PATTERN =
   /[?？]|(?:如果你需要|如需|需要我|要不要|是否需要|请确认|请告诉我|可以告诉我|随时告诉我|你希望|你想先|\blet me know if\b|\bwould you like\b|\bdo you want\b|\bshould i\b|\bwant me to\b|\bplease confirm\b|\bif you(?:'d| would)?\s+(?:like|want)\b)/i;
 const AGENT_PROGRESS_FORWARD_INTENT_PATTERNS = [
-  /\b(?:i(?:'m| am)\s+(?:going to|about to|now\s+)?(?:writing|reading|updating|implementing|checking|running|creating|fixing|reviewing|editing|building|generating|working on|moving on|continuing|starting)|i(?:'ll| will)\s+(?:now\s+)?(?:write|read|update|implement|check|run|create|fix|review|edit|build|generate|proceed|continue|start|move on)|let me\s+(?:now\s+)?(?:write|read|update|implement|check|run|create|fix|review|edit|build|generate|continue)|(?:now|next)[,:]?\s+(?:i(?:'ll| will|'m going to|'m)\s+|writing|updating|implementing|creating|editing|fixing|checking|running))/i,
-  /(?:^|[，。；\n])\s*(?:接下来|下一步|下面|随后|现在|马上|先)(?:我)?(?:会|将|来|去|开始|继续|保留|修改|更新|创建|生成|编写|重写|检查|验证|处理|推进)|(?:^|[，。；\n])\s*我(?:会|将|将会|准备|正在|先)(?:用|按|把|对|给|去|来|开始|继续|修改|更新|创建|生成|编写|重写|检查|核对|验证|处理|绘制|重绘)|(?:新版|下面|接下来).*会按/i,
+  /\b(?:i(?:'m| am)\s+(?:going to|about to|now\s+)?(?:writing|reading|updating|implementing|checking|running|creating|fixing|reviewing|editing|building|generating|working on|moving on|continuing|starting)|i(?:'ll| will)\s+(?:now\s+)?(?:write|read|update|implement|check|run|create|fix|review|edit|build|generate|proceed|continue|start|move on)|let me\s+(?:now\s+)?(?:write|read|update|implement|check|run|create|fix|review|edit|build|generate|continue)|(?:^|[.!]\s*)(?:now|next),\s*i(?:'ll| will|'m going to|'m)\s+|(?:^|[.!]\s*)(?:now|next):\s*(?:writing|updating|implementing|creating|editing|fixing|checking|running))/i,
+  /(?:^|[，。；\n])\s*(?:接下来|下一步|随后|马上)(?:我)?(?:会|将|将会|来|去|开始|继续|保留|修改|更新|创建|生成|编写|重写|检查|验证|处理|推进|实现|绘制|重绘)|(?:^|[，。；\n])\s*我(?:会|将|将会|准备|正在|先)(?:用|按|把|对|给|去|来|开始|继续|修改|更新|创建|生成|编写|重写|检查|核对|验证|处理|实现|绘制|重绘)/i,
 ];
 
 function hasProgressForwardIntent(text: string): boolean {
@@ -1333,6 +1336,7 @@ export function isAgentProgressOnlyAssistantTurn(
   if (
     text.length > AGENT_PROGRESS_MAX_CHARS ||
     AGENT_PROGRESS_STRUCTURED_REPLY_PATTERN.test(text) ||
+    AGENT_PROGRESS_REPORT_OR_COMPLETION_PATTERN.test(text) ||
     AGENT_PROGRESS_USER_HANDOFF_PATTERN.test(text)
   ) {
     return false;
@@ -9261,6 +9265,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             !failed &&
             !aborted &&
             !silentTurn &&
+            !this.gracefulStopRequested &&
+            !this.runCancelled &&
             !this.silentTurnRerunAttempted &&
             !this.progressTurnRerunAttempted &&
             (this.autonomousExecution
