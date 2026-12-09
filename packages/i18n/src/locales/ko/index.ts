@@ -216,6 +216,7 @@ export const ko = {
     checking: "업데이트 확인 중…",
     upToDate: "최신 버전을 사용 중입니다.",
     available: "버전 {{version}}을(를) 사용할 수 있습니다.",
+    requiredDetail: "현재 StarAI {{current}} 버전을 사용하고 있습니다. 계속 사용하려면 {{minimum}} 이상의 버전을 설치하세요.",
     downloading: "업데이트 다운로드 중… {{percent}}%",
     downloaded: "버전 {{version}}을(를) 설치할 준비가 되었습니다.",
     restart: "다시 시작하여 업데이트",

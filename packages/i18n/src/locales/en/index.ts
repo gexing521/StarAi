@@ -214,6 +214,7 @@ export const en = {
     checking: "Checking for updates…",
     upToDate: "You're on the latest version.",
     available: "Version {{version}} is available.",
+    requiredDetail: "You're using StarAI {{current}}. Install version {{minimum}} or later to continue.",
     downloading: "Downloading update… {{percent}}%",
     downloaded: "Version {{version}} is ready to install.",
     restart: "Restart to update",

@@ -15,7 +15,6 @@ import { installApplicationMenu } from "../application-menu";
 import { installGenUiProtocol } from "../gen-ui-protocol";
 import { installPluginAssetProtocol } from "../plugin-asset-protocol";
 import { installPluginRendererProtocol } from "../plugin-renderer-protocol";
-import { registerPluginSchemes } from "../plugin-schemes";
 import {
   resolveStartupAnimation,
   type ResolvedStartupAnimation,
@@ -135,13 +134,9 @@ export type StartupDependencies = {
  * composition root through `StartupState` and dependency callbacks.
  */
 export function registerApplicationStartup(deps: StartupDependencies): void {
-  // Electron only accepts scheme privileges before the app is ready, and this
-  // runs from the composition root, before the `whenReady` promise can settle.
-  registerPluginSchemes();
   // Crashpad ships with Electron, so the reporter needs no native dependency.
   // Dumps stay local (`uploadToServer: false`) under the installation data
-  // directory so a `PI_DESKTOP_DATA_DIR` profile does not share them. Started
-  // before `ready`, so no crash can happen ahead of the handler. A failure
+  // directory so a `PI_DESKTOP_DATA_DIR` profile does not share them. A failure
   // here is a warning: it never blocks boot.
   try {
     app.setPath("crashDumps", ensureCrashDumpsDirectory(deps.dataDir));

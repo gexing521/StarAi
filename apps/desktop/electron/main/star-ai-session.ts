@@ -18,7 +18,6 @@ export const STARAI_COOKIE = "new_api_refresh";
 export const STARAI_REFRESH = "/api/user/auth/refresh";
 export const STARAI_CLIENT_NAME = "StarAI";
 export const STARAI_CLIENT_ID = "starai-desktop";
-const DEFAULT_CLIENT_VERSION = "0.0.1";
 
 export function starAiError(code: string, message: string) {
   return Object.assign(new Error(message), { errorCode: code });
@@ -48,7 +47,6 @@ export class StarAiSession {
   private revision = 0;
   private readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   private readonly hasCookie: () => Promise<boolean>;
-  private readonly clientVersion: string;
   private readonly getInstallationId: () => Promise<string>;
   private readonly observeRequest?: StarAiRequestObserver;
   private unscopedSessionId = randomUUID();
@@ -56,14 +54,11 @@ export class StarAiSession {
   constructor(
     fetch: (url: string, init: RequestInit) => Promise<Response>,
     hasCookie: () => Promise<boolean>,
-    clientVersion?: string,
     getInstallationId?: () => Promise<string>,
     observeRequest?: StarAiRequestObserver,
   ) {
     this.fetch = fetch;
     this.hasCookie = hasCookie;
-    const trimmed = clientVersion?.trim();
-    this.clientVersion = trimmed ? trimmed : DEFAULT_CLIENT_VERSION;
     const installationId = randomUUID();
     this.getInstallationId = getInstallationId ?? (() => Promise.resolve(installationId));
     this.observeRequest = observeRequest;
@@ -82,9 +77,8 @@ export class StarAiSession {
     if (options.includeStarAiHeaders !== false) {
       headers.set("Origin", STARAI_ORIGIN);
       if (!headers.has("Accept")) headers.set("Accept", "application/json");
-      if (!headers.has("User-Agent")) headers.set("User-Agent", `${STARAI_CLIENT_NAME}/${this.clientVersion}`);
+      if (!headers.has("User-Agent")) headers.set("User-Agent", STARAI_CLIENT_NAME);
       headers.set("X-StarAI-Client", STARAI_CLIENT_ID);
-      headers.set("X-StarAI-Version", this.clientVersion);
     }
     if (token) headers.set("Authorization", `Bearer ${token}`);
     return this.fetch(STARAI_ORIGIN + path, {

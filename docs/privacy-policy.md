@@ -21,8 +21,11 @@ processing.
 - PI-Desktop does not require a PI-Desktop account.
 - Projects, sessions, settings, transcripts, and application logs are stored
   locally by default.
-- PI-Desktop does not currently operate a remote telemetry pipeline or cloud
-  crash-analytics service. Crash minidumps stay on this machine.
+- At startup, packaged StarAI sends the installed stable version and platform
+  to the StarAI relay to check the minimum supported version. The relay logs
+  the version, platform and policy outcome; the check does not send account,
+  cookie, device ID, or conversation data. Like any network request it exposes
+  network metadata to the receiving service. Crash minidumps remain local.
 - Your prompts, files, tool results, and other content may be sent to the model
   provider, gateway, local model server, plugin, or MCP server that you choose
   or invoke.
@@ -134,7 +137,7 @@ PI-Desktop does not currently:
 
 - sell personal information or use it for advertising;
 - require registration with PI-Desktop to use the desktop application;
-- send application telemetry to a PI-Desktop-operated remote analytics service;
+- send conversation or device identifiers in the StarAI version check;
   or
 - send raw provider credentials to the renderer, application logs, or plugins.
 

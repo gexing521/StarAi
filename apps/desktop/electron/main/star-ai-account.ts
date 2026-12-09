@@ -8,7 +8,7 @@ import {
   type StarAiGroup,
   type StarAiSelection,
 } from "@pi-desktop/shared";
-import { app, type BrowserWindow } from "electron";
+import type { BrowserWindow } from "electron";
 import type { HostProcess } from "./host-process";
 import { createInstallationIdentity } from "./installation-identity.ts";
 import { hasStarAiCookie, openStarAiLogin, starAiPartition } from "./star-ai-login";
@@ -46,15 +46,13 @@ export function createStarAiAccount(
   options?: {
     ensureCatalogLoaded?: () => Promise<unknown>;
     resolveModelReleaseDate?: (modelId: string) => string | undefined;
-    clientVersion?: string;
     observeRequest?: StarAiRequestObserver;
   },
 ) {
   const partition = starAiPartition();
-  const clientVersion = options?.clientVersion ?? (typeof app?.getVersion === "function" ? app.getVersion() : undefined);
   const getInstallationId = createInstallationIdentity((method, params) => host().call(method, params));
   const account = new StarAiSession(
-    (url, init) => partition.fetch(url, init), () => hasStarAiCookie(partition), clientVersion,
+    (url, init) => partition.fetch(url, init), () => hasStarAiCookie(partition),
     getInstallationId, options?.observeRequest,
   );
   const makeTransport = () => createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));

@@ -149,9 +149,9 @@ test("chat pins the origin, route, account and selected group", async () => {
   assert.equal(init.signal, signal);
   assert.equal(init.redirect, "error");
   assert.equal(init.headers.get("Accept"), "text/event-stream");
-  assert.equal(init.headers.get("User-Agent"), `${STARAI_CLIENT_NAME}/0.0.1`);
+  assert.equal(init.headers.get("User-Agent"), STARAI_CLIENT_NAME);
   assert.equal(init.headers.get("X-StarAI-Client"), STARAI_CLIENT_ID);
-  assert.equal(init.headers.get("X-StarAI-Version"), "0.0.1");
+  assert.equal(init.headers.has("X-StarAI-Version"), false);
 });
 
 test("chat diagnostics receive the sent payload and allowed response metadata even on HTTP 400", async () => {
@@ -167,7 +167,7 @@ test("chat diagnostics receive the sent payload and allowed response metadata ev
       status: 400,
       headers: { "X-Oneapi-Request-Id": "relay-123", "Set-Cookie": "example=private" },
     });
-  }, async () => true, undefined, undefined, async (route, read) => {
+  }, async () => true, undefined, async (route, read) => {
     observations.push({ route, ...read() });
   });
   const signal = new AbortController().signal;
@@ -198,7 +198,7 @@ test("unavailable or stalled chat diagnostics leave streamed responses readable"
       const account = new StarAiSession(async (url) => {
         if (url.endsWith(STARAI_REFRESH)) return sessionReply();
         return new Response("data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
-      }, async () => true, undefined, undefined, observe);
+      }, async () => true, undefined, observe);
       const route = { accountId: 42, group: "default", model: "model-a" };
       const response = await account.submitChat(route, { messages: [], stream: true }, new AbortController().signal);
       assert.equal(await response.text(), "data: [DONE]\n\n");
@@ -214,7 +214,7 @@ test("Claude groups send the Claude Code client identity and other groups keep t
     if (url.endsWith(STARAI_REFRESH)) return sessionReply();
     requests.push({ path: new URL(url).pathname, headers: init.headers });
     return Response.json({});
-  }, async () => true, "0.2.3");
+  }, async () => true);
   const signal = new AbortController().signal;
   const route = { accountId: 42, model: "claude-haiku-5-5", group: "claude企业组" };
   await account.submitChat(route, { messages: [], stream: true }, signal);
@@ -261,7 +261,7 @@ test("Claude groups send the Claude Code client identity and other groups keep t
   }
   assert.equal(claudeSessionIds.size, 1);
   for (const generic of [auto, plain]) {
-    assert.equal(generic.headers.get("User-Agent"), "StarAI/0.2.3");
+    assert.equal(generic.headers.get("User-Agent"), "StarAI");
     assert.equal(generic.headers.has("x-app"), false);
     assert.equal(generic.headers.has("anthropic-version"), false);
   }
@@ -362,7 +362,7 @@ test("Claude identity survives retries and preserves the original system, metada
     if (url.endsWith(STARAI_REFRESH)) return sessionReply();
     requests.push({ headers: init.headers, body: JSON.parse(init.body) });
     return Response.json({});
-  }, async () => true, "0.0.1", async () => device);
+  }, async () => true, async () => device);
   const account = makeAccount();
   const route = { accountId: 42, group: "claude企业组", model: "claude-haiku-5-5" };
   const signal = new AbortController().signal;
@@ -421,7 +421,7 @@ test("Claude group requests strip the residual StarAI persona line while preserv
     if (url.endsWith(STARAI_REFRESH)) return sessionReply();
     requests.push(JSON.parse(init.body));
     return Response.json({});
-  }, async () => true, "0.0.1", async () => "12345678-1234-4234-8234-123456789abc");
+  }, async () => true, async () => "12345678-1234-4234-8234-123456789abc");
   const route = { accountId: 42, group: "claude企业组", model: "claude-opus-5-5" };
   const signal = new AbortController().signal;
   const body = {
@@ -479,7 +479,7 @@ test("a logout while loading the Claude device identity prevents a stale chat re
   const account = new StarAiSession(async (url) => {
     assert.ok(url.endsWith(STARAI_REFRESH));
     return sessionReply();
-  }, async () => true, "0.0.1", () => {
+  }, async () => true, () => {
     started.resolve();
     return identity.promise;
   });
@@ -500,7 +500,7 @@ test("an abort while loading the Claude device identity prevents a chat request"
   const account = new StarAiSession(async (url) => {
     assert.ok(url.endsWith(STARAI_REFRESH));
     return sessionReply();
-  }, async () => true, "0.0.1", () => {
+  }, async () => true, () => {
     started.resolve();
     return identity.promise;
   });
@@ -579,7 +579,7 @@ test("Claude loopback streams a tool call and carries its result into the next t
   }
 });
 
-test("session requests carry StarAI client identification headers with the app version", async () => {
+test("refresh and chat identify the StarAI desktop client without sending its version in headers", async () => {
   const seen = [];
   const account = new StarAiSession(async (url, init) => {
     seen.push({
@@ -590,7 +590,7 @@ test("session requests carry StarAI client identification headers with the app v
     });
     if (url.endsWith(STARAI_REFRESH)) return sessionReply();
     return new Response("data: [DONE]\n\n");
-  }, async () => true, "0.2.3");
+  }, async () => true);
   await account.submitChat(
     { accountId: 42, group: "default", model: "model-a" },
     { messages: [], stream: true },
@@ -598,9 +598,9 @@ test("session requests carry StarAI client identification headers with the app v
   );
   assert.equal(seen.length, 2);
   for (const request of seen) {
-    assert.equal(request.userAgent, `${STARAI_CLIENT_NAME}/0.2.3`);
+    assert.equal(request.userAgent, STARAI_CLIENT_NAME);
     assert.equal(request.client, STARAI_CLIENT_ID);
-    assert.equal(request.version, "0.2.3");
+    assert.equal(request.version, null);
   }
 });
 
