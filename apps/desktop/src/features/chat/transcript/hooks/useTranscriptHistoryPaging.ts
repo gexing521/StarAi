@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "
 import {
   captureTranscriptReadingPosition,
   isTranscriptReadingAnchorVisible,
+  resolveTranscriptReadingRow,
   restoreTranscriptReadingPosition,
   type TranscriptReadingPosition,
 } from "../../../../lib/transcript-reading-position";
@@ -31,14 +32,8 @@ const layoutChanged = (held: Hold, sourceHead: string | undefined) =>
   held.height !== held.scroller.scrollHeight || held.viewport !== held.scroller.clientHeight ||
   held.alignedHead !== sourceHead;
 
-function messageRow(content: HTMLElement, position: TranscriptReadingPosition) {
-  const id = CSS.escape(position.messageId ?? "");
-  return content.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
-    ?? content.querySelector<HTMLElement>(`[data-minimap-id="${id}"]`);
-}
-
 function contentPoint(scroller: HTMLElement, content: HTMLElement, position: TranscriptReadingPosition) {
-  return captureTranscriptTextAnchor(scroller, messageRow(content, position));
+  return captureTranscriptTextAnchor(scroller, resolveTranscriptReadingRow(content, position));
 }
 
 /** Single-flight page IO and pre-paint anchoring follow the reader's newest
@@ -123,7 +118,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
         held.point = contentPoint(scroller, content, position);
       }
     }
-    const rect = held.point && resolveTranscriptTextAnchor(messageRow(content, held.position), held.point);
+    const rect = held.point && resolveTranscriptTextAnchor(resolveTranscriptReadingRow(content, held.position), held.point);
     if (!layoutChanged(held, sourceHeadRef.current) && (!held.point || (rect &&
       (held.point.offset >= scroller.clientHeight || held.point.offset + rect.height <= 0)))) {
       held.point = contentPoint(scroller, content, held.position);
@@ -138,7 +133,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     track();
     const before = scroller.scrollTop;
     const changed = layoutChanged(held, sourceHeadRef.current);
-    const row = messageRow(content, held.position);
+    const row = resolveTranscriptReadingRow(content, held.position);
     const rect = held.point && resolveTranscriptTextAnchor(row, held.point);
     if (held.point && rect) {
       const delta = rect.top - scroller.getBoundingClientRect().top - held.point.offset;
@@ -152,7 +147,15 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
       restoreTranscriptReadingPosition(scroller, content, held.position);
       held.point = contentPoint(scroller, content, held.position);
     }
-    if (row) held.position = { ...held.position, offset: row.getBoundingClientRect().top - scroller.getBoundingClientRect().top };
+    if (row && row.getBoundingClientRect().height > 0) {
+      held.position = {
+        ...held.position,
+        offset: row.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+        scrollTop: scroller.scrollTop,
+      };
+    } else {
+      held.position = { ...held.position, scrollTop: scroller.scrollTop };
+    }
     held.height = scroller.scrollHeight;
     held.viewport = scroller.clientHeight;
     held.alignedHead = sourceHeadRef.current;

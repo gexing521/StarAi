@@ -1,8 +1,12 @@
 import { transcriptHasLayout } from "./transcript-scroll";
 
+export type TranscriptReadingAnchorTarget = "message" | "minimap";
+
 export type TranscriptReadingPosition = {
   pinned: boolean;
   messageId?: string;
+  /** Attribute namespace that matched on capture (`data-message-id` vs `data-minimap-id`). */
+  anchorTarget?: TranscriptReadingAnchorTarget;
   offset: number;
   scrollTop: number;
   windowSize: number;
@@ -74,19 +78,41 @@ export function captureTranscriptReadingPosition(
   // Answer groups can acquire an earlier first message when a page is prepended.
   // Anchor the visible message itself, whose identity and local offset survive
   // regrouping; use a turn only for visible content without a message node.
-  for (const selector of ["[data-message-id]", "[data-minimap-id]"]) {
+  for (const [selector, anchorTarget] of [
+    ["[data-message-id]", "message"],
+    ["[data-minimap-id]", "minimap"],
+  ] as const) {
     for (const row of content.querySelectorAll<HTMLElement>(selector)) {
       const rect = row.getBoundingClientRect();
       if (rect.bottom <= viewport.top || rect.top >= viewport.bottom || rect.height === 0) continue;
-      const messageId = row.dataset.messageId ?? row.dataset.minimapId;
-      if (messageId) return { pinned, messageId, offset: rect.top - viewport.top,
+      const messageId = anchorTarget === "message"
+        ? (row.dataset.messageId ?? row.dataset.minimapId)
+        : (row.dataset.minimapId ?? row.dataset.messageId);
+      if (messageId) return { pinned, messageId, anchorTarget, offset: rect.top - viewport.top,
         scrollTop: scroller.scrollTop, windowSize };
     }
   }
 }
 
-function readingPositionRow(content: HTMLElement, messageId: string): HTMLElement | null {
-  const id = CSS.escape(messageId);
+/**
+ * Resolve the DOM node a reading position anchored against.
+ *
+ * An assistant turn wrapper (`data-minimap-id`) shares its id with one of its
+ * nested message nodes (`data-message-id`) at a different vertical offset.
+ * Respect the attribute namespace recorded on capture so restoring a turn-level
+ * anchor (e.g. while reading a long streaming thinking block whose sibling
+ * message nodes are scrolled off-screen) never aligns against the wrong node.
+ */
+export function resolveTranscriptReadingRow(
+  content: HTMLElement,
+  position: Pick<TranscriptReadingPosition, "messageId" | "anchorTarget">,
+): HTMLElement | null {
+  if (!position.messageId) return null;
+  const id = CSS.escape(position.messageId);
+  if (position.anchorTarget === "minimap") {
+    return content.querySelector<HTMLElement>(`[data-minimap-id="${id}"]`)
+      ?? content.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+  }
   return content.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
     ?? content.querySelector<HTMLElement>(`[data-minimap-id="${id}"]`);
 }
@@ -98,7 +124,7 @@ export function isTranscriptReadingAnchorVisible(
   position: TranscriptReadingPosition,
 ): boolean {
   if (!transcriptHasLayout(scroller) || !position.messageId) return false;
-  const height = readingPositionRow(content, position.messageId)?.getBoundingClientRect().height ?? 0;
+  const height = resolveTranscriptReadingRow(content, position)?.getBoundingClientRect().height ?? 0;
   return height > 0 && position.offset < scroller.clientHeight && position.offset + height > 0;
 }
 
@@ -110,7 +136,7 @@ export function restoreTranscriptReadingPosition(
 ): boolean {
   if (!transcriptHasLayout(scroller)) return false;
   if (position.messageId) {
-    const row = readingPositionRow(content, position.messageId);
+    const row = resolveTranscriptReadingRow(content, position);
     if (row) {
       const rect = row.getBoundingClientRect();
       if (rect.height > 0) {
