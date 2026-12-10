@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.9",
+    date: "2026-12-10",
+    highlights: [
+      "Al iniciarse, StarAI solo solicita una actualización si la versión instalada es anterior a la mínima compatible.",
+      "Para GPT, StarAI da prioridad al canal «gpt顶级渠道», incluso si su nombre lleva un sufijo como -Pro.",
+      "Las tareas del modo Agente pueden continuar desde el punto de interrupción. Las que detienes manualmente no se reanudan solas.",
+      "La posición de lectura se mantiene mientras se muestra el razonamiento en tiempo real.",
+    ],
+  },
+  {
     version: "0.0.8",
     highlights: [
       "Se corrigió la pérdida recurrente de contexto al reabrir o reanudar sesiones largas tras interrupciones: las filas internas huérfanas del sistema ya no se desplazan al final del historial, la compactación se ancla solo a mensajes no del sistema y las sesiones afectadas anteriormente se reparan automáticamente al cargar.",

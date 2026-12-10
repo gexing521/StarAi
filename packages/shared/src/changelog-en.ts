@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.9",
+    date: "2026-12-10",
+    highlights: [
+      "At startup, StarAI prompts you to update only if your installed version is below the minimum supported version.",
+      "StarAI prefers the gpt顶级渠道 channel for GPT, even when its name has a suffix such as -Pro.",
+      "Agent runs can pick up where they left off after an interruption. Runs you stop yourself stay stopped.",
+      "Your reading position stays fixed as new thinking text streams in.",
+    ],
+  },
+  {
     version: "0.0.8",
     highlights: [
       "Fixed recurring context loss when reopening or resuming long sessions after interruptions: orphaned internal system rows no longer drift to the end of history, compaction checkpoints now anchor strictly to durable non-system messages, and previously affected sessions auto-heal on reload.",
