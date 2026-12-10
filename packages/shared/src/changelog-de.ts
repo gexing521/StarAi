@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.10",
+    highlights: [
+      "Beim Start fordert StarAI nur dann zum Update auf, wenn die installierte Version unter der unterstützten Mindestversion liegt.",
+      "Für GPT bevorzugt StarAI den Kanal „gpt顶级渠道“, auch wenn sein Name einen Zusatz wie -Pro trägt.",
+      "Unterbrochene Agent-Aufgaben können an derselben Stelle fortgesetzt werden. Manuell gestoppte Aufgaben bleiben angehalten.",
+      "Die Leseposition bleibt erhalten, während neuer Text zum Denkprozess eingeblendet wird.",
+    ],
+  },
+  {
     version: "0.0.9",
     date: "2026-12-10",
     highlights: [

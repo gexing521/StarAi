@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.10",
+    highlights: [
+      "StarAI를 시작할 때 설치된 버전이 최소 지원 버전보다 낮은 경우에만 업데이트를 안내합니다.",
+      "GPT는 gpt顶级渠道 채널을 우선 사용하며, 채널 이름에 -Pro 같은 접미사가 붙어 있어도 인식합니다.",
+      "예기치 않게 중단된 에이전트 작업은 중단된 지점부터 이어갈 수 있습니다. 사용자가 직접 멈춘 작업은 자동으로 재개되지 않습니다.",
+      "사고 과정이 실시간으로 표시되는 동안에도 읽던 위치가 유지됩니다.",
+    ],
+  },
+  {
     version: "0.0.9",
     date: "2026-12-10",
     highlights: [

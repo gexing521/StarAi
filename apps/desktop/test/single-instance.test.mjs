@@ -22,11 +22,13 @@ const bundledEntry = await build({
   bundle: true, platform: "node", format: "cjs", write: false,
   plugins: [{ name: "installation-external-boundaries", setup(builder) {
     builder.onResolve({ filter: /^@pi-desktop\/shared$/ }, () => ({ path: fileURLToPath(new URL("../../../packages/shared/src/protocol.ts", import.meta.url)) }));
-    builder.onResolve({ filter: /^electron$|^\.\/(logger|main-process-errors|index|storage\/bootstrap)$/ }, (args) => ({ path: args.path, namespace: "installation-test-boundary" }));
+    builder.onResolve({ filter: /^electron$|^\.\/(logger|main-process-errors|index|plugin-schemes|star-ai-upgrade-dialog|storage\/bootstrap)$/ }, (args) => ({ path: args.path, namespace: "installation-test-boundary" }));
     builder.onLoad({ filter: /.*/, namespace: "installation-test-boundary" }, (args) => {
       if (args.path === "electron") return { contents: "export const app = globalThis.__installationHarness.app; export class BrowserWindow { static getAllWindows() { return []; } }" };
       if (args.path === "./logger") return { contents: "export function ignoreBrokenStdio() {}" };
       if (args.path === "./main-process-errors") return { contents: "export function installMainProcessErrorHandlers() {}" };
+      if (args.path === "./plugin-schemes") return { contents: "export function registerPluginSchemes() {}" };
+      if (args.path === "./star-ai-upgrade-dialog") return { contents: "export async function checkInstalledStarAiVersion() { return true; }" };
       if (args.path === "./storage/bootstrap") return { contents: "export function prepareStorage(root, override) { return globalThis.__installationHarness.prepareStorage(root, override); }" };
       return { contents: "globalThis.__installationHarness.bootCount++;" };
     });
