@@ -89,9 +89,10 @@ thinking ladder. Explicit session/model choices remain authoritative.
 
 For signed-in StarAI accounts, Electron Main sends chat to
 `https://starlinkaisite.com/pg/chat/completions` with the model and group from
-the bound account route. Generic groups identify the app with `User-Agent:
-StarAI/<version>`, `X-StarAI-Client: starai-desktop`, and
-`X-StarAI-Version: <version>`.
+the bound account route. Generic groups identify the app with `User-Agent: StarAI`
+and `X-StarAI-Client: starai-desktop`. The installed desktop version is sent
+only in the JSON body of the separate, unauthenticated startup version check;
+it is not a chat or session request header.
 
 Chat bound to a Claude group uses the captured Claude Code SDK CLI request
 profile. Its client-visible fields are `Accept:

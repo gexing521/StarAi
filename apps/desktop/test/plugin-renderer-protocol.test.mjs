@@ -13,9 +13,9 @@ test("plugin schemes are reserved together, in the only privileged registration"
     schemes,
     /registerSchemesAsPrivileged\(\[\s*PLUGIN_ASSET_SCHEME_PRIVILEGES,\s*PLUGIN_RENDERER_SCHEME_PRIVILEGES,\s*GEN_UI_SCHEME_PRIVILEGES,\s*STARTUP_ANIMATION_SCHEME_PRIVILEGES,\s*GENERATED_MEDIA_SCHEME_PRIVILEGES,\s*\]\)/,
   );
-  const startup = await readMainModule("bootstrap/startup.ts");
+  const entry = await readMainModule("entry.ts");
   assert.ok(
-    startup.indexOf("registerPluginSchemes();") < startup.indexOf("app.whenReady()"),
-    "schemes are reserved before the app is ready",
+    /registerPluginSchemes\(\);[\s\S]*void prepareStorage\(/.test(entry),
+    "schemes are reserved synchronously before storage maintenance or the upgrade gate",
   );
 });

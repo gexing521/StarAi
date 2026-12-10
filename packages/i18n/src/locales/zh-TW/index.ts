@@ -209,6 +209,7 @@ export const zhTW = {
     checking: "正在檢查更新…",
     upToDate: "已是最新版本。",
     available: "發現新版本 {{version}}。",
+    requiredDetail: "你目前使用的是 StarAI {{current}}。請升級至 {{minimum}} 或更新版本，才能繼續使用。",
     downloading: "正在下載更新… {{percent}}%",
     downloaded: "新版本 {{version}} 已就緒，可安裝。",
     restart: "重啟以更新",

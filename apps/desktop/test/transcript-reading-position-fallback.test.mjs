@@ -7,7 +7,12 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 // `restoreTranscriptReadingPosition` escapes the id with the browser-only
 // `CSS.escape`; this suite runs the function directly in Node.
 globalThis.CSS ??= { escape: (value) => String(value).replace(/["\\]/g, "\\$&") };
-const { captureTranscriptReadingPosition, restoreTranscriptReadingPosition, isTranscriptReadingAnchorVisible } = await import(
+const {
+  captureTranscriptReadingPosition,
+  isTranscriptReadingAnchorVisible,
+  resolveTranscriptReadingRow,
+  restoreTranscriptReadingPosition,
+} = await import(
   "../src/lib/transcript-reading-position.ts"
 );
 
@@ -163,7 +168,51 @@ test("capture retains a turn anchor when no visible message body is mounted", ()
   const wrapper = { dataset: { minimapId: "tools-only" },
     getBoundingClientRect: () => ({ top: -20, bottom: 800, height: 820 }) };
   const content = { querySelectorAll: selector => selector === "[data-message-id]" ? [] : [wrapper] };
-  assert.equal(captureTranscriptReadingPosition(scroller, content, false, 60).messageId, "tools-only");
+  const position = captureTranscriptReadingPosition(scroller, content, false, 60);
+  assert.equal(position.messageId, "tools-only");
+  assert.equal(position.anchorTarget, "minimap");
+});
+
+test("turn-wrapper anchor keeps resolving the wrapper when an off-screen inner message shares its id", () => {
+  // Mirrors a multi-step assistant turn where an early commentary bubble
+  // (`data-message-id="turn-1"`) has scrolled above the viewport while a long
+  // streaming ThinkingRow inside the same turn (`data-minimap-id="turn-1"`)
+  // fills the viewport.
+  const scroller = fakeScroller({ scrollTop: 2200 });
+  let top = scroller.scrollTop;
+  let writes = 0;
+  Object.defineProperty(scroller, "scrollTop", {
+    get: () => top,
+    set: value => { writes++; top = value; },
+  });
+  const wrapper = {
+    dataset: { minimapId: "turn-1" },
+    getBoundingClientRect: () => ({ top: -1800, bottom: 900, height: 2700 }),
+  };
+  const offscreenInner = {
+    dataset: { messageId: "turn-1" },
+    getBoundingClientRect: () => ({ top: -1719, bottom: -1650, height: 69 }),
+  };
+  const content = {
+    querySelectorAll: selector =>
+      selector === "[data-message-id]" ? [offscreenInner]
+        : selector === "[data-minimap-id]" ? [wrapper]
+          : [wrapper, offscreenInner],
+    querySelector: selector =>
+      selector.startsWith("[data-minimap-id=") ? wrapper
+        : selector.startsWith("[data-message-id=") ? offscreenInner
+          : null,
+  };
+
+  const position = captureTranscriptReadingPosition(scroller, content, false, 60);
+  assert.equal(position.messageId, "turn-1");
+  assert.equal(position.anchorTarget, "minimap");
+  assert.equal(position.offset, -1800);
+  assert.equal(resolveTranscriptReadingRow(content, position), wrapper);
+  assert.equal(isTranscriptReadingAnchorVisible(scroller, content, position), true);
+  assert.equal(restoreTranscriptReadingPosition(scroller, content, position), true);
+  assert.equal(writes, 0, "restoring an unmoved turn wrapper must not pull scrollTop downward");
+  assert.equal(top, 2200);
 });
 
 test("restore prefers the actual message over a group with the same marker id", () => {

@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.9",
+    date: "2026-12-10",
+    highlights: [
+      "Ao iniciar, o StarAI só solicita uma atualização se a versão instalada for anterior à versão mínima compatível.",
+      "Para GPT, o StarAI dá preferência ao canal gpt顶级渠道, mesmo quando o nome tem um sufixo como -Pro.",
+      "As tarefas do modo Agente podem continuar de onde pararam após uma interrupção. As que você interrompe manualmente não são retomadas automaticamente.",
+      "Sua posição de leitura é preservada enquanto o raciocínio é exibido em tempo real.",
+    ],
+  },
+  {
     version: "0.0.8",
     highlights: [
       "Corrigida a perda recorrente de contexto ao reabrir ou retomar sessões longas após interrupções: registros internos órfãos do sistema não deslizam mais para o fim do histórico, os pontos de compactação agora se ancoram apenas em mensagens não sistêmicas e sessões afetadas anteriormente são reparadas automaticamente ao carregar.",

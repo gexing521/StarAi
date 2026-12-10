@@ -1,4 +1,5 @@
 import {
+  findStarAiDefaultGptGroup,
   isStarAiProviderId,
   sortStarAiGroupsByRatio,
   STARAI_CHAT_SERVICES,
@@ -53,4 +54,28 @@ export function composerModelSections(groups: ComposerModelGroup[]): Source[] {
       count: options.length, groups: sortedGroups.map(({ group }) => group) }];
   });
   return [...serviceSources, ...otherSources];
+}
+
+/**
+ * Resolve which billing group is shown under an active service section.
+ * Respects an explicit dropdown choice or the session's current provider when
+ * it belongs to that service; when switching into the GPT service from another
+ * service, defaults to the "gpt顶级渠道*" channel.
+ */
+export function resolveSelectedServiceGroup(
+  activeSource: Source | undefined,
+  groupChoice: string | null,
+  currentProviderId: string | undefined,
+): ComposerModelGroup | undefined {
+  if (activeSource?.kind !== "service") return undefined;
+  const serviceGroups = activeSource.groups;
+  const matched = serviceGroups.find((group) => group.provider.id === (groupChoice ?? currentProviderId));
+  if (matched || groupChoice !== null) return matched;
+  if (activeSource.service !== "gpt") return undefined;
+  return findStarAiDefaultGptGroup(
+    serviceGroups.map((group) => ({
+      id: group.provider.starAiGroup?.id ?? group.providerDisplayName,
+      group,
+    })),
+  )?.group;
 }

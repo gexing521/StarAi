@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
-import { sortStarAiModels, STARAI_PROVIDER_ID, type StarAiCatalog, type StarAiGroup, type StarAiSelection } from "@pi-desktop/shared";
-import { app, type BrowserWindow } from "electron";
+import {
+  findStarAiDefaultGptGroup,
+  isStarAiDefaultGptGroup,
+  sortStarAiModels,
+  STARAI_PROVIDER_ID,
+  type StarAiCatalog,
+  type StarAiGroup,
+  type StarAiSelection,
+} from "@pi-desktop/shared";
+import type { BrowserWindow } from "electron";
 import type { HostProcess } from "./host-process";
 import { createInstallationIdentity } from "./installation-identity.ts";
 import { hasStarAiCookie, openStarAiLogin, starAiPartition } from "./star-ai-login";
@@ -38,15 +46,13 @@ export function createStarAiAccount(
   options?: {
     ensureCatalogLoaded?: () => Promise<unknown>;
     resolveModelReleaseDate?: (modelId: string) => string | undefined;
-    clientVersion?: string;
     observeRequest?: StarAiRequestObserver;
   },
 ) {
   const partition = starAiPartition();
-  const clientVersion = options?.clientVersion ?? (typeof app?.getVersion === "function" ? app.getVersion() : undefined);
   const getInstallationId = createInstallationIdentity((method, params) => host().call(method, params));
   const account = new StarAiSession(
-    (url, init) => partition.fetch(url, init), () => hasStarAiCookie(partition), clientVersion,
+    (url, init) => partition.fetch(url, init), () => hasStarAiCookie(partition),
     getInstallationId, options?.observeRequest,
   );
   const makeTransport = () => createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));
@@ -126,15 +132,22 @@ export function createStarAiAccount(
       group && model && group.chatModels?.includes(model)
         ? { providerId: group.providerId, group: group.id, model } : null;
     const byGroup = (id?: string) => routes.find((group) => group.id === id);
+    const defaultGptGroup = findStarAiDefaultGptGroup(
+      routes.filter((group) => (group.chatModels?.length ?? 0) > 0),
+    );
     let selection = choice ? find(byGroup(choice.group), choice.model) : null;
     const choiceAvailable = selection !== null;
     selection ??= find(routes.find((group) => group.providerId === settings.defaultProviderId), settings.defaultModelId);
     selection ??= find(byGroup(previous?.selection?.group), previous?.selection?.model);
     if (!previous?.selection) {
-      const top = byGroup("gpt顶级渠道");
-      selection ??= find(top, "gpt-6.2-astra") ?? find(top, top?.chatModels?.[0]);
+      selection ??= find(defaultGptGroup, "gpt-6.2-astra") ?? find(defaultGptGroup, defaultGptGroup?.chatModels?.[0]);
+    } else if (!byGroup(previous.selection.group) && isStarAiDefaultGptGroup(previous.selection.group)) {
+      selection ??=
+        find(defaultGptGroup, previous.selection.model)
+        ?? find(defaultGptGroup, "gpt-6.2-astra")
+        ?? find(defaultGptGroup, defaultGptGroup?.chatModels?.[0]);
     }
-    for (const group of [byGroup(previous?.selection?.group), byGroup("default"), ...routes]) {
+    for (const group of [byGroup(previous?.selection?.group), defaultGptGroup, byGroup("default"), ...routes]) {
       selection ??= find(group, group?.chatModels?.[0]);
     }
     await configure({ accountId, groups: routes, selection }, choiceAvailable)

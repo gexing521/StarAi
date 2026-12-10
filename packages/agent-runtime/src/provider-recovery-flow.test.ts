@@ -16,7 +16,7 @@ const provider: RuntimeProviderConfig = {
   supportedThinkingLevels: ["off"],
 };
 
-type Failure = "network" | "gateway-502" | "rate-limit" | "stream";
+type Failure = "network" | "gateway-502" | "rate-limit" | "stream" | "sse-error" | "premature-eof";
 type Step = Failure | "auth-busy" | "session-refusal" | "tool" | "success" | "stall" | "empty" | "refusal" | "silent-thinking";
 
 /** Real provider adapter and agent loop; replace only fetch and the host edge. */
@@ -133,6 +133,29 @@ function fixture(steps: Step[], retryAfterMs = 1) {
             } else controller.error(new Error("terminated"));
           },
         }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    }
+    if (step === "sse-error") {
+      // Exact wire shape emitted by new-api when an upstream stream fails mid-response:
+      // partial delta followed by an SSE error frame with no finish_reason and no [DONE].
+      const sseError = `data: ${JSON.stringify({
+        error: {
+          message: "upstream responses stream interrupted (scanner_error) (request id: 202612090628050821318818268d9d6ZdNjS7J8)",
+          type: "new_api_error",
+          param: "",
+          code: "bad_response",
+        },
+      })}\n\n`;
+      return new Response(
+        chunk({ role: "assistant", content: "我把这句话画成一幕滑稽的空中旅行。" }, null) + sseError,
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    }
+    if (step === "premature-eof") {
+      // Partial SSE text followed by clean EOF with neither finish_reason nor [DONE].
+      return new Response(
+        chunk({ role: "assistant", content: "我把这句话画成一幕滑稽的空中旅行。" }, null),
         { headers: { "content-type": "text/event-stream" } },
       );
     }
@@ -476,6 +499,30 @@ describe("provider recovery through real agent loops (#699)", () => {
       }
     });
   }
+
+  it.each(["sse-error", "premature-eof"] as const)(
+    "auto-retries in normal Agent mode (no Todo/Goal) when relay reports %s without finish_reason",
+    async (failure) => {
+      vi.useFakeTimers();
+      const f = fixture(["tool", failure, "success"]);
+      try {
+        await settle(f.runtime.prompt("创建一个html，使用SVG生成：一个自行车骑猪八戒坐飞机"));
+        expect(f.reads()).toBe(1);
+        expect(f.requests()).toBe(3);
+        expect(f.events.filter((e) => e.event.type === "error")).toHaveLength(0);
+        expect(
+          f.events.some(
+            ({ event }) =>
+              event.type === "message_end" &&
+              event.message.content === "Recovered" &&
+              event.message.status === "complete",
+          ),
+        ).toBe(true);
+      } finally {
+        await f.runtime.dispose();
+      }
+    },
+  );
 
   it.each(["gateway-502", "rate-limit"] as const)("cancels a %s retry wait without opening another provider request", async (failure) => {
     vi.useFakeTimers();

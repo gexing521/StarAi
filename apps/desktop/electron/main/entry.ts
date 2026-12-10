@@ -1,10 +1,13 @@
 import { app, BrowserWindow } from "electron";
 import { defaultDataDir, hasSingleInstanceLock, singleInstanceRequired } from "./installation";
+import { registerPluginSchemes } from "./plugin-schemes";
+import { checkInstalledStarAiVersion } from "./star-ai-upgrade-dialog";
 import { prepareStorage } from "./storage/bootstrap";
 
 // Do not top-level-await Electron readiness: module evaluation gates the ready event.
-// The full composition root is imported only after offline maintenance has finished.
 if (hasSingleInstanceLock) {
+  // Electron requires scheme privileges before ready, including on a gated boot.
+  registerPluginSchemes();
   let booted = false;
   app.on("second-instance", () => {
     if (booted) return;
@@ -13,12 +16,17 @@ if (hasSingleInstanceLock) {
     window?.focus();
   });
   void prepareStorage(defaultDataDir, !singleInstanceRequired)
-    .then(() => {
+    .then(async () => {
+      if (app.isPackaged && !(await checkInstalledStarAiVersion())) {
+        app.quit();
+        return;
+      }
+      // No business windows, IPC or activation handlers exist before admission.
       booted = true;
-      return import("./index");
+      await import("./index");
     })
     .catch((error: unknown) => {
-      console.error("Storage startup failed", error instanceof Error ? error.message : String(error));
+      console.error("Application startup failed", error instanceof Error ? error.message : String(error));
       app.exit(1);
     });
 }

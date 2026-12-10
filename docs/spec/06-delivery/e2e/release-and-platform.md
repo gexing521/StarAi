@@ -3,6 +3,20 @@
 > Part of the [E2E test plan](../04-e2e-test-plan.md). Packaging, boot, hardening, storage, configuration sync, power, and platform integration.
 > Scenario template, gates, and traceability live in the plan.
 
+## StarAI minimum supported release
+
+- Start a packaged stable desktop below a fixture relay's minimum. Before any
+  business window opens, the native dialog shows installed and required versions.
+  Opening the official download page, activating the app, or launching a second
+  instance must not unlock it. Closing the dialog exits the obsolete binary.
+- Relaunch offline: with a cached minimum the same rule applies, including
+  allowing an upgraded binary at the minimum. A first install without a valid
+  response is allowed. Clear the minimum on the relay and retry to unblock.
+- Verify the dedicated POST carries only version and platform in its JSON body.
+  It sends no account credentials and does not modify provider protocol headers.
+- Coverage: `star-ai-version-policy.test.mjs`, `star-ai-upgrade-boot.test.mjs`,
+  and `star-ai-session.test.mjs` under `apps/desktop/test`.
+
 ## Windows background process snapshot clock
 
 - **Preconditions:** Isolated Windows Host and a synthetic background task.
