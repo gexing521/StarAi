@@ -132,15 +132,15 @@ test("a relay's list reads the shipped publisher's record for a known id", async
     baseUrl: "https://relay.example/v1",
   });
   const { result } = await handlersFor(t, row, {
-    data: [{ id: "claude-sonnet-4-5" }, { id: "some-private-model" }],
+    data: [{ id: "claude-sonnet-4-6" }, { id: "some-private-model" }],
   });
 
   const byId = new Map(result.models.map((model) => [model.modelId, model]));
-  const known = byId.get("claude-sonnet-4-5");
-  assert.equal(known.catalogSource, "models.dev", "several publishers state this id");
-  // Anthropic's current published window, not larger reseller deployment values.
-  assert.equal(known.contextWindow, 200_000);
-  assert.equal(known.maxTokens, 64_000);
+  const known = byId.get("claude-sonnet-4-6");
+  assert.equal(known.catalogSource, "models.dev", "the publisher states this id");
+  // Anthropic's current published limits.
+  assert.equal(known.contextWindow, 1_000_000);
+  assert.equal(known.maxTokens, 128_000);
   assert.ok(known.capabilities.includes("tools"));
   // An id no publisher states still lands on the generic seed.
   const unknown = byId.get("some-private-model");
@@ -157,7 +157,7 @@ test("a model-list capacity report takes precedence over catalog limits", async 
   });
   const { result, cacheWrites } = await handlersFor(t, row, {
     data: [
-      { id: "claude-sonnet-4-5", context_length: 321_000, max_tokens: 12_345 },
+      { id: "claude-sonnet-4-6", context_length: 321_000, max_tokens: 12_345 },
       { id: "some-private-model" },
     ],
   });
@@ -181,13 +181,13 @@ test("a hand-typed id on the same relay answers with the same record", async (t)
   const { lookup } = await handlersFor(t, row, { data: [] });
 
   const known = await lookup({
-    modelId: "claude-sonnet-4-5",
+    modelId: "claude-sonnet-4-6",
     baseUrl: row.baseUrl,
     vendorKey: row.vendorKey,
     providerId: row.id,
   });
   assert.ok(known.info, "a typed id the catalog knows must reach its record");
-  assert.equal(known.info.modelId, "claude-sonnet-4-5");
+  assert.equal(known.info.modelId, "claude-sonnet-4-6");
   assert.ok(known.info.capabilities.includes("tools"));
 
   // A private id stays generic, and the lookup never contacts the network.
@@ -209,7 +209,7 @@ test("a relay enriches official IDs, strips safe deployment labels, and preserve
       { id: "deepseek-v4-pro-1m" },
       { id: "mimo-v2.5-tts" },
       { id: "gemini-2.5-pro-1m" },
-      { id: "claude-sonnet-4-5" },
+      { id: "claude-sonnet-4-6" },
     ],
   });
 
@@ -243,9 +243,9 @@ test("a relay enriches official IDs, strips safe deployment labels, and preserve
   assert.equal(gemini.contextWindow, 1_048_576);
 
   // Official Anthropic disambiguation still enriches exact leaves.
-  const claude = byId.get("claude-sonnet-4-5");
+  const claude = byId.get("claude-sonnet-4-6");
   assert.equal(claude.catalogSource, "models.dev");
-  assert.equal(claude.contextWindow, 200_000);
+  assert.equal(claude.contextWindow, 1_000_000);
 });
 test("a relay enriches a uniquely published dated leaf without reseller majority voting", async (t) => {
   /*

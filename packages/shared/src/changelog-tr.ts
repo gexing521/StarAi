@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.10",
+    highlights: [
+      "StarAI, açılışta yalnızca yüklü sürüm desteklenen en düşük sürümden eskiyse güncelleme ister.",
+      "StarAI, GPT için adında -Pro gibi bir son ek olsa bile gpt顶级渠道 kanalına öncelik verir.",
+      "Kesintiye uğrayan Ajan görevleri kaldıkları yerden devam edebilir. Elle durdurduğunuz görevler kendiliğinden yeniden başlamaz.",
+      "Akıl yürütme metni ekrana aktıkça okuduğunuz yer sabit kalır.",
+    ],
+  },
+  {
     version: "0.0.9",
     date: "2026-12-10",
     highlights: [

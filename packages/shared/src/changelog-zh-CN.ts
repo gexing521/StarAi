@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.10",
+    highlights: [
+      "启动时，仅当已安装的版本低于最低支持版本时，StarAI 才会提示更新。",
+      "GPT 优先使用「gpt顶级渠道」，即使渠道名称带有 -Pro 等后缀也能识别。",
+      "智能体任务意外中断后可从上次的进度继续；手动停止的任务不会自动恢复。",
+      "思考内容流式输出时，页面会保持当前阅读位置，不再随新内容跳动。",
+    ],
+  },
+  {
     version: "0.0.9",
     date: "2026-12-10",
     highlights: [
