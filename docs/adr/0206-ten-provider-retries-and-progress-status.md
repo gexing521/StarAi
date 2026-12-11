@@ -25,8 +25,9 @@ made a per-turn budget the wrong scope.
    not reset them.
 2. `PROVIDER_RETRY_MAX_RETRIES` in `packages/shared` is the single budget
    constant for the main session, builtin subagents, and one-shot composer
-   enhancement, with pi-ai's nested retry disabled. `AppSettings` may opt into
-   `infiniteProviderRetry`, which skips only the retry-count ceiling for
+   enhancement, with pi-ai's nested retry disabled. `AppSettings`
+   `infiniteProviderRetry` is on by default (absent counts as enabled; only an
+   explicit `false` opts out) and skips only the retry-count ceiling for
    admitted network and transient failures; one-shots keep the bounded budget.
 3. Delays are unchanged apart from the 8-second cap on the non-429 schedule
    after the first four waits, and provider headers, the 30-second 429 cap,

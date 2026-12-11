@@ -74,7 +74,7 @@ describe("createHeadlessLaunchResolver", () => {
     expect(launch.sidecarParams.pluginTools).toEqual([]);
     expect(launch.sidecarParams.projectMemory).toBe("remember me");
     expect(launch.sidecarParams.commandShell).toMatchObject({ id: "bash" });
-    expect(launch.sidecarParams.infiniteProviderRetry).toBe(false);
+    expect(launch.sidecarParams.infiniteProviderRetry).toBe(true);
     expect(calls.some((call) => call.method === "providers.getSecret")).toBe(true);
   });
 
@@ -106,15 +106,21 @@ describe("createHeadlessLaunchResolver", () => {
     expect(unbound.sidecarParams.provider.modelId).toBe(routedId);
   });
 
-  it("forwards the opt-in infinite provider retry setting", async () => {
+  it("forwards infinite provider retry on by default and off only when explicitly disabled", async () => {
     const { host } = hostWith([provider], { p1: "sk-test" });
     const resolver = createHeadlessLaunchResolver({ getHost: () => host, dataDir: "/data", log: () => undefined });
-    const launch = await resolver.resolve(
+    const enabled = await resolver.resolve(
       "s1",
       { providerId: "p1", modelId: "gpt-a" },
       { defaultMode: "agent", infiniteProviderRetry: true },
     );
-    expect(launch.sidecarParams.infiniteProviderRetry).toBe(true);
+    expect(enabled.sidecarParams.infiniteProviderRetry).toBe(true);
+    const disabled = await resolver.resolve(
+      "s1",
+      { providerId: "p1", modelId: "gpt-a" },
+      { defaultMode: "agent", infiniteProviderRetry: false },
+    );
+    expect(disabled.sidecarParams.infiniteProviderRetry).toBe(false);
   });
 
   it("falls back to the default provider and refuses a provider without a secret", async () => {

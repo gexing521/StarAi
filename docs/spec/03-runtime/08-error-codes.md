@@ -479,8 +479,9 @@ waits 1, 2, 4, then remains at 8 seconds for later retries. Only the failed
 request is replayed; the session and its tool state are untouched. A
 non-retryable `PROVIDER_ERROR` from a
 malformed 400/422 request never enters either budget. The persisted
-`infiniteProviderRetry` setting is false by default; when true it removes only
-the retry-count ceiling for the admitted transient/network classes (including
+`infiniteProviderRetry` setting is on by default (an absent value counts as
+true); only an explicit false restores the bounded ten-retry budget. When on it
+removes only the retry-count ceiling for the admitted transient/network classes (including
 429). Backoff, `Retry-After`, cancellation, and terminal classification remain
 unchanged, and the setting may continue API usage until the user stops the turn.
 
