@@ -481,9 +481,8 @@ test("every transcript surface that names a file opens that item", () => {
     /<MarkdownFileMenuContext\.Provider value=\{openMarkdownFileMenu\}>/,
   );
   assert.match(markdown, /<ContextMenu state=\{fileMenu\} onClose=\{closeFileMenu\} \/>/);
-  // Inline code, a file link, and a local image each hand their own reference
-  // to that surface; `./` and `../` keep the markdown base beside the path.
-  assert.match(markdown, /openFileMenu\(event, \{ path: text \?\? target\.path, baseDir \}\)/);
+  // Inline-code refs are links too: one menu follows the link destination,
+  // never the label. Standalone images keep their own file menu.
   assert.match(markdown, /openFileMenu\(event, \{ path: ref, baseDir \}\)/);
   assert.match(markdown, /openFileMenu\(event, \{ path: localRef, baseDir \}\)/);
   assert.match(markdown, /onContextMenu=\{onLocalContextMenu\}/);

@@ -2163,7 +2163,10 @@ are withdrawn with ADR 0165.
   `@apps/desktop/src/App.tsx`. 7) Add a workspace directory link to an
   outside `page.md`, a second in-root `page.md`, and a link to an in-root file;
   check the exact linked path and a shorthand `page.md`. Repeat with a session
-  scratch directory link, and check a dangling link.
+  scratch directory link, and check a dangling link. 8) Render `owner/repo 1.2.3`
+  both bare and as inline code; neither should be a file link. Click a web link
+  labeled with a code-formatted filename or image: only the web destination
+  should open, without a file lookup.
 - **Expected**:
   - Opening the session paints the transcript without throwing.
   - Each chat path opens `apps/desktop/src/App.tsx` in the File Manager

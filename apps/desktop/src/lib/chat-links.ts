@@ -108,7 +108,14 @@ function encodeWindowsPathForHref(path: string): string {
     : path;
 }
 
+/** Only a canonical local session token may become an in-app action. */
+export function markdownSessionId(value: string): string | null {
+  const id = parseSessionLinkToken(value);
+  return id && formatSessionLink(id) === value ? id : null;
+}
+
 function normalizeMarkdownFilePath(url: string): string {
+  if (markdownSessionId(url)) return encodeURIComponent(url);
   // Convert file URLs to references before sanitization, never native links.
   // Main still verifies the resulting path against its allowed roots.
   if (/^file:/i.test(url)) {
@@ -272,7 +279,7 @@ export function resolvePreviewTarget(
   baseDir?: string | null,
 ): ChatPreviewTarget | null {
   const trimmed = text.trim();
-  const sessionId = parseSessionLinkToken(trimmed);
+  const sessionId = markdownSessionId(trimmed);
   if (sessionId) return { kind: "session", sessionId };
   if (isHttpUrl(trimmed)) return { kind: "url", url: trimmed };
   const position = parseFileRefPosition(trimmed);
@@ -291,6 +298,10 @@ export function resolvePreviewTarget(
   const file = parseFileRef(pathText);
   if (!file) return null;
   if (isAbsoluteFilePath(file)) return { kind: "file", path: file, ...(position ?? {}) };
+  // Package/version mentions have dotted tails too. Keep known file suffixes
+  // (app-1.2.3-beta.js), anchored paths and explicit references available.
+  if (!/^\.{1,2}[\\/]/.test(file) && !KNOWN_EXTS.has(file.slice(file.lastIndexOf(".") + 1).toLowerCase()) &&
+      /(?:^|[\s@/\\-])v?\d+(?:\.\d+){1,3}(?:[-+][\w.-]+)?$/i.test(file)) return null;
   const rel = toWorkspaceRel(file, root, baseDir);
   return rel ? { kind: "file", path: rel, ...(position ?? {}) } : null;
 }
@@ -333,16 +344,16 @@ export function markdownLinkFileTarget(
   root: string | null | undefined,
   baseDir: string | null | undefined,
 ): { path: string; line?: number; column?: number } | null {
-  const decoded = safeDecodeUri(href);
+  const decoded = safeDecodeUri(href).trim();
+  const position = parseFileRefPosition(decoded);
+  const path = position ? stripLineRef(decoded) : decoded;
+  if (!path || /[\r\n\0]/.test(path) || /^[#?]/.test(path)) return null;
+  if (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) return null;
   const target = resolvePreviewTarget(decoded, root, baseDir);
   if (target?.kind === "file") return target;
-  const rel = toWorkspaceRel(decoded, root, baseDir);
-  if (rel) return { path: rel };
-  const trimmed = decoded.trim();
-  const path = stripLineRef(trimmed);
-  if (!path || /[\n\0]/.test(path) || /[\\/]$/.test(path) || !isAbsoluteFilePath(path)) return null;
-  const position = path === trimmed ? null : parseFileRefPosition(trimmed);
-  return { path, ...(position ?? {}) };
+  const rel = toWorkspaceRel(path, root, baseDir);
+  if (rel) return { path: rel, ...(position ?? {}) };
+  return isAbsoluteFilePath(path) && !/[\\/]$/.test(path) ? { path, ...(position ?? {}) } : null;
 }
 
 /** Tool-call args → preview target (Read/Write/Edit paths, fetch URLs). */
@@ -480,6 +491,7 @@ export type MdastNode = {
 const SKIP_MDAST = new Set([
   "code",
   "link",
+  "linkReference",
   "image",
   "definition",
   "html",
@@ -492,9 +504,8 @@ function normalizeMarkdownLinkDestination(node: MdastNode): void {
 }
 
 /**
- * Turn bare file/URL tokens in markdown phrasing into link nodes so the
- * existing markdown Anchor handler can preview them. Skips fenced code,
- * inline code, and existing links/images.
+ * Turn file/URL tokens in prose and whole inline-code spans into links.
+ * Existing link labels are presentation only; their destination wins.
  */
 export function linkifyMdastTree(
   tree: MdastNode | null | undefined,
@@ -531,12 +542,8 @@ export function linkifyMdastTree(
     for (const child of node.children) {
       if (!child || typeof child.type !== "string") continue;
       if (!nextSkip && child.type === "inlineCode" && typeof child.value === "string") {
-        // The reported path in #1169 arrives as inline code; a code run that
-        // resolves to a real file reference becomes a link (styled inline
-        // code stays intact via the renderer's own code handling). A spaced
-        // token must still look path-like the way the text scanner demands —
-        // absolute or drive-letter anchored — so ordinary prose code runs
-        // never turn into chips.
+        // Keep prose and commands inert. A space is meaningful in an explicit
+        // @ref or after a path separator, not evidence of a filename itself.
         let target: ChatPreviewTarget | null = null;
         const withinBudget =
           child.value.length <= CHAT_LINK_SCAN_LIMITS.maxFileCandidateCodeUnits &&
@@ -548,7 +555,7 @@ export function linkifyMdastTree(
           budget.fileCandidates += 1;
           budget.workCodeUnits += child.value.length * 2;
           const value = child.value.trim();
-          const spacedPathLike = /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("/") || value.startsWith("~/");
+          const spacedPathLike = /^[^\s/\\]*[/\\]/.test(value) || value.startsWith('@"');
           target = spacedPathLike || !value.includes(" ")
             ? resolvePreviewTarget(value, root, baseDir)
             : null;
@@ -559,7 +566,7 @@ export function linkifyMdastTree(
             target.kind === "url"
               ? target.url
               : target.kind === "session"
-                ? formatSessionLink(target.sessionId)
+                ? encodeURIComponent(formatSessionLink(target.sessionId))
                 : fileTargetHref(target);
           next.push({
             type: "link",
@@ -584,7 +591,7 @@ export function linkifyMdastTree(
             segment.target.kind === "url"
               ? segment.target.url
               : segment.target.kind === "session"
-                ? formatSessionLink(segment.target.sessionId)
+                ? encodeURIComponent(formatSessionLink(segment.target.sessionId))
                 : fileTargetHref(segment.target);
           next.push({
             type: "link",
