@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.12",
+    highlights: [
+      "Erros de rede e erros temporários do provedor agora são repetidos até a resposta ser concluída ou você clicar em Parar. Desative nas configurações para voltar a no máximo 10 tentativas.",
+      "As memórias são salvas como arquivos Markdown, e a ferramenta de memória ganhou notas diárias por projeto e um bloco de rascunho. As memórias existentes carregam sem alterações.",
+      "A IA só pode salvar memórias no modo Agent.",
+    ],
+  },
+  {
     version: "0.0.11",
     highlights: [
       "Versões de pacotes e comandos permanecem como texto no chat. Um link da web cujo texto é um nome de arquivo abre a página em vez de buscar o arquivo.",

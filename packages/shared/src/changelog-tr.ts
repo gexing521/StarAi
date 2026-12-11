@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.12",
+    highlights: [
+      "Ağ hataları ve sağlayıcıdaki geçici hatalar artık yanıt başarılı olana veya Durdur'a basana kadar yeniden denenir. Ayarlardan kapatırsanız en fazla 10 deneme sınırına dönülür.",
+      "Anılar Markdown dosyaları olarak saklanır; bellek aracına proje başına günlük notlar ve bir karalama defteri eklendi. Mevcut anılar değişmeden yüklenir.",
+      "Yapay zekâ anıları yalnızca Agent modunda kaydedebilir.",
+    ],
+  },
+  {
     version: "0.0.11",
     highlights: [
       "Sohbetteki paket sürümleri ve komutlar metin olarak kalır. Bağlantı metni bir dosya adı olsa bile web bağlantısı dosyayı aramak yerine web sayfasını açar.",

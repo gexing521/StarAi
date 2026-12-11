@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.12",
+    highlights: [
+      "Network and temporary provider errors are now retried until the reply succeeds or you press Stop. Turn this off in settings to return to at most 10 retries.",
+      "Memories are stored as Markdown files, and the memory tool adds per-project daily notes and a scratchpad. Existing memories load unchanged.",
+      "The AI can save memories only in Agent mode.",
+    ],
+  },
+  {
     version: "0.0.11",
     highlights: [
       "Package versions and commands in chat stay plain text. A web link labeled with a filename now opens the web page, not a file search.",
