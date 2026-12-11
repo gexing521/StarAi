@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.12",
+    highlights: [
+      "Les erreurs réseau et les erreurs temporaires du fournisseur sont désormais relancées jusqu'à ce que la réponse aboutisse ou que vous cliquiez sur Arrêter. Désactivez-le dans les paramètres pour revenir à 10 tentatives au maximum.",
+      "Les souvenirs sont enregistrés en fichiers Markdown, et l'outil de mémoire ajoute des notes quotidiennes par projet et un bloc-notes. Les souvenirs existants se chargent sans changement.",
+      "L'IA ne peut enregistrer des souvenirs qu'en mode Agent.",
+    ],
+  },
+  {
     version: "0.0.11",
     highlights: [
       "Les versions de paquets et les commandes restent du texte dans le chat. Un lien web dont le libellé est un nom de fichier ouvre la page au lieu de rechercher le fichier.",

@@ -109,7 +109,7 @@ always-present core memory blocks.
   proposal instead of queueing a second copy. Accepting a proposal that already
   matches an active entry discards the proposal rather than duplicating it.
 
-`memory.v1.json` is ordinary private JSON, not a secret store. Its schema is:
+The service continues to use this logical schema (also the inline legacy disk format):
 
 ```text
 schemaVersion: 3
@@ -118,6 +118,20 @@ entries: [{id, scope, owner, title, content, revision, source,
             createdAt, updatedAt, validUntil, supersededBy}]
 proposals: [{id, title, content, createdAt}]
 ```
+
+Plugin 0.11 adds a versioned disk index in the same `memory.v1.json` location.
+New entries have private Markdown bodies; legacy entries retain their inline bodies,
+including when edited in the panel. No eager conversion runs at startup. A single
+index rename publishes a write. Back up the whole plugin data directory, not the
+index alone. Older plugins reject a newer schema rather than rewriting the store.
+
+The daily journal and Markdown task list adapt [pi-memory 0.4.2](https://github.com/jayzeng/pi-memory/tree/842727466171c9e50209ed6fe53463a952e5a5f6).
+Their identity is the host-bound project plus an internal journal key, not the
+display title. They are managed in the existing panel and share its quotas.
+The runtime's host-owned project instructions (ADR 0234) are independent of
+plugin memory. Never copy plugin data there to simulate a CLI prompt hook.
+The desktop adapter does not use automatic compaction/shutdown capture, global
+CLI paths, or qmd subprocesses; retrieval is local and on demand.
 
 `createdAt`/`updatedAt` record when we wrote the entry; `validUntil` records
 when it stopped applying. The two axes never overwrite each other, so a retired
@@ -129,8 +143,16 @@ contents, rechecks context/cancellation, then renames it into place. The cached
 snapshot changes only after rename succeeds. Unload cancels pending work and
 waits for the queue. This assumes one live plugin writer per private data
 directory; concurrent independent PI processes sharing that directory are not
-supported. File sync plus rename protects against partial writes; directory
-metadata is not separately fsynced, so power-loss durability is OS dependent.
+supported. File contents are synced before publishing. Directory syncing and
+power-loss durability depend on platform support; an interrupted write can leave
+an unreferenced body, which is never used to reconstruct the index.
+On Windows, where Node cannot sync a directory, replaced body files are
+retained rather than risking a dangling reference after power loss. They can
+accumulate. There is no automatic compaction: deleting an entry frees an
+active slot but preserves history and does not reclaim the 4 MiB document
+budget. Do not remove body files by hand; back up the directory as a unit.
+Legacy entries exceeding current aggregate character quotas remain readable;
+new writes enforce quotas instead of locking users out of their old data.
 
 Invalid JSON, invalid record shapes, excessive size, or an unsupported schema
 version produces a visible error without resetting the store. I/O failures
@@ -150,7 +172,7 @@ reporting an uncommitted mutation.
 ### Retrieval and trust
 
 Retrieval first filters exact scope/owner, active rows, and enabled levels, then
-orders by project/user level, lexical match score, descending update time, and
+orders by user/project level, lexical match score, descending update time, and
 stable ID. English words and Chinese bigrams are normalized for matching. This
 is lexical search; synonyms require an appropriate query. Empty queries list
 recent entries within level order. Exact duplicate content is omitted from
@@ -175,34 +197,23 @@ there is no TTL or automatic deletion hook.
 
 ### Schema versioning
 
-The document carries `schemaVersion: 3`. This build reads and writes exactly
-that shape and nothing else: a document from any other version is refused with
-`MEMORY_STORAGE_INVALID` and left byte-identical on disk.
-
-That refusal is the whole contract, and it is deliberate. Silently reshaping a
-document whose fields are not known is how records disappear; a visible error
-keeps the data recoverable by an older build. The feature is still in
-development, so there is no upgrade path to maintain and no half-migrated file
-to reason about.
+Schema 3 is read in place. The first Markdown-backed record switches the disk
+index to schema 4. Settings and proposals remain inline; old entries are not
+silently moved. An unknown version or a broken body reference is an error,
+not an empty store. Downgrading after this point requires restoring the whole
+pre-upgrade backup or returning to a reader that understands schema 4.
 
 ## Acceptance and verification
 
-Run from the request worktree using the existing PI toolchain/dependencies:
+Run from the desktop repository root with a temporary profile:
 
 ```bash
-node --test --test-timeout=60000 scripts/memory.test.mjs scripts/memory-host.test.mjs
-node --test --test-timeout=60000 scripts/memory-ui.test.mjs
-node scripts/smoke.mjs
-node scripts/build-css.mjs
-node build.mjs
-node --test --test-timeout=60000 scripts/build.test.mjs
+node --test apps/desktop/test/memory-*.test.mjs apps/desktop/test/bundled-official-enhancements.test.mjs
 ```
 
-The first command tests real temporary private files through the service and
-plugin entry points. The renderer test runs the actual React component in a
-hidden Electron window with an isolated profile and a fake host bridge. It
-never attaches to a running PI instance or calls a provider. Each test suite
-has a 60-second bound; the Electron child is killed after 55 seconds.
+These suites exercise synthetic legacy files, the service, and the bundled
+plugin in a real child process via its host tool and panel bridges. They do
+not access the user's memory or a live model provider.
 
 Representative scenarios:
 

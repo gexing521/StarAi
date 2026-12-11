@@ -91,7 +91,8 @@ export type AppSettings = {
   defaultMode: Mode;
   /**
    * Keep retryable provider/network failures retrying until the request succeeds.
-   * Absent and false use the bounded ten-retry policy.
+   * On by default: absent and true retry without a count ceiling; only an
+   * explicit false uses the bounded ten-retry policy.
    */
   infiniteProviderRetry?: boolean;
   /** Opt-in local background result delivery; absent means disabled. */

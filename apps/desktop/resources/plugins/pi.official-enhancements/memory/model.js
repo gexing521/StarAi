@@ -1,5 +1,7 @@
 "use strict";
 
+const { isJournalKey } = require("./journal.js");
+
 /**
  * Two durable levels only: user (cross-project preferences) and project
  * (per-project facts). A session level is deliberately absent — those facts
@@ -142,22 +144,34 @@ function validateDocument(raw) {
     if (raw.schemaVersion !== 3) throw new Error("version");
     settingsPatch(raw.settings);
     if (Object.keys(raw.settings).length !== Object.keys(DEFAULTS).length) throw new Error("settings");
-    if (!Array.isArray(raw.entries) || raw.entries.length > LIMITS.userEntries + LIMITS.projectEntries) throw new Error("entries");
+    // The store bounds total document bytes, including retired history. Entry
+    // slots are per owner and only active records consume them.
+    if (!Array.isArray(raw.entries)) throw new Error("entries");
     validateProposals(raw);
     const ids = new Set();
     const counts = new Map();
+    const journals = new Set();
     for (const entry of raw.entries) {
-      fields(entry, ["id", "scope", "owner", "title", "content", "revision", "source", "createdAt", "updatedAt", "validUntil", "supersededBy"]);
+      fields(entry, ["id", "scope", "owner", "title", "content", "revision", "source", "createdAt", "updatedAt", "validUntil", "supersededBy", "journalKey"]);
       if (!SCOPES.includes(entry.scope) || typeof entry.id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(entry.id) || ids.has(entry.id)) throw new Error("identity");
       if (typeof entry.owner !== "string" || !entry.owner || entry.owner.length > 4096 || entry.owner.includes("\0")) throw new Error("owner");
       if (entry.scope === "user" && entry.owner !== "local-user") throw new Error("user");
       if (entry.scope === "project" && !/^(project|path):.+/.test(entry.owner)) throw new Error("project");
+      if (entry.journalKey !== undefined) {
+        if (entry.scope !== "project" || !isJournalKey(entry.journalKey)) throw new Error("journalKey");
+        if (isActive(entry)) {
+          const identity = JSON.stringify([entry.owner, entry.journalKey]);
+          if (journals.has(identity)) throw new Error("duplicateJournal");
+          journals.add(identity);
+        }
+      }
       if (contentText(entry.content, entry.scope) !== entry.content) throw new Error("content");
       if (!Number.isSafeInteger(entry.revision) || entry.revision < 1 || !["manual", "ai"].includes(entry.source)) throw new Error("revision");
       if (![entry.createdAt, entry.updatedAt].every((value) => typeof value === "string" && Number.isFinite(Date.parse(value)))) throw new Error("timestamp");
       if (entry.validUntil !== null && entry.validUntil !== undefined && !Number.isFinite(Date.parse(entry.validUntil))) throw new Error("validUntil");
       if (entry.supersededBy !== null && entry.supersededBy !== undefined && !ids.has(entry.supersededBy) && !/^[a-zA-Z0-9-]{1,80}$/.test(entry.supersededBy)) throw new Error("supersededBy");
       ids.add(entry.id);
+      if (!isActive(entry)) continue;
       const key = JSON.stringify([entry.scope, entry.owner]);
       counts.set(key, (counts.get(key) ?? 0) + 1);
       if (counts.get(key) > limitsFor(entry.scope).entries) throw new Error("capacity");

@@ -376,7 +376,7 @@ export function createHeadlessLaunchResolver(options: HeadlessLaunchResolverOpti
         mode: normalizeMode(overrides.mode ?? sessionMode ?? defaultMode ?? DEFAULT_BUILTIN_MODE),
         ...(overrides.turnId ? { turnId: overrides.turnId } : {}),
         thinkingLevel,
-        infiniteProviderRetry: settings.infiniteProviderRetry === true,
+        infiniteProviderRetry: settings.infiniteProviderRetry !== false,
         commandShell,
         scratchDir: join(dataDir, "scratch", sessionId),
         attachmentsDir: join(dataDir, "attachments"),

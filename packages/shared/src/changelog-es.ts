@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.12",
+    highlights: [
+      "Los errores de red y los errores temporales del proveedor ahora se reintentan hasta que la respuesta se complete o pulses Detener. Puedes desactivarlo en la configuración para volver a un máximo de 10 reintentos.",
+      "Los recuerdos se guardan como archivos Markdown y la herramienta de memoria añade notas diarias por proyecto y un bloc de notas. Los recuerdos existentes se cargan sin cambios.",
+      "La IA solo puede guardar recuerdos en el modo Agent.",
+    ],
+  },
+  {
     version: "0.0.11",
     highlights: [
       "Las versiones de paquetes y los comandos del chat se mantienen como texto. Un enlace web cuyo texto es un nombre de archivo abre la página en vez de buscar el archivo.",

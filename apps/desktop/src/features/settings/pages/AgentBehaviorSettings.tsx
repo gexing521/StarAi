@@ -87,9 +87,9 @@ export function AgentBehaviorSettings({
           description={t("settings.infiniteProviderRetryDesc")}
         >
           <SettingsToggle
-            checked={settings.infiniteProviderRetry === true}
+            checked={settings.infiniteProviderRetry !== false}
             label={t("settings.infiniteProviderRetry")}
-            onChange={() => void saveSettings({ infiniteProviderRetry: settings.infiniteProviderRetry !== true })}
+            onChange={() => void saveSettings({ infiniteProviderRetry: settings.infiniteProviderRetry === false })}
           />
         </SettingsRow>
         <SettingsRow

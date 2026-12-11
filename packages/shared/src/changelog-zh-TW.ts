@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.12",
+    highlights: [
+      "網路錯誤與服務商暫時性錯誤現在會持續自動重試，直到回覆成功或你按下停止。可在設定中關閉，恢復為最多重試 10 次。",
+      "記憶改以 Markdown 檔案儲存，記憶工具新增依專案的每日筆記與草稿本。既有記憶無需遷移即可正常讀取。",
+      "AI 只能在 Agent 模式下儲存記憶。",
+    ],
+  },
+  {
     version: "0.0.11",
     highlights: [
       "聊天中的套件版本和指令不再被誤認為檔案。即使網頁連結的文字是檔名，點選後也會開啟網頁，而不是搜尋檔案。",

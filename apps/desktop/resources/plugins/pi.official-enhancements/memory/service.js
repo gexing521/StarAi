@@ -2,6 +2,7 @@
 
 const { randomUUID } = require("node:crypto");
 const { createStore } = require("./store.js");
+const { localDateStr, isValidDailyDate, scratchpadItems, scratchpadAdd, scratchpadToggle, scratchpadClearDone } = require("./journal.js");
 const {
   SCOPES, LIMITS, fail, fields, settingsPatch, limitsFor, contentText, scopeOwner,
   visibleEntries, publicEntry, sameContext, isActive, recall, normalizeProjectPath, projectOwner,
@@ -18,7 +19,21 @@ function titleText(value) {
     fail("INVALID_INPUT", "Memory title must be at most 200 characters without null bytes.");
   }
   return value.trim();
-  return value.trim();
+}
+
+const JOURNAL_FIELDS = {
+  daily_read: ["date"], daily_append: ["date", "content"],
+  scratchpad_list: [], scratchpad_add: ["content"],
+  scratchpad_done: ["item", "id", "expectedRevision"], scratchpad_undo: ["item", "id", "expectedRevision"],
+  scratchpad_clear_done: ["id", "expectedRevision"],
+};
+
+function checkCapacity(data, scope, owner, content, replaced = []) {
+  const limits = limitsFor(scope);
+  const retained = data.entries.filter((e) => e.scope === scope && e.owner === owner && isActive(e) && !replaced.includes(e));
+  if (retained.length >= limits.entries || retained.reduce((sum, e) => sum + e.content.length, content.length) > limits.totalChars) {
+    fail("CAPACITY", `This memory level is full (${limits.entries} entries / ${limits.totalChars} characters). Remove records first.`);
+  }
 }
 
 const PROPOSAL_NOTE = "User memory can only be written by the user. This proposal is now waiting in Enhancements settings and was not saved.";
@@ -99,7 +114,7 @@ function createMemoryService(api) {
 
   function findOwned(data, args, owner) {
     return data.entries.findIndex((entry) => entry.id === args.id
-      && entry.scope === args.scope && entry.owner === owner);
+      && entry.scope === args.scope && entry.owner === owner && isActive(entry));
   }
 
   /** Retire an entry without deleting it, so history and rollback survive. */
@@ -111,7 +126,6 @@ function createMemoryService(api) {
 
   function change(data, args, bound, source, remove) {
     const owner = scopeOwner(args.scope, bound);
-    const limits = limitsFor(args.scope);
     if (args.id !== undefined && (typeof args.id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(args.id))) {
       fail("INVALID_INPUT", "Invalid memory ID.");
     }
@@ -122,6 +136,7 @@ function createMemoryService(api) {
       const index = findOwned(data, args, owner);
       if (index < 0) fail("NOT_FOUND", "No memory with that ID exists in this scope.");
       const entry = data.entries[index];
+      if (source === "ai" && entry.journalKey) fail("INVALID_INPUT", "Use the journal actions, or edit/delete this journal in the panel.");
       requireRevision(args, entry);
       if (remove) {
         supersede(entry, null, now);
@@ -130,8 +145,9 @@ function createMemoryService(api) {
       const content = contentText(args.content, args.scope);
       const title = args.title === undefined ? entry.title ?? "" : titleText(args.title);
       const duplicate = data.entries.some((other) => other.id !== entry.id && other.scope === args.scope
-        && other.owner === owner && isActive(other) && other.content === content);
+        && other.owner === owner && isActive(other) && !other.journalKey && !entry.journalKey && other.content === content);
       if (duplicate) fail("CONFLICT", "This scope already contains that memory.");
+      checkCapacity(data, args.scope, owner, content, [entry]);
       const updated = { ...entry, title, content, revision: entry.revision + 1, updatedAt: now, source };
       data.entries[index] = updated;
       return publicEntry(updated);
@@ -147,7 +163,7 @@ function createMemoryService(api) {
     const title = titleText(args.title);
     const key = normalizeKey(title);
     const owned = data.entries.filter((entry) => entry.scope === args.scope
-      && entry.owner === owner && isActive(entry));
+      && entry.owner === owner && isActive(entry) && !entry.journalKey);
 
     // Same key + same body is idempotent; same key + different body supersedes.
     const sameKey = key ? owned.filter((entry) => normalizeKey(entry.title) === key) : [];
@@ -158,10 +174,7 @@ function createMemoryService(api) {
       fail("CONFLICT", "This title already exists. Recall it and supply its ID and current revision to edit it.");
     }
 
-    const totalChars = owned.reduce((sum, entry) => sum + entry.content.length, 0);
-    if (owned.length >= limits.entries || totalChars + content.length > limits.totalChars) {
-      fail("CAPACITY", `This memory level is full (${limits.entries} entries / ${limits.totalChars} characters). Remove or supersede records first.`);
-    }
+    checkCapacity(data, args.scope, owner, content, sameKey);
 
     const entry = {
       id: randomUUID(), scope: args.scope, owner, title, content,
@@ -171,6 +184,59 @@ function createMemoryService(api) {
     for (const stale of sameKey) supersede(stale, entry.id, now);
     data.entries.push(entry);
     return publicEntry(entry);
+  }
+
+  // Called only inside execute's serial operation, after scope/settings checks.
+  // List returns {id, revision, items:[{item, text, done}]}; destructive calls
+  // must echo id and expectedRevision even for clear_done (delete/recreate ABA).
+  function journal(data, args, owner) {
+    const daily = args.action.startsWith("daily_");
+    const date = args.date === undefined ? localDateStr() : args.date;
+    if (daily && !isValidDailyDate(date)) fail("INVALID_INPUT", "Choose a valid calendar date in YYYY-MM-DD format.");
+    const journalKey = daily ? `daily/${date}` : "scratchpad";
+    const entry = data.entries.find((e) => e.scope === "project" && e.owner === owner && isActive(e) && e.journalKey === journalKey);
+    const old = entry?.content ?? "";
+    let content;
+    switch (args.action) {
+      case "daily_read": case "scratchpad_list": break;
+      case "daily_append": {
+        const addition = contentText(args.content);
+        content = old ? `${old}\n\n${addition}` : addition;
+        break;
+      }
+      case "scratchpad_add": {
+        const text = contentText(args.content);
+        if (/[\r\n\u2028\u2029]/.test(text)) fail("INVALID_INPUT", "Add one single-line scratchpad item at a time.");
+        content = scratchpadAdd(old, text);
+        break;
+      }
+      default:
+        if (!entry || entry.id !== args.id) fail("CONFLICT", "List the scratchpad and supply its current id and expectedRevision.");
+        requireRevision(args, entry);
+        if (args.action === "scratchpad_clear_done") content = scratchpadClearDone(old);
+        else {
+          if (!Number.isSafeInteger(args.item) || args.item < 1) fail("INVALID_INPUT", "Choose a positive scratchpad item number.");
+          content = scratchpadToggle(old, args.item, args.action === "scratchpad_done");
+          if (content === null) fail("NOT_FOUND", "No scratchpad item has that number.");
+        }
+    }
+    const changed = content !== undefined && content !== old;
+    let current = entry;
+    if (changed) {
+      if (content.length > limitsFor("project").contentChars) fail("CAPACITY", "This journal entry would exceed the project entry size limit. Edit it in the memory panel first.");
+      checkCapacity(data, "project", owner, content, entry ? [entry] : []);
+      const now = new Date().toISOString();
+      if (!current) {
+        current = { id: randomUUID(), journalKey, title: daily ? `Daily ${date}` : "Scratchpad", scope: "project", owner,
+          revision: 0, createdAt: now, validUntil: null, supersededBy: null };
+        data.entries.push(current);
+      }
+      Object.assign(current, { content, revision: current.revision + 1, updatedAt: now, source: "ai" });
+    }
+    const result = { ok: true, id: current?.id ?? null, revision: current?.revision ?? null, journalKey };
+    if (daily) Object.assign(result, { date, content: current?.content ?? "" });
+    else result.items = scratchpadItems(current?.content ?? "");
+    return { result, changed };
   }
 
   async function manual(args, remove) {
@@ -226,20 +292,15 @@ function createMemoryService(api) {
       return { ok: true, entry: publicEntry(identical), duplicate: true };
     }
     const owned = data.entries.filter((entry) => entry.scope === "user" && entry.owner === "local-user" && isActive(entry));
-    const limits = limitsFor("user");
-    const totalChars = owned.reduce((sum, entry) => sum + entry.content.length, 0);
-    if (owned.length >= limits.entries || totalChars + content.length > limits.totalChars) {
-      fail("CAPACITY", `User memory is full (${limits.entries} entries / ${limits.totalChars} characters).`);
-    }
     const key = normalizeKey(proposal.title);
+    const replaced = key ? owned.filter((item) => normalizeKey(item.title) === key) : [];
+    checkCapacity(data, "user", "local-user", content, replaced);
     const entry = {
       id: randomUUID(), scope: "user", owner: "local-user", title: proposal.title, content,
       revision: 1, source: "manual", createdAt: now, updatedAt: now,
       validUntil: null, supersededBy: null,
     };
-    if (key) {
-      for (const stale of owned.filter((item) => normalizeKey(item.title) === key)) supersede(stale, entry.id, now);
-    }
+    for (const stale of replaced) supersede(stale, entry.id, now);
     data.entries.push(entry);
     data.proposals.splice(index, 1);
     return { ok: true, entry: publicEntry(entry) };
@@ -284,8 +345,9 @@ function createMemoryService(api) {
     save: (args) => serial(() => manual(args, false)),
     remove: (args) => serial(() => manual(args, true)),
     execute: (args, ctx) => serial(async () => {
-      fields(args, ["action", "scope", "query", "limit", "content", "title", "id", "expectedRevision"]);
-      if (!["recall", "save", "delete"].includes(args.action)) fail("INVALID_INPUT", "Unknown memory action.");
+      fields(args, ["action", "scope", "query", "limit", "content", "title", "id", "expectedRevision", "date", "item"]);
+      const isJournal = typeof args.action === "string" && Object.hasOwn(JOURNAL_FIELDS, args.action);
+      if (!isJournal && !["recall", "save", "delete"].includes(args.action)) fail("INVALID_INPUT", "Unknown memory action.");
       if (args.action === "save") {
         // Some providers populate optional string fields with empty placeholders.
         if (args.query !== undefined && args.query !== "") {
@@ -295,8 +357,8 @@ function createMemoryService(api) {
         delete args.query;
         if (args.id === "") delete args.id;
       }
-      const read = args.action === "recall";
-      fields(args, read
+      const read = ["recall", "daily_read", "scratchpad_list"].includes(args.action);
+      fields(args, isJournal ? ["action", "scope", ...JOURNAL_FIELDS[args.action]] : read
         ? ["action", "scope", "query", "limit"]
         : args.action === "save"
           ? ["action", "scope", "content", "title", "id", "expectedRevision", "limit"]
@@ -307,7 +369,17 @@ function createMemoryService(api) {
       if (!data.settings[read ? "aiReadEnabled" : "aiWriteEnabled"]) {
         fail("DISABLED", read ? "AI memory recall is turned off." : "AI memory writes are turned off. Use manual memory management instead.");
       }
-      if (!read && ctx?.mode && ctx.mode !== "agent") fail("DISABLED", "Memory writes require Agent mode.");
+      if (!read && ctx?.mode !== "agent") fail("DISABLED", "Memory writes require Agent mode.");
+      if (isJournal) {
+        if (args.scope !== undefined && args.scope !== "project") fail("INVALID_INPUT", "Journals only support project scope.");
+        const owner = scopeOwner("project", bound);
+        if (!data.settings.projectEnabled) fail("SCOPE_DISABLED", "Project memory is disabled.");
+        if (!data.settings.aiReadEnabled) fail("DISABLED", "Journal actions require AI memory reads.");
+        const { result, changed } = journal(data, args, owner);
+        if (changed) await store.write(data, () => guard(bound, ctx));
+        else await guard(bound, ctx);
+        return result;
+      }
       if (read) {
         const result = recall(data.entries, bound, data.settings, args);
         await guard(bound, ctx);
@@ -315,16 +387,18 @@ function createMemoryService(api) {
       }
       scopeOwner(args.scope, bound);
       if (!data.settings[`${args.scope}Enabled`]) fail("SCOPE_DISABLED", "This memory level is disabled.");
+      if (args.scope === "user" && args.action === "delete") fail("DISABLED", "Only the user can delete user preferences in the memory panel.");
       // A user-level write from the assistant is a proposal: it is stored so the
       // user can confirm it, but it never becomes an entry on its own.
       if (args.scope === "user" && args.action === "save") {
         const proposed = propose(data, args, bound);
         if (proposed.proposed && !proposed.duplicate) await store.write(data, () => guard(bound, ctx));
-        return proposed;
+        else await guard(bound, ctx);
+        return data.settings.aiReadEnabled ? proposed : { ok: true };
       }
       const result = change(data, args, bound, "ai", args.action === "delete");
       await store.write(data, () => guard(bound, ctx));
-      return { ok: true, memory: result };
+      return data.settings.aiReadEnabled ? { ok: true, memory: result } : { ok: true };
     }, ctx?.signal),
     dispose: () => { disposed = true; return tail; },
   };

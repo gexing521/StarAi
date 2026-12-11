@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.12",
+    highlights: [
+      "네트워크 오류와 일시적인 제공자 오류는 이제 응답이 성공하거나 중지를 누를 때까지 재시도됩니다. 설정에서 끄면 최대 10회 재시도로 돌아갑니다.",
+      "메모리는 Markdown 파일로 저장되며, 메모리 도구에 프로젝트별 일일 노트와 스크래치패드가 추가되었습니다. 기존 메모리는 그대로 불러옵니다.",
+      "AI는 Agent 모드에서만 메모리를 저장할 수 있습니다.",
+    ],
+  },
+  {
     version: "0.0.11",
     highlights: [
       "채팅에 적힌 패키지 버전과 명령어는 텍스트로 유지됩니다. 파일 이름으로 표시된 웹 링크를 누르면 파일 검색 대신 웹 페이지가 열립니다.",

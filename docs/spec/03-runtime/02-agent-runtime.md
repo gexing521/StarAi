@@ -360,7 +360,9 @@ state are untouched: the failed assistant is removed from the next model context
 and the same visible message id is reused, so a retry never restarts the turn or
 re-runs a completed tool call.
 
-The application setting `infiniteProviderRetry` is off by default. When enabled,
+The application setting `infiniteProviderRetry` is on by default: an absent
+value counts as enabled, and only an explicit `false` restores the bounded
+ten-retry budget. When enabled,
 the main session and its builtin subagents skip only the ten-retry ceiling for
 `NETWORK_ERROR`, `TIMEOUT`, `STREAM_FAILED`, retryable `PROVIDER_ERROR`
 (including 5xx gateway failures), and `PROVIDER_RATE_LIMITED`. The same backoff,
@@ -368,9 +370,10 @@ the main session and its builtin subagents skip only the ten-retry ceiling for
 force. Non-retryable errors, context recovery, compaction, tool execution, and
 one-shot completions are unchanged. The setting can keep billing requests alive
 indefinitely until the user stops the turn.
-Settings reads expose an explicit boolean for this flag: absent or disabled
-values normalize to `false`. Read-modify-write operations on unrelated settings
-must remain valid without enabling retries; non-boolean writes stay invalid.
+Settings reads expose an explicit boolean for this flag: absent or enabled
+values normalize to `true`, and only a stored `false` reads as `false`.
+Read-modify-write operations on unrelated settings must remain valid without
+disabling retries; non-boolean writes stay invalid.
 Each retry is abortable and reports its current backoff through the normalized
 status event. The `retrying` activity carries the classified error code, the
 bounded/redacted provider message, and the HTTP status when known. The main

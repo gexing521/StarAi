@@ -200,7 +200,7 @@ export function createProviderCatalogRuntime({
       ...(value as T),
       backgroundJobContinuationEnabled: (value as T & { backgroundJobContinuationEnabled?: unknown }).backgroundJobContinuationEnabled === true,
       infiniteProviderRetry: (value as T & { infiniteProviderRetry?: unknown })
-        .infiniteProviderRetry === true,
+        .infiniteProviderRetry !== false,
       keepAwakeWhileRunning: (value as T & { keepAwakeWhileRunning?: unknown })
         .keepAwakeWhileRunning === true,
       scheduledTasksEnabled: (value as T & { scheduledTasksEnabled?: unknown })

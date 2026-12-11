@@ -1375,7 +1375,8 @@ with only Host API controlled. Running-turn configuration remains queued.
      no repair request starts.
   9. Reload the session and verify that only the completed response or the
      single terminal failed assistant remains durable.
-  10. Open Settings → Behavior → Execution, enable infinite provider retry, and repeat
+  10. On a fresh profile, open Settings → Behavior → Execution, verify infinite
+      provider retry is enabled by default, and repeat
       a network fixture that fails beyond ten attempts before recovering. Stop the
       turn during backoff and verify no later request starts; disable the setting
       and verify a fresh persistent outage stops after ten retries.

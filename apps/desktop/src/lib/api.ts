@@ -474,7 +474,7 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
       DEFAULT_BUILTIN_MODE,
     ),
     infiniteProviderRetry:
-      (settings as { infiniteProviderRetry?: unknown }).infiniteProviderRetry === true,
+      (settings as { infiniteProviderRetry?: unknown }).infiniteProviderRetry !== false,
     jevEnabled: (settings as { jevEnabled?: unknown }).jevEnabled === true,
     codemodeEnabled: (settings as { codemodeEnabled?: unknown }).codemodeEnabled === true,
     defaultCommandShell: isCommandShellId(

@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.12",
+    highlights: [
+      "Netzwerkfehler und vorübergehende Anbieterfehler werden jetzt wiederholt, bis die Antwort gelingt oder du auf Stopp klickst. In den Einstellungen abschaltbar; dann gelten höchstens 10 Wiederholungen.",
+      "Erinnerungen werden als Markdown-Dateien gespeichert, und das Memory-Tool bietet Tagesnotizen pro Projekt sowie einen Notizblock. Vorhandene Erinnerungen werden unverändert geladen.",
+      "Die KI kann Erinnerungen nur im Agent-Modus speichern.",
+    ],
+  },
+  {
     version: "0.0.11",
     highlights: [
       "Paketversionen und Befehle im Chat bleiben Text. Ein Weblink mit einem Dateinamen als Linktext öffnet die Webseite statt der Dateisuche.",

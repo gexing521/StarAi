@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.12",
+    highlights: [
+      "网络错误和服务商临时错误现在会一直自动重试，直到回复成功或你点击停止。可在设置中关闭，恢复为最多重试 10 次。",
+      "记忆改为以 Markdown 文件保存，记忆工具新增按项目的每日笔记和草稿本。已有记忆无需迁移即可正常读取。",
+      "AI 只能在 Agent 模式下保存记忆。",
+    ],
+  },
+  {
     version: "0.0.11",
     highlights: [
       "聊天中的软件包版本和命令不再被误认成文件。即使网页链接的文字是文件名，点击也会打开网页，而不是查找文件。",

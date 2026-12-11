@@ -1,9 +1,15 @@
 # Changelog
 
+## 0.11.0 — Desktop Markdown memory
+
+- Store new memory bodies in private Markdown files. Existing records retain their IDs, revisions and settings; no import is required.
+- Add project-local daily notes and a Markdown checklist to the existing memory tool. Both are manageable in the memory panel.
+- Adapt `jayzeng/pi-memory` 0.4.2 under MIT without loading CLI hooks, spawning search processes or sharing the Pi CLI profile.
+
 ## Desktop bundled configuration
 
 - Enable automatic session titles on a fresh profile. Next-message suggestions,
-  prompt enhancement, and AI memory are off until enabled in plugin settings.
+  prompt enhancement, and AI memory writes are off until enabled in plugin settings.
 - Keep previously saved choices and preserve manual session names.
 
 ## 0.10.0 — 2026-11-04
