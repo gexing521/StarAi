@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.11",
+    highlights: [
+      "聊天中的软件包版本和命令不再被误认成文件。即使网页链接的文字是文件名，点击也会打开网页，而不是查找文件。",
+      "文件链接会打开指定文件并跳到对应行，支持 Windows 网络共享路径，以及名称中含 @ 或 # 的文件。",
+      "只有完整的会话链接才能打开或引用会话。网址中嵌入的会话链接不会误选其他聊天。",
+    ],
+  },
+  {
     version: "0.0.10",
     highlights: [
       "启动时，仅当已安装的版本低于最低支持版本时，StarAI 才会提示更新。",

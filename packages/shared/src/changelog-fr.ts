@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.11",
+    highlights: [
+      "Les versions de paquets et les commandes restent du texte dans le chat. Un lien web dont le libellé est un nom de fichier ouvre la page au lieu de rechercher le fichier.",
+      "Les liens de fichiers ouvrent le bon fichier à la ligne indiquée, y compris sur les partages réseau Windows et pour les noms contenant @ ou #.",
+      "Seuls les liens de conversation complets permettent d’ouvrir ou de joindre une conversation. Un lien intégré à une adresse web ne sélectionne plus de conversation.",
+    ],
+  },
+  {
     version: "0.0.10",
     highlights: [
       "Au démarrage, StarAI ne demande une mise à jour que si la version installée est inférieure à la version minimale prise en charge.",

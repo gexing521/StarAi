@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.11",
+    highlights: [
+      "Sohbetteki paket sürümleri ve komutlar metin olarak kalır. Bağlantı metni bir dosya adı olsa bile web bağlantısı dosyayı aramak yerine web sayfasını açar.",
+      "Dosya bağlantıları doğru dosyayı belirtilen satırda açar. Windows ağ paylaşımları ve adında @ veya # bulunan dosyalar da desteklenir.",
+      "Bir sohbeti açmak veya iletiye eklemek için tam bir sohbet bağlantısı gerekir. Web adresine gömülü bir sohbet bağlantısı artık sohbet seçmez.",
+    ],
+  },
+  {
     version: "0.0.10",
     highlights: [
       "StarAI, açılışta yalnızca yüklü sürüm desteklenen en düşük sürümden eskiyse güncelleme ister.",
