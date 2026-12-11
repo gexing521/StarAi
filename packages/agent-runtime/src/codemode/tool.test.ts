@@ -124,8 +124,12 @@ describe("codemode tool", () => {
     const read = textTool("Read", "parallel", async () => {
       readActive += 1;
       maxRead = Math.max(maxRead, readActive);
-      await gate();
-      await gate();
+      // Nested calls cross the worker boundary, so sibling reads can arrive
+      // several event-loop turns apart on a loaded runner. Hold each read open
+      // until a sibling overlaps it, or until a bounded window closes — which a
+      // serialized implementation always hits, failing the assertion below.
+      const deadline = Date.now() + 2_000;
+      while (maxRead < 2 && Date.now() < deadline) await gate();
       readActive -= 1;
       return "ok";
     });
