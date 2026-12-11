@@ -93,14 +93,20 @@ function matchesSegment(candidate: string, wanted: string): boolean {
 }
 
 /**
- * Strip the composer sigil, optional quotes, and a file line reference, then
- * repair a Windows drive path that arrived rooted the POSIX way.
+ * Already-parsed paths must not be reinterpreted as raw composer syntax.
+ * This affects spelling only, never containment, indexing or file access.
  */
-function cleanRef(raw: string): string {
-  let value = stripRefDecorations(String(raw ?? ""));
-  if (value.includes("\0")) return "";
-  value = value.replace(/(?::\d+(?::\d+|-\d+)?|#L\d+(?:-L?\d+)?)$/i, "");
+function cleanRef(raw: string, options: ChatRefResolveOptions = {}): string {
+  const text = String(raw ?? "").trim();
+  if (text.includes("\0")) return "";
+  const value = options.literalPath ? text : stripRefDecorations(text)
+    .replace(/(?::\d+(?::\d+|-\d+)?|#L\d+(?:-L?\d+)?)$/i, "");
   return normalizeDriveRef(value);
+}
+
+/** Ordinary paths need no new field on a request to an older remote host. */
+export function chatRefNeedsLiteralPath(ref: string): boolean {
+  return cleanRef(ref) !== cleanRef(ref, { literalPath: true });
 }
 
 /**
@@ -143,8 +149,11 @@ export type ParsedChatRef = {
  * Parse a chat file token. Returns null for `~`-prefixed home paths, empty
  * tokens, oversized tokens, and any token whose `..` walk leaves the start.
  */
-export function parseChatRef(raw: string): ParsedChatRef | null {
-  const value = cleanRef(raw);
+export function parseChatRef(raw: string, options: ChatRefResolveOptions = {}): ParsedChatRef | null {
+  return parseCleanRef(cleanRef(raw, options));
+}
+
+function parseCleanRef(value: string): ParsedChatRef | null {
   if (!value || value.length > MAX_REF_LENGTH) return null;
   if (value.startsWith("~")) return null;
 
@@ -264,10 +273,9 @@ async function canonicalPathOrMissingTail(path: string): Promise<string | null> 
   }
 }
 
-export async function isChatRefOutsideRoots(ref: string, roots: ChatRefRoots): Promise<boolean> {
-  const parsed = parseChatRef(ref);
-  if (!parsed?.absolute) return false;
-  const cleaned = cleanRef(ref);
+export async function isChatRefOutsideRoots(ref: string, roots: ChatRefRoots, options: ChatRefResolveOptions = {}): Promise<boolean> {
+  const cleaned = cleanRef(ref, options);
+  if (!parseCleanRef(cleaned)?.absolute) return false;
   if (!isAbsolute(cleaned)) return true;
   const absolutePath = resolve(cleaned);
   const rootList = await canonicalRoots([...orderedRoots(roots), ...containmentEntries(roots)]);
@@ -286,10 +294,9 @@ export async function isChatRefOutsideRoots(ref: string, roots: ChatRefRoots): P
  * looked up anywhere else. A reference that is not an exact absolute path keeps
  * reporting the access limit, since shorthand never searches outside the roots.
  */
-export async function resolveExternalChatRef(ref: string): Promise<FsChatRefResolveResult> {
-  const parsed = parseChatRef(ref);
-  const cleaned = cleanRef(ref);
-  if (!parsed?.absolute || !isAbsolute(cleaned)) {
+export async function resolveExternalChatRef(ref: string, options: ChatRefResolveOptions = {}): Promise<FsChatRefResolveResult> {
+  const cleaned = cleanRef(ref, options);
+  if (!parseCleanRef(cleaned)?.absolute || !isAbsolute(cleaned)) {
     return { match: null, reason: "outside-allowed-roots" };
   }
   const external = await resolveExternalFile(cleaned);
@@ -423,6 +430,8 @@ async function listRootFiles(
  * the roots instead; the match then carries `target: "directory"`.
  */
 export type ChatRefResolveOptions = {
+  /** The renderer already separated the composer sigil and any position. */
+  literalPath?: boolean;
   /**
    * Let an exact reference name a real directory (issue #2113). Explicit
    * Markdown links carry this flag; shorthand and fuzzy completion never do,
@@ -438,17 +447,17 @@ export async function resolveChatFileRef(
   roots: ChatRefRoots,
   options: ChatRefResolveOptions = {},
 ): Promise<FsChatRefMatch | null> {
-  const parsed = parseChatRef(ref);
+  const cleaned = cleanRef(ref, options);
+  const parsed = parseCleanRef(cleaned);
   if (!parsed) return null;
   const rootList = orderedRoots(roots);
   if (rootList.length === 0 && !(roots.containment ?? []).length) return null;
 
-  const cleanedPosixRef = toPosix(cleanRef(ref));
+  const cleanedPosixRef = toPosix(cleaned);
   const isAttachmentRef = /^attachments(?:\/|$)/i.test(cleanedPosixRef);
 
   // Absolute references must not select an unrelated in-root file by suffix.
   if (parsed.absolute) {
-    const cleaned = cleanRef(ref);
     if (!isAbsolute(cleaned)) return null;
     const absolutePath = resolve(cleaned);
     // An absolute reference may also name a store the app reads but no shorthand

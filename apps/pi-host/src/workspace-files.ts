@@ -22,8 +22,9 @@ export function createWorkspaceFiles(): NonNullable<RacpHostOperations["workspac
         case "instructions": return (await loadProjectInstructions(root)) ?? { entries: [] };
         case "resolve": {
           const roots = { project: [{ path: root, name: basename(root), primary: true }] };
-          if (await isChatRefOutsideRoots(ref, roots)) return { match: null, reason: "outside-allowed-roots" };
-          return { match: await resolveChatFileRef(ref, roots) };
+          const options = { literalPath: input.literalPath === true };
+          if (await isChatRefOutsideRoots(ref, roots, options)) return { match: null, reason: "outside-allowed-roots" };
+          return { match: await resolveChatFileRef(ref, roots, options) };
         }
       }
     } catch (error) {

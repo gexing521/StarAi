@@ -107,6 +107,7 @@ export const WorkspaceFilesRequestSchema = Type.Object({
   path: Type.String({ minLength: 1, maxLength: 4096 }),
   operation: Type.Union([Type.Literal("list"), Type.Literal("read"), Type.Literal("index"), Type.Literal("resolve"), Type.Literal("image"), Type.Literal("diff"), Type.Literal("instructions")]),
   ref: Type.Optional(Type.String({ maxLength: 4096 })),
+  literalPath: Type.Optional(Type.Boolean()), // resolve only; never changes root scope
   mimeType: Type.Optional(Type.String({ maxLength: 256 })),
 }, { additionalProperties: false });
 export type WorkspaceFilesRequest = Static<typeof WorkspaceFilesRequestSchema>;

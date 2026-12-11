@@ -2156,17 +2156,20 @@ are withdrawn with ADR 0165.
   as `报告.pdf`, and as a markdown link; also include
   `[核查报告.md](核查报告.md)`. 3) Click each. 4) Open the ADR markdown file
   in the work-panel files viewer and click a `../spec/00-baseline.md` link.
-  5) Include an absolute path under the workspace, an outside absolute path,
-  and a `~/` path in chat; confirm only the under-root path becomes a target.
+  5) Include a workspace absolute path, an exact existing file in a temporary
+  directory outside the workspace, and a `~/` path (ADR 0339).
   6) Send a user message `使用llama.cpp，给我迁移步骤，只读。`, then a user
   message that names the real `apps/desktop/src/App.tsx` as a bare path and as
   `@apps/desktop/src/App.tsx`. 7) Add a workspace directory link to an
   outside `page.md`, a second in-root `page.md`, and a link to an in-root file;
   check the exact linked path and a shorthand `page.md`. Repeat with a session
   scratch directory link, and check a dangling link. 8) Render `owner/repo 1.2.3`
-  both bare and as inline code; neither should be a file link. Click a web link
-  labeled with a code-formatted filename or image: only the web destination
-  should open, without a file lookup.
+  and `@scope/pkg@1.2.3` bare and as inline code; neither should be a file link.
+  Click a Markdown or inline HTML web link labeled with a file, code, or image:
+  only the web destination should open. 9) Link to `./guide.md?raw=1#L12`,
+  to a literal `./guide.md%23L12`, and to a spaced file as `@"docs/my notes.md":11:2`.
+  Check the opened file and position. A session URL with a query or extra path
+  must not activate or attach the conversation named by its prefix.
 - **Expected**:
   - Opening the session paints the transcript without throwing.
   - Each chat path opens `apps/desktop/src/App.tsx` in the File Manager
@@ -2174,10 +2177,9 @@ are withdrawn with ADR 0165.
     tab.
   - Clicking `[核查报告.md](核查报告.md)` in the assistant reply opens that
     project Markdown file in the File Manager work-panel view.
-  - Unicode filenames and multi-segment paths inside the workspace become
-    targets, while an outside absolute path and a `~/` path stay plain text.
-  - An absolute path under the workspace resolves to its workspace-relative
-    target.
+  - Unicode and multi-segment workspace paths resolve to the corresponding
+    project file. An exact outside absolute file goes through host resolution,
+    never a workspace basename fallback; the `~/` spelling remains text.
   - The markdown-file `../` link opens `docs/spec/00-baseline.md`, not a
     workspace-root `spec/00-baseline.md`.
   - A `../../../outside.ts` link from `docs/adr` stays inert.
@@ -2193,9 +2195,14 @@ are withdrawn with ADR 0165.
   `08-meta/decisions-log.md` (D322)
 - **Acceptance**: C (conversation & stream), D (workspace), Quality
 - **Milestone**: M5
-- **Status**: Unit-covered (`chat-links.test.mjs`,
-  `verified-chat-files.test.mjs`, `transcript-file-chips.test.mjs`,
-  `markdown-prose-style.test.mjs`); full UI journey Draft (run only in a capable environment when this surface changes)
+- **Status**: Unit and server-rendered coverage (`chat-links.test.mjs`,
+  `markdown-chat-reference-rendering.test.mjs`, `verified-chat-files.test.mjs`,
+  `transcript-file-chips.test.mjs`, `markdown-prose-style.test.mjs`). A hidden
+  Chromium fixture (`markdown-chat-reference-user-path.test.mjs`) checks the
+  file and position opened, the reveal target, the outer web URL, a real
+  missing-file notice, and no native navigation for a rejected link. It uses
+  the production preload and disk resolver, not the OS file manager or browser.
+  Full application journey remains Draft.
 
 ## E2E-234: Workspace security denylist and ignore layers
 

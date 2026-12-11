@@ -13,6 +13,16 @@ test("chat Markdown exposes only the intended interaction", async (t) => {
       assert.doesNotMatch(render(source), /<(?:a|button)\b/, source);
     }
   });
+  await t.test("package syntax and multi-token code spans are not files", () => {
+    for (const source of ["@scope/pkg@1.2.3", "`@scope/pkg@1.2.3-beta.1`", "Node.js v24.1.0",
+      "`src/a.ts and docs/b.ts`", "`docs/run.js --flag config.json`", "`src/a.ts 和 docs/b.ts`"])
+      assert.doesNotMatch(render(source), /<(?:a|button)\b/, source);
+  });
+  await t.test("raw HTML link labels retain the outer destination", () => {
+    const html = render('<a href="https://example.org/doc">**docs/a.md**</a> then docs/b.ts');
+    assert.deepEqual([...html.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(m => m[1]),
+      ["https://example.org/doc", "docs/b.ts"]);
+  });
   await t.test("an explicit or reference-style label cannot add a second destination", () => {
     const url = render("`https://example.org/doc`");
     assert.match(url, /<a\b[^>]*href="https:\/\/example.org\/doc"[^>]*><code\b/);
@@ -24,7 +34,23 @@ test("chat Markdown exposes only the intended interaction", async (t) => {
     }
   });
   await t.test("file clicks retain the path and position through rendering", () => {
-    for (const [source, path, line] of [
+    for (const [source, path, line, column] of [
+      ["[setup](./guide.md?raw=1#install)", "docs/guide.md"],
+      ["[line](./guide.md?raw=1#L12-L15)", "docs/guide.md", 12],
+      ["[hash](./guide.md%23L12)", "docs/guide.md#L12"],
+      ["[query](./guide%3Fone.md)", "docs/guide?one.md"],
+      ["[scope](<@scope/pkg/src/index.ts:3>)", "@scope/pkg/src/index.ts", 3],
+      ["[file](<hello(world).ts:8:2>)", "hello(world).ts", 8, 2],
+      ["[file](<NOTICEFILE:12>)", "NOTICEFILE", 12],
+      ["[file](<docs/name%3A12#L8:2>)", "docs/name:12", 8, 2],
+      ['@"docs/my notes.md:11:2"', "docs/my notes.md", 11, 2],
+      ['@"docs/my notes.md":11:2', "docs/my notes.md", 11, 2],
+      ["See @src/a.ts, then continue", "src/a.ts"],
+      ["See (@src/a.ts)", "src/a.ts"],
+      ["打开 @src/报告.ts，接着继续", "src/报告.ts"],
+      ["(@src/a(b).ts:7)", "src/a(b).ts", 7],
+      ["`docs/my report.md`", "docs/my report.md"],
+      ['@"scope/pkg@1.2.3"', "scope/pkg@1.2.3"],
       ["`./my notes/报告.md:8`", "docs/my notes/报告.md", 8],
       ["[notes](<./my notes/NOTICEFILE:8>)", "docs/my notes/NOTICEFILE", 8],
       ["[release](<owner/repo 1.2.3>)", "owner/repo 1.2.3", undefined],
@@ -38,8 +64,8 @@ test("chat Markdown exposes only the intended interaction", async (t) => {
       const href = html.match(/<a\b[^>]*\bhref="([^"]+)"/)?.[1];
       assert.ok(href, source);
       const calls = [];
-      handleMarkdownFileLinkClick({ preventDefault() {} }, href, null, "docs", (p, _base, _mime, options) => calls.push([p, options.line]));
-      assert.deepEqual(calls, [[path, line]], source);
+      handleMarkdownFileLinkClick({ preventDefault() {} }, href, null, "docs", (p, _base, _mime, options) => calls.push([p, options.line, options.column]));
+      assert.deepEqual(calls, [[path, line, column]], source);
     }
   });
   await t.test("session destinations survive sanitization as in-app actions", () => {
@@ -48,6 +74,17 @@ test("chat Markdown exposes only the intended interaction", async (t) => {
       assert.match(html, /<button\b/, source);
       assert.doesNotMatch(html, /<a\b/, source);
     }
+  });
+  await t.test("a malformed session URL never selects its valid-looking prefix", () => {
+    for (const tail of ["remote:host", "local/docs/a.ts", "local?tab=one", "local#message"])
+      assert.doesNotMatch(render(`pi-desktop://session/${tail}`), /<(?:button|a)\b/, tail);
+    assert.doesNotMatch(render("xpi-desktop://session/local"), /<button\b/);
+    assert.match(render("(pi-desktop://session/local)."), /<button\b/);
+  });
+  await t.test("a rejected path cannot fall through to native navigation", () => {
+    assert.doesNotMatch(render("[outside](../../../outside.txt)"), /href=/);
+    assert.doesNotMatch(render("[heading](#heading)"), /target="_blank"/);
+    assert.match(render("[mail](mailto:qa@example.org)"), /href="mailto:qa@example.org"/);
   });
 });
 

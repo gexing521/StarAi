@@ -1808,7 +1808,7 @@ export const api = {
    * The main process owns the root order — project, session scratch,
    * attachments — because only it can see the scratch store. `allowDirectory`
    * lets an exact reference name a real directory (issue #2113); shorthand
-   * resolution keeps answering files only.
+   * resolution keeps answering files only. Renderer callers pass parsed paths.
    */
   fsResolveRef: (
     ref: string,
@@ -1816,7 +1816,7 @@ export const api = {
     options?: { allowDirectory?: boolean },
   ) =>
     invoke<FsChatRefResolveResult>(IPC.invoke.fsResolveRef, {
-      ref,
+      ref, literalPath: true,
       ...(sessionId ? { sessionId } : {}),
       ...(options?.allowDirectory ? { allowDirectory: true } : {}),
     }),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { register } from "node:module";
@@ -57,6 +57,22 @@ test("an exact absolute path outside every root resolves to that file", async ()
   assert.equal(withLine.match?.absolutePath, join(outside, "notes", "report.md"));
   const withAnchor = await resolveExternalChatRef(`${join(outside, "notes", "report.md")}#L2-L4`);
   assert.equal(withAnchor.match?.absolutePath, join(outside, "notes", "report.md"));
+});
+
+test("an already parsed file path never resolves to its undecorated neighbor", async (t) => {
+  const workspace = tempTree("literal", ["@scope/pkg/a.ts", "scope/pkg/a.ts", "guide.md", "guide.md#L12"]);
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  const roots = projectRoots(workspace);
+  for (const ref of ["@scope/pkg/a.ts", "guide.md#L12"]) {
+    assert.equal((await resolveChatFileRef(ref, roots, { literalPath: true }))?.relativePath, ref);
+  }
+  const absolute = join(workspace, "guide.md#L12");
+  assert.equal(await isChatRefOutsideRoots(absolute, roots, { literalPath: true }), false);
+  assert.equal((await resolveChatFileRef(absolute, roots, { literalPath: true }))?.absolutePath, absolute);
+  assert.equal((await resolveExternalChatRef(absolute, { literalPath: true })).match?.absolutePath, absolute);
+  assert.equal((await resolveExternalChatRef(`${absolute}3`, { literalPath: true })).match, null);
+  assert.equal((await resolveChatFileRef("@scope/pkg/a.ts:3", roots))?.relativePath, "scope/pkg/a.ts");
+  assert.equal(await resolveChatFileRef("../guide.md#L12", roots, { literalPath: true }), null);
 });
 
 test("a missing external file is a miss, not an access limit", async () => {

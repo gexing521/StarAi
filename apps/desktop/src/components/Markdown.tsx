@@ -567,24 +567,17 @@ function Anchor({
     }
   };
 
-  /*
-    A link keeps the renderer's own menu instead of the platform's so both
-    destinations the app can send it to stay one press away. The surface is the
-    shared pointer-anchored menu, which measures before it reveals, clamps inside
-    the viewport, and owns dismissal and arrow-key navigation; only the items are
-    link-specific. A file link has one destination of its own, and that item is
-    the one the tree's menu already carries.
-  */
+  const web = /^https?:\/\//i.test(href ?? "");
+  const file = href && !web ? markdownLinkFileTarget(href, root, baseDir) : null;
+  const samePage = href?.startsWith("#");
+  const external = web || /^(?:mailto|ircs?|xmpp):/i.test(href ?? "");
+  // An invalid local ref stays inert, never a relative browser navigation.
+  const activeHref = localToolsAllowed && (file || samePage || external) ? href : undefined;
   const onContextMenu = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!href) return;
-    if (!/^https?:\/\//i.test(href)) {
+    if (!web) {
       if (!localToolsAllowed) return;
-      /*
-        A file link names the same reference a chip does, so it offers the same
-        action on the file's folder. `./` and `../` resolve against the markdown
-        file on screen, which is the base this row already holds.
-      */
-      const ref = markdownLinkFileTarget(href, root, baseDir)?.path;
+      const ref = file?.path;
       if (!ref || !openFileMenu) return;
       openFileMenu(event, { path: ref, baseDir });
       return;
@@ -623,19 +616,15 @@ function Anchor({
     });
   };
 
-  // Plain click follows Link open destination. Modifier clicks fall through
-  // to _blank, which main routes to shell.openExternal.
-
   const onClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!localToolsAllowed) { e.preventDefault(); return; }
+    if (!activeHref || !href) { e.preventDefault(); return; }
+    if (file) { handleMarkdownFileLinkClick(e, href, root, baseDir, openFileRef); return; }
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (!href) return;
-    if (/^https?:\/\//i.test(href)) {
+    if (web) {
       e.preventDefault();
       openHttpUrl(href);
       return;
     }
-    handleMarkdownFileLinkClick(e, href, root, baseDir, openFileRef);
   };
   const label = <MarkdownLinkLabel.Provider value={true}>{children}</MarkdownLinkLabel.Provider>;
   const sessionId = href ? markdownSessionId(safeDecodeUri(href)) : null;
@@ -652,10 +641,11 @@ function Anchor({
     <>
       <a
         {...rest}
-        href={localToolsAllowed ? href : undefined}
+        href={activeHref}
         onClick={onClick}
+        onAuxClick={file ? (e) => e.preventDefault() : undefined}
         onContextMenu={onContextMenu}
-        target="_blank"
+        target={activeHref && external ? "_blank" : undefined}
         rel="noopener noreferrer"
       >
         {label}

@@ -18,12 +18,15 @@ export const SESSION_LINK_HOST = "session";
 export const MAX_SESSION_LINKS_PER_MESSAGE = 4;
 /** Session ids are UUIDs; remote ids use `remote:` and never match. */
 const SESSION_LINK_ID = /^[A-Za-z0-9_-]{1,64}$/;
-/**
- * The id must end the token: a trailing `:` or `/` means this is a remote id
- * (`remote:…`) or a deeper path, so nothing is referenced at all.
- */
+/** Sentence punctuation may close a token, but never take a prefix of a
+ * remote id, query, fragment, dotted id or deeper path. */
 const SESSION_LINK_PATTERN =
-  /pi-desktop:\/\/session\/([A-Za-z0-9_-]{1,64})(?![A-Za-z0-9_:/-])/g;
+  /pi-desktop:\/\/session\/([A-Za-z0-9_-]{1,64})(?=[.,!;]*(?:$|[\s)\]}>"'`，。！？；：）】》」』”’]))/gu;
+
+/** A session action starts a new prose token, not a URL query or a word. */
+export function isSessionLinkStart(text: string, offset: number): boolean {
+  return offset === 0 || /[\s(\[{<"'`，。！？；：（【《「『“‘]/u.test(text[offset - 1]);
+}
 
 /** The link a session row copies and a Composer draft accepts. */
 export function formatSessionLink(sessionId: string): string {
@@ -40,8 +43,7 @@ export function parseSessionLinks(text: string): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(SESSION_LINK_PATTERN)) {
     const id = match[1];
-    if (!SESSION_LINK_ID.test(id)) continue;
-    if (found.includes(id)) continue;
+    if (!isSessionLinkStart(text, match.index) || found.includes(id)) continue;
     found.push(id);
     if (found.length >= MAX_SESSION_LINKS_PER_MESSAGE) break;
   }
@@ -50,15 +52,16 @@ export function parseSessionLinks(text: string): string[] {
 
 /** Whether one token is a session link, used by renderer mention parsing. */
 export function isSessionLinkToken(token: string): boolean {
-  return parseSessionLinks(token).length > 0;
+  return parseSessionLinkToken(token) !== null;
 }
 
 /** The session id when the whole token is one session link, otherwise null. */
 export function parseSessionLinkToken(text: string): string | null {
   const trimmed = text.trim();
-  if (!trimmed.startsWith(`${SESSION_LINK_SCHEME}://${SESSION_LINK_HOST}/`)) return null;
-  const ids = parseSessionLinks(trimmed);
-  return ids.length === 1 && trimmed.endsWith(ids[0]) ? ids[0] : null;
+  const prefix = `${SESSION_LINK_SCHEME}://${SESSION_LINK_HOST}/`;
+  if (!trimmed.startsWith(prefix)) return null;
+  const id = trimmed.slice(prefix.length);
+  return SESSION_LINK_ID.test(id) ? id : null;
 }
 
 /** Every session link in `text` with the span it occupies, in text order. */
@@ -69,7 +72,7 @@ export function sessionLinkSpans(
   const spans: Array<{ id: string; start: number; end: number }> = [];
   for (const match of text.matchAll(SESSION_LINK_PATTERN)) {
     const id = match[1];
-    if (!SESSION_LINK_ID.test(id) || match.index === undefined) continue;
+    if (!isSessionLinkStart(text, match.index)) continue;
     spans.push({ id, start: match.index, end: match.index + match[0].length });
   }
   return spans;

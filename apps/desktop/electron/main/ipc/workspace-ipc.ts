@@ -34,7 +34,7 @@ import {
   consumeComposerPickerSelection,
   rememberComposerPickerSelection,
 } from "../composer-picker";
-import { collectWorkspaceDiff } from "@pi-desktop/host-runtime";
+import { chatRefNeedsLiteralPath, collectWorkspaceDiff } from "@pi-desktop/host-runtime";
 import { parseAllowedExternalUrl } from "../safe-open-external";
 import {
   MAX_IMAGE_BYTES,
@@ -698,10 +698,10 @@ handleWithEvent(
     return composerReferenceProject(await sessionForFiles(getHost, sessionId, getSidecar));
   };
   const remoteFileWorkspace = (sessionId?: string) => remoteWorkspaceForFiles(getHost, sessionId, getSidecar);
-  const readRemoteFiles = (remote: RemoteWorkspace, operation: WorkspaceFilesRequest["operation"], ref?: string, mimeType?: string) => {
+  const readRemoteFiles = (remote: RemoteWorkspace, operation: WorkspaceFilesRequest["operation"], ref?: string, mimeType?: string, literalPath?: boolean) => {
     const boot = getActiveRemoteHostsBoot();
     if (!boot) throw new Error("remote hosts unavailable");
-    return boot.workspaceFiles(remote.hostKey, { path: remote.path, operation, ...(ref ? { ref } : {}), ...(mimeType ? { mimeType } : {}) });
+    return boot.workspaceFiles(remote.hostKey, { path: remote.path, operation, ...(ref ? { ref } : {}), ...(mimeType ? { mimeType } : {}), ...(literalPath ? { literalPath: true } : {}) });
   };
   const localFileStores = [join(dataDir, "scratch"), join(dataDir, "attachments")];
   const isLocalStoredFile = async (ref: string) => isAttachmentBlobRef(ref) || !!(await resolveRealOpenablePath(ref, null, localFileStores));
@@ -1122,12 +1122,16 @@ handleWithEvent(
   handle(
     IPC.invoke.fsResolveRef,
     async (
-      input: { ref?: string; sessionId?: string; allowDirectory?: boolean } = {},
+      input: { ref?: string; sessionId?: string; allowDirectory?: boolean; literalPath?: boolean } = {},
     ): Promise<FsChatRefResolveResult> => {
       const rawRef = String(input.ref ?? "").trim();
       if (!rawRef) return { match: null };
       const remote = await remoteFileWorkspace(input.sessionId);
-      if (remote && !(await isLocalStoredFile(rawRef))) return await readRemoteFiles(remote, "resolve", rawRef) as FsChatRefResolveResult;
+      const options = { literalPath: input.literalPath === true, allowDirectory: input.allowDirectory === true };
+      if (remote && !(await isLocalStoredFile(rawRef))) {
+        const literal = options.literalPath && chatRefNeedsLiteralPath(rawRef);
+        return await readRemoteFiles(remote, "resolve", rawRef, undefined, literal) as FsChatRefResolveResult;
+      }
       // A reference captured from the parent checkout names the same relative
       // file the session's worktree holds; resolve the branch copy instead of
       // rejecting the path as outside the isolated roots (issue #1747).
@@ -1140,10 +1144,7 @@ handleWithEvent(
       const ref = await rebaseWorktreeRef(
         rawRef,
         rootInfo?.worktree && rootInfo.parent
-          ? ({
-              worktree: rootInfo.worktree,
-              parent: rootInfo.parent,
-            } satisfies WorktreeRefContext)
+          ? ({ worktree: rootInfo.worktree, parent: rootInfo.parent } satisfies WorktreeRefContext)
           : null,
       );
       const workspaceRoot = rootInfo?.root ?? null;
@@ -1156,18 +1157,14 @@ handleWithEvent(
         containment: [{ kind: "scratch" as const, path: join(dataDir, "scratch") }],
         attachments: join(dataDir, "attachments"),
       };
-      if (await isChatRefOutsideRoots(ref, roots)) {
+      if (await isChatRefOutsideRoots(ref, roots, options)) {
         // An exact absolute path outside the managed roots opens when it names
         // an existing regular file (ADR 0339). Directories outside the roots
         // stay unreachable: the remote transport has no allowDirectory flag
         // either, so local and remote keep the same file-only contract there.
-        return resolveExternalChatRef(ref);
+        return resolveExternalChatRef(ref, options);
       }
-      return {
-        match: await resolveChatFileRef(ref, roots, {
-          allowDirectory: input.allowDirectory === true,
-        }),
-      };
+      return { match: await resolveChatFileRef(ref, roots, options) };
     },
   );
 

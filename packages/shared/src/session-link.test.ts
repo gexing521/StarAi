@@ -53,6 +53,26 @@ describe("session links", () => {
     expect(parseSessionLinkToken("@src/index.ts")).toBeNull();
   });
 
+  it("never attaches or chips a valid-looking prefix of a longer URL", () => {
+    const valid = formatSessionLink("local");
+    for (const tail of [":host", "/docs/a.ts", "?tab=one", "#message", ".extra", "?local", "%20other"]) {
+      expect(parseSessionLinks(`${valid}${tail}`)).toEqual([]);
+      expect(parseSessionLinks(`${valid}${tail} then (pi-desktop://session/other).`)).toEqual(["other"]);
+      expect(sessionLinkSpans(`${valid}${tail}`)).toEqual([]);
+      expect(parseSessionLinkToken(`${valid}${tail}`)).toBeNull();
+    }
+    expect(sessionLinkSpans(`看 ${valid}，然后继续`).map(span => span.id)).toEqual(["local"]);
+  });
+
+  it("does not reference an id embedded in another word or URL", () => {
+    const link = formatSessionLink("local");
+    for (const text of [`x${link}`, `https://example.org/?next=${link}`, `${link}(extra)`]) {
+      expect(parseSessionLinks(text)).toEqual([]);
+      expect(sessionLinkSpans(text)).toEqual([]);
+    }
+    expect(parseSessionLinks(`[chat](${link})`)).toEqual(["local"]);
+  });
+
   it("reports every link span in text order", () => {
     const text = `first ${formatSessionLink("aaa")} then ${formatSessionLink("bbb")}`;
     const spans = sessionLinkSpans(text);

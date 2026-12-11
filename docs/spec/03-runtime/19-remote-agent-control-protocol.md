@@ -622,11 +622,15 @@ Legacy remote-Agent operations above remain unchanged.
 - `workspace/toolAbort` accepts `{ sessionId, toolCallId }`, and cancels only
   the calling device's active operation. Closing the originating connection
   cancels its outstanding calls. Host restarts invalidate late results.
-- `workspace/files` accepts `{ path, operation, ref?, mimeType? }`, where
+- `workspace/files` accepts `{ path, operation, ref?, mimeType?, literalPath? }`, where
   operation is list/read/index/resolve/image/diff/instructions. It reads only the
   canonical workspace boundary using existing helpers and no persistent Host
   session. Existing operations and their payloads remain unchanged; this is an
   additive operation, not a protocol-major change.
+  For `resolve`, `literalPath: true` means the caller has already separated the
+  filename from its chat sigil and line number. It does not widen the root.
+  Desktop omits the field when legacy parsing gives the same filename. Older
+  hosts reject unknown fields; do not retry an ambiguous name without it.
   For `instructions`, Desktop sends `{ path, operation: "instructions" }` and
   the Host returns `{ entries: [{ source, content }] }`, or `{ entries: [] }`.
   Root-only selection takes the first readable, nonempty, contained file in

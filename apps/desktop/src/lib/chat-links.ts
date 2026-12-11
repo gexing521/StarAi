@@ -21,6 +21,7 @@ import { formatSessionLink, parseSessionLinkToken } from "@pi-desktop/shared";
 import {
   CHAT_LINK_SCAN_LIMITS,
   createChatLinkScanBudget,
+  isTerminalFileToken,
   KNOWN_BARE_CHAT_FILES,
   scanChatLinkCandidates,
   spendChatLinkScanWork,
@@ -41,8 +42,10 @@ const KNOWN_EXTS = new Set([
 const FILE_TOKEN_RE =
   /^(?:(?:[A-Za-z]:[\\/]|~[\\/]|\\\\|\/\/|[\\/])|(?:\.{1,2}[\\/])?)[\p{L}\p{N}_@+. -]+(?:[\\/][\p{L}\p{N}_@+. -]+)*(?::\d+(?::\d+|-\d+)?|#[lL]\d+(?:-[lL]?\d+)?)?$/u;
 
-const AT_QUOTED_RE = /^@"([^"\n]+)"$/;
-const AT_UNQUOTED_RE = /^@(\/?[^\s]+)$/;
+const AT_QUOTED_RE = /^@"([^"\r\n]+)"(:\d+(?::\d+|-\d+)?|#L\d+(?:-L?\d+)?)?$/iu;
+const PACKAGE_PIN = /^@?[\w.-]+\/[\w.-]+@v?\d+(?:\.\d+){1,3}(?:[-+][\w.+-]+)?$/i;
+const VERSION_TAIL = /(?:^|[\s@/\\-])v?\d+(?:\.\d+){1,3}(?:[-+][\w.-]+)?$/i;
+const POSITION_SUFFIX = /(?::(\d+)(?::(\d+)|-(\d+))?|#L(\d+)(?::(\d+)|-L?(\d+))?)$/iu;
 
 export function isHttpUrl(text: string): boolean {
   return /^https?:\/\/\S+$/i.test(text.trim());
@@ -53,7 +56,7 @@ export function isHtmlFilePath(path: string): boolean {
 }
 
 function stripLineRef(path: string): string {
-  return path.replace(/(?::\d+(?::\d+|-\d+)?|#[lL]\d+(?:-[lL]?\d+)?)$/u, "");
+  return path.replace(POSITION_SUFFIX, "");
 }
 
 /** Trailing line, column, range, or GitHub line anchor on a file token. */
@@ -61,15 +64,20 @@ export function parseFileRefPosition(
   text: string,
 ): { line: number; column?: number } | null {
   const token = text.trim().replace(/[.,!?;:，。！？；：]+$/u, "");
-  const match = token.match(/(?::(\d+)(?::(\d+)|-(\d+))?|#L(\d+)(?:-L?(\d+))?)$/iu);
+  return positionAtEnd(token)?.position ?? null;
+}
+
+function positionAtEnd(text: string) {
+  const match = POSITION_SUFFIX.exec(text);
   if (!match) return null;
   const line = Number(match[1] ?? match[4]);
   if (!Number.isFinite(line) || line < 1) return null;
-  const column = match[2] ? Number(match[2]) : undefined;
+  const columnText = match[2] ?? match[5];
+  const column = columnText === undefined ? undefined : Number(columnText);
   if (column !== undefined && (!Number.isFinite(column) || column < 1)) return null;
-  const rangeEnd = match[3] ?? match[5];
+  const rangeEnd = match[3] ?? match[6];
   if (rangeEnd !== undefined && (!Number.isFinite(Number(rangeEnd)) || Number(rangeEnd) < line)) return null;
-  return { line, ...(column !== undefined ? { column } : {}) };
+  return { path: text.slice(0, match.index), position: { line, ...(column !== undefined ? { column } : {}) } };
 }
 
 function leafName(path: string): string {
@@ -102,10 +110,27 @@ function isAbsoluteFilePath(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
 }
 
-function encodeWindowsPathForHref(path: string): string {
-  return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\")
-    ? encodeURIComponent(path)
-    : path;
+type MarkdownFileTarget = { path: string; line?: number; column?: number };
+
+// Split URI syntax before decoding: %23 and %3F in a filename are data,
+// not a line anchor or a query. A Markdown destination has no composer @ sigil.
+function markdownFileDestination(href: string): MarkdownFileTarget | null {
+  const end = href.search(/[?#]/);
+  const rawPath = end < 0 ? href : href.slice(0, end);
+  if (!rawPath) return null;
+  const suffix = positionAtEnd(rawPath);
+  const path = safeDecodeUri(suffix?.path ?? rawPath);
+  if (!path || /[\r\n\0]/.test(path)) return null;
+  if (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[A-Za-z]:[\\/]/.test(path)) return null;
+  // NAME:12 can also be an opaque URI. Require file evidence on an
+  // ambiguous bare name; ./name:12 stays explicit for every filename.
+  if (suffix && /^[a-z][a-z\d+.-]*:/i.test(rawPath) && !isAbsoluteFilePath(path)) {
+    if (/^(?:data|file|https?|ircs?|javascript|mailto|tel|xmpp)$/i.test(path)) return null;
+    if (!isLikelyFilePath(path) && !/^[A-Z][A-Z\d_-]+$/.test(path)) return null;
+  }
+  const hash = href.indexOf("#");
+  const anchor = hash < 0 ? null : positionAtEnd(href.slice(hash));
+  return { path, ...(anchor?.path === "" ? anchor.position : suffix?.position) };
 }
 
 /** Only a canonical local session token may become an in-app action. */
@@ -123,31 +148,20 @@ function normalizeMarkdownFilePath(url: string): string {
       const file = new URL(url);
       if (file.hostname && file.hostname !== "localhost") return url;
       if (file.search || file.hash) return url;
-      const pathname = decodeURIComponent(file.pathname);
-      const path = /^\/[A-Za-z]:\//.test(pathname) ? pathname.slice(1) : pathname;
-      const filePath = parseFileRefPosition(path) ? stripLineRef(path) : path;
-      if (!isAbsoluteFilePath(filePath) || !isLikelyFilePath(filePath)) return url;
-      return encodeURIComponent(path);
+      const pathname = file.pathname.replace(/^\/(?=[A-Za-z]:\/)/, "");
+      const target = markdownFileDestination(pathname);
+      if (!target || !isAbsoluteFilePath(target.path) || !isLikelyFilePath(target.path)) return url;
+      return fileTargetHref(target);
     } catch {
       return url;
     }
   }
-  // Keep a drive letter from being interpreted as a URI scheme by the
-  // renderer and sanitizer; the anchor decodes this back before file lookup.
-  const decoded = safeDecodeUri(url);
-  if (parseFileRef(decoded) && parseFileRefPosition(decoded)) return encodeURIComponent(decoded);
-  if (!/^[A-Za-z]:[\\/]/.test(decoded)) return url;
-  if (!parseFileRef(decoded)) {
-    // A link destination is an explicit reference (the same rule
-    // markdownLinkFileTarget applies): keep a drive-anchored path even when it
-    // carries no file extension — a directory, a Makefile — or the sanitizer
-    // drops the href as an unknown `c:` scheme and the link dies before the
-    // click handler can resolve it (issue #2113).
-    const path = stripLineRef(decoded);
-    if (!path || /[\n\0]/.test(path) || /[\\/]$/.test(path)) return url;
-    return encodeWindowsPathForHref(decoded);
-  }
-  return encodeWindowsPathForHref(decoded);
+  // A raw drive or filename:line can look like a URI scheme to the
+  // sanitizer. Encode the path, not the position, before it reaches rehype.
+  const target = markdownFileDestination(url);
+  if (!target || /[\\/]$/.test(target.path)) return url;
+  return target.line !== undefined || /^[A-Za-z]:[\\/]/.test(target.path) || target.path.startsWith("\\\\")
+    ? fileTargetHref(target) : url;
 }
 
 /**
@@ -166,24 +180,13 @@ export function parseFileRef(text: string): string | null {
 }
 
 /**
- * Unwrap a composer-serialized `@path` / `@"path with spaces"` token into the
- * canonical path. Quoted paths keep interior whitespace; unquoted tokens stop
- * at whitespace. Returns null when the token is not an `@` file reference.
+ * Unwrap the composer sigil before parsing the position, so both
+ * @"my file.ts:2" and @"my file.ts":2 keep their line number.
  */
-export function unwrapAtFileRef(text: string): string | null {
-  const raw = text.trim();
-  if (!raw || raw.length > 512) return null;
-  const quoted = raw.match(AT_QUOTED_RE);
-  if (quoted) {
-    const path = stripLineRef(quoted[1]);
-    return path && isLikelyFilePath(path) ? path : null;
-  }
-  const unquoted = raw.match(AT_UNQUOTED_RE);
-  if (unquoted) {
-    const path = stripLineRef(unquoted[1]);
-    return path && isLikelyFilePath(path) ? path : null;
-  }
-  return null;
+function atFileToken(raw: string): string | null {
+  const quoted = AT_QUOTED_RE.exec(raw);
+  if (quoted) return quoted[1] + (quoted[2] ?? "");
+  return /^@[^"\s]+$/u.test(raw) && !PACKAGE_PIN.test(raw) ? raw.slice(1) : null;
 }
 
 /** Parent directory of a workspace-relative (or POSIX) file path. */
@@ -266,10 +269,12 @@ export type ChatPreviewTarget =
   | { kind: "url"; url: string }
   | { kind: "session"; sessionId: string };
 
-function fileTargetHref(target: Extract<ChatPreviewTarget, { kind: "file" }>): string {
-  const position = target.line === undefined ? ""
-    : ":" + target.line + (target.column === undefined ? "" : ":" + target.column);
-  return position ? encodeURIComponent(target.path + position) : encodeWindowsPathForHref(target.path);
+function fileTargetHref({ path, line, column }: MarkdownFileTarget): string {
+  // Preserve normal relative hrefs; escape literal delimiters and drive/UNC
+  // prefixes. A source position travels separately from filename characters.
+  const href = /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\") || path.startsWith("//")
+    ? encodeURIComponent(path) : path.replace(/[%?#:]/g, encodeURIComponent);
+  return line === undefined ? href : `${href}#L${line}${column === undefined ? "" : `:${column}`}`;
 }
 
 /** Resolve one raw chat token into a previewable target, or null. */
@@ -282,28 +287,18 @@ export function resolvePreviewTarget(
   const sessionId = markdownSessionId(trimmed);
   if (sessionId) return { kind: "session", sessionId };
   if (isHttpUrl(trimmed)) return { kind: "url", url: trimmed };
-  const position = parseFileRefPosition(trimmed);
-  const pathText = position
-    ? trimmed.replace(/[.,!?;:，。！？；：]+$/u, "")
-    : trimmed;
-  const at = unwrapAtFileRef(pathText);
-  if (at) {
-    const cleaned = stripLineRef(at);
-    if (isAbsoluteFilePath(cleaned)) {
-      return { kind: "file", path: cleaned, ...(position ?? {}) };
-    }
-    const rel = toWorkspaceRel(cleaned, root, baseDir);
-    return rel ? { kind: "file", path: rel, ...(position ?? {}) } : null;
-  }
-  const file = parseFileRef(pathText);
-  if (!file) return null;
-  if (isAbsoluteFilePath(file)) return { kind: "file", path: file, ...(position ?? {}) };
-  // Package/version mentions have dotted tails too. Keep known file suffixes
-  // (app-1.2.3-beta.js), anchored paths and explicit references available.
-  if (!/^\.{1,2}[\\/]/.test(file) && !KNOWN_EXTS.has(file.slice(file.lastIndexOf(".") + 1).toLowerCase()) &&
-      /(?:^|[\s@/\\-])v?\d+(?:\.\d+){1,3}(?:[-+][\w.-]+)?$/i.test(file)) return null;
-  const rel = toWorkspaceRel(file, root, baseDir);
-  return rel ? { kind: "file", path: rel, ...(position ?? {}) } : null;
+  if (!trimmed || trimmed.length > CHAT_LINK_SCAN_LIMITS.maxFileCandidateCodeUnits) return null;
+  const explicit = trimmed.startsWith("@");
+  const token = explicit ? atFileToken(trimmed) : trimmed;
+  if (!token) return null;
+  const clean = token.replace(/[.,!?;:，。！？；：]+$/u, "");
+  const located = positionAtEnd(clean);
+  const file = explicit ? (located?.path ?? token) : parseFileRef(located?.path ?? token);
+  if (!file || (explicit && !isLikelyFilePath(file))) return null;
+  if (!explicit && !isAbsoluteFilePath(file) && !/^\.{1,2}[\\/]/.test(file) &&
+      (PACKAGE_PIN.test(file) || (VERSION_TAIL.test(file) && !KNOWN_EXTS.has(file.slice(file.lastIndexOf(".") + 1).toLowerCase())))) return null;
+  const path = isAbsoluteFilePath(file) ? file : toWorkspaceRel(file, root, baseDir);
+  return path ? { kind: "file", path, ...located?.position } : null;
 }
 
 /** Route a plain click on a local Markdown link through the existing file opener. */
@@ -343,17 +338,12 @@ export function markdownLinkFileTarget(
   href: string,
   root: string | null | undefined,
   baseDir: string | null | undefined,
-): { path: string; line?: number; column?: number } | null {
-  const decoded = safeDecodeUri(href).trim();
-  const position = parseFileRefPosition(decoded);
-  const path = position ? stripLineRef(decoded) : decoded;
-  if (!path || /[\r\n\0]/.test(path) || /^[#?]/.test(path)) return null;
-  if (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) return null;
-  const target = resolvePreviewTarget(decoded, root, baseDir);
-  if (target?.kind === "file") return target;
-  const rel = toWorkspaceRel(path, root, baseDir);
-  if (rel) return { path: rel, ...(position ?? {}) };
-  return isAbsoluteFilePath(path) && !/[\\/]$/.test(path) ? { path, ...(position ?? {}) } : null;
+): MarkdownFileTarget | null {
+  const target = markdownFileDestination(href.trim());
+  if (!target) return null;
+  if (isAbsoluteFilePath(target.path)) return /[\\/]$/.test(target.path) ? null : target;
+  const path = toWorkspaceRel(target.path, root, baseDir);
+  return path ? { ...target, path } : null;
 }
 
 /** Tool-call args → preview target (Read/Write/Edit paths, fetch URLs). */
@@ -408,6 +398,14 @@ function spacedRefDisposition(
   stats: ChatLinkScanStats,
 ): "accept" | "retry" | "skip" | "exhausted" {
   if (isAbsoluteFilePath(raw) || raw.startsWith("@") || isHttpUrl(raw)) return "accept";
+  // A bare dotted product name immediately followed by its version (Node.js
+  // v24.1.0) is not a file. Do not apply this guess to explicit or rooted refs.
+  const end = start + raw.length;
+  if (!/[\\/:#\s]/.test(raw) && /[ \t]/.test(source[end] ?? "")) {
+    const following = source.slice(end, end + 64);
+    if (!spendChatLinkScanWork(budget, stats, following.length)) return "exhausted";
+    if (/^[ \t]+v?\d+(?:\.\d+)+\b/i.test(following)) return "skip";
+  }
   const firstSegment = raw.split(/[\\/]/, 1)[0];
   if (!firstSegment.includes(" ")) {
     if (start > 0 && /[ \t]/u.test(source[start - 1])) {
@@ -497,6 +495,13 @@ const SKIP_MDAST = new Set([
   "html",
 ]);
 
+function isSingleInlineReference(value: string): boolean {
+  if (!/\s/.test(value) || value.startsWith('@"')) return true;
+  if (!/^[^\s/\\]*[/\\]/.test(value)) return false;
+  const words = value.split(/\s+/);
+  return !words.slice(0, -1).some(isTerminalFileToken) && !words.slice(1).some(word => /^--?\w/.test(word));
+}
+
 function normalizeMarkdownLinkDestination(node: MdastNode): void {
   if ((node.type === "link" || node.type === "definition") && typeof node.url === "string") {
     node.url = normalizeMarkdownFilePath(node.url);
@@ -529,7 +534,7 @@ export function linkifyMdastTree(
         : undefined,
   });
 
-  function walk(node: MdastNode | null | undefined, skip: boolean) {
+  function walk(node: MdastNode | null | undefined, skip: boolean, htmlLabel?: { open: boolean }) {
     if (!node || typeof node.type !== "string") return;
     inputNodeCount += 1;
     normalizeMarkdownLinkDestination(node);
@@ -537,11 +542,24 @@ export function linkifyMdastTree(
       sourceLength += node.value.length;
     }
     const nextSkip = skip || SKIP_MDAST.has(node.type);
+    // Inline HTML tags are siblings in mdast, even when their label spans
+    // emphasis nodes. Do not create an inner link before rehypeRaw sees them.
+    if (node.type === "paragraph" || node.type === "heading" || node.type === "tableCell") htmlLabel = { open: false };
     if (!node.children) return;
     const next: MdastNode[] = [];
     for (const child of node.children) {
       if (!child || typeof child.type !== "string") continue;
-      if (!nextSkip && child.type === "inlineCode" && typeof child.value === "string") {
+      if (htmlLabel && child.type === "html" && /^<\/?a(?=[\s/>])/i.test(child.value ?? "")) {
+        if (nextSkip) continue; // a raw tag inside a Markdown link label
+        htmlLabel.open = !child.value?.startsWith("</");
+      }
+      if (htmlLabel?.open && (child.type === "link" || child.type === "linkReference")) {
+        walk(child, true, htmlLabel);
+        next.push(...(child.children ?? []));
+        continue;
+      }
+      const detect = !nextSkip && !htmlLabel?.open;
+      if (detect && child.type === "inlineCode" && typeof child.value === "string") {
         // Keep prose and commands inert. A space is meaningful in an explicit
         // @ref or after a path separator, not evidence of a filename itself.
         let target: ChatPreviewTarget | null = null;
@@ -555,8 +573,7 @@ export function linkifyMdastTree(
           budget.fileCandidates += 1;
           budget.workCodeUnits += child.value.length * 2;
           const value = child.value.trim();
-          const spacedPathLike = /^[^\s/\\]*[/\\]/.test(value) || value.startsWith('@"');
-          target = spacedPathLike || !value.includes(" ")
+          target = isSingleInlineReference(value)
             ? resolvePreviewTarget(value, root, baseDir)
             : null;
           if (target) budget.links += 1;
@@ -576,7 +593,7 @@ export function linkifyMdastTree(
           continue;
         }
       }
-      if (!nextSkip && child.type === "text" && typeof child.value === "string") {
+      if (detect && child.type === "text" && typeof child.value === "string") {
         const segments = splitChatTextWithBudget(child.value, root, baseDir, budget);
         if (segments.length === 1 && segments[0].kind === "text") {
           next.push(child);
@@ -601,7 +618,7 @@ export function linkifyMdastTree(
         }
         continue;
       }
-      walk(child, nextSkip);
+      walk(child, nextSkip, htmlLabel);
       next.push(child);
     }
     node.children = next;
