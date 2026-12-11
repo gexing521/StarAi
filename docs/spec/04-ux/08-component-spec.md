@@ -2080,7 +2080,13 @@ Single message render — either user (plaintext) or assistant (markdown streami
   project (ADR 0263): the resolved file in the bundled
   `pi.file-manager` view (the host `file:` tab without it), a `.html`/`.htm`
   page of the primary folder in the side browser, and nothing plus a report when
-  the reference matches no file. Local markdown images render
+  the reference matches no file. A code span is not itself a click target:
+  package/version mentions and code containing a command or multiple files stay
+  literal. An explicit Markdown or HTML link owns its entire label, including
+  code and images. A file link opens the path without a URI query or section;
+  `#L12` selects a line, whereas `%23L12` is filename data. Quoted `@` refs
+  retain `:line:column` inside or immediately after the quote. Only a complete
+  local session URL switches conversations or attaches a reference. Local images render
   inline via the same contained data-URL channel, with a chip fallback.
   Unprefixed relative paths
   resolve from the workspace root; `./` and `../` resolve from the workspace

@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { realpath } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { app, BrowserWindow, ipcMain } from "electron";
+import { resolveChatFileRef } from "@pi-desktop/host-runtime";
+import { IPC } from "@pi-desktop/shared/protocol";
+
+const dir = await realpath(process.env.PI_CHAT_FIXTURE);
+app.setPath("userData", join(dir, "profile"));
+if (process.platform === "darwin") app.setActivationPolicy("prohibited");
+const roots = { project: [{ path: dir, name: "fixture", primary: true }] };
+const requests = [], reveals = [], urls = [], nativeNavigations = [];
+const listen = (channel, fn) => ipcMain.handle(channel, async (_event, input) => ({ ok: true, data: await fn(input) }));
+listen(IPC.invoke.fsResolveRef, async input => {
+  requests.push(input);
+  return { match: await resolveChatFileRef(input.ref, roots, input) };
+});
+listen(IPC.invoke.fsReveal, input => reveals.push(input.path));
+listen(IPC.invoke.browserOpenExternal, input => urls.push(input.url));
+
+async function run() {
+  const win = new BrowserWindow({ show: false, width: 900, height: 650, webPreferences: {
+    sandbox: true, contextIsolation: true, backgroundThrottling: false,
+    preload: fileURLToPath(new URL("../../out/preload/index.cjs", import.meta.url)),
+  } });
+  const wc = win.webContents;
+  wc.setWindowOpenHandler(({ url }) => { nativeNavigations.push(url); return { action: "deny" }; });
+  wc.on("will-navigate", (event, url) => { nativeNavigations.push(url); event.preventDefault(); });
+  wc.session.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*"] }, (_details, callback) => callback({ cancel: true }));
+  const evaluate = source => wc.executeJavaScript(source);
+  async function waitFor(condition, description) {
+    const deadline = Date.now() + 8000;
+    while (!await condition()) {
+      if (Date.now() > deadline) throw Error(`Timed out: ${description}; ${JSON.stringify({ requests, reveals, urls, state: await evaluate("window.chatResult?.()") })}`);
+      await delay(25);
+    }
+  }
+  async function click(selector, label, button = "left") {
+    const point = await evaluate(`(() => {
+      const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent === ${JSON.stringify(label)});
+      if (!el) throw Error('Control not found: ' + ${JSON.stringify(label)});
+      const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await wc.debugger.sendCommand("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1 });
+    }
+  }
+  await win.loadFile(join(dir, "index.html"));
+  wc.debugger.attach("1.3");
+  await waitFor(() => evaluate('document.querySelector("a") !== null'), "production Markdown");
+  const literal = "docs/report.md#L12";
+  await click("a", "open report");
+  await waitFor(() => evaluate("Boolean(chatResult().file)"), "work panel file");
+  const { path, line, column } = await evaluate("chatResult().file");
+  assert.deepEqual([path, line, column], [literal, 7, 2]);
+  await click("a", "open report", "right");
+  await waitFor(() => evaluate('Boolean(document.querySelector("[data-context-menu-item=reveal-in-folder]"))'), "file menu");
+  await click('[role="menuitem"]', "Show in folder");
+  await waitFor(() => reveals.length, "reveal boundary");
+  assert.deepEqual(reveals, [join(dir, literal)]);
+  await click("strong", "docs/label.md");
+  await waitFor(() => urls.length, "web boundary");
+  assert.deepEqual(urls, ["https://example.invalid/doc"]);
+  await click("a", "missing");
+  await waitFor(() => evaluate('chatResult().toast === "No file matches docs/missing.md"'), "missing-file notice");
+  await click("a", "rejected");
+  assert.deepEqual(requests.map(({ ref, literalPath }) => [ref, literalPath]), [[literal, true], [literal, true], ["docs/missing.md", true]]);
+  assert.deepEqual(nativeNavigations, []);
+  wc.debugger.detach(); win.destroy();
+}
+
+app.whenReady().then(run).then(() => { console.log("Chat destination user path passed"); app.exit(0); }, error => { console.error(error); app.exit(1); });

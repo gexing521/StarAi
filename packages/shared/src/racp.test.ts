@@ -378,6 +378,13 @@ describe("SSH repository instruction file contract", () => {
   });
 });
 
+it("keeps literal remote resolution optional and typed", () => {
+  const request = { path: "/repo", operation: "resolve", ref: "docs/notes.md#L12" };
+  expect(Value.Check(WorkspaceFilesRequestSchema, request)).toBe(true);
+  expect(Value.Check(WorkspaceFilesRequestSchema, { ...request, literalPath: true })).toBe(true);
+  expect(Value.Check(WorkspaceFilesRequestSchema, { ...request, literalPath: "true" })).toBe(false);
+});
+
 it("declares plugin file browsing as an owner-only read without changing workspace tools", () => {
   expect(RACP_OPERATIONS["workspace/pluginFiles"]).toEqual({ role: "owner", profile: "remote-host", mutation: false });
   expect(RACP_OPERATIONS["workspace/files"]).toEqual({ role: "owner", profile: "remote-host", mutation: false });

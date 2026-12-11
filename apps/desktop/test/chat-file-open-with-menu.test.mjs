@@ -140,6 +140,7 @@ const previewTarget = loadModule("../src/hooks/use-preview-target.ts", {
   "../lib/chat-links": loadModule("../src/lib/chat-links.ts", {
     "@pi-desktop/shared": sharedPackage,
     "./chat-link-scanner.ts": loadModule("../src/lib/chat-link-scanner.ts", {
+      "@pi-desktop/shared": sharedPackage,
       "./render-diagnostics.ts": { beginRenderDiagnostic: () => () => {} },
     }),
     "./render-diagnostics.ts": { beginRenderDiagnostic: () => () => {} },
@@ -481,9 +482,8 @@ test("every transcript surface that names a file opens that item", () => {
     /<MarkdownFileMenuContext\.Provider value=\{openMarkdownFileMenu\}>/,
   );
   assert.match(markdown, /<ContextMenu state=\{fileMenu\} onClose=\{closeFileMenu\} \/>/);
-  // Inline code, a file link, and a local image each hand their own reference
-  // to that surface; `./` and `../` keep the markdown base beside the path.
-  assert.match(markdown, /openFileMenu\(event, \{ path: text \?\? target\.path, baseDir \}\)/);
+  // Inline-code refs are links too: one menu follows the link destination,
+  // never the label. Standalone images keep their own file menu.
   assert.match(markdown, /openFileMenu\(event, \{ path: ref, baseDir \}\)/);
   assert.match(markdown, /openFileMenu\(event, \{ path: localRef, baseDir \}\)/);
   assert.match(markdown, /onContextMenu=\{onLocalContextMenu\}/);
@@ -500,7 +500,7 @@ test("HTTP URLs keep their own menu instead of the file open submenu", () => {
   // The submenu only recognizes HTML paths, and an HTTP link keeps its own
   // external/work-panel/copy menu.
   assert.match(menu, /isHtmlFilePath\(path\)/);
-  assert.ok(markdown.includes('if (!/^https?:\\/\\//i.test(href)) {'));
+  assert.match(markdown, /if \(!web\) \{[\s\S]*?openFileMenu\(event,[\s\S]*?return;[\s\S]*?openContextMenu\(event,/);
 });
 
 test("the reference labels ship in the catalogs the menu reads", () => {

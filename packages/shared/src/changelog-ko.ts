@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.11",
+    highlights: [
+      "채팅에 적힌 패키지 버전과 명령어는 텍스트로 유지됩니다. 파일 이름으로 표시된 웹 링크를 누르면 파일 검색 대신 웹 페이지가 열립니다.",
+      "파일 링크를 누르면 지정한 파일의 해당 줄로 이동합니다. Windows 네트워크 공유 경로와 이름에 @ 또는 #이 들어간 파일도 지원합니다.",
+      "완전한 대화 링크로만 대화를 열거나 첨부할 수 있습니다. 웹 주소에 포함된 대화 링크는 대화를 선택하지 않습니다.",
+    ],
+  },
+  {
     version: "0.0.10",
     highlights: [
       "StarAI를 시작할 때 설치된 버전이 최소 지원 버전보다 낮은 경우에만 업데이트를 안내합니다.",

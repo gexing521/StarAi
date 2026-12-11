@@ -6,22 +6,13 @@
 /* ---------- chat → work-panel preview links ---------- */
 
 /* Inline-code file/URL refs: keep the code-chip look, add link affordance. */
-.chat-code-link {
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.chat-code-link code {
+.prose-chat a[href] code {
   text-decoration: underline dotted
     color-mix(in oklab, var(--ds-text-muted) 70%, transparent);
   text-underline-offset: 2px;
 }
-.chat-code-link:hover code,
-.chat-code-link:focus-visible code {
+.prose-chat a[href]:hover code,
+.prose-chat a[href]:focus-visible code {
   color: var(--ds-accent);
   text-decoration-color: var(--ds-accent);
 }

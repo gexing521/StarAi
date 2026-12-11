@@ -126,6 +126,19 @@ test("file tabs normalize lexical paths and remain distinct by resource", () => 
   assert.equal(normalizeWorkPanelFilePath("/repo/./src/../App.tsx"), "/repo/App.tsx");
 });
 
+test("a positioned Windows file keeps its share or drive in the file-view request", () => {
+  for (const [input, path] of [
+    [String.raw`\\fixture-host\share\docs\报告.ts`, "//fixture-host/share/docs/报告.ts"],
+    ["//fixture-host/share/../report.ts", "//fixture-host/share/report.ts"],
+    ["C:/../report.ts", "C:/report.ts"],
+    ["//fixture-host/share/docs/..", "//fixture-host/share"],
+    ["C:/docs/..", "C:/"],
+  ]) {
+    const tab = fileWorkPanelTab(input, undefined, { line: 7 });
+    assert.deepEqual(createWorkPanelFileRequest(tab, 1), { path, line: 7, seq: 1 });
+  }
+});
+
 test("file-view requests preserve a positioned file tab", () => {
   const tab = fileWorkPanelTab("src/App.tsx", "text/typescript", {
     line: 65,

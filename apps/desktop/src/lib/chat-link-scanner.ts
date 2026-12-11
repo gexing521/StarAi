@@ -1,3 +1,4 @@
+import { isSessionLinkStart } from "@pi-desktop/shared";
 import { beginRenderDiagnostic } from "./render-diagnostics.ts";
 
 /**
@@ -151,13 +152,13 @@ function urlBreak(code: number): boolean {
   );
 }
 
-function trimUrlPunctuation(url: string): string {
+function trimUrlPunctuation(url: string, session = false): string {
   let end = url.length;
   while (end > 0) {
     const code = url.charCodeAt(end - 1);
     if (
-      code === 0x2e || code === 0x2c || code === 0x21 || code === 0x3f ||
-      code === 0x3b || code === 0x3a || code === 0xff0c || code === 0x3002 ||
+      code === 0x2e || code === 0x2c || code === 0x21 || code === 0x3b ||
+      (!session && (code === 0x3f || code === 0x3a)) || code === 0xff0c || code === 0x3002 ||
       code === 0xff01 || code === 0xff1f || code === 0xff1b || code === 0xff1a
     ) {
       end -= 1;
@@ -173,13 +174,14 @@ function scanUrlEnd(
   start: number,
   budget: ChatLinkScanBudget,
   stats: ChatLinkScanStats,
+  session: boolean,
 ): { end: number; overflow: boolean; exhausted: boolean } {
   let depth = 0;
   let index = start;
   let length = 0;
   while (index < text.length) {
     const code = text.charCodeAt(index);
-    if (urlBreak(code)) break;
+    if (urlBreak(code) || (session && /[\s`，。！？；：）】》」』”’]/u.test(text[index]))) break;
     if (length >= CHAT_LINK_SCAN_LIMITS.maxUrlCandidateCodeUnits) {
       return { end: index, overflow: true, exhausted: false };
     }
@@ -220,7 +222,7 @@ function hasPathMarker(
   return { found: false, end: text.length, exhausted: false };
 }
 
-function isTerminalFileToken(token: string): boolean {
+export function isTerminalFileToken(token: string): boolean {
   return TERMINAL_FILE_RE.test(token) || KNOWN_BARE_CHAT_FILES.has(token);
 }
 
@@ -349,22 +351,6 @@ function isCandidateBoundary(text: string, index: number): boolean {
   return !pathWordAt(text, previous) && text[previous] !== "/" && text[previous] !== "\\";
 }
 
-function sessionLinkEnd(text: string, start: number): number {
-  const prefix = "pi-desktop://session/";
-  if (!text.startsWith(prefix, start)) return start;
-  let end = start + prefix.length;
-  const idStart = end;
-  while (end < text.length && end - idStart < 65) {
-    const code = text.charCodeAt(end);
-    if (
-      !((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) ||
-        (code >= 0x30 && code <= 0x39) || code === 0x5f || code === 0x2d)
-    ) break;
-    end += 1;
-  }
-  return end;
-}
-
 function scanAtReference<T>(
   text: string,
   start: number,
@@ -394,9 +380,31 @@ function scanAtReference<T>(
       }
       end += width;
     }
-    if (end < text.length && text.charCodeAt(end) === 0x22) end += 1;
+    if (text[end] === '"') {
+      end += 1;
+      // A composer ref can put the source position on either side of the quote.
+      if (/^(?::\d|#L\d)/i.test(text.slice(end, end + 3))) {
+        while (end < text.length && /[\d:L#-]/i.test(text[end])) {
+          if (!spend(budget, stats, 1, "scan")) return { end, exhausted: true };
+          end += 1;
+        }
+      }
+    }
   } else {
+    let parens = 0;
     while (end < text.length && !isWhitespace(text.charCodeAt(end))) {
+      const code = text.charCodeAt(end);
+      if (code === 0x28) parens += 1;
+      if (code === 0x29 && parens > 0) parens -= 1;
+      else if (code === 0x29 || (code >= 0x3000 && isHardBoundary(code))) {
+        // A closing delimiter after a file belongs to the sentence. Keep
+        // punctuation inside names such as @src/图，表.ts and @src/a(b).ts.
+        const length = end - start;
+        if (length <= CHAT_LINK_SCAN_LIMITS.maxFileCandidateCodeUnits) {
+          if (!spend(budget, stats, length, "window")) return { end, exhausted: true };
+          if (isTerminalFileToken(text.slice(start + 1, end))) break;
+        }
+      }
       const width = codePointWidth(text, end);
       if (!spend(budget, stats, width, "scan")) {
         return { end, exhausted: true };
@@ -408,17 +416,18 @@ function scanAtReference<T>(
     return { end, exhausted: false };
   }
   if (!withinCandidateLimit) return { end, exhausted: false };
-  const raw = text.slice(start, end);
-  if (!spend(budget, stats, raw.length, "window")) {
+  const token = text.slice(start, end);
+  if (!spend(budget, stats, token.length, "window")) {
     return { end, exhausted: true };
   }
+  const raw = quoted ? token : trimUrlPunctuation(token);
   const target = resolve(raw);
   if (!target) return { end, exhausted: false };
   budget.links += 1;
   stats.linkCount += 1;
   return {
     end,
-    candidate: { start, end, raw, target },
+    candidate: { start, end: start + raw.length, raw, target },
     exhausted: false,
   };
 }
@@ -442,8 +451,11 @@ export function scanChatLinkCandidates<T>(
     budget.links < CHAT_LINK_SCAN_LIMITS.maxLinks
   ) {
     const start = index;
-    if (startsHttpUrl(text, index)) {
-      const scanned = scanUrlEnd(text, start, budget, stats);
+    const session = text.startsWith("pi-desktop://session/", index);
+    if (session || startsHttpUrl(text, index)) {
+      // Consume the whole destination even when invalid. Neither a session-id
+      // prefix nor a file-looking suffix of a malformed URL is a separate link.
+      const scanned = scanUrlEnd(text, start, budget, stats, session);
       if (scanned.exhausted) break;
       if (scanned.overflow) {
         index = scanned.end;
@@ -455,8 +467,8 @@ export function scanChatLinkCandidates<T>(
         if (budget.workCodeUnits >= CHAT_LINK_SCAN_LIMITS.maxScanWorkCodeUnits) break;
         continue;
       }
-      const raw = trimUrlPunctuation(text.slice(start, scanned.end));
-      const target = raw ? resolve(raw) : null;
+      const raw = trimUrlPunctuation(text.slice(start, scanned.end), session);
+      const target = raw && (!session || isSessionLinkStart(text, start)) ? resolve(raw) : null;
       if (target) {
         candidates.push({ start, end: start + raw.length, raw, target });
         budget.links += 1;
@@ -465,21 +477,6 @@ export function scanChatLinkCandidates<T>(
       } else {
         index = Math.max(scanned.end, start + 1);
       }
-      continue;
-    }
-
-    const sessionEnd = sessionLinkEnd(text, index);
-    if (sessionEnd > index) {
-      const length = sessionEnd - index;
-      if (!spend(budget, stats, length, "scan")) break;
-      const raw = text.slice(index, sessionEnd);
-      const target = resolve(raw);
-      if (target) {
-        candidates.push({ start, end: sessionEnd, raw, target });
-        budget.links += 1;
-        stats.linkCount += 1;
-      }
-      index = sessionEnd;
       continue;
     }
 

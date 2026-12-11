@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.11",
+    highlights: [
+      "Paketversionen und Befehle im Chat bleiben Text. Ein Weblink mit einem Dateinamen als Linktext öffnet die Webseite statt der Dateisuche.",
+      "Dateilinks öffnen die richtige Datei an der angegebenen Zeile, auch bei Windows-Netzwerkfreigaben und Dateinamen mit @ oder #.",
+      "Nur vollständige Chatlinks öffnen einen Chat oder fügen ihn als Referenz hinzu. Ein in eine Webadresse eingebetteter Chatlink wählt keinen Chat aus.",
+    ],
+  },
+  {
     version: "0.0.10",
     highlights: [
       "Beim Start fordert StarAI nur dann zum Update auf, wenn die installierte Version unter der unterstützten Mindestversion liegt.",

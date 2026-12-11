@@ -20,6 +20,20 @@ describe("sessionless SSH file views", () => {
     expect(resolved).toMatchObject({ match: { relativePath: "src/main.ts", root: "workspace", absolutePath: join(await realpath(path), "src", "main.ts") } });
     expect(await files.read({ path, operation: "read", ref: "src/main.ts" })).toEqual({ kind: "text", content: "remote source", size: 13 });
   });
+  it("resolves parsed names literally without changing legacy shorthand or root scope", async () => {
+    const path = await fixture(); const outside = await fixture(); const files = createWorkspaceFiles();
+    await mkdir(join(path, "@src"));
+    await writeFile(join(path, "@src/main.ts"), "literal sigil");
+    await writeFile(join(path, "src/main.ts#L12"), "literal fragment");
+    for (const ref of ["@src/main.ts", "src/main.ts#L12"]) {
+      const request = { path, operation: "resolve" as const, ref };
+      expect(await files.read({ ...request, literalPath: true })).toMatchObject({ match: { relativePath: ref } });
+      expect(await files.read(request)).toMatchObject({ match: { relativePath: "src/main.ts" } });
+    }
+    expect(await files.read({ path, operation: "resolve", ref: "src/main.ts#L13", literalPath: true })).toEqual({ match: null });
+    expect(await files.read({ path, operation: "resolve", ref: join(outside, "src/main.ts"), literalPath: true }))
+      .toEqual({ match: null, reason: "outside-allowed-roots" });
+  });
   it("does not fall back to this computer or cross symlink containment", async () => {
     const path = await fixture(); const outside = await fixture(); const files = createWorkspaceFiles();
     await symlink(join(outside, "src", "main.ts"), join(path, "escaped.ts"));

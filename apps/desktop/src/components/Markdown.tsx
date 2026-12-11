@@ -85,7 +85,7 @@ import {
   handleMarkdownFileLinkClick,
   markdownLinkFileTarget,
   remarkChatFileLinks,
-  resolvePreviewTarget,
+  markdownSessionId,
   safeDecodeUri,
   toWorkspaceRel,
 } from "../lib/chat-links";
@@ -525,77 +525,19 @@ function usePreviewTitle(kind: "file" | "url"): string {
   return kind === "file" ? t("chat.previewFile") : t("chat.previewUrl");
 }
 
-/**
- * Inline code that names a workspace file (or URL) opens in the work panel;
- * everything else stays a plain code chip. Fenced blocks never reach this
- * component — PreBlock intercepts them.
- */
-function InlineCode({
-  node: _node,
-  className,
-  children,
-  ...rest
-}: ComponentProps<"code"> & { node?: unknown }) {
-  const localToolsAllowed = useChatSessionCapability("canUseLocalTools");
-  const root = useAppStore((s) => localToolsAllowed ? s.workspace?.path : undefined);
-  const baseDir = useContext(MarkdownBaseDirContext);
-  const openFileRef = useOpenChatFileRef();
-  const openFileMenu = useContext(MarkdownFileMenuContext);
-  const text = typeof children === "string" ? children : null;
-  const target =
-    text && !className && !text.includes("\n")
-      ? resolvePreviewTarget(text, root, baseDir)
-      : null;
-  const fileTitle = usePreviewTitle("file");
-  const urlTitle = usePreviewTitle("url");
-  if (!target || !localToolsAllowed) {
-    return (
-      <code className={className} {...rest}>
-        {children}
-      </code>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className="chat-code-link"
-      title={target.kind === "file" ? fileTitle : urlTitle}
-      onClick={() => {
-        if (!localToolsAllowed) return;
-        if (target.kind === "file") {
-          openFileRef(target.path, baseDir, undefined, {
-            line: target.line,
-            column: target.column,
-            allowDirectory: true,
-          });
-          return;
-        }
-        if (target.kind === "session") {
-          void useAppStore.getState().selectSession(target.sessionId).catch(() => undefined);
-          return;
-        }
-        openHttpUrl(target.url);
-      }}
-      onContextMenu={
-        target.kind === "file" && openFileMenu
-          ? (event) =>
-              openFileMenu(event, { path: text ?? target.path, baseDir })
-          : undefined
-      }
-    >
-      <code className={className} {...rest}>
-        {children}
-      </code>
-    </button>
-  );
+// Detection belongs to the remark pass. A code label never adds a second action.
+function InlineCode({ node: _node, ...props }: ComponentProps<"code"> & { node?: unknown }) {
+  return <code {...props} />;
 }
+
+const MarkdownLinkLabel = createContext(false);
 
 function Anchor({
   node: _node,
   children,
   href,
   ...rest
-}: ComponentProps<"a"> & { node?: unknown }) {
+}: ComponentProps<"a"> & SourcePositionProps & { node?: unknown }) {
   const { t } = useTranslation();
   const localToolsAllowed = useChatSessionCapability("canUseLocalTools");
   const root = useAppStore((s) => localToolsAllowed ? s.workspace?.path : undefined);
@@ -625,24 +567,17 @@ function Anchor({
     }
   };
 
-  /*
-    A link keeps the renderer's own menu instead of the platform's so both
-    destinations the app can send it to stay one press away. The surface is the
-    shared pointer-anchored menu, which measures before it reveals, clamps inside
-    the viewport, and owns dismissal and arrow-key navigation; only the items are
-    link-specific. A file link has one destination of its own, and that item is
-    the one the tree's menu already carries.
-  */
+  const web = /^https?:\/\//i.test(href ?? "");
+  const file = href && !web ? markdownLinkFileTarget(href, root, baseDir) : null;
+  const samePage = href?.startsWith("#");
+  const external = web || /^(?:mailto|ircs?|xmpp):/i.test(href ?? "");
+  // An invalid local ref stays inert, never a relative browser navigation.
+  const activeHref = localToolsAllowed && (file || samePage || external) ? href : undefined;
   const onContextMenu = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!href) return;
-    if (!/^https?:\/\//i.test(href)) {
+    if (!web) {
       if (!localToolsAllowed) return;
-      /*
-        A file link names the same reference a chip does, so it offers the same
-        action on the file's folder. `./` and `../` resolve against the markdown
-        file on screen, which is the base this row already holds.
-      */
-      const ref = markdownLinkFileTarget(href, root, baseDir)?.path;
+      const ref = file?.path;
       if (!ref || !openFileMenu) return;
       openFileMenu(event, { path: ref, baseDir });
       return;
@@ -681,31 +616,39 @@ function Anchor({
     });
   };
 
-  // Plain click follows Link open destination. Modifier clicks fall through
-  // to _blank, which main routes to shell.openExternal.
-
   const onClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!localToolsAllowed) { e.preventDefault(); return; }
+    if (!activeHref || !href) { e.preventDefault(); return; }
+    if (file) { handleMarkdownFileLinkClick(e, href, root, baseDir, openFileRef); return; }
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (!href) return;
-    if (/^https?:\/\//i.test(href)) {
+    if (web) {
       e.preventDefault();
       openHttpUrl(href);
       return;
     }
-    handleMarkdownFileLinkClick(e, href, root, baseDir, openFileRef);
   };
+  const label = <MarkdownLinkLabel.Provider value={true}>{children}</MarkdownLinkLabel.Provider>;
+  const sessionId = href ? markdownSessionId(safeDecodeUri(href)) : null;
+  if (sessionId) {
+    if (!localToolsAllowed) return <>{label}</>;
+    return (
+      <button type="button" className="chat-text-link" {...sourcePositionProps(rest)}
+        onClick={() => void useAppStore.getState().selectSession(sessionId).catch(() => undefined)}>
+        {label}
+      </button>
+    );
+  }
   return (
     <>
       <a
         {...rest}
-        href={localToolsAllowed ? href : undefined}
+        href={activeHref}
         onClick={onClick}
+        onAuxClick={file ? (e) => e.preventDefault() : undefined}
         onContextMenu={onContextMenu}
-        target="_blank"
+        target={activeHref && external ? "_blank" : undefined}
         rel="noopener noreferrer"
       >
-        {children}
+        {label}
       </a>
       <ContextMenu state={contextMenu} onClose={closeContextMenu} />
     </>
@@ -730,6 +673,7 @@ function MarkdownImage({
   const openFileRef = useOpenChatFileRef();
   const openFileMenu = useContext(MarkdownFileMenuContext);
   const inlineImages = useContext(MarkdownInlineImagesContext);
+  const insideLink = useContext(MarkdownLinkLabel);
   const fileTitle = usePreviewTitle("file");
   const urlTitle = usePreviewTitle("url");
   const source = typeof src === "string" ? src : "";
@@ -745,6 +689,11 @@ function MarkdownImage({
   // Always run the hook before any branch so hook order stays stable when a
   // streaming src flips between remote and local. Remote/inline images pass null.
   const dataUrl = useReferencedImageDataUrl(inlineDataUrl || isRemote ? null : localRef);
+  if (insideLink) {
+    const src = inlineDataUrl || (isRemote ? source : dataUrl);
+    return src ? <img {...rest} src={src} alt={alt ?? ""} className={isRemote ? "chat-image-remote" : "chat-image-local"} />
+      : <span {...sourcePositionProps(rest)}>{alt || localRef || source}</span>;
+  }
 
   /*
     A file the renderer can already show is still a file whose folder the user

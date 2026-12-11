@@ -299,16 +299,17 @@ export function isToolWorkPanelTab(tab: WorkPanelTab): boolean {
 
 export function normalizeWorkPanelFilePath(path: string): string {
   const normalizedSeparators = path.replace(/\\/g, "/");
-  const absolute = normalizedSeparators.startsWith("/");
+  // Keep a UNC share or drive root outside the segments that `..` can pop.
+  const root = /^(?:\/\/[^/]+\/[^/]+|[A-Za-z]:\/|\/)/.exec(normalizedSeparators)?.[0] ?? "";
   const segments: string[] = [];
 
-  for (const segment of normalizedSeparators.split("/")) {
+  for (const segment of normalizedSeparators.slice(root.length).split("/")) {
     if (!segment || segment === ".") continue;
     if (segment === "..") {
       const previous = segments.at(-1);
       if (previous && previous !== "..") {
         segments.pop();
-      } else if (!absolute) {
+      } else if (!root) {
         segments.push(segment);
       }
       continue;
@@ -317,7 +318,7 @@ export function normalizeWorkPanelFilePath(path: string): string {
   }
 
   const normalized = segments.join("/");
-  return absolute ? `/${normalized}` : normalized;
+  return root.startsWith("//") && normalized ? `${root}/${normalized}` : root + normalized;
 }
 
 export function fileWorkPanelTab(

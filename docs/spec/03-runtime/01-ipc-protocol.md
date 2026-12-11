@@ -1997,7 +1997,12 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   `attachments/<sha256>` blob declared as `video/mp4`, the host creates a
   `.mp4` symlink inside its private app-data directory before the OS handoff,
   so the extensionless blob has a media association without copying its bytes.
-- `fs/resolveRef({ref, sessionId?})` → `FsChatRefResolveResult`
+- `fs/resolveRef({ref, sessionId?, allowDirectory?, literalPath?})` → `FsChatRefResolveResult`.
+  Renderer paths use `literalPath: true`: leading `@` and trailing `#L12` in
+  the path are filename data; any source position was already separated. Omit
+  it for raw chat-token parsing. Root checks and search priority are identical.
+  Remote resolve sends this optional field only for ambiguous names; a host
+  without support rejects the request rather than silently opening a neighbor.
   (for isolated sessions, lookup and file reads use `worktree.location` rather
   than the parent project checkout; an absolute reference under the parent
   checkout is rebased onto the same relative path in the worktree when that
