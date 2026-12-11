@@ -23,7 +23,8 @@ test("settings read-modify-write preserves disabled retry and unrelated preferen
       const edited = { ...displayed, imageGeneration: { providerId: "images", modelId: "image" } };
       const outgoing = renderer.validateSettingsWrite(edited);
       const persisted = main.validateSettingsWrite(structuredClone(outgoing));
-      assert.equal(persisted.infiniteProviderRetry, stored.infiniteProviderRetry === true);
+      // Infinite retry is on by default; only an explicit false stays bounded.
+      assert.equal(persisted.infiniteProviderRetry, stored.infiniteProviderRetry !== false);
       // Absent means on; an explicit false survives both boundaries.
       assert.equal(
         persisted.keepCommandsExpanded,
