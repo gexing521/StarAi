@@ -8,14 +8,13 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
 
-const root = repositoryRoot();
-const { appDir, electronBinary } = resolveElectronBinary(root);
-const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
-
 test("Chromium file click, reveal and missing link keep the Markdown destination", {
   skip: process.platform === "linux" && !process.env.DISPLAY ? "Electron requires a display" : false,
   timeout: 90_000,
 }, async () => {
+  const root = repositoryRoot();
+  const { appDir, electronBinary } = resolveElectronBinary(root);
+  const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
   const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "chat-destination-"));
   try {
     await mkdir(join(dir, "docs"));
