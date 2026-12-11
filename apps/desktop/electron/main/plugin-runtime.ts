@@ -3103,10 +3103,10 @@ export class PluginRuntime {
         const name = String(descriptor.name ?? "");
         if (!name) throw apiError("INVALID_ARGUMENT", "tool.name is required");
         const fullName = pluginToolName(pluginId, name);
-        const planSafeActions = normalizePlanSafeActions(
-          descriptor.planSafeActions,
-          descriptor.schema,
-          name,
+        const declared = loaded.manifest.contributes?.agentTools?.find((tool) => tool.name === name);
+        const requested = normalizePlanSafeActions(descriptor.planSafeActions, descriptor.schema, name);
+        const planSafeActions = declared?.planSafeActions === undefined ? requested : requested.filter(
+          (action) => declared.planSafeActions?.includes(action),
         );
         this.tools.set(fullName, {
           fullName,

@@ -241,4 +241,43 @@ test("project memory accepts a padded create and protects existing revisions", a
   await assert.rejects(execute({ ...save, id: first.memory.id }), { code: "MEMORY_CONFLICT" });
   const state = await runtime.invokePanelBridge(id, "memory.state");
   assert.deepEqual(state.entries.map((entry) => entry.content), [edit.content]);
+
+  const tool = runtime.getTools().find((entry) => entry.name === "memory");
+  for (const mode of ["plan", "goal"]) {
+    await assert.rejects(tool.execute({ action: "daily_append", content: "must not persist" }, { ...ctx, mode }), { code: "PERMISSION_DENIED" });
+    assert.equal((await tool.execute({ action: "scratchpad_list" }, { ...ctx, mode })).ok, true);
+  }
+  await execute({ action: "daily_append", date: "2026-09-14", content: "Synthetic release note" });
+  await runtime.unload(id);
+  await load();
+  const panel = await runtime.invokePanelBridge(id, "memory.state");
+  const note = panel.entries.find((entry) => entry.content.includes("Synthetic release note"));
+  assert.ok(note);
+  const removed = await runtime.invokePanelBridge(id, "memory.delete", {
+    context: panel.context, scope: "project", id: note.id, expectedRevision: note.revision,
+  });
+  assert.equal(removed.ok, true);
+  assert.deepEqual(removed.entries.map((entry) => entry.id), [first.memory.id]);
+});
+
+test("runtime-only plan-safe registrations survive the child bridge", async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pi-tool-registration-"));
+  const previous = process.env.PI_DESKTOP_DATA_DIR;
+  process.env.PI_DESKTOP_DATA_DIR = dataDir;
+  const { PluginRuntime } = await import("../electron/main/plugin-runtime.ts");
+  const runtime = new PluginRuntime({ hostEntry, spawnProcess });
+  t.after(async () => {
+    try { await runtime.unload("pi.browser"); }
+    finally {
+      if (previous === undefined) delete process.env.PI_DESKTOP_DATA_DIR;
+      else process.env.PI_DESKTOP_DATA_DIR = previous;
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+  const path = join(pluginDir, "..", "pi.browser");
+  const manifest = JSON.parse(await readFile(join(path, "manifest.json"), "utf8"));
+  await runtime.loadFromPath(path, manifest.permissions);
+  const browser = runtime.getTools().find((tool) => tool.pluginId === manifest.id);
+  assert.deepEqual(browser.planSafeActions, ["navigate", "snapshot", "screenshot", "console"]);
+  await assert.rejects(browser.execute({ action: "click" }, { sessionId: "fixture", mode: "plan" }), { code: "PERMISSION_DENIED" });
 });

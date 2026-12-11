@@ -189,7 +189,9 @@ handler is logged, never fatal. This is the same channel that finally makes
 ### Query
 - The command palette only queries contributions that are enabled + loaded successfully
 - Agent sees registered tools; Plan/Goal sees only tools with non-empty
-  runtime `planSafeActions`, and execution rechecks `args.action` against them
+  runtime `planSafeActions`, and execution rechecks `args.action` against them.
+  When the packaged tool also declares `planSafeActions`, only actions declared
+  in both places are allowed. Runtime-only registrations remain supported.
 
 ### Deregistration
 - Remove everything on disable/unload/uninstall, including stopping resident

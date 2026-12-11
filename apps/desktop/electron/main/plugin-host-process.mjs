@@ -401,6 +401,7 @@ function buildApi() {
               description: tool.description,
               risk: tool.risk,
               schema: tool.schema,
+              planSafeActions: tool.planSafeActions,
             },
           ]);
         } catch (error) {

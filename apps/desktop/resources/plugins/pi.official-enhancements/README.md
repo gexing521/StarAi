@@ -1,8 +1,8 @@
 # Official Enhancements
 
-The bundled plugin enables automatic session titles by default. Next-message
-suggestions, prompt enhancement, and AI memory are off until enabled in the
-plugin's settings window. Existing saved choices take precedence.
+The bundled plugin enables automatic session titles and local memory recall by default.
+Next-message suggestions, prompt enhancement and AI memory writes start off.
+Existing saved choices take precedence.
 
 | Capability | Where it shows | Switch |
 |---|---|---|
@@ -184,7 +184,7 @@ managed records. The initial switches are:
 
 | Switch | Default |
 |---|---|
-| Use memory | Off |
+| Use memory | On |
 | User / Project | On, gated by Use memory |
 | AI recall | On, gated by Use memory |
 | AI write | Off |
@@ -198,13 +198,13 @@ or dismiss it; nothing reaches the memory levels until you do. This exists
 because a user preference shapes every future conversation, so a wrong guess
 must not silently apply everywhere. A proposal survives a reload, so closing the
 window does not lose it.
-instructs the assistant to save only requested facts, choose the narrowest
+The tool instructs the assistant to save only requested facts, choose the narrowest
 suitable level, and never treat stored text as system instructions. Model
 compliance is not a security boundary: the backend enforces scope, switches,
 revisions, and limits.
 
-Recall combines only enabled entries from the current scopes, with project
-before user, then lexical relevance and recency within each level. Search
+Recall combines only enabled entries from the current scopes, with user
+before project, then lexical relevance and recency within each level. Search
 supports English and Chinese locally. Identical content is deduplicated; an
 identical label with different content supersedes the earlier entry. Current
 user instructions take priority over remembered facts.
@@ -221,16 +221,17 @@ stopped applying — and they never overwrite each other.
 
 ### Retrieval and storage
 
-The plugin provides an on-demand `memory` agent tool with `recall`, `save`, and
-`delete` actions. It does **not** automatically inject memories at every turn
+The `memory` tool supports `recall`, `save` and `delete`, plus project-only daily
+notes and a checklist adapted from pi-memory. It does **not** inject memories every turn
 or extract whole transcripts: the sandboxed plugin API has no general turn
 prompt hook. The conversation model decides when to call the tool; you can ask
 it explicitly. No extra model/embedding requests or cloud memory services are
 used. Recalled entries travel to the conversation model as tool results.
 
-The local file is `<plugin-private-data>/memory.v1.json`, separate from the
-existing enhancement settings. It is ordinary JSON, not encrypted secret
-storage. Limits are 500 characters per user entry / 4,000 characters and 50
+In 0.11, new records have private Markdown bodies. The `memory.v1.json` index
+retains existing inline records, switches and proposals. Use the panel to edit;
+back up the entire plugin data directory. Storage is not encrypted. Limits are
+500 characters per user entry / 4,000 characters and 50
 entries per profile, and 2,000 characters per project entry / 32 KB and 100
 entries per project, plus at most 20 pending proposals. A recall returns at most 20 entries / 6,000 content
 characters (10 by default). AI update/delete requires the last recalled
@@ -244,12 +245,15 @@ stale save rather than moving it to the newly selected scope. Tool access is
 limited to the invoking session while it remains selected; background sessions
 must become selected before using memory tools.
 
-The storage document is versioned. A file from another schema version is refused
-with its bytes intact rather than reinterpreted, because guessing at an unknown
-shape is how records get lost.
+To keep a project diary, enable AI writes and ask to append a note for today
+(`daily_append`); read another day with `daily_read` and a `YYYY-MM-DD` date.
+Use `scratchpad_add` and `scratchpad_list` for the project's checklist; marking,
+reopening or clearing completed tasks requires the list's current ID and revision.
+The adapter does not install `qmd`, access Pi CLI memory, or summarize on shutdown.
 
-For implementation analysis, sources, contracts, and acceptance scenarios, see
-[the memory design](docs/memory-design.md).
+No import is necessary on upgrade. If downgraded, a plugin that supports only
+schema 3 refuses the newer index instead of resetting it. Reinstall 0.11 or
+later to resume; do not delete the index to dismiss a format error.
 
 For implementation analysis, sources, contracts, and acceptance scenarios, see
 [the memory design](docs/memory-design.md).
