@@ -177,7 +177,8 @@ test("settings destinations own one subject each", () => {
   assert.match(behaviorSource, /settings\.sessionDefaults/);
   assert.match(behaviorSource, /settings\.execution/);
   assert.match(behaviorSource, /CommandShellRow/);
-  assert.match(behaviorSource, /infiniteProviderRetry: settings\.infiniteProviderRetry !== true/);
+  assert.match(behaviorSource, /checked=\{settings\.infiniteProviderRetry !== false\}/);
+  assert.match(behaviorSource, /infiniteProviderRetry: settings\.infiniteProviderRetry === false/);
   assert.match(behaviorSource, /scheduledTasksEnabled: settings\.scheduledTasksEnabled === false/);
   assert.match(behaviorSource, /<ComputerUseSettings\b/);
   assert.doesNotMatch(behaviorSource, /settings\.defaultsTitle/);
