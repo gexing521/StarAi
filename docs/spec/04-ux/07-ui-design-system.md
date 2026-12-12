@@ -566,6 +566,13 @@ floats over the destination pages, so on Windows/Linux a page frame and any
 right-edge detail sheet start below it instead of placing their own header
 actions or close control under the window controls. No application menu is
 rendered inside the window.
+
+The generated image viewer is a full-window modal. Its close button uses the
+larger of the usual `18px` gutter and `--ds-window-lead-inset` to clear native
+macOS traffic lights. In macOS fullscreen and on Windows/Linux the gutter stays
+at `18px`. The modal sits above renderer-drawn window controls, so its right
+actions do not need the shell's control reservation.
+
 Other menu popovers use the standard opaque elevated-menu surface, `radius-sm`,
 subtle border, and dialog shadow; they are never translucent over readable
 content.

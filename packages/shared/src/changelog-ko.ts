@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.14",
+    highlights: [
+      "연결 문제로 선택한 StarAI 모델이 사라지면 메시지를 보내기 전에 그룹을 변경하지 않고 모델 목록을 새로 고칩니다.",
+      "새 프로필에서는 기본적으로 에이전트 모드에서 AI가 기억을 저장할 수 있습니다. 기존 설정은 그대로 유지됩니다.",
+      "macOS에서 생성된 이미지 뷰어의 닫기 버튼이 창 제어 버튼과 겹치던 문제를 해결했습니다.",
+    ],
+  },
+  {
     version: "0.0.13",
     highlights: [
       "이제 새로 추가된 모델을 포함한 모든 StarAI 채팅 모델에 별도 설정 없이 이미지를 보낼 수 있습니다. 이미지 인식 여부는 모델에 따라 다릅니다.",

@@ -70,6 +70,13 @@ When a prompt needs a managed route while the account catalog is syncing,
 launch waits for publication. A chat using the app default then resolves its
 provider and model from the published settings. Chats with an explicit
 provider keep their binding. Custom providers can launch during account sync.
+If no publication was pending and the selected managed provider is missing
+(or the chat has no provider preference and no enabled providers), launch
+can republish the signed-in account directory once before starting the turn.
+Concurrent launches share recovery. Recovery never opens a sign-in window,
+replays a message or substitutes a different group for a pinned provider.
+If the managed default cannot be resolved after publication, launch stops
+rather than sending the message to an unrelated custom provider.
 When an empty chat inherits a model, sending waits for that chat's model
 selection to be saved. A failed save leaves the prompt available to retry.
 

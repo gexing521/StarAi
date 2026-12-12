@@ -52,6 +52,7 @@ import { loadRemoteWorkspaceInstructions } from "../remote/remote-workspace-inst
 import type { LoadedSkillDocument } from "../skill-document";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
+import { loadLaunchDirectory, type LaunchDirectorySync } from "./launch-directory";
 import type { RuntimeProvider } from "./provider-catalog";
 
 const ErrorCodes = {
@@ -62,9 +63,8 @@ const ErrorCodes = {
   PLAN_PERMISSION_MODE_REQUIRED: "PLAN_PERMISSION_MODE_REQUIRED",
 } as const;
 
-export type SessionLaunchRuntimeDependencies = {
+export type SessionLaunchRuntimeDependencies = LaunchDirectorySync & {
   runtimeState: RuntimeState;
-  getPendingStarAiSync?: () => Promise<unknown> | undefined;
   logger: Logger;
   userMcp: UserMcpRuntime;
   plugins: PluginRuntime;
@@ -102,6 +102,7 @@ export type SessionLaunchRuntimeDependencies = {
 export function createSessionLaunchRuntime({
   runtimeState,
   getPendingStarAiSync,
+  recoverStarAiDirectory,
   logger,
   userMcp,
   plugins,
@@ -385,23 +386,10 @@ export function createSessionLaunchRuntime({
       ? await remoteBoot!.workspaceCommandShell(remoteWorkspace.hostKey)
       : (await resolveEffectiveCommandShell()).effective!;
     const requestedProviderId = overrides.providerId ?? session.providerId;
-    const preferredProviderId = requestedProviderId || settings.defaultProviderId;
-    const mayUseStarAi = !preferredProviderId || isStarAiProviderId(preferredProviderId);
-    if (mayUseStarAi) {
-      // Sign-in closes its window before publishing the account's routes.
-      const pending = getPendingStarAiSync?.();
-      if (pending) await pending;
-    }
-    const providers = await runtimeState.host!.call<{ providers: RuntimeProvider[] }>(
-      "providers.list",
-      { includeDisabled: false },
+    const { providers, modelDefaults } = await loadLaunchDirectory(
+      runtimeState.host, logger, sessionId, requestedProviderId, settings,
+      { getPendingStarAiSync, recoverStarAiDirectory },
     );
-    // Publication may already have finished between the caller's settings read
-    // and launch. Resolve an unpinned chat against the newly published defaults.
-    const modelDefaults = !requestedProviderId && mayUseStarAi &&
-      providers.providers.some((item) => isStarAiProviderId(item.id))
-      ? await runtimeState.host!.call<{ defaultProviderId?: string; defaultModelId?: string }>("settings.get")
-      : settings;
     for (const row of providers.providers) modelsDevCatalog.configureAccount(row);
     const extensionAgentKey = requestedProviderId
       ? trustedExtensionAgentKeyFromProviderId(requestedProviderId)

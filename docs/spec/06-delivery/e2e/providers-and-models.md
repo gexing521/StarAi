@@ -8,6 +8,15 @@ For both chat IDs, check the vision badge and send a small PNG to a local mock
 transport. Verify the request includes image data, not just a path. The media
 row stays view-only. A custom text-only binding with the same ID stays text-only.
 
+## E2E-StarAI-first-chat-directory-recovery
+
+Select `gpt-6.3-astra` in a managed group. Simulate a catalog outage that
+suspends the local routes, then restore connectivity. Send the first prompt
+without reselecting. Verify one directory refresh, an updated picker and one
+chat request in the original group. Repeat with that group withdrawn and the
+same model available elsewhere: verify no chat request and require reselection.
+A parallel custom-provider chat must not wait for the refresh.
+
 ## E2E-StarAI-first-login-group
 
 Sign in with empty settings and an account that offers `gpt-6.2-astra` in

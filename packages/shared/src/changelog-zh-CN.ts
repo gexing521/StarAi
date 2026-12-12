@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.14",
+    highlights: [
+      "如果网络异常后找不到已选的 StarAI 模型，发送消息前会自动刷新模型列表，不会擅自切换分组。",
+      "新配置默认允许 AI 在 Agent 模式下保存记忆，已有设置保持不变。",
+      "修复了 macOS 上生成图片预览的关闭按钮与窗口控制按钮重叠的问题。",
+    ],
+  },
+  {
     version: "0.0.13",
     highlights: [
       "现在默认可以向所有 StarAI 站内聊天模型发送图片，新上架的模型也不例外。能否识别图片取决于模型本身。",

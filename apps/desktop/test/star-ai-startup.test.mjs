@@ -31,7 +31,7 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
   }
   return next(specifier, context);
 } });
-const { watchStarAiStartup } = await import("../electron/main/star-ai-startup.ts");
+const { createStarAiStartupCheck, watchStarAiStartup } = await import("../electron/main/star-ai-startup.ts");
 const { createStarAiAccount } = await import("../electron/main/star-ai-account.ts");
 const { app } = await import(electron);
 const { setPartition } = await import(relay);
@@ -105,14 +105,16 @@ test("only a visible, ready main window prompts, once per visit or explicit rela
   });
   const catalog = { account: { id: 1, name: "Example" }, groups: [], selection: null };
   const setups = [];
-  const check = watchStarAiStartup(window, { setupOnOpen: () => {
+  const checkStartup = createStarAiStartupCheck({ setupOnOpen: () => {
     attempts++;
     return new Promise((resolve, reject) => { finish = { resolve, reject }; });
   } }, () => ready, (value) => setups.push(value), assert.fail);
+  const check = () => checkStartup(window);
   try {
     check();
     ready = true;
     check();
+    assert.equal(window.listenerCount("show"), 1);
     assert.equal(attempts, 0);
     visible = true;
     window.emit("show");
@@ -224,6 +226,7 @@ test("first sign-in selects Astra in the exact top GPT group and respects subseq
     const startup = account.setupOnOpen(() => true);
     await loginOpened.promise;
     assert.equal(account.pendingDirectorySync(), undefined);
+    assert.equal(account.recoverDirectory(), undefined, "never wait for an interactive login");
     finishLogin.resolve();
     await flushing.promise;
     const pendingDirectory = account.pendingDirectorySync();
@@ -231,6 +234,7 @@ test("first sign-in selects Astra in the exact top GPT group and respects subseq
     finishFlush.resolve();
     await publishing.promise;
     assert.equal(account.pendingDirectorySync(), pendingDirectory);
+    assert.equal(account.recoverDirectory(), pendingDirectory);
     assert.equal(saved, null);
     finishPublish.resolve();
     const first = await startup;
@@ -334,6 +338,7 @@ test("a single login configures every group, routes repeated models and preserve
   let bindings = [];
   let groups = ["default", "premium"];
   const chats = [];
+  const recovered = [];
   let published = ["shared", "gpt-image-2.6"];
   let outage = false;
   const profile = {
@@ -368,7 +373,7 @@ test("a single login configures every group, routes repeated models and preserve
     assert.equal(method, "providers.starAiConfigure");
     bindings = args.groups;
     snapshot = { accountId: args.accountId, groups: bindings.map(({baseUrl,secretValue,...row}) => row), selection: args.selection };
-  } }), () => null);
+  } }), () => null, { onDirectoryRecovered: catalog => recovered.push(catalog) });
   try {
     const opened = Promise.withResolvers();
     const release = Promise.withResolvers();
@@ -414,8 +419,15 @@ test("a single login configures every group, routes repeated models and preserve
     outage = true;
     await assert.rejects(account.catalog(), {errorCode:"STARAI_UNAVAILABLE"});
     assert.deepEqual(bindings, []);
+    await assert.rejects(account.recoverDirectory(), { errorCode: "STARAI_UNAVAILABLE" });
     outage = false;
     published = ["shared"];
+    const recovery = account.recoverDirectory();
+    assert.equal(account.recoverDirectory(), recovery, "concurrent launches share one catalog publication");
+    assert.equal((await recovery).selection.model, "shared");
+    assert.deepEqual(recovered, [await recovery], "notify the picker once after successful publication");
+    assert.equal(bindings[0].providerId, initial[0].providerId);
+    assert.equal(chats.length, 2, "republishing must not send any chat requests");
     assert.equal((await account.activate({ group: "default", model: "shared" })).catalog.selection.model, "shared");
     await account.restore();
     assert.deepEqual(bindings, []);

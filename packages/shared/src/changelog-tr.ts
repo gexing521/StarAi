@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.14",
+    highlights: [
+      "Bağlantı sorunundan sonra seçtiğiniz StarAI modeli kaybolursa StarAI mesajınızı göndermeden önce grubu değiştirmeden model listesini yeniler.",
+      "Yeni profillerde yapay zekâ varsayılan olarak Ajan modunda anıları kaydedebilir. Mevcut ayarlarınız değişmez.",
+      "macOS’ta oluşturulan görsellerin önizlemesindeki kapatma düğmesi artık pencere denetimleriyle çakışmıyor.",
+    ],
+  },
+  {
     version: "0.0.13",
     highlights: [
       "Artık yeni eklenenler dahil tüm StarAI sohbet modellerine varsayılan olarak görsel gönderebilirsiniz. Görselleri yorumlama desteği modele bağlıdır.",
