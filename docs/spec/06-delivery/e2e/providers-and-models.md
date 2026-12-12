@@ -1,5 +1,13 @@
 # E2E Scenarios: Providers and Models
 
+## E2E-StarAI-managed-image-input
+
+Open a cached StarAI group with a chat binding that lacks an image override.
+Refresh with an additional chat ID missing from models.dev and a media-only ID.
+For both chat IDs, check the vision badge and send a small PNG to a local mock
+transport. Verify the request includes image data, not just a path. The media
+row stays view-only. A custom text-only binding with the same ID stays text-only.
+
 ## E2E-StarAI-first-login-group
 
 Sign in with empty settings and an account that offers `gpt-6.2-astra` in
