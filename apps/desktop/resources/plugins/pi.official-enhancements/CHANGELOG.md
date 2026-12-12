@@ -8,8 +8,8 @@
 
 ## Desktop bundled configuration
 
-- Enable automatic session titles on a fresh profile. Next-message suggestions,
-  prompt enhancement, and AI memory writes are off until enabled in plugin settings.
+- Enable automatic session titles and AI memory writes on a fresh profile.
+  Next-message suggestions and prompt enhancement remain off by default.
 - Keep previously saved choices and preserve manual session names.
 
 ## 0.10.0 — 2026-11-04

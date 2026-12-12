@@ -91,7 +91,7 @@ always-present core memory blocks.
   selected. The panel carries its displayed project context on mutations; stale
   contexts are refused. Asynchronous host reads are checked again before use.
 - Master enablement, two level switches, AI reads, and AI writes are distinct
-  booleans. Memory and AI recall default on; AI writes default off. Saved choices take precedence. Successful switch changes
+  booleans. Memory, AI recall and AI writes default on. Saved choices take precedence. Successful switch changes
   apply to all following operations in the serialized queue.
 - Disabled memory remains editable in the manager. Switching off stops future
   tool reads/writes; it cannot retract text already returned into a transcript.
@@ -217,6 +217,9 @@ not access the user's memory or a live model provider.
 
 Representative scenarios:
 
+0. On a fresh profile, save a project entry in Agent mode without changing
+   settings. Turn AI writes off and reload. Verify writes remain disabled
+   and the saved entry is still available for recall.
 1. In settings, manually save one record at each level while AI is off. Enable
    recall, retrieve both levels, enable writes, then update/delete through the
    AI tool and verify the same manager shows the result.

@@ -1,7 +1,7 @@
 # Official Enhancements
 
-The bundled plugin enables automatic session titles and local memory recall by default.
-Next-message suggestions, prompt enhancement and AI memory writes start off.
+The bundled plugin enables automatic session titles, local memory recall and AI memory writes by default.
+Next-message suggestions and prompt enhancement start off.
 Existing saved choices take precedence.
 
 | Capability | Where it shows | Switch |
@@ -187,10 +187,10 @@ managed records. The initial switches are:
 | Use memory | On |
 | User / Project | On, gated by Use memory |
 | AI recall | On, gated by Use memory |
-| AI write | Off |
+| AI write | On, gated by Use memory and Agent mode |
 
-After enabling recall, ask the assistant to look up relevant saved preferences
-or project decisions. After additionally enabling writes, requests such as
+Ask the assistant to look up relevant saved preferences or project decisions.
+In Agent mode, requests such as
 "Remember for this project that we use pnpm" let it save a project entry. A
 user-level save from the assistant is a **proposal**. It is stored as a pending
 item and listed under **Awaiting your confirmation**, where you either save it
@@ -245,7 +245,7 @@ stale save rather than moving it to the newly selected scope. Tool access is
 limited to the invoking session while it remains selected; background sessions
 must become selected before using memory tools.
 
-To keep a project diary, enable AI writes and ask to append a note for today
+To keep a project diary in Agent mode, ask to append a note for today
 (`daily_append`); read another day with `daily_read` and a `YYYY-MM-DD` date.
 Use `scratchpad_add` and `scratchpad_list` for the project's checklist; marking,
 reopening or clearing completed tasks requires the list's current ID and revision.
