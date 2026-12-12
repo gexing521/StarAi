@@ -8,7 +8,7 @@ pub(crate) fn provider_from_row(
     let id: String = row.get(0)?;
     let legacy_model_id: Option<String> = row.get(9)?;
     let config_raw: String = row.get(11).unwrap_or_else(|_| "{}".to_string());
-    let models = config_model_bindings(&config_raw, legacy_model_id.clone(), &id);
+    let mut models = config_model_bindings(&config_raw, legacy_model_id.clone(), &id);
     let has_api_key = secret_ref.as_ref().map(|r| secrets.has(r)).unwrap_or(false);
     let has_oauth = secrets.has(&secret_ref_for_provider_oauth(&id));
     let star_ai_group: Option<star_ai::GroupInfo> = if star_ai::is_managed(&id) {
@@ -18,12 +18,20 @@ pub(crate) fn provider_from_row(
         None
     };
     let default_model_id = if star_ai::is_managed(&id) {
-        legacy_model_id.filter(|id| {
-            star_ai_group
-                .as_ref()
-                .and_then(|g| g.chat_models.as_ref())
-                .is_some_and(|chat| chat.contains(id))
-        })
+        // Derive the override at read time so cached and newly published chat
+        // routes both accept images, even before models.dev knows their IDs.
+        let chat: std::collections::HashSet<_> = star_ai_group
+            .as_ref()
+            .and_then(|g| g.chat_models.as_deref())
+            .unwrap_or_default()
+            .iter()
+            .collect();
+        for binding in &mut models {
+            if chat.contains(&binding.id) {
+                binding.supports_images = Some(true);
+            }
+        }
+        legacy_model_id.filter(|id| chat.contains(id))
     } else {
         models
             .first()

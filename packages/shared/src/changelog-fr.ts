@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.13",
+    highlights: [
+      "Vous pouvez désormais envoyer des images par défaut à tous les modèles de chat StarAI, y compris les nouveaux. La capacité à interpréter les images dépend du modèle.",
+    ],
+  },
+  {
     version: "0.0.12",
     highlights: [
       "Les erreurs réseau et les erreurs temporaires du fournisseur sont désormais relancées jusqu'à ce que la réponse aboutisse ou que vous cliquiez sur Arrêter. Désactivez-le dans les paramètres pour revenir à 10 tentatives au maximum.",

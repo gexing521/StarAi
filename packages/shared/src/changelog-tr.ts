@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.13",
+    highlights: [
+      "Artık yeni eklenenler dahil tüm StarAI sohbet modellerine varsayılan olarak görsel gönderebilirsiniz. Görselleri yorumlama desteği modele bağlıdır.",
+    ],
+  },
+  {
     version: "0.0.12",
     highlights: [
       "Ağ hataları ve sağlayıcıdaki geçici hatalar artık yanıt başarılı olana veya Durdur'a basana kadar yeniden denenir. Ayarlardan kapatırsanız en fazla 10 deneme sınırına dönülür.",

@@ -73,6 +73,11 @@ provider keep their binding. Custom providers can launch during account sync.
 When an empty chat inherits a model, sending waits for that chat's model
 selection to be saved. A failed save leaves the prompt available to retry.
 
+Host Core sets `supportsImages: true` when reading each StarAI-managed binding
+listed in its group's `chatModels`. This applies to cached and newly published
+chat IDs regardless of models.dev coverage. It does not change chat eligibility,
+custom providers, attachment limits, or the upstream model's actual capabilities.
+
 StarAI-managed domestic groups use a 1,000,000-token context window for all
 models in that group. Outside domestic groups, the existing model-name rule
 remains: Claude models use 1,000,000 tokens and other models use 256,000.

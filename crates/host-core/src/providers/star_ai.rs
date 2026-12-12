@@ -386,6 +386,32 @@ mod tests {
     }
 
     #[test]
+    fn star_ai_image_input_follows_chat_membership_across_refreshes() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("fixture.sqlite")).unwrap();
+        let secrets = SecretStore::open(dir.path()).unwrap();
+        let mut g = group("default", 41231);
+        let id = g["providerId"].as_str().unwrap().to_owned();
+        configure(&db, &secrets, config(vec![g.clone()], Some(&g), false)).unwrap();
+        let check = |model: &str, expected| {
+            let p = get_provider(&db, &secrets, &id).unwrap().unwrap();
+            let binding = p.models.iter().find(|m| m.id == model).unwrap();
+            assert_eq!(binding.supports_images, expected, "{model}");
+        };
+        check("shared", Some(true));
+        check("other", None);
+        g["models"] = json!(["shared", "other", "unknown-future-model"]);
+        g["chatModels"] = json!(["shared", "unknown-future-model"]);
+        configure(&db, &secrets, config(vec![g.clone()], Some(&g), false)).unwrap();
+        check("shared", Some(true));
+        check("unknown-future-model", Some(true));
+        check("other", None);
+        g["chatModels"] = json!(["shared"]);
+        configure(&db, &secrets, config(vec![g.clone()], Some(&g), false)).unwrap();
+        check("unknown-future-model", None);
+    }
+
+    #[test]
     fn star_ai_context_windows_replace_seed_and_cache_for_existing_groups() {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(&dir.path().join("fixture.sqlite")).unwrap();
