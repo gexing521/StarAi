@@ -3669,6 +3669,19 @@ PowerShell-launched fixture; activation must not restore the native outline.
   runners for native qualification. Optional screenshots are written only to
   `PI_DESKTOP_CHROME_ARTIFACT_DIR`.
 
+## E2E-CHROME-generated-image-viewer
+
+- **Preconditions:** A chat with a locally available generated image.
+- **Steps:** Open the image, zoom in, and close the viewer with its `×`. Repeat
+  in a narrow window, in macOS fullscreen, and with Windows maximized.
+- **Expected:** In windowed macOS the close button starts at `88px`, clear of
+  the native traffic lights. In macOS fullscreen and on Windows/Linux it starts
+  at `18px`. The viewer actions remain clickable above renderer-drawn controls.
+  Closing the viewer returns to the chat without closing the app window.
+- **Specs:** `04-ux/07-ui-design-system.md` window chrome.
+- **Automation:** `apps/desktop/test/traffic-light-reserve.test.mjs` covers the
+  shared inset contract. Verify native hit targets on each platform manually.
+
 ## E2E-SETTINGS-destination-scroll-reset
 
 - Open Settings → Conversation and scroll midway down. Select Shortcuts: its title and

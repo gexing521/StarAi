@@ -130,3 +130,11 @@ test("the reserve collapses where there are no native traffic lights", () => {
     );
   }
 });
+
+test("the generated image modal clears native traffic lights but keeps its ordinary gutter elsewhere", async () => {
+  const viewer = await read("../src/features/chat/transcript/GeneratedImageViewer.tsx");
+  const styles = await read("../src/styles/generated-images.css");
+  // On Windows and Linux the modal sits above the renderer's window buttons.
+  assert.match(viewer, /dialog\.showModal\(\)/);
+  assert.match(styles, /\.generated-image-viewer-header\s*\{[^}]*padding-left:\s*max\(18px, var\(--ds-window-lead-inset\)\);/);
+});
