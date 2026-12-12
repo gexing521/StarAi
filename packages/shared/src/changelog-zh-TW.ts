@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.14",
+    highlights: [
+      "若網路異常後找不到已選取的 StarAI 模型，傳送訊息前會自動重新整理模型清單，不會自行切換群組。",
+      "新設定檔預設允許 AI 在 Agent 模式下儲存記憶，既有設定維持不變。",
+      "修正了 macOS 上生成圖片預覽的關閉按鈕與視窗控制按鈕重疊的問題。",
+    ],
+  },
+  {
     version: "0.0.13",
     highlights: [
       "現在預設可傳送圖片給所有 StarAI 站內聊天模型，包含新上架的模型。能否辨識圖片取決於模型本身。",

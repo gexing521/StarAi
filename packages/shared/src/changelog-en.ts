@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.14",
+    highlights: [
+      "If your selected StarAI model disappears after a connection issue, StarAI refreshes the model list before sending your message without switching groups.",
+      "New profiles let AI save memories in Agent mode by default. Your existing settings stay the same.",
+      "On macOS, the close button in the generated image viewer no longer overlaps the window controls.",
+    ],
+  },
+  {
     version: "0.0.13",
     highlights: [
       "You can now send images to all StarAI chat models by default, including newly added models. Image understanding depends on the model.",

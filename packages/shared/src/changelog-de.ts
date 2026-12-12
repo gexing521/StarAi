@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.14",
+    highlights: [
+      "Fehlt das ausgewählte StarAI-Modell nach einem Verbindungsproblem, aktualisiert StarAI vor dem Senden die Modellliste, ohne die Gruppe zu wechseln.",
+      "In neuen Profilen darf die KI im Agent-Modus standardmäßig Erinnerungen speichern. Bestehende Einstellungen bleiben unverändert.",
+      "Unter macOS überlappt die Schließen-Schaltfläche in der Vorschau generierter Bilder nicht mehr die Fenstersteuerung.",
+    ],
+  },
+  {
     version: "0.0.13",
     highlights: [
       "Sie können jetzt standardmäßig Bilder an alle StarAI-Chatmodelle senden, auch an neu hinzugefügte. Ob das Modell Bilder verstehen kann, hängt vom jeweiligen Modell ab.",
