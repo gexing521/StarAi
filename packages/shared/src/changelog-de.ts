@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.13",
+    highlights: [
+      "Sie können jetzt standardmäßig Bilder an alle StarAI-Chatmodelle senden, auch an neu hinzugefügte. Ob das Modell Bilder verstehen kann, hängt vom jeweiligen Modell ab.",
+    ],
+  },
+  {
     version: "0.0.12",
     highlights: [
       "Netzwerkfehler und vorübergehende Anbieterfehler werden jetzt wiederholt, bis die Antwort gelingt oder du auf Stopp klickst. In den Einstellungen abschaltbar; dann gelten höchstens 10 Wiederholungen.",

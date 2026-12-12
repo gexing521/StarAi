@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.13",
+    highlights: [
+      "You can now send images to all StarAI chat models by default, including newly added models. Image understanding depends on the model.",
+    ],
+  },
+  {
     version: "0.0.12",
     highlights: [
       "Network and temporary provider errors are now retried until the reply succeeds or you press Stop. Turn this off in settings to return to at most 10 retries.",

@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.13",
+    highlights: [
+      "이제 새로 추가된 모델을 포함한 모든 StarAI 채팅 모델에 별도 설정 없이 이미지를 보낼 수 있습니다. 이미지 인식 여부는 모델에 따라 다릅니다.",
+    ],
+  },
+  {
     version: "0.0.12",
     highlights: [
       "네트워크 오류와 일시적인 제공자 오류는 이제 응답이 성공하거나 중지를 누를 때까지 재시도됩니다. 설정에서 끄면 최대 10회 재시도로 돌아갑니다.",

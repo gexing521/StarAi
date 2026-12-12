@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.13",
+    highlights: [
+      "Ahora puedes enviar imágenes de forma predeterminada a todos los modelos de chat de StarAI, incluidos los nuevos. La capacidad de interpretarlas depende del modelo.",
+    ],
+  },
+  {
     version: "0.0.12",
     highlights: [
       "Los errores de red y los errores temporales del proveedor ahora se reintentan hasta que la respuesta se complete o pulses Detener. Puedes desactivarlo en la configuración para volver a un máximo de 10 reintentos.",

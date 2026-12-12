@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.13",
+    highlights: [
+      "現在預設可傳送圖片給所有 StarAI 站內聊天模型，包含新上架的模型。能否辨識圖片取決於模型本身。",
+    ],
+  },
+  {
     version: "0.0.12",
     highlights: [
       "網路錯誤與服務商暫時性錯誤現在會持續自動重試，直到回覆成功或你按下停止。可在設定中關閉，恢復為最多重試 10 次。",

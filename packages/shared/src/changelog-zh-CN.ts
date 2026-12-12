@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.13",
+    highlights: [
+      "现在默认可以向所有 StarAI 站内聊天模型发送图片，新上架的模型也不例外。能否识别图片取决于模型本身。",
+    ],
+  },
+  {
     version: "0.0.12",
     highlights: [
       "网络错误和服务商临时错误现在会一直自动重试，直到回复成功或你点击停止。可在设置中关闭，恢复为最多重试 10 次。",
