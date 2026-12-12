@@ -47,6 +47,7 @@ export function createStarAiAccount(
     ensureCatalogLoaded?: () => Promise<unknown>;
     resolveModelReleaseDate?: (modelId: string) => string | undefined;
     observeRequest?: StarAiRequestObserver;
+    onDirectoryRecovered?: (catalog: StarAiCatalog) => void;
   },
 ) {
   const partition = starAiPartition();
@@ -179,8 +180,22 @@ export function createStarAiAccount(
     return pendingLogin;
   }
 
+  let recovery: Promise<StarAiCatalog> | undefined;
+  function recoverDirectory() {
+    if (recovery || directorySync) return recovery ?? directorySync;
+    // Never queue a chat behind an interactive sign-in. Share the operation
+    // even before serial() starts it, and release it on failure as well.
+    if (pendingLogin) return undefined;
+    recovery = serial(() => syncDirectory()).then((catalog) => {
+      if (catalog.account) options?.onDirectoryRecovered?.(catalog);
+      return catalog;
+    }).finally(() => { recovery = undefined; });
+    return recovery;
+  }
+
   return {
-    pendingDirectorySync: () => directorySync,
+    recoverDirectory,
+    pendingDirectorySync: () => directorySync ?? recovery,
     catalog: () => serial(() => syncDirectory()),
     login: () => { manualLoginCount++; return login(); },
     setupOnOpen: async (canOpen: () => boolean): Promise<StarAiCatalog | null> => {

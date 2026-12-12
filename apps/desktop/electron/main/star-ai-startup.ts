@@ -2,6 +2,24 @@ import { app, type BrowserWindow } from "electron";
 import type { StarAiCatalog } from "@pi-desktop/shared";
 import type { StarAiAccount } from "./star-ai-account";
 
+/** Each renderer readiness handshake rechecks the same window without adding listeners. */
+export function createStarAiStartupCheck(
+  account: StarAiAccount,
+  isRendererReady: (window: BrowserWindow) => boolean,
+  openSetup: (catalog: StarAiCatalog | null) => void,
+  reportFailure: () => void,
+) {
+  const checks = new WeakMap<BrowserWindow, () => void>();
+  return (window: BrowserWindow) => {
+    let check = checks.get(window);
+    if (!check) {
+      check = watchStarAiStartup(window, account, () => isRendererReady(window), openSetup, reportFailure);
+      checks.set(window, check);
+    }
+    check();
+  };
+}
+
 /** Called only for a main window whose shell has installed its event listeners. */
 export function watchStarAiStartup(
   window: BrowserWindow,

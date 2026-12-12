@@ -19,7 +19,7 @@ const provider = (id) => ({
 function launchFixture(getPendingStarAiSync, modelsDevCatalog = {
   configureAccount() {}, ensureLoaded: async () => {}, findModel: () => undefined,
 }) {
-  const state = { providers: [], defaults: {} };
+  const state = { providers: [], defaults: {}, recoveries: 0 };
   const shell = { id: "cmd", label: "Command Prompt", dialect: "cmd", available: true, isDefault: true };
   const host = {
     isAvailable: () => true,
@@ -40,6 +40,10 @@ function launchFixture(getPendingStarAiSync, modelsDevCatalog = {
   };
   const runtime = createSessionLaunchRuntime({
     runtimeState: { host }, getPendingStarAiSync,
+    recoverStarAiDirectory: () => {
+      state.recoveries++;
+      return state.recover?.();
+    },
     logger: { app() {} }, userMcp: { setRecords() {}, toolsForProject: async () => [] },
     plugins: { listLoaded: () => [], getSkills: () => [], getTools: () => [], getAgentExtensions: () => [] },
     sessionProjects: new Map(), dataDir: "", vendorOAuth: {},
@@ -90,6 +94,57 @@ test("a managed pin removed from the published groups requires a new selection",
   const { state, launch } = launchFixture(() => Promise.resolve());
   state.providers = [provider(other)];
   await assert.rejects(launch({ providerId: top, modelId: model }), { errorCode: "MODEL_NOT_CONFIGURED" });
+  assert.equal(state.recoveries, 0);
+});
+
+test("a suspended first chat recovers its selected group before launch, not another group's copy", async () => {
+  const { state, launch } = launchFixture();
+  const choice = { providerId: top, modelId: "gpt-6.3-astra", thinkingLevel: "high" };
+  const models = [{ id: choice.modelId, thinkingLevels: [] }];
+  state.providers = [{ ...provider(other), models }];
+  state.recover = async () => { state.providers.push({ ...provider(top), models }); };
+  const { sidecarParams } = await launch(choice);
+  assert.equal(sidecarParams.provider.id, top);
+  assert.equal(sidecarParams.provider.modelId, choice.modelId);
+  await launch(choice);
+  assert.equal(state.recoveries, 1);
+});
+
+test("an empty provider list reloads the published default instead of the first row", async () => {
+  const { state, launch } = launchFixture();
+  state.recover = async () => {
+    state.providers = [provider(other), provider(top)];
+    state.defaults = { defaultProviderId: top, defaultModelId: model };
+  };
+  const result = await launch();
+  assert.equal(result.providerId, top);
+  assert.equal(result.modelId, model);
+  assert.equal(state.recoveries, 1);
+});
+
+test("a withdrawn managed default must not route the prompt to a custom provider", async () => {
+  const { state, launch } = launchFixture();
+  state.providers = [provider("custom")];
+  state.recover = async () => {};
+  await assert.rejects(launch({}, { defaultProviderId: top, defaultModelId: model }), {
+    errorCode: "MODEL_NOT_CONFIGURED",
+  });
+  assert.equal(state.recoveries, 1);
+});
+
+test("recovery fails closed for withdrawn groups and preserves catalog errors", async () => {
+  const { state, launch } = launchFixture();
+  const choice = { providerId: top, modelId: model };
+  state.providers = [provider("custom"), provider(other)];
+  await assert.rejects(launch({ providerId: "missing-custom", modelId: model }), { errorCode: "MODEL_NOT_CONFIGURED" });
+  assert.equal(state.recoveries, 0);
+  state.recover = async () => {};
+  await assert.rejects(launch(choice), { errorCode: "MODEL_NOT_CONFIGURED" });
+  assert.equal(state.recoveries, 1);
+  const failure = Object.assign(new Error("Offline"), { errorCode: "STARAI_UNAVAILABLE" });
+  state.recover = async () => { throw failure; };
+  await assert.rejects(launch(choice), error => error === failure);
+  assert.equal(state.recoveries, 2);
 });
 
 test("managed accounts inherit published effort levels in outgoing chat requests", async (t) => {

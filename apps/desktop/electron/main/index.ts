@@ -27,6 +27,7 @@ import {
   isActiveInProject,
   type ActivationScope,
   type AgentEventEnvelope,
+  type StarAiCatalog,
   type CloseBehavior,
   type ComputerGrantView,
   type KeybindingOverrides,
@@ -60,7 +61,7 @@ import { createPlanUiProbe } from "./plan-ui-probe";
 import { registerIpcHandlers } from "./ipc/register";
 import { createStarAiAccount, type StarAiAccount } from "./star-ai-account";
 import { createStarAiRequestCapture } from "./star-ai-request-capture";
-import { watchStarAiStartup } from "./star-ai-startup";
+import { createStarAiStartupCheck } from "./star-ai-startup";
 import { createVoiceService } from "./voice-service";
 import { MicrophoneLeaseRegistry } from "./live-voice/microphone-lease";
 import { createLiveCallService } from "./live-voice/runtime";
@@ -393,6 +394,7 @@ const {
 
 const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   getPendingStarAiSync: () => starAi?.pendingDirectorySync(),
+  recoverStarAiDirectory: () => starAi?.recoverDirectory(),
   getModeBundle: (mode) => currentModeBundle(modeServices.catalog, mode),
   getModeSkills: (mode) => enabledModeSkillsOrNone(modeServices.catalog, mode),
   runtimeState,
@@ -989,7 +991,9 @@ const localApps: LocalAppCatalog = {
 
 let starAi: StarAiAccount | undefined;
 function registerIpc() {
+  const publishCatalog = (catalog: StarAiCatalog | null) => sendToRenderer(IPC.event.starAiSetupRequired, catalog);
   const account = createStarAiAccount(getHost, getMainWindow, {
+    onDirectoryRecovered: publishCatalog,
     observeRequest: createStarAiRequestCapture(dataDir),
     ensureCatalogLoaded: () => modelsDevCatalog.ensureLoaded(),
     resolveModelReleaseDate: (modelId) => {
@@ -998,7 +1002,11 @@ function registerIpc() {
     },
   });
   starAi = account;
-  const startupChecks = new WeakMap<BrowserWindow, () => void>();
+  const checkStartup = createStarAiStartupCheck(account,
+    (window) => !mainState.quitting && getMainWindow() === window && mainState.menuRendererReadyGate?.ready === true,
+    publishCatalog,
+    () => logger.app("provider", "warn", "StarAI startup setup unavailable"),
+  );
   return registerIpcHandlers({
     starAi,
     modeServices,
@@ -1086,16 +1094,7 @@ function registerIpc() {
     isMacosWindowTranslucent: () => mainState.macosWindowTranslucency,
     markMenuRendererReady: (window: BrowserWindow) => {
       if (!markMenuRendererReady(window)) return false;
-      let check = startupChecks.get(window);
-      if (!check) {
-        check = watchStarAiStartup(window, account,
-          () => !mainState.quitting && getMainWindow() === window && mainState.menuRendererReadyGate?.ready === true,
-          (catalog) => sendToRenderer(IPC.event.starAiSetupRequired, catalog),
-          () => logger.app("provider", "warn", "StarAI startup setup unavailable"),
-        );
-        startupChecks.set(window, check);
-      }
-      check();
+      checkStartup(window);
       return true;
     },
     markLifecycleDialogRendererReady,
