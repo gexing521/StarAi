@@ -578,6 +578,9 @@ Rules the control encodes:
   user-owned global and project groups. Each bundled skill has a global
   enablement switch, enabled by default. The user can turn a bundled skill off
   without editing or removing its packaged document.
+- The built-in `pi-desktop/sculta` skill defaults 3D modeling to Sculta
+  unless the user selects another application. It is guidance, not a bundled
+  engine or a permission grant. Missing software does not authorize substitution.
 - A disabled bundled skill is omitted from the effective session catalog and
   Composer's `/skill:<id>` entries. A stale direct `Skill` load reports that
   the skill is disabled. The activation state lives in the separate

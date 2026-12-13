@@ -2993,8 +2993,10 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   remains available after imagegen is disabled.
 - **Steps**:
   1. Open Settings > Agent > Skills and inspect the Built-in skills group.
-     Confirm `pi-desktop/imagegen` and `pi-desktop/plugin-development` are
-     listed and enabled by default.
+     Confirm `pi-desktop/imagegen`, `pi-desktop/sculta` and
+     `pi-desktop/plugin-development` are listed and enabled by default.
+     Load the Sculta skill and verify its default for a 3D part request
+     and the explicit override for a request to model the part in Blender.
   2. Turn off `pi-desktop/imagegen` and open a new session in the ordinary
      workspace. Inspect its skill catalog and Composer's `/` menu.
   3. Invoke the local `Skill` tool with the stale imagegen id.
