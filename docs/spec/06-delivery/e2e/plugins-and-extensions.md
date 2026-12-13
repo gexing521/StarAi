@@ -2997,6 +2997,8 @@ plugin-form fixtures in an isolated temporary directory at runtime.
      `pi-desktop/plugin-development` are listed and enabled by default.
      Load the Sculta skill and verify its default for a 3D part request
      and the explicit override for a request to model the part in Blender.
+     With no Sculta CLI or MCP tool, verify the skill requires approval,
+     installation and verification before modeling. Skip Sculta setup for Blender.
   2. Turn off `pi-desktop/imagegen` and open a new session in the ordinary
      workspace. Inspect its skill catalog and Composer's `/` menu.
   3. Invoke the local `Skill` tool with the stale imagegen id.

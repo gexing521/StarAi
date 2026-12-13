@@ -581,6 +581,8 @@ Rules the control encodes:
 - The built-in `pi-desktop/sculta` skill defaults 3D modeling to Sculta
   unless the user selects another application. It is guidance, not a bundled
   engine or a permission grant. Missing software does not authorize substitution.
+  If neither a working Sculta CLI nor MCP tool is available, the skill calls
+  for user-approved installation and verification before modeling.
 - A disabled bundled skill is omitted from the effective session catalog and
   Composer's `/skill:<id>` entries. A stale direct `Skill` load reports that
   the skill is disabled. The activation state lives in the separate

@@ -18,6 +18,18 @@ test("ordinary sessions advertise the 3D modeling default and the user override 
   assert.match(body, /sculta --help/);
 });
 
+test("missing Sculta requires approval, installation and verification before modeling", () => {
+  const { body } = loadBuiltinSkillBody(id);
+  assert.match(body, /neither.*available.*install Sculta first/i);
+  const steps = ["user approval", "npm install", "sculta-3d", "sculta spec", "sculta eval"];
+  let previous = -1;
+  for (const step of steps) {
+    const position = body.indexOf(step, previous + 1);
+    assert.ok(position > previous, `Missing or out of order: ${step}`);
+    previous = position;
+  }
+});
+
 test("disabling the modeling skill removes its catalog entry and blocks stale loads", async () => {
   const disabledIds = [id];
   assert.equal(builtinSkills({ disabledIds }).some(entry => entry.id === id), false);
