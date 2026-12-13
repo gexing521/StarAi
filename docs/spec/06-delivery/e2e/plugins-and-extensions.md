@@ -2993,8 +2993,12 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   remains available after imagegen is disabled.
 - **Steps**:
   1. Open Settings > Agent > Skills and inspect the Built-in skills group.
-     Confirm `pi-desktop/imagegen` and `pi-desktop/plugin-development` are
-     listed and enabled by default.
+     Confirm `pi-desktop/imagegen`, `pi-desktop/sculta` and
+     `pi-desktop/plugin-development` are listed and enabled by default.
+     Load the Sculta skill and verify its default for a 3D part request
+     and the explicit override for a request to model the part in Blender.
+     With no Sculta CLI or MCP tool, verify the skill requires approval,
+     installation and verification before modeling. Skip Sculta setup for Blender.
   2. Turn off `pi-desktop/imagegen` and open a new session in the ordinary
      workspace. Inspect its skill catalog and Composer's `/` menu.
   3. Invoke the local `Skill` tool with the stale imagegen id.
@@ -3844,9 +3848,14 @@ registry-only installation and credential isolation.
   and a ready model. Use a synthetic completion provider in automated tests.
 - **Steps**: Open the Enhancements settings, complete a turn in a new session,
   then switch titles off and prompt enhancement on. Reload the plugin.
-- **Expected**: Only titles start enabled; the first completed turn can replace
+  Submit a global preference twice through the memory tools, reload, and
+  check recall before and after accepting it through the panel. Disable AI
+  writes and try to propose again.
+- **Expected**: Titles and memory start enabled; the first completed turn can replace
   the fallback title without reading the full transcript, offering a suggestion,
   or recalling memory. A manual name wins. Explicit settings survive reload.
+  One pending proposal survives reload. Only the accepted preference is
+  recalled across projects. Disabled writes reject further proposals.
 - **Specs linked**: `04-ux/08-component-spec.md` §3.4; ADR 0323.
 - **Acceptance**: G (plugins), Quality.
 - **Milestone**: M6+.

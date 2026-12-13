@@ -9,7 +9,7 @@
 "use strict";
 
 const { createMemoryService } = require("./memory/service.js");
-const memoryDescriptor = require("./manifest.json").contributes.agentTools.find((tool) => tool.name === "memory");
+const { memoryTools } = require("./memory/tools.js");
 let memoryService = null;
 let memoryToolAvailable = false;
 
@@ -1019,12 +1019,13 @@ async function onLoad() {
   const loadedMemory = createMemoryService(pi);
   memoryService = loadedMemory;
   memoryToolAvailable = false;
-  try {
-    await pi.agent.registerTool({ ...memoryDescriptor, execute: (args, ctx) => loadedMemory.execute(args, ctx) });
-    memoryToolAvailable = true;
-  } catch {
-    // A missing tool grant must not disable the three existing enhancements.
-    console.error("[official-enhancements] memory tool unavailable; reload with agent.tool.register granted");
+  for (const tool of memoryTools(loadedMemory)) {
+    try {
+      await pi.agent.registerTool(tool);
+      if (tool.name === "memory") memoryToolAvailable = true;
+    } catch (error) {
+      console.error(`[official-enhancements] ${tool.name} unavailable (${error?.code ?? "registration failed"})`);
+    }
   }
   cachedSettings = null;
   for (const key of capabilities) capabilityRevision[key] += 1;
@@ -1076,10 +1077,12 @@ async function onUnload() {
   memoryService = null;
   memoryToolAvailable = false;
   await closingMemory?.dispose();
-  try {
-    await pi.agent.unregisterTool?.("memory");
-  } catch {
-    console.error("[official-enhancements] memory tool cleanup failed");
+  for (const { name } of memoryTools(closingMemory)) {
+    try {
+      await pi.agent.unregisterTool?.(name);
+    } catch {
+      console.error(`[official-enhancements] ${name} cleanup failed`);
+    }
   }
   suggestedTurns.clear();
   titledTurns.clear();

@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.15",
+    highlights: [
+      "Se corrigieron errores al proponer o consultar preferencias globales con la IA. Aún debes confirmar las nuevas preferencias en los ajustes de memoria.",
+    ],
+  },
+  {
     version: "0.0.14",
     highlights: [
       "Si el modelo de StarAI seleccionado desaparece tras un problema de conexión, StarAI actualiza la lista de modelos antes de enviar el mensaje sin cambiar de grupo.",

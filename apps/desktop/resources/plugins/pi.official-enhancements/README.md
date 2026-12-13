@@ -221,6 +221,14 @@ stopped applying — and they never overwrite each other.
 
 ### Retrieval and storage
 
+In Agent mode use `propose_user_memory` with only `content` (1–500 characters)
+for a cross-project preference and `recall_user_memory` with only `query` for
+confirmed entries. Both use the same settings, session checks and storage as
+`memory`. A proposal is not a saved preference. Confirm it under Memory →
+Awaiting your confirmation. Identical submissions reuse a pending proposal or
+report an existing entry. With AI reads disabled, success does not reveal which.
+The built-in `pi-desktop/memory` skill explains this flow.
+
 The `memory` tool supports `recall`, `save` and `delete`, plus project-only daily
 notes and a checklist adapted from pi-memory. It does **not** inject memories every turn
 or extract whole transcripts: the sandboxed plugin API has no general turn

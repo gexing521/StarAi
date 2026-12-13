@@ -348,13 +348,20 @@ function createMemoryService(api) {
       fields(args, ["action", "scope", "query", "limit", "content", "title", "id", "expectedRevision", "date", "item"]);
       const isJournal = typeof args.action === "string" && Object.hasOwn(JOURNAL_FIELDS, args.action);
       if (!isJournal && !["recall", "save", "delete"].includes(args.action)) fail("INVALID_INPUT", "Unknown memory action.");
+      // Providers may populate every declared optional field. Only project
+      // known fields after the allowlist check; never infer scope or action.
+      if (args.action === "recall") {
+        args = { action: args.action, scope: args.scope, query: args.query, limit: args.limit };
+      }
       if (args.action === "save") {
         // Some providers populate optional string fields with empty placeholders.
-        if (args.query !== undefined && args.query !== "") {
-          fail("INVALID_INPUT", "The query field is for recall only; omit it when saving a memory.");
+        if (args.scope !== "user" && args.query !== undefined && args.query !== "") {
+          fail("INVALID_INPUT", "The query field is for recall only; omit it when saving a memory. Do not repeat the same call.");
         }
         args = { ...args };
         delete args.query;
+        delete args.date;
+        delete args.item;
         if (args.id === "") delete args.id;
       }
       const read = ["recall", "daily_read", "scratchpad_list"].includes(args.action);

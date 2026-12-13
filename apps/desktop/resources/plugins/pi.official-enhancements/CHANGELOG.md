@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.1 — Global memory compatibility
+
+- Provide single-field tools for proposing and looking up global preferences.
+- Ignore unrelated journal fields on ordinary saves and provider padding on recall. Global memory still requires user confirmation.
+
 ## 0.11.0 — Desktop Markdown memory
 
 - Store new memory bodies in private Markdown files. Existing records retain their IDs, revisions and settings; no import is required.
