@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.15",
+    highlights: [
+      "Fehler beim Vorschlagen und Abrufen globaler Präferenzen durch die KI wurden behoben. Neue Präferenzen müssen weiterhin in den Speichereinstellungen bestätigt werden.",
+    ],
+  },
+  {
     version: "0.0.14",
     highlights: [
       "Fehlt das ausgewählte StarAI-Modell nach einem Verbindungsproblem, aktualisiert StarAI vor dem Senden die Modellliste, ohne die Gruppe zu wechseln.",

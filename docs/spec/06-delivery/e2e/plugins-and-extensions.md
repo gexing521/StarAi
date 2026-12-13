@@ -3844,9 +3844,14 @@ registry-only installation and credential isolation.
   and a ready model. Use a synthetic completion provider in automated tests.
 - **Steps**: Open the Enhancements settings, complete a turn in a new session,
   then switch titles off and prompt enhancement on. Reload the plugin.
-- **Expected**: Only titles start enabled; the first completed turn can replace
+  Submit a global preference twice through the memory tools, reload, and
+  check recall before and after accepting it through the panel. Disable AI
+  writes and try to propose again.
+- **Expected**: Titles and memory start enabled; the first completed turn can replace
   the fallback title without reading the full transcript, offering a suggestion,
   or recalling memory. A manual name wins. Explicit settings survive reload.
+  One pending proposal survives reload. Only the accepted preference is
+  recalled across projects. Disabled writes reject further proposals.
 - **Specs linked**: `04-ux/08-component-spec.md` §3.4; ADR 0323.
 - **Acceptance**: G (plugins), Quality.
 - **Milestone**: M6+.

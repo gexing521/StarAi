@@ -262,6 +262,25 @@ test("project memory accepts a padded create and protects existing revisions", a
   });
   assert.equal(removed.ok, true);
   assert.deepEqual(removed.entries.map((entry) => entry.id), [first.memory.id]);
+  const globalTool = (name) => runtime.getTools().find(tool => tool.pluginId === id && tool.name === name);
+  const propose = globalTool("propose_user_memory");
+  const recall = globalTool("recall_user_memory");
+  assert.ok(propose && recall);
+  const preference = { content: "Prefer short answers." };
+  const query = { query: "short" };
+  await assert.rejects(propose.execute({ ...preference, scope: "project" }, ctx), { code: "MEMORY_INVALID_INPUT" });
+  await assert.rejects(propose.execute(preference, { ...ctx, mode: "plan" }), { code: "PERMISSION_DENIED" });
+  const pending = await propose.execute(preference, ctx);
+  assert.equal(pending.proposed, true);
+  assert.equal(pending.proposal.id, proposal.proposal.id);
+  assert.deepEqual((await recall.execute(query, ctx)).memories, []);
+  assert.equal((await runtime.invokePanelBridge(id, "memory.state")).proposals.length, 1);
+  const accepted = await runtime.invokePanelBridge(id, "memory.acceptProposal", { id: pending.proposal.id });
+  assert.equal(accepted.ok, true);
+  assert.equal((await recall.execute(query, ctx)).memories[0].content, preference.content);
+  assert.equal((await propose.execute(preference, ctx)).duplicate, true);
+  await settings(false);
+  await assert.rejects(propose.execute(preference, ctx), { code: "MEMORY_DISABLED" });
 });
 
 test("runtime-only plan-safe registrations survive the child bridge", async (t) => {

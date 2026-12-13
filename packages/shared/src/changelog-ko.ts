@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.15",
+    highlights: [
+      "AI가 전역 환경설정을 제안하거나 조회할 때 발생하던 오류를 수정했습니다. 새 환경설정은 메모리 설정에서 확인해야 적용됩니다.",
+    ],
+  },
+  {
     version: "0.0.14",
     highlights: [
       "연결 문제로 선택한 StarAI 모델이 사라지면 메시지를 보내기 전에 그룹을 변경하지 않고 모델 목록을 새로 고칩니다.",

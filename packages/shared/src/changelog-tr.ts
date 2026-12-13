@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.15",
+    highlights: [
+      "Yapay zekânın genel tercihleri önerirken veya ararken karşılaştığı hatalar düzeltildi. Yeni tercihleri bellek ayarlarında onaylamanız gerekiyor.",
+    ],
+  },
+  {
     version: "0.0.14",
     highlights: [
       "Bağlantı sorunundan sonra seçtiğiniz StarAI modeli kaybolursa StarAI mesajınızı göndermeden önce grubu değiştirmeden model listesini yeniler.",

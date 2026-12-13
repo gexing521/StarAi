@@ -2,6 +2,12 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.15",
+    highlights: [
+      "修正 AI 提交或查詢全域偏好時可能失敗的問題。新偏好仍需你在記憶設定中確認後才會生效。",
+    ],
+  },
+  {
     version: "0.0.14",
     highlights: [
       "若網路異常後找不到已選取的 StarAI 模型，傳送訊息前會自動重新整理模型清單，不會自行切換群組。",
