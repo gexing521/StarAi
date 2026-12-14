@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
-    version: "0.0.17",
+    version: "0.0.18",
     highlights: [
       "프로젝트를 열지 않아도 채팅에서 로컬 DOCX, XLSX, PPTX, PDF, CSV, TSV, Markdown 파일을 오프라인으로 미리 볼 수 있습니다.",
       "PDF 페이지와 슬라이드를 넘기거나 워크시트를 전환할 수 있습니다. Word와 PowerPoint는 간소화된 레이아웃으로 표시됩니다. 원래 레이아웃을 보려면 기본 앱으로 여세요.",

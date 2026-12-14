@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
-    version: "0.0.17",
+    version: "0.0.18",
     highlights: [
       "Visualize arquivos locais DOCX, XLSX, PPTX, PDF, CSV, TSV e Markdown offline direto no chat, mesmo sem um projeto aberto.",
       "Navegue pelas páginas de PDFs e pelos slides ou alterne entre planilhas. O Word e o PowerPoint usam um layout simplificado. Para ver o layout original, abra o arquivo no aplicativo padrão.",

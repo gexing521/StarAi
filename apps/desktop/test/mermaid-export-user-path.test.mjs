@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
@@ -20,6 +20,14 @@ test("Mermaid preview copies standalone SVG and downloads the same diagram", {
       outfile: join(temp, "renderer.js"), bundle: true, format: "esm", platform: "browser", jsx: "automatic",
       define: { "import.meta.env.DEV": "false", "process.env.NODE_ENV": '"production"' },
       loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
+      // Mirror Vite's URL import for the PDF worker in the shared preview graph.
+      plugins: [{
+        name: "pdf-worker-url",
+        setup(builder) {
+          builder.onLoad({ filter: /pdf\.worker\.min\.mjs$/ }, async ({ path, suffix }) =>
+            suffix === "?url" ? { contents: await readFile(path), loader: "file" } : undefined);
+        },
+      }],
     });
     await writeFile(join(temp, "index.html"), '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; style-src \'self\' \'unsafe-inline\'; frame-src blob:"><link rel="stylesheet" href="renderer.css"><div id="root"></div><script type="module" src="renderer.js"></script>');
     const env = { ...process.env, PI_MERMAID_TEST_DIR: temp };
