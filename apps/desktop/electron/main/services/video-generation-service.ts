@@ -106,6 +106,20 @@ export function createVideoGenerationTool(options: {
         'gk-video-3.5-lk requires exactly 1 first-frame reference image in `images`.',
       );
     }
+    if (input.model === "grok-imagine-video-1.5" || input.model === "grok-imagine-video-1.5（按次）") {
+      if (input.aspectRatio || (input.resolution && input.resolution !== "720p")) {
+        return failure("INVALID_ARGUMENT", "Grok uses fixed 720p. Omit aspectRatio and set resolution to 720p.");
+      }
+      if ((input.images?.length ?? 0) > 7 || input.audio?.length) {
+        return failure("INVALID_ARGUMENT", "Grok accepts up to 7 reference images and no audio.");
+      }
+      if (input.seconds !== undefined && input.seconds < 4) {
+        return failure("INVALID_ARGUMENT", "Grok requires 4–15 seconds.");
+      }
+      input.model = "grok-imagine-video-1.5（按次）";
+      input.resolution = "720p";
+      input.seconds ??= 6;
+    }
     const host = options.getHost();
     if (!host) return failure("HOST_UNAVAILABLE", "Host unavailable.");
     const starAi = options.getStarAi();

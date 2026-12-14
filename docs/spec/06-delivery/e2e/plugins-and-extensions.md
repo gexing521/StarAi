@@ -2993,8 +2993,12 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   remains available after imagegen is disabled.
 - **Steps**:
   1. Open Settings > Agent > Skills and inspect the Built-in skills group.
-     Confirm `pi-desktop/imagegen`, `pi-desktop/sculta` and
+     Confirm `pi-desktop/imagegen`, `pi-desktop/starai-grok-video`, `pi-desktop/sculta` and
      `pi-desktop/plugin-development` are listed and enabled by default.
+     Select `pi-desktop/starai-grok-video` from the slash menu. With a mock
+     Studio transport, request a text-only Grok video. Verify one 720p submission
+     with no aspect ratio or references and a playable result. Disable the skill
+     and verify the general `pi-desktop/videogen` entry remains available.
      Load the Sculta skill and verify its default for a 3D part request
      and the explicit override for a request to model the part in Blender.
      With no Sculta CLI or MCP tool, verify the skill requires approval,
