@@ -7,17 +7,24 @@ import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
 import { useAppStore } from "../../src/stores/app-store";
 import { useOpenChatFileRef } from "../../src/hooks/use-preview-target";
 import { FilesTab } from "../../src/components/workpanel/FilesTab";
+import { Markdown } from "../../src/components/Markdown";
+import { api } from "../../src/lib/api";
+import { SlotSessionProvider } from "../../src/plugins/renderer-slots/use-slots";
 import "../../src/styles/globals.css";
 
 // Loaded by the document test in place of src/main.tsx; everything below
 // the outer chat button is the actual click hook, store and file surface.
 await i18n.use(initReactI18next).init({ lng: "en", keySeparator: false,
   resources: { en: { translation: flattenCatalog(catalogs.en) } }, interpolation: { escapeValue: false } });
-function Probe() {
+const answer = "See `order_service.go`, missing_order.go and `unique_order.go:2`. [Explicit](missing_order.go)";
+function Probe({ source = answer, owner = "", streaming = false }) {
   const open = useOpenChatFileRef();
   const panel = useAppStore((s) => s.workPanelOpen);
   return <>
     <button id="open" onClick={(event) => open(event.currentTarget.value)}>Open</button>
+    <SlotSessionProvider sessionId={owner}>
+      <div id="answer"><Markdown source={source} streaming={streaming} /></div>
+    </SlotSessionProvider>
     {panel && <FilesTab />}
   </>;
 }
@@ -125,6 +132,64 @@ window.probe = async ({ scratch, external, project }) => {
     if (node("td + td")?.textContent !== "TSV") throw Error("Late Word read replaced TSV");
     select("other");
     await until(() => !node(".file-viewer"), "different temporary session");
+    const resolve = api.fsResolveRef;
+    const lookups = [];
+    api.fsResolveRef = (...args) => { lookups.push(args); return resolve(...args); };
+    const render = (source, owner = "", streaming = false) => flushSync(() =>
+      view.render(<StrictMode><Probe source={source} owner={owner} streaming={streaming} /></StrictMode>));
+    render(answer, "", true);
+    select("project", project);
+    const unique = '#answer a[href="unique_order.go#L2"]';
+    await until(() => node(unique), "unique nested filename");
+    if (node('#answer a[href="order_service.go"]') || node("#answer code")?.textContent !== "order_service.go") {
+      throw Error("Ambiguous inline code must not be a link");
+    }
+    const links = document.querySelectorAll('#answer a[href="missing_order.go"]');
+    if (links.length !== 1 || links[0].textContent !== "Explicit") throw Error("Only explicit missing link should remain");
+    render(answer + "\n\nAgain: unique_order.go", "", true);
+    await until(() => node('#answer a[href="unique_order.go"]'), "reused filename after streaming");
+    if (lookups.length !== 3 || lookups.some(([, id]) => id !== "project")) throw Error("Unexpected filename lookups");
+    const scroll = Element.prototype.scrollIntoView;
+    let line;
+    Element.prototype.scrollIntoView = function (...args) {
+      if (this.matches(".file-viewer-line")) line = this.dataset.line;
+      return scroll.apply(this, args);
+    };
+    node(unique).click();
+    await until(() => body().includes("unique source"), "nested Go source");
+    await until(() => line === "2", "scroll to Go line 2");
+    Element.prototype.scrollIntoView = scroll;
+    if (lookups.filter(([name]) => name === "unique_order.go").length !== 2) throw Error("Click must resolve again");
+    select("other");
+    if (node(unique)) throw Error("Verified link leaked to another session");
+    lookups.length = 0;
+    render("`unique_order.go:2`", "remote:other");
+    await frame();
+    if (node(unique) || lookups.length) throw Error("Remote pane queried a local filename");
+    const delayed = Promise.withResolvers();
+    let ready = false;
+    api.fsResolveRef = async (...args) => {
+      const result = await resolve(...args);
+      if (args[1] === "project" && result.match) { ready = true; await delayed.promise; }
+      return result;
+    };
+    flushSync(() => useAppStore.setState({ sessions: [{ id: "other" }, { id: "project", projectPath: project }] }));
+    render("`unique_order.go:2`", "project");
+    await until(() => ready, "retained pane used its own project");
+    render("`unique_order.go:2`", "other");
+    delayed.resolve();
+    await frame();
+    await frame();
+    if (node(unique)) throw Error("Late result leaked across panes");
+    render("");
+    select("budget");
+    const checked = [];
+    api.fsResolveRef = async (name) => { checked.push(name); return { match: null }; };
+    render(Array.from({ length: 40 }, (_, i) => `file_${i}.go`).join("\n\n"));
+    await until(() => checked.length >= 32, "message filename budget");
+    if (checked.length !== 32) throw Error("Filename budget reset between blocks");
+    api.fsResolveRef = resolve;
+    render(answer);
     select("project", project);
     open("project.docx");
     await until(() => body().includes("Project contents"), "project file");

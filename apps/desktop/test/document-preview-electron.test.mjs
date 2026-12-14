@@ -54,6 +54,11 @@ async function samples(dir) {
   });
   await writeFile(join(dir, "报告.docx"), await word("星光"));
   await writeFile(join(dir, "project/project.docx"), await word("Project contents"));
+  for (const folder of ["orders", "gifts"]) {
+    await mkdir(join(dir, "project", folder));
+    await writeFile(join(dir, "project", folder, "order_service.go"), `package ${folder}`);
+  }
+  await writeFile(join(dir, "project/orders/unique_order.go"), "package orders\n// unique source");
   await save("slow.docx", await word("Stale"));
   await save("演示.pptx", await zip({
     "ppt/presentation.xml": '<presentation xmlns:r="urn:r"><sldIdLst><sldId r:id="a"/><sldId r:id="b"/></sldIdLst></presentation>',

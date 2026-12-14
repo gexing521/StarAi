@@ -5,7 +5,7 @@ import { splitChatText } from "../lib/chat-links";
 import { chatFileCandidates, createChatFileVerificationQueue, verifiedChatSegments, verifyChatFiles } from "../lib/verified-chat-files";
 import { useAppStore } from "../stores/app-store";
 
-const scheduleVerification = createChatFileVerificationQueue();
+export const scheduleVerification = createChatFileVerificationQueue();
 const EMPTY: ReadonlySet<string> = new Set();
 
 /** Confirmation belongs to this text and workspace path/session, never the next one. */

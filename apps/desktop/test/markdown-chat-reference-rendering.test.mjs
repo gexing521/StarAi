@@ -8,6 +8,16 @@ test("chat Markdown exposes only the intended interaction", async (t) => {
   const ssr = await slotSsr(t);
   const { Markdown } = await ssr.load("/src/components/Markdown.tsx");
   const render = (source) => ssr.render(createElement(Markdown, { source, baseDir: "docs" }));
+  await t.test("only inferred chat filenames wait for confirmation", () => {
+    const source = 'missing.go `missing.go:2` @given.go `src/a.go` [Explicit](missing.go) ' +
+      '<a href="authored.go" data-inferred-filename="true">HTML</a>';
+    const html = ssr.render(createElement(Markdown, { source }));
+    assert.match(html, /missing\.go <code\b[^>]*>missing\.go:2<\/code>/);
+    assert.deepEqual([...html.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(m => m[1]),
+      ["given.go", "src/a.go", "missing.go", "authored.go"]);
+    assert.doesNotMatch(html, /data-inferred-filename/);
+    assert.match(render("`missing.go`"), /<a\b[^>]*href="missing.go"/);
+  });
   await t.test("package versions and commands remain literal", () => {
     for (const source of ["`jayzeng/pi-memory 0.4.2`", "jayzeng/pi-memory 0.4.2", "`npm run scripts/build.js`", "`owner/repo@1.2.3`", "`store.messages`", "`0.11.0`"]) {
       assert.doesNotMatch(render(source), /<(?:a|button)\b/, source);

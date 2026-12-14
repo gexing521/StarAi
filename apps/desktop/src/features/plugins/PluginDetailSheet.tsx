@@ -423,7 +423,7 @@ export function PluginDetailSheet({
                     <h3 className="plugins-sheet-section-title">{t("plugins.readme")}</h3>
                     {detail.readmeMarkdown ? (
                       <div className="plugins-readme">
-                        <Markdown source={detail.readmeMarkdown} />
+                        <Markdown source={detail.readmeMarkdown} standalone />
                       </div>
                     ) : (
                       <p className="plugins-sheet-desc">{t("plugins.readmeEmpty")}</p>

@@ -2194,6 +2194,10 @@ are withdrawn with ADR 0165.
   to a literal `./guide.md%23L12`, and to a spaced file as `@"docs/my notes.md":11:2`.
   Check the opened file and position. A session URL with a query or extra path
   must not activate or attach the conversation named by its prefix.
+  10) Create `orders/order_service.go`, `gifts/order_service.go` and
+  `orders/unique_order.go`. Render the first basename as inline code, mention
+  `missing_order.go` both bare and as an explicit link, click `unique_order.go:2`,
+  then switch to a session without the project.
 - **Expected**:
   - Opening the session paints the transcript without throwing.
   - Each chat path opens `apps/desktop/src/App.tsx` in the File Manager
@@ -2211,9 +2215,12 @@ are withdrawn with ADR 0165.
     a file chip, when that path does not exist.
   - A user-message bare path becomes a chip only after `fs/resolveRef` confirms
     a real file; an explicit `@path` chips immediately.
+  - The duplicate remains inline code and only the explicit missing link is
+    actionable. The unique shorthand opens the nested source at line 2.
+    Switching sessions does not retain its link or accept an old lookup.
   - Escaping and dangling exact links do not become file targets or redirect to
-    the same-name in-root file. A shorthand selects the first currently valid
-    in-root file, while an in-root link still opens its target. Scratch links
+    the same-name in-root file. A shorthand requires an unambiguous match
+    in the answering root, while an in-root link still opens its target. Scratch links
     follow the same containment rule.
 - **Specs linked**: `04-ux/08-component-spec.md` §8.3,
   `08-meta/decisions-log.md` (D322)
@@ -2226,6 +2233,8 @@ are withdrawn with ADR 0165.
   file and position opened, the reveal target, the outer web URL, a real
   missing-file notice, and no native navigation for a rejected link. It uses
   the production preload and disk resolver, not the OS file manager or browser.
+  `document-preview-electron.test.mjs` exercises inferred filenames through the
+  sandboxed renderer, production resolver and host file viewer.
   Full application journey remains Draft.
 
 ## E2E-234: Workspace security denylist and ignore layers

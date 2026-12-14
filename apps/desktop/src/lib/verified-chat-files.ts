@@ -1,6 +1,6 @@
 import type { ChatTextSegment } from "./chat-links";
 
-const MAX_MESSAGE_CANDIDATES = 32;
+export const MAX_MESSAGE_CANDIDATES = 32;
 const MAX_CONCURRENT_LOOKUPS = 4;
 type FileSegment = Extract<ChatTextSegment, { kind: "target" }> & {
   target: { kind: "file"; path: string };

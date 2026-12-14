@@ -484,7 +484,15 @@ export type MdastNode = {
   value?: string;
   url?: string;
   children?: MdastNode[];
+  data?: { hProperties: { dataInferredFilename: string } };
 };
+
+// Only generated leaf names need confirmation. Authored destinations, @refs
+// and paths with directory context retain their existing click behavior.
+function inferredFilename(target: ChatPreviewTarget, text: string): Pick<MdastNode, "data"> {
+  if (target.kind !== "file" || text.trimStart().startsWith("@") || /[\\/]/.test(text)) return {};
+  return { data: { hProperties: { dataInferredFilename: "true" } } };
+}
 
 const SKIP_MDAST = new Set([
   "code",
@@ -588,6 +596,7 @@ export function linkifyMdastTree(
           next.push({
             type: "link",
             url,
+            ...inferredFilename(target, child.value),
             children: [child],
           });
           continue;
@@ -613,6 +622,7 @@ export function linkifyMdastTree(
           next.push({
             type: "link",
             url,
+            ...inferredFilename(segment.target, segment.text),
             children: [{ type: "text", value: segment.text }],
           });
         }

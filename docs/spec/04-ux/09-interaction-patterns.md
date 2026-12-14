@@ -1574,6 +1574,14 @@ Project drag/drop follows these patterns:
   undo the send. That undo restores the original chip order and labels; it
   never parses serialized `@path` text. Once reply content begins, abort keeps
   the partial transcript and restores no draft.
+- For a filename inferred from chat Markdown prose or inline code, wait for
+  `pi-desktop/fs/resolveRef` in the owning local session before showing a link.
+  Pending, missing, ambiguous, or failed matches keep the original text or code.
+  Share the existing lookup queue and check at most 32 distinct names per
+  message across streaming blocks. Discard results on session or project change.
+  Clicks resolve again with their original line and column. Authored links,
+  `@` references, paths with directories, URLs and standalone document previews
+  retain their existing behavior.
 - After a successful send, the user bubble parses those serialized `@path`
   tokens back into composer-matching leaf-name chips for display only. The
   persisted message and model context stay canonical `@path` text. Clicking a
