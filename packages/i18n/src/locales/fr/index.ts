@@ -2498,6 +2498,12 @@ sklm: {
       "binary": "Fichier binaire — aperçu indisponible",
       "tooLarge": "Le fichier est trop volumineux pour être prévisualisé",
       "openFailed": "Impossible d’ouvrir le fichier avec l’application par défaut.",
+      "invalidDocument": "Aperçu impossible. Le fichier est endommagé ou le format n’est pas pris en charge.",
+      "encrypted": "Aperçu indisponible pour les documents chiffrés.",
+      "previousPage": "Page précédente",
+      "nextPage": "Page suivante",
+      "sheet": "Feuille de calcul",
+      "readingView": "Lecture · Mise en page simplifiée",
       "markdownView": "Vue Markdown",
       "preview": "Aperçu",
       "source": "Source"

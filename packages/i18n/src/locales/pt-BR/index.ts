@@ -2464,6 +2464,12 @@ export const ptBR = {
       binary: "Arquivo binário — pré-visualização indisponível",
       tooLarge: "O arquivo é grande demais para pré-visualização",
       openFailed: "Não foi possível abrir o arquivo com o aplicativo padrão.",
+      invalidDocument: "Não foi possível visualizar. O arquivo pode estar danificado ou em formato incompatível.",
+      encrypted: "Não é possível visualizar documentos criptografados.",
+      previousPage: "Página anterior",
+      nextPage: "Próxima página",
+      sheet: "Planilha",
+      readingView: "Leitura · Layout simplificado",
       markdownView: "Visualização Markdown",
       preview: "Pré-visualizar",
       source: "Código-fonte"

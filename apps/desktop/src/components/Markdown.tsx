@@ -19,6 +19,7 @@ import {
   type ReactNode,
 } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
+import { AudioBlock, OfflineMarkdown, VideoBlock } from "./MarkdownMedia";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -487,12 +488,13 @@ function PreBlock({
   ...rest
 }: ComponentProps<"pre"> & SourcePositionProps & { node?: unknown }) {
   const { closedFence, renderDiagrams } = useContext(MarkdownBlockContext);
+  const offline = useContext(OfflineMarkdown);
   const info = extractCode(children);
   // Hooks stay unconditional: the fence language and closed-ness can flip
   // between streaming renders, so the lookup must run on every render.
   const blockEntry = useSlotEntryForKey(
     "blockRenderer",
-    closedFence ? blockRendererCandidate(info?.lang ?? "") : undefined,
+    !offline && closedFence ? blockRendererCandidate(info?.lang ?? "") : undefined,
   );
   if (!info) return <pre {...rest}>{children}</pre>;
   if (
@@ -672,6 +674,7 @@ function MarkdownImage({
   const baseDir = useContext(MarkdownBaseDirContext);
   const openFileRef = useOpenChatFileRef();
   const openFileMenu = useContext(MarkdownFileMenuContext);
+  const offline = useContext(OfflineMarkdown);
   const inlineImages = useContext(MarkdownInlineImagesContext);
   const insideLink = useContext(MarkdownLinkLabel);
   const fileTitle = usePreviewTitle("file");
@@ -688,7 +691,9 @@ function MarkdownImage({
   const localRef = (inlineDataUrl || isRemote ? null : absoluteImagePath(source)) ?? rel ?? attachmentRef;
   // Always run the hook before any branch so hook order stays stable when a
   // streaming src flips between remote and local. Remote/inline images pass null.
-  const dataUrl = useReferencedImageDataUrl(inlineDataUrl || isRemote ? null : localRef);
+  const networkPath = offline && /^(?:[\\/]{2}|file:\/\/[^/])/i.test(decoded);
+  const dataUrl = useReferencedImageDataUrl(inlineDataUrl || isRemote || networkPath ? null : localRef);
+  if (offline && (networkPath || (!inlineDataUrl && !localRef))) return <span {...sourcePositionProps(rest)}>{alt}</span>;
   if (insideLink) {
     const src = inlineDataUrl || (isRemote ? source : dataUrl);
     return src ? <img {...rest} src={src} alt={alt ?? ""} className={isRemote ? "chat-image-remote" : "chat-image-local"} />
@@ -773,34 +778,6 @@ function Table({
     </div>
   );
   return data ? <MarkdownTable {...data}>{table}</MarkdownTable> : table;
-}
-
-/** Inline audio player for audio URLs in markdown. */
-function AudioBlock({
-  node: _node,
-  src,
-  ...rest
-}: ComponentProps<"audio"> & { node?: unknown }) {
-  const source = typeof src === "string" ? src : "";
-  return (
-    <div className="chat-audio">
-      <audio controls preload="metadata" src={source} {...rest} />
-    </div>
-  );
-}
-
-/** Inline video player for video URLs in markdown. */
-function VideoBlock({
-  node: _node,
-  src,
-  ...rest
-}: ComponentProps<"video"> & { node?: unknown }) {
-  const source = typeof src === "string" ? src : "";
-  return (
-    <div className="chat-video">
-      <video controls preload="metadata" src={source} {...rest} />
-    </div>
-  );
 }
 
 const markdownComponents: Components = {

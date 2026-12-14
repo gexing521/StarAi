@@ -3,6 +3,30 @@
 > Part of the [E2E test plan](../04-e2e-test-plan.md). Agent tools, permissions, files, projects, worktrees, browser, and computer use.
 > Scenario template, gates, and traceability live in the plan.
 
+## E2E-FILE-offline-document-preview
+
+From `apps/desktop`, run `node --test test/document-preview-electron.test.mjs`
+on macOS and Windows with a display. Use the isolated profile, sandboxed
+preload, workspace IPC handlers, production CSP and real Vite worker bundles.
+Intercept network and OS handoff; do not launch the user's desktop or Office.
+
+1. In a session without a project, click an external DOCX with a Unicode name.
+   Expect text and an embedded image in the right panel. Open explicitly with
+   the default application. Switch to a scratch PPTX and page through it.
+2. Switch worksheets in XLSX, page through quoted CSV, then open TSV. Page
+   through a PDF and check painted pixels and the local Chinese character map.
+   Switch to Markdown containing remote media. No network request is allowed;
+   obsolete workers and image URLs must be released.
+3. Check damaged, encrypted and oversized inputs and the explicit handoff
+   from the error state. Finish an old DOCX read after a new TSV is visible;
+   it must not replace the table. Switch scratch sessions, then open a project
+   DOCX and verify the correct content.
+
+`document-preview.test.mjs` covers file boundaries, typed attachment copies,
+ZIP/XML limits and structured parsing. `chat-file-open-with-menu.test.mjs`
+covers drive-letter spellings and explicit destinations. Path simulations do
+not replace native Windows acceptance.
+
 ## E2E-FILE-INDEX-git-deadline
 
 Drive `getWorkspaceFileIndex` and `searchWorkspaceFiles` against real fixture

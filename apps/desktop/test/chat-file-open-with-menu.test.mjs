@@ -240,6 +240,41 @@ test("a missing scratch link opens the exact file recorded in this turn, not a b
   }
 });
 
+test("a local document click without a project bypasses the project-only manager", async () => {
+  const previous = state.workspace;
+  state.workspace = null;
+  try {
+    for (const absolutePath of ["C:\\Users\\demo\\报告.DOCX", "C:/Users/demo/报告.docx", "/Users/demo/报告.docx", "/tmp/data.csv", "/tmp/table.tsv", "/tmp/notes.md"]) {
+      reset({ root: "external", absolutePath, matchedBy: "exact-absolute" });
+      await openWithDestination(absolutePath);
+      assert.equal(calls.files[0]?.[0], absolutePath);
+      assert.deepEqual(calls.tabs, []);
+      assert.deepEqual(calls.toasts, []);
+    }
+  } finally {
+    state.workspace = previous;
+  }
+});
+
+test("Office and PDF project clicks use the host tab unless a destination is specified", async () => {
+  for (const ext of ["docx", "pptx", "xlsx", "pdf"]) {
+    const relativePath = `reports/结果.${ext}`;
+    const match = projectMatch({ relativePath, absolutePath: `C:/project/${relativePath}` });
+    reset(match);
+    await openWithDestination(relativePath);
+    assert.equal(calls.files[0]?.[0], relativePath);
+    assert.deepEqual(calls.tabs, []);
+    reset(match);
+    await openWithDestination(relativePath, "file-manager");
+    assert.equal(calls.tabs[0].location, relativePath);
+    assert.deepEqual(calls.files, []);
+    reset(match);
+    await openWithDestination(relativePath, "default-browser");
+    assert.equal(calls.defaultBrowsers[0][0], match.absolutePath);
+    assert.deepEqual(calls.files, []);
+  }
+});
+
 test("the HTML menu exposes three open destinations as one submenu", () => {
   reset(projectMatch());
   let openFileMenu = null;

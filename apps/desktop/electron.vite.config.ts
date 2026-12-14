@@ -1,8 +1,38 @@
-import { resolve } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
 import { defineConfig } from "electron-vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import type { Plugin } from "vite";
+
+// Package only the PDF resources used by the canvas reader. Keep notices
+// alongside the assets, including saxes' upstream license (absent from npm).
+function documentAssets(): Plugin {
+  return {
+    name: "offline-document-assets",
+    apply: "build",
+    buildStart() {
+      const req = createRequire(import.meta.url);
+      const pdf = resolve(dirname(req.resolve("pdfjs-dist")), "..");
+      const emit = (file: string, name: string) => this.emitFile({
+        type: "asset", fileName: `document-assets/${name}`, source: readFileSync(file),
+      });
+      for (const folder of ["cmaps", "standard_fonts"]) {
+        for (const name of readdirSync(resolve(pdf, folder))) {
+          if (/^(?:LICENSE.*|[\w-]+\.(?:bcmap|ttf|pfb))$/.test(name)) {
+            emit(resolve(pdf, folder, name), `${folder}/${name}`);
+          }
+        }
+      }
+      emit(resolve(pdf, "LICENSE"), "pdfjs-LICENSE.txt");
+      emit(resolve(dirname(req.resolve("@zip.js/zip.js")), "LICENSE"), "zipjs-LICENSE.txt");
+      const saxes = createRequire(req.resolve("saxes"));
+      emit(saxes.resolve("xmlchars/LICENSE"), "xmlchars-LICENSE.txt");
+      emit(resolve(__dirname, "build/saxes-LICENSE.txt"), "saxes-LICENSE.txt");
+    },
+  };
+}
 
 // Dev needs 'unsafe-eval' for vite HMR tooling; production must not ship it.
 function tightenCsp(): Plugin {
@@ -157,7 +187,7 @@ export default defineConfig({
         },
       },
     },
-    plugins: [react(), tailwindcss(), tightenCsp(), dropLegacyFontFallbacks()],
+    plugins: [react(), tailwindcss(), tightenCsp(), dropLegacyFontFallbacks(), documentAssets()],
     resolve: {
       alias: [
         { find: "@renderer", replacement: resolve("src") },

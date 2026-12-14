@@ -1579,7 +1579,7 @@ Project drag/drop follows these patterns:
   persisted message and model context stay canonical `@path` text. Clicking a
   chip completes the reference through `pi-desktop/fs/resolveRef`, which
   searches the whole open project — its group's folders, primary first
-  (ADR 0263) — and then opens where it resolved: a project file in the bundled
+  (ADR 0263) — and then opens where it resolved: by default, a project file in the bundled
   `pi.file-manager` work-panel view (the host `file:` tab when that view is not
   available), a session-scratch or attachment file in the host `file:` tab, and
   an unpositioned `.html`/`.htm` page from any project folder or the current
@@ -1610,6 +1610,19 @@ Project drag/drop follows these patterns:
   reference the same way and reveals that resolved file in the system file
   manager; a remote workspace keeps the copy actions only. A file outside the
   project has no relative path to copy and reports that fact.
+- Local DOCX, XLSX, PPTX and PDF clicks use the host `file:` tab even in a
+  project. Without a project the same applies to Markdown, CSV and TSV.
+  Explicit destinations win. Keep editable project text in File Manager and
+  preserve line navigation, including source lines in delimited text. Do not
+  change remote-session routing or enable local actions for remote paths.
+- The host document preview is read-only and offline. Word and PowerPoint
+  show a simplified reading view, not original page layout. Page through
+  slides and PDF canvases; switch visible worksheets and page through tables
+  without evaluating formulas. Local Markdown omits network media and uses
+  host code blocks instead of passing file content to plugin renderers. Show
+  **Open with default application** in the header and as a fallback for
+  damaged, encrypted or oversized documents. Never launch it automatically.
+  Changing the file or session discards obsolete reads and rendering work.
 - In the host `file:` tab, a conversation MP4 that cannot be previewed because
   it is binary or exceeds the text preview limit offers **Open with default
   application**. This applies to named `.mp4` files and extensionless

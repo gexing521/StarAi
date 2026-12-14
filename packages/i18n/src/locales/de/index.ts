@@ -2498,6 +2498,12 @@ sklm: {
       "binary": "Binärdatei – Vorschau nicht verfügbar",
       "tooLarge": "Datei ist zu groß für die Vorschau",
       "openFailed": "Die Datei konnte nicht mit der Standardanwendung geöffnet werden.",
+      "invalidDocument": "Keine Vorschau. Die Datei ist beschädigt oder das Format wird nicht unterstützt.",
+      "encrypted": "Keine Vorschau für verschlüsselte Dokumente.",
+      "previousPage": "Vorherige Seite",
+      "nextPage": "Nächste Seite",
+      "sheet": "Arbeitsblatt",
+      "readingView": "Leseansicht · Vereinfachtes Layout",
       "markdownView": "Markdown-Ansicht",
       "preview": "Vorschau",
       "source": "Quelltext"

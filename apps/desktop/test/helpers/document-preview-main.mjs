@@ -1,0 +1,82 @@
+import { app, BrowserWindow, ipcMain, session, shell } from "electron";
+import { basename, join } from "node:path";
+import assert from "node:assert/strict";
+import { IPC } from "@pi-desktop/shared";
+import { registerWorkspaceIpc } from "../../electron/main/ipc/workspace-ipc";
+
+const dataDir = import.meta.dirname;
+const scratch = join(dataDir, "scratch", "temporary");
+const project = join(dataDir, "project");
+const external = join(dataDir, "报告.docx");
+const calls = [];
+const handoffs = [];
+const network = [];
+const host = { async call(method, input) {
+  if (method === "session.get") return { session: { id: input.id, projectPath: input.id === "project" ? project : undefined } };
+  if (method === "session.getScratchPath") return { path: scratch };
+  throw Error("Unexpected host call " + method);
+} };
+
+async function run() {
+  console.log("Starting document probe");
+  app.setPath("userData", join(dataDir, "profile"));
+  await app.whenReady();
+  console.log("Electron ready");
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] }, (details, callback) => {
+    network.push(details.url);
+    callback({ cancel: true });
+  });
+  shell.openPath = async (target) => { handoffs.push(basename(target)); return ""; };
+  const win = new BrowserWindow({ show: false, width: 420, height: 720,
+    webPreferences: { preload: join(dataDir, "preload.cjs"), sandbox: true, contextIsolation: true,
+      nodeIntegration: false, backgroundThrottling: false } });
+  const allowed = new Set([IPC.invoke.fsResolveRef, IPC.invoke.fsReadDocument, IPC.invoke.fsRead, IPC.invoke.fsOpen,
+    IPC.invoke.fsList, IPC.invoke.fsReadImageDataUrl]);
+  const slow = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  function install(channel, handler) {
+    if (!allowed.has(channel)) return;
+    ipcMain.handle(channel, async (event, input) => {
+      calls.push(channel);
+      try {
+        const data = await handler(event, input);
+        if (channel === IPC.invoke.fsReadDocument && input.path.endsWith("slow.docx")) {
+          slow.resolve();
+          await gate.promise;
+        }
+        return { ok: true, data };
+      } catch (error) {
+        console.error(channel, error.message);
+        return { ok: false, error: { message: error.message } };
+      }
+    });
+  }
+  registerWorkspaceIpc({ dataDir, getHost: () => host, getSidecar: () => null, stripWinLongPrefix: (path) => path,
+    registrar: {
+      ipcMain,
+      handleWithEvent: install,
+      handle: (channel, handler) => install(channel, (_, input) => handler(input)),
+      assertMainWindowSender: (event) => assert.equal(event.sender, win.webContents),
+    },
+  });
+  win.webContents.on("console-message", (event) => console.log(event.message?.slice(0, 400)));
+  win.webContents.on("preload-error", (_, _path, error) => console.error(error));
+  console.log("IPC ready");
+  await win.loadFile(join(dataDir, "renderer", "index.html"));
+  console.log("Renderer loaded");
+  await win.webContents.executeJavaScript(`window.probe(${JSON.stringify({ external, scratch, project })})`);
+  await slow.promise;
+  gate.resolve();
+  const result = await win.webContents.executeJavaScript("window.finishProbe()");
+  assert.equal(result, "project.docx");
+  assert.deepEqual(handoffs, ["报告.docx", "broken.docx"]);
+  assert.deepEqual(network, []);
+  console.log("DOCUMENT_PROBE_OK");
+  app.exit(0);
+}
+
+// A top-level await would prevent Electron from finishing module loading and emitting ready.
+void run().catch((error) => {
+  console.error(error, calls);
+  app.exit(1);
+});
