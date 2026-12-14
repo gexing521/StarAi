@@ -19,7 +19,7 @@ Use the built-in `GenerateVideo` tool directly whenever the user asks to generat
 2. **Other available StarAI video models** (only when explicitly requested by the user):
    - `minimax_h3_480p`: faster 480p H3 variant (1–9 images, 1–15s, `16:9`/`9:16`/`1:1`).
    - `gk-video-3.5-lk`: single first-frame image-to-video (exactly 1 image, 480p/720p, 1–15s).
-   - `grok-imagine-video-1.5（按次）`: use 0–7 images, no keyframe required, 4–15 seconds (default 6). Set `resolution` to `720p`; omit `aspectRatio` and `audio`.
+   - `grok-imagine-video-1.5（按次）`: use 0–7 local images, no keyframe required, no audio, 4–15 seconds (default 6). Send both `resolution: "720p"` and `aspectRatio: "16:9"` (default), `"9:16"` or `"1:1"`. If the service rejects the ratio, stop and report the error; do not retry without it.
 
 ## Prompting & delivery
 

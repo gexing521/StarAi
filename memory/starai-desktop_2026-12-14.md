@@ -3,3 +3,9 @@
 - Registered `pi-desktop/starai-grok-video` with the desktop skill catalog and bundled resources. The general video model default is unchanged.
 - Added preflight checks to the local GenerateVideo handler, normalized the short Grok model name and supplied 720p and a six-second default.
 - Desktop typecheck and 47 targeted tests passed, including a simulated Studio submission and MP4 save. No release or paid request was performed.
+
+## Native Grok aspect ratio candidate — distribution blocked
+
+- Updated both video skills, native `GenerateVideo` validation and runtime guidance to send 720p with an explicit ratio (default 16:9). Retained signed-in Studio and local references. No relay changes or additional credentials.
+- Both package typechecks, 72 desktop checks and one runtime registration test passed. Offline coverage includes the packaged example, portrait, square, local images and no retry after rejection.
+- One authorized call through the installed client returned `INVALID_ARGUMENT` for the aspect ratio. No task ID or MP4 was returned. The installed client does not include this source change. Studio rejects explicit Grok ratios while the upstream requires one. Do not distribute as working or retry automatically.

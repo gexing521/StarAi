@@ -107,8 +107,11 @@ export function createVideoGenerationTool(options: {
       );
     }
     if (input.model === "grok-imagine-video-1.5" || input.model === "grok-imagine-video-1.5（按次）") {
-      if (input.aspectRatio || (input.resolution && input.resolution !== "720p")) {
-        return failure("INVALID_ARGUMENT", "Grok uses fixed 720p. Omit aspectRatio and set resolution to 720p.");
+      if (input.resolution && input.resolution !== "720p") {
+        return failure("INVALID_ARGUMENT", "Grok requires 720p resolution.");
+      }
+      if (input.aspectRatio && !["16:9", "9:16", "1:1"].includes(input.aspectRatio)) {
+        return failure("INVALID_ARGUMENT", "Use 16:9, 9:16 or 1:1 for Grok aspectRatio.");
       }
       if ((input.images?.length ?? 0) > 7 || input.audio?.length) {
         return failure("INVALID_ARGUMENT", "Grok accepts up to 7 reference images and no audio.");
@@ -118,6 +121,7 @@ export function createVideoGenerationTool(options: {
       }
       input.model = "grok-imagine-video-1.5（按次）";
       input.resolution = "720p";
+      input.aspectRatio ??= "16:9";
       input.seconds ??= 6;
     }
     const host = options.getHost();

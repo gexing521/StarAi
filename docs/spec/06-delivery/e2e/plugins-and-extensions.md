@@ -2996,9 +2996,13 @@ plugin-form fixtures in an isolated temporary directory at runtime.
      Confirm `pi-desktop/imagegen`, `pi-desktop/starai-grok-video`, `pi-desktop/sculta` and
      `pi-desktop/plugin-development` are listed and enabled by default.
      Select `pi-desktop/starai-grok-video` from the slash menu. With a mock
-     Studio transport, request a text-only Grok video. Verify one 720p submission
-     with no aspect ratio or references and a playable result. Disable the skill
-     and verify the general `pi-desktop/videogen` entry remains available.
+     Studio transport, run the skill's example. Verify one native submission
+     with `resolution=720p`, `aspect_ratio=16:9`, `seconds=6`, no references
+     and a playable result. Check portrait and square with a local reference.
+     Simulate rejection of the ratio and verify no retry or model change.
+     A mock does not validate live compatibility: before distribution, confirm
+     one authorized generation produces a playable MP4 on the target service.
+     Disable the skill and verify `pi-desktop/videogen` remains available.
      Load the Sculta skill and verify its default for a 3D part request
      and the explicit override for a request to model the part in Blender.
      With no Sculta CLI or MCP tool, verify the skill requires approval,
