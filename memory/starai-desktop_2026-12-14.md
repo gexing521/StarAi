@@ -32,3 +32,8 @@
 
 - Prepared the workspace versions and nine localized changelogs from the committed offline document preview fix `69aa0f8a7`. Refreshed and checked the bundled catalog (330 providers, 10,101 models).
 - The release uses an isolated source checkout. Verify the published installers and update feeds before changing the two shared homepage version labels.
+
+## StarAI 0.0.18 release preparation
+
+- The v0.0.17 tag failed the CI unit test gate before packaging or publication. Leave the tag intact and move the nine unpublished preview notes to 0.0.18, following the last public release 0.0.16.
+- Updated the Markdown inline image contract to require the offline network-path guard. The isolated Mermaid esbuild fixture now handles the PDF worker URL as a file like Vite. Neither change alters the shipped renderer. Rechecked the model snapshot against models.dev.

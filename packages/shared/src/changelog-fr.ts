@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
-    version: "0.0.17",
+    version: "0.0.18",
     highlights: [
       "Prévisualisez vos fichiers locaux DOCX, XLSX, PPTX, PDF, CSV, TSV et Markdown hors ligne dans la discussion, même sans projet ouvert.",
       "Parcourez les pages des PDF et les diapositives ou changez de feuille de calcul. La mise en page de Word et PowerPoint est simplifiée. Ouvrez le fichier dans votre application par défaut pour voir la mise en page originale.",

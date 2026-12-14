@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
-    version: "0.0.17",
+    version: "0.0.18",
     highlights: [
       "Lokale Dateien lassen sich auch ohne geöffnetes Projekt direkt im Chat offline ansehen: DOCX, XLSX, PPTX, PDF, CSV, TSV und Markdown.",
       "Blättere durch PDFs und Folien oder wechsle das Tabellenblatt. Word und PowerPoint werden vereinfacht dargestellt. Öffne die Datei für das Originallayout in deiner Standard-App.",

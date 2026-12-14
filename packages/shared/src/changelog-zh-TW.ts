@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
-    version: "0.0.17",
+    version: "0.0.18",
     highlights: [
       "不必開啟專案，也能直接在聊天中離線預覽本機的 DOCX、XLSX、PPTX、PDF、CSV、TSV 和 Markdown 檔案。",
       "可翻閱 PDF 和投影片，也能切換工作表。Word 和 PowerPoint 採用簡化排版，如需查看原始版面，可用系統預設應用程式開啟。",

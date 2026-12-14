@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
-    version: "0.0.17",
+    version: "0.0.18",
     highlights: [
       "Bir proje açmadan da yerel DOCX, XLSX, PPTX, PDF, CSV, TSV ve Markdown dosyalarını doğrudan sohbette çevrimdışı önizleyin.",
       "PDF sayfaları ve slaytlar arasında gezinin veya çalışma sayfasını değiştirin. Word ve PowerPoint dosyaları sadeleştirilmiş bir düzende gösterilir. Özgün düzen için dosyayı varsayılan uygulamada açın.",

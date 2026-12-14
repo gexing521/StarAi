@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
-    version: "0.0.17",
+    version: "0.0.18",
     highlights: [
       "Previsualiza archivos locales DOCX, XLSX, PPTX, PDF, CSV, TSV y Markdown sin conexión desde el chat, incluso sin abrir un proyecto.",
       "Pasa de página en un PDF, recorre diapositivas o cambia de hoja de cálculo. Word y PowerPoint se muestran con un diseño simplificado. Abre el archivo en la aplicación predeterminada para ver el diseño original.",
