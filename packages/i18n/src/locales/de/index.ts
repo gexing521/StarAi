@@ -3287,6 +3287,7 @@ sklm: {
     "PROVIDER_UNAUTHORIZED": "Der API-Schlüssel wurde abgelehnt. Überprüfen Sie es in den Einstellungen.",
     STARAI_AUTH_BUSY: "StarAI kann deine Sitzung gerade nicht prüfen. Versuche es gleich noch einmal.",
     STARAI_SESSION_REFUSAL: "Diese Unterhaltung wurde aufgrund der Inhaltsrichtlinien angehalten. Starte eine neue Unterhaltung.",
+    starAiChatUnauthorized: "StarAI konnte deine Sitzung nicht überprüfen. Wähle „Fortsetzen“, um es erneut zu versuchen. Melde dich bei StarAI erneut an, falls das Problem weiterhin besteht.",
     starAiChatForbidden: "Der Zugriff auf diesen StarAI-Chat wurde verweigert. Klären Sie mit Ihrer Administration, ob dieser Client die gewählte Gruppe und das gewählte Modell verwenden darf.",
     "PROVIDER_RATE_LIMITED": "Der KI-Anbieter begrenzt Anfragen. Warten Sie einen Moment und versuchen Sie es erneut.",
     "PROVIDER_ERROR": "Der KI-Anbieter hat einen Fehler zurückgegeben.",

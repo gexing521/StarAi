@@ -1,0 +1,22 @@
+## Built-in Grok Imagine video skill
+
+- Registered `pi-desktop/starai-grok-video` with the desktop skill catalog and bundled resources. The general video model default is unchanged.
+- Added preflight checks to the local GenerateVideo handler, normalized the short Grok model name and supplied 720p and a six-second default.
+- Desktop typecheck and 47 targeted tests passed, including a simulated Studio submission and MP4 save. No release or paid request was performed.
+
+## Native Grok aspect ratio candidate — distribution blocked
+
+- Updated both video skills, native `GenerateVideo` validation and runtime guidance to send 720p with an explicit ratio (default 16:9). Retained signed-in Studio and local references. No relay changes or additional credentials.
+- Both package typechecks, 72 desktop checks and one runtime registration test passed. Offline coverage includes the packaged example, portrait, square, local images and no retry after rejection.
+- One authorized call through the installed client returned `INVALID_ARGUMENT` for the aspect ratio. No task ID or MP4 was returned. The installed client does not include this source change. Studio rejects explicit Grok ratios while the upstream requires one. Do not distribute as working or retry automatically.
+
+## Managed chat session recovery
+
+- Recover once from an explicit pre-dispatch `AUTH_TOKEN_EXPIRED` response. Share concurrent renewals and verify account, login session, revision and cancellation before replaying the serialized chat.
+- Show managed session guidance instead of API key settings for managed chat authentication failures in all nine locales. Custom providers and Studio submissions are unchanged.
+- Passed 106 desktop tests including local loopback streaming with a fixture relay, 31 localization tests and both package type checks. No live provider call or desktop release was performed.
+
+## StarAI 0.0.16 release preparation
+
+- Prepared the workspace versions, bundled model catalog and nine localized changelogs from the committed Grok and managed-chat fixes through `339f82af6`.
+- Studio now accepts the three explicit Grok aspect ratios. Paid end-to-end video generation remains unverified; no additional generation is part of this release.

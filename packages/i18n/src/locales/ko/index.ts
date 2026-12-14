@@ -3324,6 +3324,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
     PROVIDER_UNAUTHORIZED: "API 키가 거부되었습니다. 설정에서 확인하세요.",
     STARAI_AUTH_BUSY: "현재 StarAI에서 로그인 상태를 확인할 수 없습니다. 잠시 후 다시 시도하세요.",
     STARAI_SESSION_REFUSAL: "콘텐츠 정책에 따라 이 대화가 일시 중지되었습니다. 새 대화를 시작하세요.",
+    starAiChatUnauthorized: "StarAI 로그인 상태를 확인할 수 없습니다. ‘계속’을 눌러 다시 시도하세요. 문제가 지속되면 StarAI에 다시 로그인하세요.",
     starAiChatForbidden: "StarAI 대화 요청이 거부되었습니다. 이 클라이언트에서 선택한 그룹과 모델을 사용할 수 있는지 관리자에게 문의하세요.",
     PROVIDER_RATE_LIMITED: "AI 프로바이더가 요청을 제한하고 있습니다. 잠시 후 다시 시도하세요.",
     PROVIDER_ERROR: "AI 프로바이더에서 오류를 반환했습니다.",

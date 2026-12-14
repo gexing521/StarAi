@@ -3446,6 +3446,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     PROVIDER_UNAUTHORIZED: "Authentication failed or the API key is invalid. Check your login status or API key in Settings.",
     STARAI_AUTH_BUSY: "Session verification is temporarily busy. Please click Continue to try again shortly.",
     STARAI_SESSION_REFUSAL: "This conversation was paused by the content policy. Start a new conversation.",
+    starAiChatUnauthorized: "StarAI could not verify your session. Select Continue to retry. If this persists, sign in to StarAI again.",
     starAiChatForbidden: "Request denied (HTTP 403): your balance may be insufficient, or your account may not have access to the selected group or model. Check your balance or permissions and try again.",
     quotaExhausted: "Insufficient account balance or quota. Please top up or switch to an available group/model and try again.",
     PROVIDER_RATE_LIMITED: "Rate limit reached due to high traffic. Please wait a moment and click Continue to retry.",

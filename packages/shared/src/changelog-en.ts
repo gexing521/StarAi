@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.16",
+    highlights: [
+      "Use the built-in Grok Imagine 1.5 skill with your StarAI account to request 720p video in landscape (16:9), portrait (9:16), or square (1:1).",
+      "If your sign-in expires before a message is processed, StarAI renews it and retries once. Sign-in errors now explain how to reconnect.",
+    ],
+  },
+  {
     version: "0.0.15",
     highlights: [
       "Fixed failures when AI proposes or looks up global preferences. New preferences still need your confirmation in Memory settings.",

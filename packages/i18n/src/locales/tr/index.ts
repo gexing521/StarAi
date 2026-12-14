@@ -3317,6 +3317,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     PROVIDER_UNAUTHORIZED: "API anahtarı reddedildi. Ayarlar’dan kontrol edin.",
     STARAI_AUTH_BUSY: "StarAI şu anda oturumunuzu doğrulayamıyor. Lütfen biraz sonra yeniden deneyin.",
     STARAI_SESSION_REFUSAL: "Bu sohbet içerik politikası nedeniyle duraklatıldı. Yeni bir sohbet başlatın.",
+    starAiChatUnauthorized: "StarAI oturumunuzu doğrulayamadı. Yeniden denemek için Devam’ı seçin. Sorun devam ederse StarAI’da yeniden oturum açın.",
     starAiChatForbidden: "Bu StarAI sohbetine erişim reddedildi. Bu istemcinin seçilen grubu ve modeli kullanma izni olup olmadığını yöneticinize sorun.",
     PROVIDER_RATE_LIMITED: "AI servisi istekleri hız sınırlıyor. Biraz bekleyip yeniden deneyin.",
     PROVIDER_ERROR: "AI servisi bir hata döndürdü.",
