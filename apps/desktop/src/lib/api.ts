@@ -53,6 +53,7 @@ import type {
   FsEntry,
   FsImageDataUrlResult,
   FsIndexResult,
+  DocumentRead,
   FsReadResult,
   HostHealth,
   HostStatusEvent,
@@ -1781,11 +1782,9 @@ export const api = {
   fsList: (path?: string, sessionId?: string) =>
     invoke<{ entries: FsEntry[] }>(IPC.invoke.fsList, { path: path ?? "", ...(sessionId ? { sessionId } : {}) }),
   fsRead: (path: string, mimeType?: string, sessionId?: string) =>
-    invoke<FsReadResult>(IPC.invoke.fsRead, {
-      path,
-      ...(mimeType ? { mimeType } : {}),
-      ...(sessionId ? { sessionId } : {}),
-    }),
+    invoke<FsReadResult>(IPC.invoke.fsRead, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
+  fsReadDocument: (path: string, mimeType?: string, sessionId?: string) =>
+    invoke<DocumentRead>(IPC.invoke.fsReadDocument, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
   fsReadImageDataUrl: (ref: string, mimeType?: string, sessionId?: string, localReference?: string) =>
     invoke<FsImageDataUrlResult>(IPC.invoke.fsReadImageDataUrl, {
       ref,

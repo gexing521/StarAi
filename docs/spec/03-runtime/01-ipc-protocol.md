@@ -1983,6 +1983,17 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   (ADR 0339); no path is withheld, since the file is only shown to the user who
   clicked it. Relative traversal, `~`, and other escapes are rejected
   (`INVALID_ARGUMENT`).
+- `fs/readDocument({path, mimeType?, sessionId?})` → `DocumentRead`, only
+  for the desktop main window in a local session. The same realpath,
+  workspace and exact external-file rules as `fs/read` apply. DOCX, XLSX,
+  PPTX, PDF, CSV and TSV use the extension, or an allowlisted MIME on a
+  content-addressed attachment. Return `{kind: "document", format, bytes,
+  size}` with a `Uint8Array` of at most 20 MiB, or `{kind: "tooLarge", size}`.
+  Reject remote owners, unsupported types and non-files. Markdown still uses
+  `fs/read`. The new channel is not a plugin, MCP or remote host API.
+  Disposable renderer workers parse the bytes. Office ZIPs are limited to
+  2,048 entries, 64 MiB total expansion and 8 MiB per consumed part. Enforce
+  actual output bounds as well as XML, image and expanded table budgets.
 - `fs/readImageDataUrl({ref, mimeType?})` → `FsImageDataUrlResult`
   (`image` with `dataUrl`, or `missing` / `notImage` / `tooLarge`). Root
   containment only: the ADR 0339 external-file rule does not apply, so a
@@ -1997,6 +2008,10 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   `attachments/<sha256>` blob declared as `video/mp4`, the host creates a
   `.mp4` symlink inside its private app-data directory before the OS handoff,
   so the extensionless blob has a media association without copying its bytes.
+  For an allowlisted document blob (including Markdown), create a fresh
+  regular-file copy with the corresponding extension in a private directory
+  for each explicit handoff. Edits must not replace the attachment or an
+  earlier copy. Named files still open at their real path.
 - `fs/resolveRef({ref, sessionId?, allowDirectory?, literalPath?})` → `FsChatRefResolveResult`.
   Renderer paths use `literalPath: true`: leading `@` and trailing `#L12` in
   the path are filename data; any source position was already separated. Omit

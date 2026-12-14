@@ -7,10 +7,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { FsEntry, FsReadResult } from "@pi-desktop/shared";
+import { documentFormat, type DocumentRead, type FsEntry, type FsReadResult } from "@pi-desktop/shared";
+import { DocumentPreview } from "./DocumentPreview";
 import { useAppStore } from "../../stores/app-store";
 import { api } from "../../lib/api";
 import { Markdown } from "../Markdown";
+import { OfflineMarkdown } from "../MarkdownMedia";
 import { fileDirOf } from "../../lib/chat-links";
 import {
   findMarkdownElementForOffset,
@@ -73,10 +75,6 @@ function langForPath(path: string): string | null {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
   const lang = EXT_LANG[ext] ?? ext;
   return resolveLang(lang);
-}
-
-function isMarkdownPath(path: string): boolean {
-  return /\.(?:md|markdown)$/i.test(path);
 }
 
 function isMp4(path: string, mimeType?: string): boolean {
@@ -174,21 +172,19 @@ export function FilesTab() {
   const [selectedMimeType, setSelectedMimeType] = useState<string | undefined>();
   const [selectedLine, setSelectedLine] = useState<number | undefined>();
   const [markdownMode, setMarkdownMode] = useState<"preview" | "source">("preview");
-  const [file, setFile] = useState<FsReadResult | null>(null);
+  const [file, setFile] = useState<FsReadResult | DocumentRead | null>(null);
   const [fileError, setFileError] = useState(false);
   const viewerBodyRef = useRef<HTMLDivElement>(null);
   const fileGeneration = useRef(0);
   const selectedPathRef = useRef<string | null>(null);
   selectedPathRef.current = selected;
 
-  // Workspace switches reset all browsing state. Guarded so it only fires on
-  // an actual root change: an unconditional [root] effect also runs on the
-  // StrictMode remount, wiping the selection a chat file request just made
-  // (first click landed on the tree instead of the file).
-  const prevRoot = useRef(root);
+  // A new session can have the same root (notably null in scratch sessions).
+  const previousScope = useRef({ root, sessionId });
   useEffect(() => {
-    if (prevRoot.current === root) return;
-    prevRoot.current = root;
+    if (previousScope.current.root === root && previousScope.current.sessionId === sessionId) return;
+    previousScope.current = { root, sessionId };
+    fileGeneration.current++;
     setDirs({});
     setExpanded(new Set());
     setSelected(null);
@@ -197,7 +193,7 @@ export function FilesTab() {
     setMarkdownMode("preview");
     setFile(null);
     setFileError(false);
-  }, [root]);
+  }, [root, sessionId]);
 
   const loadDir = useCallback(
     async (rel: string) => {
@@ -246,7 +242,11 @@ export function FilesTab() {
       setFile(null);
       setFileError(false);
       try {
-        const result = await api.fsRead(rel, mimeType, sessionId);
+        const format = !remote && documentFormat(rel, mimeType);
+        const positionedText = (format === "csv" || format === "tsv") && position?.line != null;
+        const result = format && format !== "md" && !positionedText
+          ? await api.fsReadDocument(rel, mimeType, sessionId)
+          : await api.fsRead(rel, mimeType, sessionId);
         if (request !== fileGeneration.current || scopeRef.current.root !== root || scopeRef.current.sessionId !== sessionId) return;
         setFile(result);
       } catch {
@@ -254,15 +254,15 @@ export function FilesTab() {
         setFileError(true);
       }
     },
-    [root, sessionId],
+    [root, sessionId, remote],
   );
 
-  const isMarkdownFile =
-    selected !== null && file?.kind === "text" && isMarkdownPath(selected);
+  const format = selected && documentFormat(selected, selectedMimeType);
+  const isMarkdownFile = file?.kind === "text" && format === "md";
   const isMarkdownPreview = isMarkdownFile && markdownMode === "preview";
 
   useEffect(() => {
-    if (!file || selectedLine == null) return;
+    if (file?.kind !== "text" || selectedLine == null) return;
     const frame = requestAnimationFrame(() => {
       const targetNode = isMarkdownPreview
         ? viewerBodyRef.current
@@ -277,14 +277,14 @@ export function FilesTab() {
     return () => cancelAnimationFrame(frame);
   }, [file, selectedLine, isMarkdownPreview]);
 
-  const openMp4 = useCallback(async () => {
+  const openExternally = useCallback(async () => {
     if (!selected || remote) return;
     try {
       await api.fsOpen(selected, selectedMimeType, sessionId);
     } catch {
       showToast(t("panel.files.openFailed"), { variant: "error" });
     }
-  }, [selected, selectedMimeType, sessionId, showToast, t]);
+  }, [selected, selectedMimeType, sessionId, remote, showToast, t]);
 
   // Chat-initiated previews: open the file and expand its ancestor folders
   // so "back" lands on a tree that reveals it. Attachment blobs and absolute
@@ -388,6 +388,7 @@ export function FilesTab() {
             tooltip={t("panel.files.back")}
             ariaLabel={t("panel.files.back")}
             onClick={() => {
+              fileGeneration.current++;
               setSelected(null);
               setSelectedMimeType(undefined);
               setSelectedLine(undefined);
@@ -401,6 +402,13 @@ export function FilesTab() {
             {selected}
           </span>
           {file && <span className="file-viewer-size">{formatSize(file.size)}</span>}
+          {!remote && format && (
+            <TooltipButton type="button" className="icon-btn icon-btn-square"
+              tooltip={t("chat.openFile")} ariaLabel={t("chat.openFile")}
+              onClick={() => void openExternally()}>
+              <IconExternal size={14} />
+            </TooltipButton>
+          )}
           {isMarkdownFile ? (
             <div
               className="file-viewer-mode-toggle"
@@ -440,7 +448,7 @@ export function FilesTab() {
             ariaLabel={t("panel.files.reveal")}
             onClick={() => void api.fsReveal(selected, sessionId)}
           >
-            <IconExternal size={14} />
+            <IconFolder size={14} />
           </TooltipButton> : null}
         </div>
         <div className="file-viewer-body" ref={viewerBodyRef}>
@@ -448,13 +456,17 @@ export function FilesTab() {
             <WorkTabEmpty icon={IconFileText} title={t("panel.files.error")} />
           ) : !file ? (
             <div className="file-tree-note">{t("panel.files.loading")}</div>
-          ) : isMarkdownPreview ? (
+          ) : file.kind === "document" ? (
+            <DocumentPreview key={fileGeneration.current} file={file} onOpen={openExternally} />
+          ) : isMarkdownPreview && file.kind === "text" ? (
             <div className="file-viewer-markdown prose-chat">
-              <Markdown
-                source={file.content ?? ""}
-                baseDir={fileDirOf(selected)}
-                maxSyncCodeUnits={MAX_FILE_PREVIEW_MARKDOWN_CODE_UNITS}
-              />
+              <OfflineMarkdown.Provider value={!remote}>
+                <Markdown
+                  source={file.content ?? ""}
+                  baseDir={fileDirOf(selected)}
+                  maxSyncCodeUnits={MAX_FILE_PREVIEW_MARKDOWN_CODE_UNITS}
+                />
+              </OfflineMarkdown.Provider>
             </div>
           ) : file.kind === "text" ? (
             <HighlightedText path={selected} content={file.content ?? ""} />
@@ -471,8 +483,8 @@ export function FilesTab() {
                   : t("panel.files.binary")
               }
             >
-              {!remote && isMp4(selected, selectedMimeType) && (
-                <Button type="button" onClick={() => void openMp4()}>
+              {!remote && (format || isMp4(selected, selectedMimeType)) && (
+                <Button type="button" onClick={() => void openExternally()}>
                   {t("chat.openFile")}
                 </Button>
               )}

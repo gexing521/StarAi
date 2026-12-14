@@ -1,14 +1,12 @@
-import { clipboard } from "electron";
 import { registerSidebarPreferencesIpc } from "./sidebar-preferences-ipc";
 import { readComposerClipboardDirectories } from "../composer-clipboard-directories";
 import { REGISTER_DROPPED_FILES } from "../../shared/composer-drop-channel";
 import { composerReferenceProject, pasteComposerClipboardFiles, readComposerSourceImage, resolveComposerFileReference } from "../composer-file-references";
-import { BrowserWindow, dialog, shell, type OpenDialogOptions } from "electron";
-import { dirname } from "node:path";
+import { BrowserWindow, clipboard, dialog, shell, type OpenDialogOptions } from "electron";
 import { homedir } from "node:os";
 import { existsSync, statSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
   ErrorCodes,
   IPC,
@@ -47,7 +45,8 @@ import {
   resolveUserOpenablePath,
 } from "@pi-desktop/host-runtime";
 import { openReviewedFile } from "../reviewed-file-open";
-import { openableMp4Path } from "../open-attachment-video";
+import { readLocalDocument } from "../read-local-document";
+import { openableAttachmentPath } from "../open-attachment-video";
 import { isChatRefOutsideRoots, resolveChatFileRef, resolveExternalChatRef } from "../chat-ref-resolve";
 import { rebaseWorktreeRef, type WorktreeRefContext } from "../worktree-ref";
 import { getWorkspaceFileIndex, searchWorkspaceFiles } from "../fs-index";
@@ -973,6 +972,11 @@ handleWithEvent(
     }
   };
 
+  handleWithEvent(IPC.invoke.fsReadDocument, async (event, input) => {
+    assertMainWindowSender(event);
+    return readLocalDocument(input, { remoteFileWorkspace, optionalWorkspaceRoot, fsExtraRoots, localFileStores });
+  });
+
   handle(
     IPC.invoke.fsRead,
     async (input: { path?: string; mimeType?: string; sessionId?: string } = {}) => {
@@ -1073,11 +1077,7 @@ handleWithEvent(
     if (remote && !(await isLocalStoredFile(String(input.path ?? "")))) throw Object.assign(new Error("remote paths cannot be opened on this computer"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     const workspaceRoot = await optionalWorkspaceRoot(input.sessionId);
     const requested = String(input.path ?? "").trim();
-    const target = await resolveUserOpenablePath(
-      requested,
-      workspaceRoot,
-      await fsExtraRoots(workspaceRoot),
-    );
+    const target = await resolveUserOpenablePath(requested, workspaceRoot, await fsExtraRoots(workspaceRoot));
     if (!target) {
       throw Object.assign(new Error("path is not openable"), {
         errorCode: ErrorCodes.INVALID_ARGUMENT,
@@ -1088,7 +1088,7 @@ handleWithEvent(
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    const openPath = await openableMp4Path(dataDir, target, input.mimeType);
+    const openPath = await openableAttachmentPath(dataDir, target, input.mimeType);
     const openError = await shell.openPath(stripWinLongPrefix(openPath));
     if (openError) throw new Error(openError);
     return { ok: true };

@@ -70,6 +70,18 @@ test("a closed fence in a claimed language becomes the plugin's block", async (t
   assert.equal(ssr.markdown(), plain, "the host block is back once the renderer leaves");
 });
 
+test("offline Markdown file previews do not send fenced text to plugins", async (t) => {
+  const ssr = await blocks(t);
+  const { Markdown } = await ssr.load("/src/components/Markdown.tsx");
+  const { OfflineMarkdown } = await ssr.load("/src/components/MarkdownMedia.tsx");
+  const dispose = ssr.claim();
+  const html = ssr.render(createElement(OfflineMarkdown.Provider, { value: true },
+    createElement(Markdown, { source: SOURCE })));
+  assert.doesNotMatch(html, /pi-plugin-block-renderer/);
+  assert.match(hostBlock(html), /a,b/);
+  dispose();
+});
+
 test("open fences, host languages and unclaimed tags keep the host block", async (t) => {
   const ssr = await blocks(t);
   const cases = [

@@ -2498,6 +2498,12 @@ sklm: {
       "binary": "Archivo binario: vista previa no disponible",
       "tooLarge": "El archivo es demasiado grande para obtener una vista previa",
       "openFailed": "No se pudo abrir el archivo con la aplicación predeterminada.",
+      "invalidDocument": "Sin vista previa. El archivo puede estar dañado o tener un formato incompatible.",
+      "encrypted": "No se pueden previsualizar documentos cifrados.",
+      "previousPage": "Página anterior",
+      "nextPage": "Página siguiente",
+      "sheet": "Hoja de cálculo",
+      "readingView": "Modo de lectura · Diseño simplificado",
       "markdownView": "Vista Markdown",
       "preview": "Vista previa",
       "source": "Código fuente"

@@ -4,7 +4,7 @@ import { useSlotSessionId } from "../plugins/renderer-slots/use-slots";
 import { createContext, useCallback, useContext } from "react";
 import type { ReviewChange } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
-import { isActiveInProject } from "@pi-desktop/shared";
+import { documentFormat, isActiveInProject } from "@pi-desktop/shared";
 import { useAppStore } from "../stores/app-store";
 import { api } from "../lib/api";
 import { isHtmlFilePath, toWorkspaceRel, type ChatPreviewTarget } from "../lib/chat-links";
@@ -461,6 +461,14 @@ export function useOpenChatFileRef() {
             return;
           }
           openUrl(resolved.absolutePath);
+          return;
+        }
+        // The manager needs a project. Keep editable text there when available,
+        // but never send a local Office/PDF click to its binary placeholder.
+        const format = documentFormat(resolved.path, mimeType);
+        if (!current.workspace?.remote && format &&
+            (!workspacePath || (format !== "md" && format !== "csv" && format !== "tsv"))) {
+          openFile(resolved.path, mimeType, { line, column });
           return;
         }
         const canOpenInFileManager =

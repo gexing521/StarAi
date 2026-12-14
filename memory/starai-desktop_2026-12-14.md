@@ -20,3 +20,15 @@
 
 - Prepared the workspace versions, bundled model catalog and nine localized changelogs from the committed Grok and managed-chat fixes through `339f82af6`.
 - Studio now accepts the three explicit Grok aspect ratios. Paid end-to-end video generation remains unverified; no additional generation is part of this release.
+
+## Offline desktop document previews
+
+- Fixed two chat-open paths: a project-only File Manager in temporary sessions and the generic binary fallback for Office documents. Local DOCX, PPTX, XLSX and PDF open in the host tab; Markdown, CSV and TSV also work without a project. Explicit destinations, project text editing and remote behavior stay separate.
+- Added a main-window-only document read, limited Office/table parsing, offline PDF.js assets and read-only views. Word and PowerPoint use simplified layouts. Local Markdown skips network media and plugin block renderers. Explicit OS handoff creates independent typed copies for extensionless document blobs.
+- On macOS arm64, the isolated sandboxed Electron probe covered local and project documents, page and sheet navigation, Chinese PDF CMap bytes, worker and image disposal, errors, late reads and session switches with no network requests. OS launches were intercepted. Desktop: 182 passed, one Windows-only skip. Shared: 1,500 passed; i18n: 31 passed. Production JS build, type checks and lint passed.
+- Native Windows acceptance and installer testing remain outstanding. No release, live provider request or production configuration change was made.
+
+## StarAI 0.0.17 release preparation
+
+- Prepared the workspace versions and nine localized changelogs from the committed offline document preview fix `69aa0f8a7`. Refreshed and checked the bundled catalog (330 providers, 10,101 models).
+- The release uses an isolated source checkout. Verify the published installers and update feeds before changing the two shared homepage version labels.

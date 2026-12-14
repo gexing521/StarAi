@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 16 as const;
 export const APP_ID = "com.starailink.desktop";
 export const APP_NAME = "StarAI";
-export const APP_VERSION = "0.0.16";
+export const APP_VERSION = "0.0.17";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -495,6 +495,7 @@ export const IPC = {
     browserGetPages: "pi-desktop/browser/getPages",
     fsList: "pi-desktop/fs/list",
     fsRead: "pi-desktop/fs/read",
+    fsReadDocument: "pi-desktop/fs/readDocument",
     fsReadImageDataUrl: "pi-desktop/fs/readImageDataUrl",
     statsGetTokenUsageHistory: "pi-desktop/stats/getTokenUsageHistory",
     fsReveal: "pi-desktop/fs/reveal",

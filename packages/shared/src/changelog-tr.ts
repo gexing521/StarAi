@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.17",
+    highlights: [
+      "Bir proje açmadan da yerel DOCX, XLSX, PPTX, PDF, CSV, TSV ve Markdown dosyalarını doğrudan sohbette çevrimdışı önizleyin.",
+      "PDF sayfaları ve slaytlar arasında gezinin veya çalışma sayfasını değiştirin. Word ve PowerPoint dosyaları sadeleştirilmiş bir düzende gösterilir. Özgün düzen için dosyayı varsayılan uygulamada açın.",
+    ],
+  },
+  {
     version: "0.0.16",
     highlights: [
       "StarAI hesabınızla yerleşik Grok Imagine 1.5 becerisini kullanarak yatay (16:9), dikey (9:16) veya kare (1:1) biçiminde 720p video isteyebilirsiniz.",

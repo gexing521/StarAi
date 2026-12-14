@@ -1,0 +1,133 @@
+import React, { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
+import { useAppStore } from "../../src/stores/app-store";
+import { useOpenChatFileRef } from "../../src/hooks/use-preview-target";
+import { FilesTab } from "../../src/components/workpanel/FilesTab";
+import "../../src/styles/globals.css";
+
+// Loaded by the document test in place of src/main.tsx; everything below
+// the outer chat button is the actual click hook, store and file surface.
+await i18n.use(initReactI18next).init({ lng: "en", keySeparator: false,
+  resources: { en: { translation: flattenCatalog(catalogs.en) } }, interpolation: { escapeValue: false } });
+function Probe() {
+  const open = useOpenChatFileRef();
+  const panel = useAppStore((s) => s.workPanelOpen);
+  return <>
+    <button id="open" onClick={(event) => open(event.currentTarget.value)}>Open</button>
+    {panel && <FilesTab />}
+  </>;
+}
+const root = document.getElementById("root");
+Object.assign(root.style, { display: "flex", flexDirection: "column", height: "100vh" });
+const view = createRoot(root);
+const select = (sessionId, path) => flushSync(() => useAppStore.setState({
+  sessions: [{ id: sessionId, projectPath: path }], activeSessionId: sessionId,
+  workspace: path ? { path, name: "Project" } : null, workPanelFileRequest: null,
+}));
+select("temporary");
+flushSync(() => view.render(<StrictMode><Probe /></StrictMode>));
+const node = (selector) => document.querySelector(selector);
+const body = () => node(".file-viewer-body")?.innerText ?? "";
+const next = () => node('[aria-label="Next page"]').click();
+const frame = () => new Promise(requestAnimationFrame);
+async function until(predicate, label) {
+  const end = performance.now() + 6000;
+  while (performance.now() < end) {
+    if (predicate()) return;
+    await frame();
+  }
+  throw new Error(label + ": " + document.body.innerText.slice(0, 400));
+}
+window.probe = async ({ scratch, external, project }) => {
+  const csp = node('meta[http-equiv="Content-Security-Policy"]').content;
+  if (csp.includes("unsafe-eval") || !csp.includes("connect-src 'self';")) throw Error("Missing production CSP");
+  const workers = new Set();
+  window.Worker = class extends Worker {
+    constructor(...args) { super(...args); workers.add(this); }
+    terminate() { workers.delete(this); super.terminate(); }
+  };
+  const revoked = new Set();
+  const revoke = URL.revokeObjectURL.bind(URL);
+  URL.revokeObjectURL = (url) => { revoked.add(url); revoke(url); };
+  const open = (path) => {
+    console.log("Opening", path.split(/[\\/]/).at(-1));
+    node("#open").value = path;
+    node("#open").click();
+  };
+  open(external);
+  await until(() => body().includes("星光") && node(".document-paper img")?.naturalWidth === 1, "Word image");
+  if (node(".document-paper").clientWidth < 150 || node(".document-scroll").clientHeight < 100) throw Error("No paper");
+  const wordImage = node(".document-paper img").src;
+  if (workers.size) throw Error("Word parser survived its result");
+  node('[aria-label="Open with default application"]').click();
+  open(scratch + "/演示.pptx");
+  await until(() => body().includes("Slide A"), "first slide");
+  if (!revoked.has(wordImage)) throw Error("Word image was not released");
+  next();
+  await until(() => body().includes("Slide B"), "second slide");
+  open(scratch + "/数据.xlsx");
+  await until(() => body().includes("First value"), "first sheet");
+  const sheets = node("select");
+  sheets.value = "1";
+  sheets.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => body().includes("Second value"), "second sheet");
+  open(scratch + "/rows.csv");
+  await until(() => node("td")?.textContent === "One, two", "CSV");
+  next();
+  await until(() => node("td")?.textContent === "Last row", "CSV pagination");
+  open(scratch + "/rows.tsv");
+  await until(() => node("td + td")?.textContent === "TSV", "TSV");
+  // file: requests are not consistently listed in Chromium Resource Timing.
+  const maps = new Map();
+  window.XMLHttpRequest = class extends XMLHttpRequest {
+    open(method, url, ...args) {
+      super.open(method, url, ...args);
+      this.addEventListener("readystatechange", () => {
+        if (this.readyState === 4 && url.endsWith(".bcmap")) maps.set(url, this.response?.byteLength);
+      });
+    }
+  };
+  open(scratch + "/sample.pdf");
+  await until(() => node("canvas:not([hidden])"), "PDF");
+  const canvas = node("canvas");
+  const pixel = canvas.getContext("2d").getImageData(25, 25, 1, 1).data;
+  if (pixel[0] !== 255 || pixel[1] !== 0 || !pixel[3]) throw Error("PDF was not painted: " + pixel);
+  if (workers.size !== 1) throw Error("Expected a real PDF worker");
+  next();
+  await until(() => node("canvas:not([hidden])") && node("canvas") !== canvas, "PDF second page");
+  const page = node("canvas");
+  const data = page.getContext("2d").getImageData(0, 0, page.width, page.height).data;
+  if (!data.some((value, i) => i % 4 === 0 && value < 128)) throw Error("No text painted on PDF page two");
+  const map = new URL("./document-assets/cmaps/UniGB-UCS2-H.bcmap", document.baseURI);
+  if (!maps.get(map.href)) throw Error("Missing local PDF CMap: " + JSON.stringify([...maps]));
+  open(scratch + "/notes.md");
+  await until(() => node(".file-viewer-markdown h1")?.textContent === "Notes", "Markdown");
+  if (workers.size) throw Error("PDF worker survived navigation");
+  if (node(".file-viewer-markdown :is(audio,video,img[src^=http])")) throw Error("Network media");
+  open(scratch + "/broken.docx");
+  await until(() => body().includes("damaged"), "invalid");
+  node(".file-viewer-body button").click();
+  open(scratch + "/locked.docx");
+  await until(() => body().includes("Encrypted"), "encrypted");
+  open(scratch + "/large.pdf");
+  await until(() => body().includes("too large"), "oversized");
+  open(scratch + "/slow.docx");
+  await until(() => node(".file-viewer-path")?.textContent.includes("slow.docx"), "slow read started");
+  open(scratch + "/rows.tsv");
+  await until(() => node("td + td")?.textContent === "TSV", "replacement");
+  window.finishProbe = async () => {
+    await frame();
+    await frame();
+    if (node("td + td")?.textContent !== "TSV") throw Error("Late Word read replaced TSV");
+    select("other");
+    await until(() => !node(".file-viewer"), "different temporary session");
+    select("project", project);
+    open("project.docx");
+    await until(() => body().includes("Project contents"), "project file");
+    return node(".file-viewer-path").textContent;
+  };
+};

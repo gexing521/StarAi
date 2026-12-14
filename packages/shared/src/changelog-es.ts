@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.17",
+    highlights: [
+      "Previsualiza archivos locales DOCX, XLSX, PPTX, PDF, CSV, TSV y Markdown sin conexión desde el chat, incluso sin abrir un proyecto.",
+      "Pasa de página en un PDF, recorre diapositivas o cambia de hoja de cálculo. Word y PowerPoint se muestran con un diseño simplificado. Abre el archivo en la aplicación predeterminada para ver el diseño original.",
+    ],
+  },
+  {
     version: "0.0.16",
     highlights: [
       "Con tu cuenta de StarAI y la habilidad integrada de Grok Imagine 1.5 puedes solicitar vídeos de 720p en formato horizontal (16:9), vertical (9:16) o cuadrado (1:1).",
