@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.16",
+    highlights: [
+      "Use sua conta StarAI e a habilidade integrada Grok Imagine 1.5 para solicitar vídeos em 720p na horizontal (16:9), na vertical (9:16) ou em formato quadrado (1:1).",
+      "Se a sessão expirar antes do processamento da mensagem, o StarAI a renova e tenta novamente uma vez. Erros de login agora explicam como se reconectar.",
+    ],
+  },
+  {
     version: "0.0.15",
     highlights: [
       "Corrigimos falhas ao sugerir ou consultar preferências globais com a IA. Você ainda precisa confirmar novas preferências nas configurações de memória.",

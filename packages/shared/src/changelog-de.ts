@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.16",
+    highlights: [
+      "Mit dem integrierten Skill Grok Imagine 1.5 kannst du über dein StarAI-Konto 720p-Videos im Querformat (16:9), Hochformat (9:16) oder Quadrat (1:1) anfordern.",
+      "Läuft deine Anmeldung vor der Verarbeitung einer Nachricht ab, erneuert StarAI sie und versucht es einmal erneut. Bei Anmeldefehlern erhältst du Hinweise zur erneuten Anmeldung.",
+    ],
+  },
+  {
     version: "0.0.15",
     highlights: [
       "Fehler beim Vorschlagen und Abrufen globaler Präferenzen durch die KI wurden behoben. Neue Präferenzen müssen weiterhin in den Speichereinstellungen bestätigt werden.",

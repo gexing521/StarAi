@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.16",
+    highlights: [
+      "StarAI hesabınızla yerleşik Grok Imagine 1.5 becerisini kullanarak yatay (16:9), dikey (9:16) veya kare (1:1) biçiminde 720p video isteyebilirsiniz.",
+      "Mesaj işlenmeden önce oturumunuzun süresi dolarsa StarAI oturumu yeniler ve bir kez daha dener. Oturum açma hatalarında nasıl yeniden bağlanacağınız gösterilir.",
+    ],
+  },
+  {
     version: "0.0.15",
     highlights: [
       "Yapay zekânın genel tercihleri önerirken veya ararken karşılaştığı hatalar düzeltildi. Yeni tercihleri bellek ayarlarında onaylamanız gerekiyor.",

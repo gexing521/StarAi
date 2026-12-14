@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.16",
+    highlights: [
+      "新增 Grok Imagine 1.5 内置视频技能，登录 StarAI 即可选择横屏（16:9）、竖屏（9:16）或方形（1:1）画幅，分辨率为 720p。",
+      "发送消息时，如果确认登录凭据已过期且请求尚未执行，StarAI 会自动续期并重试一次。登录失败时也会提示如何恢复。",
+    ],
+  },
+  {
     version: "0.0.15",
     highlights: [
       "修复了 AI 提交或查询全局偏好时可能失败的问题。新偏好仍需你在记忆设置中确认后才会生效。",

@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.16",
+    highlights: [
+      "StarAI 계정으로 내장 Grok Imagine 1.5 스킬을 사용해 가로(16:9), 세로(9:16), 정사각형(1:1) 720p 동영상을 요청할 수 있습니다.",
+      "메시지 처리 전에 로그인 만료가 확인되면 StarAI가 로그인을 갱신하고 한 번만 다시 시도합니다. 로그인 오류 시 재연결 방법도 안내합니다.",
+    ],
+  },
+  {
     version: "0.0.15",
     highlights: [
       "AI가 전역 환경설정을 제안하거나 조회할 때 발생하던 오류를 수정했습니다. 새 환경설정은 메모리 설정에서 확인해야 적용됩니다.",

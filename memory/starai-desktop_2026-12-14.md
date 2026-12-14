@@ -15,3 +15,8 @@
 - Recover once from an explicit pre-dispatch `AUTH_TOKEN_EXPIRED` response. Share concurrent renewals and verify account, login session, revision and cancellation before replaying the serialized chat.
 - Show managed session guidance instead of API key settings for managed chat authentication failures in all nine locales. Custom providers and Studio submissions are unchanged.
 - Passed 106 desktop tests including local loopback streaming with a fixture relay, 31 localization tests and both package type checks. No live provider call or desktop release was performed.
+
+## StarAI 0.0.16 release preparation
+
+- Prepared the workspace versions, bundled model catalog and nine localized changelogs from the committed Grok and managed-chat fixes through `339f82af6`.
+- Studio now accepts the three explicit Grok aspect ratios. Paid end-to-end video generation remains unverified; no additional generation is part of this release.
