@@ -1,4 +1,4 @@
-import { isCertificateVerificationError } from "@pi-desktop/shared";
+import { isCertificateVerificationError, isStarAiProviderId } from "@pi-desktop/shared";
 import { isStarAiChatForbidden } from "./chat-launch-error";
 
 export const KNOWN_HTTP_ERROR_STATUSES = [
@@ -101,6 +101,10 @@ export function resolveChatErrorPresentation(
   const certificateFailure =
     code === "NETWORK_ERROR" && isCertificateVerificationError(networkCode);
   const quotaExhausted = isQuotaExhaustedError(httpStatus, input.message);
+  const starAiUnauthorized =
+    (httpStatus === 401 || (httpStatus === undefined && code === "PROVIDER_UNAUTHORIZED")) &&
+    (isStarAiProviderId(input.providerId ?? undefined) ||
+      (!input.providerId && input.message?.includes("StarAI chat request failed (HTTP 401).")));
   const starAiForbidden =
     !quotaExhausted &&
     isStarAiChatForbidden({
@@ -122,6 +126,8 @@ export function resolveChatErrorPresentation(
     summaryKey = "errors.quotaExhausted";
   } else if (starAiForbidden) {
     summaryKey = "errors.starAiChatForbidden";
+  } else if (starAiUnauthorized) {
+    summaryKey = "errors.starAiChatUnauthorized";
   } else if (streamInterrupted) {
     summaryKey = "errors.STREAM_FAILED";
   } else if (
@@ -159,6 +165,7 @@ export function resolveChatErrorPresentation(
   }
 
   const configurationError =
+    !starAiUnauthorized &&
     !starAiForbidden &&
     !quotaExhausted &&
     (code === "MODEL_NOT_CONFIGURED" ||

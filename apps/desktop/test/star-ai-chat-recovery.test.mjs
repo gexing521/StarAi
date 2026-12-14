@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { STARAI_REFRESH, StarAiSession } from "../electron/main/star-ai-session.ts";
+import { createStarAiTransport } from "../electron/main/star-ai-transport.ts";
+
+const route = { accountId: 42, group: "default", model: "gpt-6.3-astra" };
+const body = { stream: true, messages: [{ role: "user", content: "Hello" }] };
+const login = (token, id = 42, sid = "login") => Response.json({ success: true, data: {
+  access_token: token, access_expires_at: Math.floor(Date.now() / 1000) + 900,
+  user: { id }, session: { sid },
+} });
+const expired = () => Response.json({ success: false, code: "AUTH_TOKEN_EXPIRED" }, { status: 401 });
+const stream = () => new Response("data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
+
+function fixture(chat, renew = () => login("fresh")) {
+  const calls = [];
+  let logins = 0;
+  const session = new StarAiSession(async (url, init) => {
+    if (new URL(url).pathname === STARAI_REFRESH) return ++logins === 1 ? login("old") : renew();
+    assert.equal(new URL(url).pathname, "/pg/chat/completions");
+    calls.push({ auth: init.headers.get("Authorization"), body: init.body, accept: init.headers.get("Accept") });
+    return chat(calls.length);
+  }, async () => true);
+  return { session, calls, renewals: () => logins - 1,
+    send: (signal = new AbortController().signal) => session.submitChat(route, body, signal) };
+}
+
+test("managed loopback chat transparently recovers an expired login before streaming", async (t) => {
+  const f = fixture(n => n === 1 ? expired() : stream());
+  const transport = createStarAiTransport((route, body, signal) => f.session.submitChat(route, body, signal));
+  t.after(() => transport.close());
+  const binding = await transport.bind({ accountId: 42, group: route.group, models: [route.model] });
+  binding.commit();
+  const result = await fetch(`${binding.baseUrl}/chat/completions`, {
+    method: "POST", headers: { Authorization: `Bearer ${binding.secretValue}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, model: route.model }),
+  });
+  assert.equal(result.status, 200);
+  assert.equal(await result.text(), "data: [DONE]\n\n");
+  assert.equal(f.renewals(), 1);
+  assert.deepEqual(f.calls.map(c => c.auth), ["Bearer old", "Bearer fresh"]);
+  assert.deepEqual(f.calls[1], { ...f.calls[0], auth: "Bearer fresh" });
+});
+
+test("concurrent expired chats share renewal and a late rejection reuses the new login", async () => {
+  const late = Promise.withResolvers();
+  const f = fixture(n => n === 3 ? late.promise : n < 3 ? expired() : stream());
+  const [a, b, c] = [f.send(), f.send(), f.send()];
+  const results = await Promise.all([a, b]);
+  late.resolve(expired());
+  results.push(await c);
+  assert.deepEqual(results.map(r => r.status), [200, 200, 200]);
+  assert.equal(f.renewals(), 1);
+  assert.deepEqual(f.calls.slice(3).map(c => c.auth), Array(3).fill("Bearer fresh"));
+});
+
+test("a second expiry stops without another renewal or third submission", async () => {
+  const f = fixture(expired);
+  assert.equal((await f.send()).status, 401);
+  assert.equal(f.renewals(), 1);
+  assert.equal(f.calls.length, 2);
+});
+
+test("only the bounded pre-dispatch expiry envelope authorizes a replay", async () => {
+  for (const response of [
+    Response.json({ success: false, code: "AUTH_SESSION_REVOKED" }, { status: 401 }),
+    Response.json({ error: { code: "AUTH_TOKEN_EXPIRED" } }, { status: 401 }),
+    Response.json({ success: true, code: "AUTH_TOKEN_EXPIRED" }, { status: 401 }),
+    Response.json({ success: false, code: "AUTH_TOKEN_EXPIRED" }, { status: 403 }),
+    Response.json({ success: false, code: "AUTH_TOKEN_EXPIRED", message: "a".repeat(17000) }, { status: 401 }),
+    new Response("AUTH_TOKEN_EXPIRED", { status: 401 }),
+    new Response("{", { status: 401, headers: { "Content-Type": "application/json" } }),
+  ]) {
+    const f = fixture(() => response);
+    assert.equal((await f.send()).status, response.status);
+    assert.equal(f.renewals(), 0);
+    assert.equal(f.calls.length, 1);
+  }
+});
+
+test("failed renewal, a changed account or a different login never receive the chat", async () => {
+  for (const renew of [() => new Response(null, { status: 401 }), () => login("new", 43), () => login("new", 42, "other")]) {
+    const f = fixture(expired, renew);
+    await assert.rejects(f.send(), { errorCode: "STARAI_LOGIN_REQUIRED" });
+    assert.equal(f.calls.length, 1);
+  }
+});
+
+test("logout and cancellation during renewal fence the pending replay", async () => {
+  for (const logout of [true, false]) {
+    const abort = new AbortController();
+    const f = fixture(expired, () => {
+      if (logout) f.session.forget();
+      else abort.abort();
+      return login("fresh");
+    });
+    await assert.rejects(f.send(abort.signal), logout ? { errorCode: "STARAI_LOGIN_REQUIRED" } : { name: "AbortError" });
+    assert.equal(f.calls.length, 1);
+  }
+});

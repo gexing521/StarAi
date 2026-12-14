@@ -266,11 +266,7 @@ export const ChatSurface = memo(function ChatSurface({
               ) : null}
             </span>
             {!isRemoteSession(activeSession) &&
-              !starAiNoticeForbidden &&
-              !noticePresentation?.quotaExhausted &&
-              (noticeCode === "MODEL_NOT_CONFIGURED" ||
-                noticeCode === "PROVIDER_SECRET_MISSING" ||
-                noticeCode === "PROVIDER_UNAUTHORIZED") && (
+              noticePresentation?.configurationError && (
               <button
                 type="button"
                 className="chat-error-action"

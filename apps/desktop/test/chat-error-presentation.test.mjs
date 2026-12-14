@@ -15,6 +15,23 @@ const t = (key) => {
   return typeof value === "string" ? value : key;
 };
 
+test("managed 401 guides sign-in without suggesting API keys, unlike a custom provider", () => {
+  const input = { code: "PROVIDER_UNAUTHORIZED", providerStatus: 401 };
+  for (const error of [
+    { ...input, providerId: "starai-managed-group" },
+    { code: input.code, message: "401: StarAI chat request failed (HTTP 401)." },
+  ]) {
+    const result = resolveChatErrorPresentation(error, t);
+    assert.equal(result.summaryKey, "errors.starAiChatUnauthorized");
+    assert.match(t(result.summaryKey), /登录/);
+    assert.doesNotMatch(t(result.summaryKey), /密钥|API/);
+    assert.equal(result.configurationError, false);
+  }
+  const custom = resolveChatErrorPresentation({ ...input, providerId: "custom" }, t);
+  assert.equal(custom.summaryKey, "errors.httpStatus.401");
+  assert.equal(custom.configurationError, true);
+});
+
 test("HTTP 403 quota failure surfaces balance guidance and explicit annotation", () => {
   const result = resolveChatErrorPresentation(
     {

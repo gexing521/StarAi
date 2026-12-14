@@ -151,6 +151,14 @@ system text-block cache controls. Other OpenAI metadata stays within the
 OpenAI request boundary. The Claude channel adapter forwards a supplied
 `x-claude-code-session-id` to the upstream request.
 
+Managed chat can replay the serialized request once after a pre-dispatch HTTP
+401 JSON response with `success: false` and top-level `AUTH_TOKEN_EXPIRED` code.
+Concurrent requests share session renewal. Replays require the same login ID,
+account and session revision and a live request. Other 401s, cancellations and
+started streams never trigger this recovery. A terminal managed authentication
+error prompts session recovery rather than API key configuration. Custom
+provider authentication and media submission are unchanged.
+
 Both the chat error card and top chat notice identify a managed HTTP 403 as an
 access denial without pointing users to API key settings. The error details
 include the relay-generated `X-Oneapi-Request-Id` when available, while an

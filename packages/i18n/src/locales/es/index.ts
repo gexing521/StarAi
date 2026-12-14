@@ -3285,6 +3285,7 @@ sklm: {
     "PROVIDER_UNAUTHORIZED": "La clave API fue rechazada. Compruébalo en Configuración.",
     STARAI_AUTH_BUSY: "StarAI no puede verificar tu sesión en este momento. Vuelve a intentarlo en breve.",
     STARAI_SESSION_REFUSAL: "Esta conversación se ha pausado por las políticas de contenido. Inicia una conversación nueva.",
+    starAiChatUnauthorized: "StarAI no pudo verificar tu sesión. Pulsa «Continuar» para volver a intentarlo. Si el problema persiste, vuelve a iniciar sesión en StarAI.",
     starAiChatForbidden: "Se ha denegado el acceso a este chat de StarAI. Consulta con tu administrador si este cliente puede usar el grupo y el modelo seleccionados.",
     "PROVIDER_RATE_LIMITED": "El proveedor de IA limita la velocidad de las solicitudes. Espere un momento y vuelva a intentarlo.",
     "PROVIDER_ERROR": "El proveedor de IA devolvió un error.",

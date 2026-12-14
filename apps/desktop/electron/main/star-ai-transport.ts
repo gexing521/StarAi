@@ -34,10 +34,11 @@ function fail(response: ServerResponse, status: number, message: string, code?: 
 }
 
 /** Only allowlisted error categories cross the loopback boundary, never raw relay diagnostics. */
-async function readRelayFailure(upstream: Response, signal: AbortSignal): Promise<"busy" | "session-refusal" | "refusal" | undefined> {
+export async function readRelayFailure(upstream: Response, signal: AbortSignal): Promise<"expired" | "busy" | "session-refusal" | "refusal" | undefined> {
+  if (upstream.bodyUsed || upstream.body?.locked) return undefined;
   const mime = upstream.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   const maxBytes = 16 * 1024;
-  if (![400, 403, 503].includes(upstream.status) || mime !== "application/json" ||
+  if (![400, 401, 403, 503].includes(upstream.status) || mime !== "application/json" ||
       Number(upstream.headers.get("content-length")) > maxBytes || !upstream.body) {
     await upstream.body?.cancel().catch(() => {});
     return undefined;
@@ -54,6 +55,9 @@ async function readRelayFailure(upstream: Response, signal: AbortSignal): Promis
       chunks.push(chunk);
     }
     const body = JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
+    if (upstream.status === 401) {
+      return body?.success === false && body.code === "AUTH_TOKEN_EXPIRED" && !body.error ? "expired" : undefined;
+    }
     if (upstream.status === 503) {
       return body?.code === "AUTH_SERVICE_BUSY" ? "busy" : undefined;
     }

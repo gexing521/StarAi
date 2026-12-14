@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { StarAiRequestObserver } from "./star-ai-request-capture.ts";
-import type { StarAiChatRoute } from "./star-ai-transport.ts";
+import { readRelayFailure, type StarAiChatRoute } from "./star-ai-transport.ts";
 import {
   DEFAULT_STARAI_CURRENCY_CONFIG,
   isStarAiChatModel,
@@ -268,6 +268,7 @@ export class StarAiSession {
   }
 
   async submitChat(route: StarAiChatRoute, body: RecordValue, signal: AbortSignal) {
+    const epoch = this.revision;
     const session = await this.session();
     if (!session || session.account.id !== route.accountId) throw required();
     const claudeCode = isStarAiClaudeGroup(route.group);
@@ -291,11 +292,28 @@ export class StarAiSession {
       headers.Accept = "text/event-stream";
     }
     const serializedBody = JSON.stringify(requestBody);
-    const result = await this.request("/pg/chat/completions", {
-      method: "POST", headers, signal,
-      body: serializedBody,
-    }, session.token, { includeStarAiHeaders: !claudeCode });
-    if (result.status === 401 && this.current === session) this.current = null;
+    const send = (login: AccountSession) => {
+      signal.throwIfAborted();
+      if (epoch !== this.revision || this.current !== login) throw required();
+      return this.request("/pg/chat/completions", {
+        method: "POST", headers, signal, body: serializedBody,
+      }, login.token, { includeStarAiHeaders: !claudeCode });
+    };
+    let result = await send(session);
+    if (result.status === 401) {
+      // Only the relay's pre-dispatch expiry envelope proves it is safe to replay.
+      const failure = await readRelayFailure(result, signal);
+      if (this.current === session) this.current = null;
+      if (failure === "expired") {
+        signal.throwIfAborted();
+        if (epoch !== this.revision) throw required();
+        // Join any in-flight refresh or reuse a newer session after a late 401.
+        const renewed = await this.session();
+        if (!renewed || renewed.account.id !== route.accountId || renewed.sid !== session.sid) throw required();
+        result = await send(renewed);
+        if (result.status === 401 && this.current === renewed) this.current = null;
+      }
+    }
     if (this.observeRequest) {
       // Diagnostics must neither delay the response stream nor fail its caller.
       void observeChatResponse(this.observeRequest, route, requestBody, serializedBody, result).catch(() => {});

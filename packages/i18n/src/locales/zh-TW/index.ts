@@ -3327,6 +3327,7 @@ sklm: {
     PROVIDER_UNAUTHORIZED: "身分驗證失敗或 API 金鑰無效，請重新登入或在設定中檢查金鑰。",
     STARAI_AUTH_BUSY: "登入狀態驗證繁忙，請稍候點擊繼續重試。",
     STARAI_SESSION_REFUSAL: "目前的對話因多次觸發內容政策而暫停，請開啟新對話。",
+    starAiChatUnauthorized: "無法驗證 StarAI 登入狀態。請按「繼續」重試；如果仍然失敗，請重新登入 StarAI。",
     starAiChatForbidden: "請求遭拒（HTTP 403）：可能是帳戶餘額不足，或目前帳號無權使用所選群組和模型，請檢查餘額或權限後重試。",
     quotaExhausted: "帳戶餘額或可用額度不足，請儲值或切換可用群組/模型後重試。",
     PROVIDER_RATE_LIMITED: "目前請求較多觸發限流，請稍候點擊繼續重試。",

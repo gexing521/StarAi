@@ -8,6 +8,17 @@ For both chat IDs, check the vision badge and send a small PNG to a local mock
 transport. Verify the request includes image data, not just a path. The media
 row stays view-only. A custom text-only binding with the same ID stays text-only.
 
+## E2E-StarAI-chat-access-expiry
+
+Send two managed streaming chats through the loopback transport with a fixture
+relay rejecting the stale access token before dispatch (`401`, `success: false`,
+`code: AUTH_TOKEN_EXPIRED`). Expect one shared refresh, one replay per rejected
+chat with unchanged payload, and one visible stream per chat. Cancel, log out
+or switch accounts during renewal and verify no pending chat is replayed.
+Repeat with an unclassified 401 or another expiry on replay. Verify the turn
+stops, the error offers login guidance without API key settings, and a custom
+provider's 401 still offers its original settings action.
+
 ## E2E-StarAI-first-chat-directory-recovery
 
 Select `gpt-6.3-astra` in a managed group. Simulate a catalog outage that
