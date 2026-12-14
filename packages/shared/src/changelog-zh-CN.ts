@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.17",
+    highlights: [
+      "不用打开项目，也能直接在聊天中离线预览本地 DOCX、XLSX、PPTX、PDF、CSV、TSV 和 Markdown 文件。",
+      "支持 PDF 和幻灯片翻页、切换工作表。Word 和 PowerPoint 采用简化排版，查看原始版式可用系统默认应用打开。",
+    ],
+  },
+  {
     version: "0.0.16",
     highlights: [
       "新增 Grok Imagine 1.5 内置视频技能，登录 StarAI 即可选择横屏（16:9）、竖屏（9:16）或方形（1:1）画幅，分辨率为 720p。",

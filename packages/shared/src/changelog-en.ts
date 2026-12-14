@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.17",
+    highlights: [
+      "Preview local documents right from chat, even without an open project. DOCX, XLSX, PPTX, PDF, CSV, TSV and Markdown work offline.",
+      "Flip through PDFs and slides or switch worksheets. Word and PowerPoint use simplified layouts. Open files in your default app for the original layout.",
+    ],
+  },
+  {
     version: "0.0.16",
     highlights: [
       "Use the built-in Grok Imagine 1.5 skill with your StarAI account to request 720p video in landscape (16:9), portrait (9:16), or square (1:1).",

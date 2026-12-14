@@ -2,6 +2,13 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.17",
+    highlights: [
+      "Lokale Dateien lassen sich auch ohne geöffnetes Projekt direkt im Chat offline ansehen: DOCX, XLSX, PPTX, PDF, CSV, TSV und Markdown.",
+      "Blättere durch PDFs und Folien oder wechsle das Tabellenblatt. Word und PowerPoint werden vereinfacht dargestellt. Öffne die Datei für das Originallayout in deiner Standard-App.",
+    ],
+  },
+  {
     version: "0.0.16",
     highlights: [
       "Mit dem integrierten Skill Grok Imagine 1.5 kannst du über dein StarAI-Konto 720p-Videos im Querformat (16:9), Hochformat (9:16) oder Quadrat (1:1) anfordern.",
