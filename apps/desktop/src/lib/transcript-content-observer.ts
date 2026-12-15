@@ -1,44 +1,86 @@
+import { ENTRY_SCREENS, EXIT_SCREENS } from "./transcript-content-window";
+
 type ContentListener = () => void;
 
-/** One read batch per viewport frame, shared by its measured content shells. */
+/** Two boundaries per viewport, not two observers per row. Native intersections
+ * wake just the shells crossing a boundary, including after an instant jump.
+ * Read current geometry at delivery: a fast reversal can obsolete queued entries. */
 class TranscriptContentObserver {
   private readonly listeners = new Map<HTMLElement, ContentListener>();
+  private readonly dirty = new Set<HTMLElement>();
   private readonly resize: ResizeObserver;
+  private boundaries: IntersectionObserver[] = [];
+  private height = -1;
   private frame: number | null = null;
-
   private readonly viewport: HTMLElement;
 
   constructor(viewport: HTMLElement) {
     this.viewport = viewport;
-    this.resize = new ResizeObserver(this.schedule);
+    this.resize = new ResizeObserver((entries) => {
+      if (!entries?.length) return this.scheduleAll();
+      for (const { target } of entries) {
+        if (target === viewport) {
+          this.updateBoundaries();
+          this.scheduleAll();
+        } else this.schedule(target as HTMLElement);
+      }
+    });
     this.resize.observe(viewport);
-    viewport.addEventListener("scroll", this.schedule, { passive: true });
-    viewport.addEventListener("focusin", this.schedule);
-    viewport.addEventListener("focusout", this.schedule);
-    viewport.ownerDocument.addEventListener("selectionchange", this.schedule);
+    if (typeof IntersectionObserver === "undefined") {
+      viewport.addEventListener("scroll", this.scheduleAll, { passive: true });
+    } else this.updateBoundaries();
+    viewport.addEventListener("focusin", this.scheduleAll);
+    viewport.addEventListener("focusout", this.scheduleAll);
+    viewport.ownerDocument.addEventListener("selectionchange", this.scheduleAll);
   }
 
-  private readonly schedule = () => {
+  private updateBoundaries() {
+    const height = this.viewport.clientHeight;
+    if (typeof IntersectionObserver === "undefined" || height === this.height) return;
+    this.height = height;
+    for (const observer of this.boundaries) observer.disconnect();
+    this.boundaries = height > 0 ? [ENTRY_SCREENS, EXIT_SCREENS].map(screens => {
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) this.schedule(entry.target as HTMLElement);
+      }, { root: this.viewport, rootMargin: `${height * screens}px 0px` });
+      for (const element of this.listeners.keys()) observer.observe(element);
+      return observer;
+    }) : [];
+  }
+
+  private readonly scheduleAll = () => {
+    for (const element of this.listeners.keys()) this.schedule(element);
+  };
+
+  schedule(element: HTMLElement) {
+    if (!this.listeners.has(element)) return;
+    this.dirty.add(element);
     if (this.frame !== null) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
-      for (const listener of this.listeners.values()) listener();
+      const batch = [...this.dirty];
+      this.dirty.clear();
+      for (const target of batch) this.listeners.get(target)?.();
     });
-  };
+  }
 
   add(element: HTMLElement, listener: ContentListener): () => void {
     this.listeners.set(element, listener);
     this.resize.observe(element);
-    this.schedule();
+    for (const observer of this.boundaries) observer.observe(element);
+    this.schedule(element);
     return () => {
+      this.dirty.delete(element);
       this.resize.unobserve(element);
+      for (const observer of this.boundaries) observer.unobserve(element);
       this.listeners.delete(element);
       if (this.listeners.size !== 0) return;
       this.resize.disconnect();
-      this.viewport.removeEventListener("scroll", this.schedule);
-      this.viewport.removeEventListener("focusin", this.schedule);
-      this.viewport.removeEventListener("focusout", this.schedule);
-      this.viewport.ownerDocument.removeEventListener("selectionchange", this.schedule);
+      for (const observer of this.boundaries) observer.disconnect();
+      this.viewport.removeEventListener("scroll", this.scheduleAll);
+      this.viewport.removeEventListener("focusin", this.scheduleAll);
+      this.viewport.removeEventListener("focusout", this.scheduleAll);
+      this.viewport.ownerDocument.removeEventListener("selectionchange", this.scheduleAll);
       if (this.frame !== null) cancelAnimationFrame(this.frame);
       observers.delete(this.viewport);
     };
@@ -56,4 +98,11 @@ export function observeTranscriptContent(element: HTMLElement, listener: Content
     observers.set(viewport, observer);
   }
   return observer.add(element, listener);
+}
+
+/** Re-check one observed shell on the next frame (e.g. after remounting on a width change). */
+export function scheduleTranscriptContent(element: HTMLElement): void {
+  const viewport = element.closest<HTMLElement>(".thread-scroll");
+  if (!viewport) return;
+  observers.get(viewport)?.schedule(element);
 }

@@ -3,6 +3,7 @@ import { mkdir, open, realpath, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   parseVideoGenerationInput,
+  STARAI_DEFAULT_VIDEO_MODEL,
   STARAI_PROVIDER_ID,
 } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
@@ -87,10 +88,15 @@ function audioInputLoader(options: { projectPath?: string; scratchPath: string; 
 export function createVideoGenerationTool(options: {
   dataDir: string;
   getHost: () => Pick<HostProcess, "call"> | null;
-  getStarAi: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> | undefined;
+  getStarAi: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> & Partial<Pick<StarAiAccount, "studioDefaults">> | undefined;
 }): LocalToolHandler {
   return async ({ sessionId, args, signal }) => {
-    const input = parseVideoGenerationInput(args);
+    const hasExplicitModel =
+      Boolean(args && typeof args === "object" && !Array.isArray(args)) &&
+      (args as Record<string, unknown>).model != null;
+    const preflightStarAi = hasExplicitModel ? undefined : options.getStarAi();
+    const defaultVideoModel = preflightStarAi?.studioDefaults?.()?.videoModel || STARAI_DEFAULT_VIDEO_MODEL;
+    const input = parseVideoGenerationInput(args, defaultVideoModel);
     if (
       (input.model === "minimax_h3_768p" || input.model === "minimax_h3_480p") &&
       (!input.images || input.images.length === 0)
@@ -126,7 +132,7 @@ export function createVideoGenerationTool(options: {
     }
     const host = options.getHost();
     if (!host) return failure("HOST_UNAVAILABLE", "Host unavailable.");
-    const starAi = options.getStarAi();
+    const starAi = preflightStarAi ?? options.getStarAi();
     if (!starAi || !(await starAi.isSignedIn())) {
       return failure(
         "STARAI_LOGIN_REQUIRED",

@@ -387,7 +387,9 @@ export function Composer({
   // thinking level, clamped onto that binding's enabled ladder.
   const effectiveThinkingBinding =
     provider && isStarAiProviderId(provider.id) && !selectedBinding?.thinkingLevels.length
-      ? undefined
+      ? selectedBinding?.defaultThinkingLevel
+        ? { defaultThinkingLevel: selectedBinding.defaultThinkingLevel }
+        : undefined
       : selectedBinding;
   const providerDefaultThinkingLevel = defaultThinkingLevelForProvider(provider);
   const draftThinkingLevel = selectedModelInfo?.catalogSource === "models.dev"

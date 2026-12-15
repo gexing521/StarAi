@@ -2,12 +2,14 @@ import { formatTokenCount, type ModelInfo, type ProviderPublic, type StarAiServi
 import type { TFunction } from "i18next";
 import { createElement, type CSSProperties, type RefObject } from "react";
 import { IconCheck, IconEye, IconSearch, IconSettings, IconSparkles, IconX } from "../../../components/icons";
+import { RecommendedModelFlame } from "../../../components/RecommendedModelFlame";
 import { Button, HelpIcon, Select, TooltipButton } from "../../../components/ui";
 import {
   chatRowSelectable,
   composerModelBadges,
   composerModelBinding,
   composerModelDisplayName,
+  isStarAiRecommendedModel,
   sameComposerModelId,
 } from "../../../lib/composer-models";
 import { providerDisplayName } from "../../../lib/provider-display";
@@ -32,12 +34,14 @@ function ModelRow({ t, provider, model, index, highlighted, active, showProvider
   const ratio = starAiGroupRatioLabel(provider.starAiGroup?.ratio, t("starAi:autoRatio"));
   const alias = composerModelBinding(provider, model.modelId)?.alias?.trim();
   const optionDisplayName = composerModelDisplayName(provider, model.modelId);
+  const recommended = index !== undefined && isStarAiRecommendedModel(provider, model.modelId);
   return (
     <button
       type="button"
       data-model-index={index}
       disabled={index === undefined}
       data-provider-id={provider.id}
+      data-recommended={recommended ? "true" : undefined}
       title={optionTitle}
       className={`composer-plus-item composer-model-option ${active ? "active" : ""} ${highlighted ? "kb-active" : ""}`}
       role="menuitemradio"
@@ -50,8 +54,11 @@ function ModelRow({ t, provider, model, index, highlighted, active, showProvider
           catalog's, and an alias carries its own tone so which one is on
           screen stays visible. The wire id remains the row's title.
         */}
-        <span className={`composer-model-label ${alias ? "is-alias" : ""}`}>
-          {alias || optionDisplayName}
+        <span className="composer-model-label-group">
+          <span className={`composer-model-label ${alias ? "is-alias" : ""}`}>
+            {alias || optionDisplayName}
+          </span>
+          {recommended ? <RecommendedModelFlame label={t("starAi:recommendedModel")} /> : null}
         </span>
         <span className="composer-model-option-meta">
           {index === undefined ? <span className="composer-model-view-only">{t("starAi:nonChatModel")}</span> : showProvider ? (

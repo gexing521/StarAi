@@ -6,6 +6,16 @@ use std::collections::{HashMap, HashSet};
 pub const ID: &str = "starai-managed";
 const DIRECTORY: &str = "starAiDirectory";
 const DEFAULT_STARAI_MAX_TOKENS: u32 = 64_000;
+const MIN_CONTEXT_WINDOW: u32 = 1_024;
+const MAX_CONTEXT_WINDOW: u32 = 10_000_000;
+const MIN_MAX_TOKENS: u32 = 256;
+const MAX_MAX_TOKENS: u32 = 1_000_000;
+
+const VALID_THINKING_LEVELS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const VALID_DEFAULT_THINKING_LEVELS: &[&str] = &[
+    "off", "minimal", "low", "medium", "high", "xhigh", "max", "omit",
+];
+const VALID_THINKING_PROTOCOLS: &[&str] = &["legacy", "adaptive"];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,10 +25,40 @@ pub struct GroupInfo {
     description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ratio: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    service: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     model_vendors: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) chat_models: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recommended_models: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default_thinking_level: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ModelOverride {
+    context_window: Option<u32>,
+    max_tokens: Option<u32>,
+    thinking_levels: Option<Vec<String>>,
+    default_thinking_level: Option<String>,
+    thinking_protocol: Option<String>,
+    supports_reasoning_effort: Option<bool>,
+    supports_images: Option<bool>,
+    supports_documents: Option<bool>,
+    #[allow(dead_code)]
+    chat_eligible: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StudioDefaults {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    video_model: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -27,6 +67,8 @@ struct Group {
     #[serde(flatten)]
     info: GroupInfo,
     models: Vec<String>,
+    #[serde(default)]
+    model_overrides: BTreeMap<String, ModelOverride>,
     provider_id: String,
     base_url: String,
     secret_value: String,
@@ -47,6 +89,8 @@ pub struct Configure {
     groups: Vec<Group>,
     selection: Option<Selection>,
     force_default: bool,
+    #[serde(default)]
+    studio_defaults: Option<StudioDefaults>,
 }
 
 pub(crate) fn is_managed(id: &str) -> bool {
@@ -98,51 +142,128 @@ fn safe_name(s: &str) -> bool {
     !s.is_empty() && s.trim() == s && !s.chars().any(char::is_control)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GroupService {
+    Media,
+    Claude,
+    Gemini,
+    Gpt,
+    Grok,
+    Domestic,
+    Other,
+}
+
+impl GroupService {
+    fn from_explicit(value: &str) -> Option<Self> {
+        match value {
+            "media" => Some(Self::Media),
+            "claude" => Some(Self::Claude),
+            "gemini" => Some(Self::Gemini),
+            "gpt" => Some(Self::Gpt),
+            "grok" => Some(Self::Grok),
+            "domestic" => Some(Self::Domestic),
+            "other" => Some(Self::Other),
+            _ => None,
+        }
+    }
+}
+
 // Keep group classification aligned with shared starAiGroupService: media and
 // named international services take precedence over domestic keywords.
-fn is_domestic_group(group: &str) -> bool {
+fn classify_group_service(group: &str) -> GroupService {
     let name = group.to_lowercase();
-    if [
-        "生图",
-        "绘图",
-        "图像",
-        "视频",
-        "image",
-        "video",
-        "media",
-        "claude",
-        "anthropic",
-        "gemini",
-        "gpt",
-        "openai",
-        "codex",
-        "grok",
-        "xai",
-    ]
-    .iter()
-    .any(|keyword| name.contains(keyword))
+    if ["生图", "绘图", "图像", "视频", "image", "video", "media"]
+        .iter()
+        .any(|keyword| name.contains(keyword))
     {
-        return false;
+        return GroupService::Media;
     }
-    [
+    if ["claude", "anthropic"]
+        .iter()
+        .any(|keyword| name.contains(keyword))
+    {
+        return GroupService::Claude;
+    }
+    if name.contains("gemini") {
+        return GroupService::Gemini;
+    }
+    if ["gpt", "openai", "codex"]
+        .iter()
+        .any(|keyword| name.contains(keyword))
+    {
+        return GroupService::Gpt;
+    }
+    if ["grok", "xai"].iter().any(|keyword| name.contains(keyword)) {
+        return GroupService::Grok;
+    }
+    if [
         "deepseek", "glm", "kimi", "qwen", "doubao", "minimax", "国产", "通义", "智谱", "豆包",
         "文心", "混元", "hunyuan", "ernie",
     ]
     .iter()
     .any(|keyword| name.contains(keyword))
+    {
+        return GroupService::Domestic;
+    }
+    GroupService::Other
 }
 
-fn context_window(group: &str, model_id: &str) -> u32 {
+fn resolve_group_service(group: &str, explicit: Option<&str>) -> GroupService {
+    explicit
+        .and_then(GroupService::from_explicit)
+        .unwrap_or_else(|| classify_group_service(group))
+}
+
+fn context_window(group: &str, explicit_service: Option<&str>, model_id: &str) -> u32 {
     let model = model_id.rsplit('/').next().unwrap_or(model_id);
-    if is_domestic_group(group)
-        || model
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|part| part.eq_ignore_ascii_case("claude"))
+    if matches!(
+        resolve_group_service(group, explicit_service),
+        GroupService::Domestic | GroupService::Gemini
+    ) || model
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|part| part.eq_ignore_ascii_case("claude"))
     {
         1_000_000
     } else {
         256_000
     }
+}
+
+fn validate_model_override(ov: &ModelOverride) -> bool {
+    if ov
+        .context_window
+        .is_some_and(|w| !(MIN_CONTEXT_WINDOW..=MAX_CONTEXT_WINDOW).contains(&w))
+    {
+        return false;
+    }
+    if ov
+        .max_tokens
+        .is_some_and(|m| !(MIN_MAX_TOKENS..=MAX_MAX_TOKENS).contains(&m))
+    {
+        return false;
+    }
+    if ov.thinking_levels.as_ref().is_some_and(|levels| {
+        levels
+            .iter()
+            .any(|level| !VALID_THINKING_LEVELS.contains(&level.as_str()))
+    }) {
+        return false;
+    }
+    if ov
+        .default_thinking_level
+        .as_deref()
+        .is_some_and(|level| !VALID_DEFAULT_THINKING_LEVELS.contains(&level))
+    {
+        return false;
+    }
+    if ov
+        .thinking_protocol
+        .as_deref()
+        .is_some_and(|proto| !VALID_THINKING_PROTOCOLS.contains(&proto))
+    {
+        return false;
+    }
+    true
 }
 
 fn validate(input: &Configure, previous: Option<&Value>) -> Result<()> {
@@ -171,6 +292,15 @@ fn validate(input: &Configure, previous: Option<&Value>) -> Result<()> {
             .and_then(|s| s.strip_suffix("/v1"))
             .and_then(|s| s.parse::<u16>().ok());
         if !safe_name(&g.info.id)
+            || g.info
+                .service
+                .as_deref()
+                .is_some_and(|svc| GroupService::from_explicit(svc).is_none())
+            || g.info
+                .default_thinking_level
+                .as_deref()
+                .is_some_and(|level| !VALID_DEFAULT_THINKING_LEVELS.contains(&level))
+            || g.info.recommended_models.iter().any(|m| !safe_name(m))
             || g.info.ratio.as_ref().is_some_and(|r| {
                 r != "auto" && !r.as_f64().is_some_and(|v| v.is_finite() && v >= 0.0)
             })
@@ -178,6 +308,9 @@ fn validate(input: &Configure, previous: Option<&Value>) -> Result<()> {
             || !seen.insert(&g.info.id)
             || g.models.is_empty()
             || g.models.iter().any(|m| !safe_name(m))
+            || g.model_overrides
+                .iter()
+                .any(|(m, ov)| !safe_name(m) || !validate_model_override(ov))
             || !g
                 .info
                 .chat_models
@@ -189,6 +322,12 @@ fn validate(input: &Configure, previous: Option<&Value>) -> Result<()> {
         {
             bail!("Invalid StarAI group configuration");
         }
+    }
+    if input.studio_defaults.as_ref().is_some_and(|sd| {
+        sd.image_model.as_deref().is_some_and(|m| !safe_name(m))
+            || sd.video_model.as_deref().is_some_and(|m| !safe_name(m))
+    }) {
+        bail!("Invalid StarAI studio defaults");
     }
     if input.selection.as_ref().is_some_and(|s| {
         !input.groups.iter().any(|g| {
@@ -261,13 +400,48 @@ fn apply(
                     .chain(g.models.iter().filter(|m| Some(*m) != preferred));
                 let bindings: Vec<ModelBinding> = serde_json::from_value(Value::Array(
                     ids.map(|id| {
-                        json!({
-                            "id": id,
-                            "contextWindow": context_window(&g.info.id, id),
-                            "contextWindowSource": "user",
-                            "maxTokens": DEFAULT_STARAI_MAX_TOKENS,
-                            "maxTokensSource": "catalog"
-                        })
+                        let ov = g.model_overrides.get(id);
+                        let effective_ctx =
+                            ov.and_then(|o| o.context_window).unwrap_or_else(|| {
+                                context_window(&g.info.id, g.info.service.as_deref(), id)
+                            });
+                        let (effective_max_tokens, max_tokens_source) =
+                            match ov.and_then(|o| o.max_tokens) {
+                                Some(cap) => (cap, "user"),
+                                None => (DEFAULT_STARAI_MAX_TOKENS, "catalog"),
+                            };
+                        let mut entry = serde_json::Map::new();
+                        entry.insert("id".to_string(), json!(id));
+                        entry.insert("contextWindow".to_string(), json!(effective_ctx));
+                        entry.insert("contextWindowSource".to_string(), json!("user"));
+                        entry.insert("maxTokens".to_string(), json!(effective_max_tokens));
+                        entry.insert("maxTokensSource".to_string(), json!(max_tokens_source));
+                        if let Some(levels) = ov.and_then(|o| o.thinking_levels.as_ref()) {
+                            // An explicit empty relay override disables reasoning; store `["off"]`
+                            // so catalog enrichment does not treat it as an empty inherited seed.
+                            let stored = if levels.is_empty() {
+                                vec!["off".to_string()]
+                            } else {
+                                levels.clone()
+                            };
+                            entry.insert("thinkingLevels".to_string(), json!(stored));
+                        }
+                        if let Some(level) = ov.and_then(|o| o.default_thinking_level.as_ref()) {
+                            entry.insert("defaultThinkingLevel".to_string(), json!(level));
+                        }
+                        if let Some(proto) = ov.and_then(|o| o.thinking_protocol.as_ref()) {
+                            entry.insert("thinkingProtocol".to_string(), json!(proto));
+                        }
+                        if let Some(flag) = ov.and_then(|o| o.supports_reasoning_effort) {
+                            entry.insert("supportsReasoningEffort".to_string(), json!(flag));
+                        }
+                        if let Some(flag) = ov.and_then(|o| o.supports_images) {
+                            entry.insert("supportsImages".to_string(), json!(flag));
+                        }
+                        if let Some(flag) = ov.and_then(|o| o.supports_documents) {
+                            entry.insert("supportsDocuments".to_string(), json!(flag));
+                        }
+                        Value::Object(entry)
                     })
                     .collect(),
                 ))?;
@@ -299,10 +473,15 @@ fn apply(
                 route["providerId"] = json!(g.provider_id);
                 snapshot.push(route);
             }
-            db.set_setting(
-                DIRECTORY,
-                &json!({"accountId":data.account_id,"groups":snapshot,"selection":data.selection}),
-            )?;
+            let mut directory_payload = json!({
+                "accountId": data.account_id,
+                "groups": snapshot,
+                "selection": data.selection,
+            });
+            if let Some(studio) = &data.studio_defaults {
+                directory_payload["studioDefaults"] = serde_json::to_value(studio)?;
+            }
+            db.set_setting(DIRECTORY, &directory_payload)?;
         } else if keep_preference {
             if let Some(snapshot) = previous {
                 // Keep only identities and a preference for online revalidation. No model catalog
@@ -459,7 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn star_ai_context_upgrade_is_scoped_to_domestic_groups() {
+    fn star_ai_context_upgrade_is_scoped_to_domestic_and_gemini_groups() {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(&dir.path().join("fixture.sqlite")).unwrap();
         let secrets = SecretStore::open(dir.path()).unwrap();
@@ -478,6 +657,9 @@ mod tests {
             "混元",
             "hunyuan",
             "ernie",
+            "gemini",
+            "Gemini Pro",
+            "gemini-高速",
         ] {
             let g = group(name, 41230);
             let id = g["providerId"].as_str().unwrap();
@@ -495,21 +677,117 @@ mod tests {
         }
         for name in [
             "gpt顶级渠道",
-            "gemini",
             "grok",
             "auto",
             "default",
             "minimax-video",
+            "gemini-image",
+            "gemini生图",
             "gpt-qwen",
         ] {
-            // A domestic model name alone must not upgrade another group.
-            assert_eq!(context_window(name, "deepseek-v4-pro"), 256_000, "{name}");
+            // A domestic or Gemini model name alone must not upgrade another group.
             assert_eq!(
-                context_window(name, "anthropic/claude-sonnet-4-6"),
+                context_window(name, None, "deepseek-v4-pro"),
+                256_000,
+                "{name}"
+            );
+            assert_eq!(
+                context_window(name, None, "gemini-4-neon"),
+                256_000,
+                "{name}"
+            );
+            assert_eq!(
+                context_window(name, None, "anthropic/claude-sonnet-4-6"),
                 1_000_000,
                 "{name}"
             );
         }
+        // An explicit relay-assigned gemini service upgrades an opaque group name.
+        assert_eq!(
+            context_window("企业高速", Some("gemini"), "shared"),
+            1_000_000
+        );
+    }
+
+    #[test]
+    fn star_ai_relay_overrides_and_recommended_models_apply_and_validate() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("fixture.sqlite")).unwrap();
+        let secrets = SecretStore::open(dir.path()).unwrap();
+        let mut g = group("企业高速", 41235);
+        let id = g["providerId"].as_str().unwrap().to_owned();
+        g["service"] = json!("gemini");
+        g["recommendedModels"] = json!(["shared"]);
+        g["defaultThinkingLevel"] = json!("medium");
+        g["models"] = json!(["shared", "text-only", "other"]);
+        g["chatModels"] = json!(["shared", "text-only"]);
+        g["modelOverrides"] = json!({
+            "shared": {
+                "contextWindow": 2_000_000,
+                "maxTokens": 128_000,
+                "thinkingLevels": ["low", "high", "max"],
+                "defaultThinkingLevel": "high",
+                "thinkingProtocol": "adaptive",
+                "supportsReasoningEffort": true,
+                "supportsDocuments": true
+            },
+            "text-only": {
+                "contextWindow": 128_000,
+                "thinkingLevels": [],
+                "supportsImages": false
+            }
+        });
+        let mut payload = json!({
+            "groups": [g],
+            "selection": {"group": "企业高速", "providerId": id, "model": "shared"},
+            "accountId": "42",
+            "forceDefault": false,
+            "studioDefaults": {
+                "imageModel": "gpt-image-2.6-flare",
+                "videoModel": "minimax_h3_768p"
+            }
+        });
+        configure(
+            &db,
+            &secrets,
+            serde_json::from_value(payload.clone()).unwrap(),
+        )
+        .unwrap();
+
+        let p = get_provider(&db, &secrets, &id).unwrap().unwrap();
+        let info = p.star_ai_group.as_ref().unwrap();
+        assert_eq!(info.service.as_deref(), Some("gemini"));
+        assert_eq!(info.recommended_models, vec!["shared".to_string()]);
+        assert_eq!(info.default_thinking_level.as_deref(), Some("medium"));
+
+        let shared = p.models.iter().find(|m| m.id == "shared").unwrap();
+        assert_eq!(shared.context_window, 2_000_000);
+        assert_eq!(shared.max_tokens, 128_000);
+        assert_eq!(shared.max_tokens_source.as_deref(), Some("user"));
+        assert_eq!(shared.thinking_levels, vec!["low", "high", "max"]);
+        assert_eq!(shared.default_thinking_level.as_deref(), Some("high"));
+        assert_eq!(shared.thinking_protocol.as_deref(), Some("adaptive"));
+        assert_eq!(shared.supports_reasoning_effort, Some(true));
+        assert_eq!(shared.supports_images, Some(true));
+        assert_eq!(shared.supports_documents, Some(true));
+
+        let text_only = p.models.iter().find(|m| m.id == "text-only").unwrap();
+        assert_eq!(text_only.context_window, 128_000);
+        assert_eq!(text_only.max_tokens_source.as_deref(), Some("catalog"));
+        assert_eq!(text_only.thinking_levels, vec!["off"]);
+        // Explicit relay supportsImages: false must not be overwritten by the chat default.
+        assert_eq!(text_only.supports_images, Some(false));
+
+        let snapshot = selection(&db).unwrap().unwrap();
+        assert_eq!(
+            snapshot["studioDefaults"]["imageModel"],
+            "gpt-image-2.6-flare"
+        );
+        assert_eq!(snapshot["studioDefaults"]["videoModel"], "minimax_h3_768p");
+
+        // Out-of-bounds context window override is rejected.
+        payload["groups"][0]["modelOverrides"]["shared"]["contextWindow"] = json!(512);
+        assert!(configure(&db, &secrets, serde_json::from_value(payload).unwrap()).is_err());
     }
 
     #[test]

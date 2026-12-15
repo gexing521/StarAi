@@ -4,6 +4,10 @@ export const STARAI_SERVICES = ["gpt", "claude", "gemini", "domestic", "grok", "
 export const STARAI_CHAT_SERVICES = ["gpt", "claude", "gemini", "domestic", "grok", "other"] as const;
 export type StarAiService = (typeof STARAI_SERVICES)[number];
 
+export function isStarAiService(value: unknown): value is StarAiService {
+  return typeof value === "string" && (STARAI_SERVICES as readonly string[]).includes(value);
+}
+
 export function starAiGroupService(groupId: string): StarAiService {
   const name = groupId.toLowerCase();
   if (/生图|绘图|图像|视频|image|video|media/.test(name)) return "media";
@@ -13,6 +17,13 @@ export function starAiGroupService(groupId: string): StarAiService {
   if (/grok|xai/.test(name)) return "grok";
   if (/deepseek|glm|kimi|qwen|doubao|minimax|国产|通义|智谱|豆包|文心|混元|hunyuan|ernie/.test(name)) return "domestic";
   return "other";
+}
+
+export function resolveStarAiGroupService(
+  group: string | { id: string; service?: StarAiService | null },
+): StarAiService {
+  if (typeof group === "string") return starAiGroupService(group);
+  return isStarAiService(group.service) ? group.service : starAiGroupService(group.id);
 }
 
 /** Canonical prefix of the default GPT channel; operators may append suffixes like "[推荐]" or "-高速". */

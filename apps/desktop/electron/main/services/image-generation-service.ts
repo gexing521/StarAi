@@ -33,7 +33,7 @@ function failure(errorCode: string, content: string) {
 export function createImageGenerationTool(options: {
   dataDir: string;
   getHost: () => Pick<HostProcess, "call"> | null;
-  getStarAi?: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> | undefined;
+  getStarAi?: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> & Partial<Pick<StarAiAccount, "studioDefaults">> | undefined;
   fetchImpl?: typeof fetch;
   allowFakeIp?: () => boolean;
   resolveAuth?: VendorOAuth["resolveAuth"];
@@ -81,8 +81,9 @@ export function createImageGenerationTool(options: {
           scratchPath: output.realDir,
           projectPath: output.projectPath,
         });
+        const defaultImageModel = starAi.studioDefaults?.()?.imageModel || STARAI_DEFAULT_IMAGE_MODEL;
         const results: GeneratedImageResult[] = [];
-        let usedModel: string = STARAI_DEFAULT_IMAGE_MODEL;
+        let usedModel: string = defaultImageModel;
         for (let index = 0; index < requestedItems.length; index++) {
           const item = requestedItems[index];
           if (signal.aborted) {
@@ -95,7 +96,7 @@ export function createImageGenerationTool(options: {
               starAi.studioMedia,
               {
                 kind: "image",
-                model: item.model ?? STARAI_DEFAULT_IMAGE_MODEL,
+                model: item.model ?? defaultImageModel,
                 prompt: item.prompt,
                 aspectRatio: item.aspectRatio,
                 resolution: item.resolution,

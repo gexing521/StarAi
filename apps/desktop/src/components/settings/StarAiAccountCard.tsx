@@ -2,10 +2,10 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   findStarAiDefaultGptGroup,
+  resolveStarAiGroupService,
   sortStarAiGroupsByRatio,
   sortStarAiModels,
   STARAI_CHAT_SERVICES,
-  starAiGroupService,
   type StarAiCatalog,
 } from "@pi-desktop/shared";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
@@ -69,7 +69,7 @@ export function StarAiAccountCard() {
 
   const services = useMemo(() => STARAI_CHAT_SERVICES.flatMap((id) => {
     const groups = (catalog?.groups ?? []).filter((entry) =>
-      (entry.chatModels?.length ?? 0) > 0 && entry.id !== "auto" && starAiGroupService(entry.id) === id,
+      (entry.chatModels?.length ?? 0) > 0 && entry.id !== "auto" && resolveStarAiGroupService(entry) === id,
     );
     return groups.length ? [{ id, count: groups.length, groups: sortStarAiGroupsByRatio(groups) }] : [];
   }), [catalog?.groups]);
@@ -77,12 +77,22 @@ export function StarAiAccountCard() {
   const service = services.find((entry) => entry.id === draft.service);
   const group = draft.group === "auto" ? autoGroup : service?.groups.find((entry) => entry.id === draft.group);
   const chatModels = group?.chatModels;
-  const modelChoices = useMemo(() => group ? [{
-    providerName: group.id,
-    choices: sortStarAiModels(chatModels ?? []).map((modelId) => ({
-      value: modelId, modelId,
-    })),
-  }] : [], [group, chatModels]);
+  const modelChoices = useMemo(() => {
+    if (!group) return [];
+    const recommendedSet = new Set(
+      (group.recommendedModels ?? []).map((id) => id.trim().toLowerCase()),
+    );
+    return [{
+      providerName: group.id,
+      choices: sortStarAiModels(chatModels ?? [], {
+        recommendedModels: group.recommendedModels,
+      }).map((modelId) => ({
+        value: modelId,
+        modelId,
+        recommended: recommendedSet.has(modelId.trim().toLowerCase()),
+      })),
+    }];
+  }, [group, chatModels]);
   const saved = catalog?.selection;
   const isDefault = !!saved && draft.group === saved.group && draft.model === saved.model
     && defaultProvider === saved.providerId && defaultModel === saved.model;

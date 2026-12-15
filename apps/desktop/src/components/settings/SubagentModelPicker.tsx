@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cx, Input } from "../ui";
 import { IconCheck, IconChevronDown, IconSearch } from "../icons";
+import { RecommendedModelFlame } from "../RecommendedModelFlame";
 import { AnchoredMenu } from "./AnchoredMenu";
 import type { SubagentModelChoiceGroup } from "./subagent-models";
 
@@ -32,6 +33,7 @@ type ModelMenuRow = {
   /** True when that header needs the divider spacing above it. */
   divided: boolean;
   disabledReason?: string;
+  recommended?: boolean;
 };
 
 export function SubagentModelPicker({
@@ -48,7 +50,12 @@ export function SubagentModelPicker({
   value: string;
   groups: readonly {
     providerName: string;
-    choices: ReadonlyArray<Pick<SubagentModelChoiceGroup["choices"][number], "value" | "modelId"> & { disabledReason?: string }>;
+    choices: ReadonlyArray<
+      Pick<SubagentModelChoiceGroup["choices"][number], "value" | "modelId"> & {
+        disabledReason?: string;
+        recommended?: boolean;
+      }
+    >;
   }[];
   /** A pin that is no longer configured, kept selectable so an edit cannot drop it. */
   orphanPin: string | null;
@@ -79,6 +86,7 @@ export function SubagentModelPicker({
         list.push({
           id: choice.value,
           disabledReason: choice.disabledReason,
+          recommended: choice.recommended === true,
           label: choice.modelId,
           groupName: group.providerName,
           startsGroup: index === 0,
@@ -248,6 +256,7 @@ export function SubagentModelPicker({
                   <span className="provider-service-option-label font-mono">
                     {row.label}
                   </span>
+                  {row.recommended ? <RecommendedModelFlame label={t("starAi:recommendedModel")} /> : null}
                   {row.disabledReason && <span className="settings-row-detail">{row.disabledReason}</span>}
                 </button>
               </li>

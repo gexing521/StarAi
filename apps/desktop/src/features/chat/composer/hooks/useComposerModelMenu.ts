@@ -292,7 +292,9 @@ export function useComposerModelMenu({
         sameComposerModelId(modelId ?? "", nextModelId);
       const effectiveNextBinding =
         isStarAiProviderId(candidate.id) && !nextBinding?.thinkingLevels.length
-          ? undefined
+          ? nextBinding?.defaultThinkingLevel
+            ? { defaultThinkingLevel: nextBinding.defaultThinkingLevel }
+            : undefined
           : nextBinding;
       const candidateDefaultThinkingLevel = defaultThinkingLevelForProvider(candidate);
       const nextThinkingLevel = selectedSameModel

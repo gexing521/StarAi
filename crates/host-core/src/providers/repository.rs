@@ -27,7 +27,7 @@ pub(crate) fn provider_from_row(
             .iter()
             .collect();
         for binding in &mut models {
-            if chat.contains(&binding.id) {
+            if chat.contains(&binding.id) && binding.supports_images.is_none() {
                 binding.supports_images = Some(true);
             }
         }

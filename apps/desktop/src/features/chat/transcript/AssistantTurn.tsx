@@ -14,8 +14,9 @@ import {
   type AssistantTurnEntry,
   type TranscriptEntry,
 } from "../../../lib/assistant-turns";
-import { sessionAllows } from "../../../lib/remote-session-safety";
-import { useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
+import { useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
+import { useTranscriptContentWindow } from "../../../hooks/use-transcript-content-window";
+import { useSlotEntries } from "../../../plugins/renderer-slots/use-slots";
 import { useAppStore } from "../../../stores/app-store";
 import { IconBranch, IconReview } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
@@ -241,9 +242,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const { copyText, selectText } = useChatTextActions();
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
-  const paneSessionId = useSlotSessionId();
-  const session = useAppStore((s) => s.sessions.find((item) => item.id === paneSessionId));
-  const canEditMessages = sessionAllows(session ?? (paneSessionId.startsWith("remote:") ? { id: paneSessionId } : undefined), "canEditMessages");
+  const canEditMessages = useChatSessionCapability("canEditMessages");
   const summary = getAssistantTurnSummary(entry);
   const { actionMessage, metaMessage, latestUsageMessage, usage, responseDurationMs, responseOutputTokens } = summary;
   const modelSource = metaMessage?.modelId ? metaMessage : latestUsageMessage;
@@ -294,6 +293,10 @@ export const AssistantTurn = memo(function AssistantTurn({
   const toolsRef = useRef(summary.tools);
   const tools = reuseReferences(toolsRef.current, summary.tools);
   toolsRef.current = tools;
+  const actions = useSlotEntries("assistantAction");
+  const { ref: actionsRef, snapshot } = useTranscriptContentWindow<HTMLDivElement>(
+    entry.parts, hasFinalReply && !actions.length, null,
+  );
   return (
     <div
       className={`message-row assistant assistant-turn${streaming ? " streaming" : ""}`}
@@ -324,7 +327,8 @@ export const AssistantTurn = memo(function AssistantTurn({
           />
         ) : null}
         {hasFinalReply ? (
-          <div className="message-actions">
+          snapshot ? <div ref={actionsRef} className="message-actions-placeholder" style={{ height: snapshot.height }} /> :
+          <div ref={actionsRef} className="message-actions">
             {replyTimestamp ? <MessageTimestamp createdAt={replyTimestamp} /> : null}
             {slotReply ? <ActionSlotSide slot="assistantAction" side="left" message={slotReply} /> : null}
             <CopyButton text={content} label={t("chat.copy")} />

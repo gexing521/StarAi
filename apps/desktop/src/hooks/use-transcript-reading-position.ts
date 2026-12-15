@@ -56,11 +56,13 @@ export function useTranscriptReadingPosition({
     pendingRef.current = undefined;
     requestRef.current?.abort();
   }, []);
-  const remember = useCallback(() => {
+  const remember = useCallback((tracked?: TranscriptReadingPosition) => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (!sessionId || !visible || !scroller || !content || pendingRef.current) return;
-    const position = captureTranscriptReadingPosition(scroller, content, pinnedRef.current, windowSize);
+    const position = tracked && !pinnedRef.current && tracked.scrollTop === scroller.scrollTop
+      ? { ...tracked, windowSize }
+      : captureTranscriptReadingPosition(scroller, content, pinnedRef.current, windowSize);
     if (position) sessionReadingState(sessionId).position = position;
   }, [contentRef, pinnedRef, scrollRef, sessionId, visible, windowSize]);
   const callbacks = useRef({ remember, onMissing });
@@ -133,7 +135,7 @@ export function useTranscriptReadingPosition({
   useLayoutEffect(() => {
     if (!visible) return;
     const content = contentRef.current;
-    const observer = content && typeof ResizeObserver !== "undefined" ? new ResizeObserver(remember) : null;
+    const observer = content && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => remember()) : null;
     if (content) observer?.observe(content);
     remember();
     return () => observer?.disconnect();

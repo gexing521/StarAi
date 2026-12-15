@@ -44,7 +44,16 @@ function loadComponent(name, extras = {}) {
     "react-i18next": { useTranslation: () => ({ t }) },
     "../../../stores/app-store": { useAppStore },
     "../../../lib/remote-session-safety": { isRemoteSession, safeSessionSummary, sessionAllows },
-    "../../../plugins/renderer-slots/use-slots": { useSlotSessionId: () => "local-session" },
+    "../../../plugins/renderer-slots/use-slots": { useSlotEntries: () => [], useSlotSessionId: () => "local-session" },
+    "../../../hooks/use-chat-session-capability": { useChatSessionCapability: () => true },
+    "../../../hooks/use-transcript-content-window": {
+      useTranscriptContentWindow: () => ({ ref: { current: null }, snapshot: null }),
+    },
+    "../../../hooks/use-message-filename-checks": {
+      FilenameChecks: { Provider: ({ children }) => children },
+      useMessageFilenameChecks: () => ({ mode: "standalone", verified: new Set() }),
+    },
+    "../../../lib/transcript-search-context": { TranscriptSearchContext: React.createContext(null) },
     "../../../hooks/use-preview-target": { useOpenChatFileRef: () => () => {} },
     "../../../lib/text-direction": { directionAttr: () => undefined },
     "../../../lib/chat-links": { splitChatText: () => [] },

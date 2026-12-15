@@ -90,6 +90,7 @@ export function composerModelsForProvider(
   });
   const orderedIds = managed
     ? sortStarAiModels(filteredIds, {
+        recommendedModels: provider.starAiGroup?.recommendedModels,
         getReleaseDate: (modelId) => {
           const metadata = (discovered ?? []).find((model) =>
             sameComposerModelId(model.modelId, modelId),
@@ -130,6 +131,17 @@ export function composerModelDisplayName(
 ): string {
   const alias = provider ? composerModelBinding(provider, modelId)?.alias?.trim() : undefined;
   return alias || modelId;
+}
+
+/** Whether the relay marked this model as recommended in the given StarAI group. */
+export function isStarAiRecommendedModel(
+  provider: Pick<ProviderPublic, "id" | "starAiGroup"> | undefined | null,
+  modelId: string | undefined,
+): boolean {
+  if (!provider || !modelId || !isStarAiProviderId(provider.id)) return false;
+  const recommended = provider.starAiGroup?.recommendedModels;
+  if (!recommended?.length) return false;
+  return recommended.some((candidate) => sameComposerModelId(candidate, modelId));
 }
 
 /** Find only the binding for this complete wire id. */

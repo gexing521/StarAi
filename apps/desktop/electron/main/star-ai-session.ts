@@ -3,11 +3,26 @@ import type { StarAiRequestObserver } from "./star-ai-request-capture.ts";
 import { readRelayFailure, type StarAiChatRoute } from "./star-ai-transport.ts";
 import {
   DEFAULT_STARAI_CURRENCY_CONFIG,
+  isSessionThinkingLevel,
   isStarAiChatModel,
+  isStarAiService,
   normalizeStarAiCurrencyConfig,
+  resolveStarAiGroupService,
+  THINKING_LEVELS,
+  THINKING_PROTOCOLS,
+  type SessionThinkingLevel,
   type StarAiBalanceSnapshot,
   type StarAiCurrencyConfig,
+  type StarAiDefaultSelection,
+  type StarAiDesktopConfig,
   type StarAiGroup,
+  type StarAiGroupOverride,
+  type StarAiModelCapabilityOverride,
+  type StarAiRecommendedModel,
+  type StarAiService,
+  type StarAiStudioDefaults,
+  type ThinkingLevel,
+  type ThinkingProtocol,
 } from "@pi-desktop/shared";
 import { isStarAiClaudeGroup, STARAI_CLAUDE_CODE_HEADERS } from "./star-ai-claude-headers.ts";
 import { prepareStarAiClaudeRequest } from "./star-ai-claude-request.ts";
@@ -31,6 +46,183 @@ const record = (value: unknown): RecordValue =>
 const invalid = () => starAiError("STARAI_INVALID_RESPONSE", "StarAI returned an invalid response.");
 const required = () => starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
 
+const STARAI_MIN_CONTEXT_WINDOW = 1_024;
+const STARAI_MAX_CONTEXT_WINDOW = 10_000_000;
+const STARAI_MIN_MAX_TOKENS = 256;
+const STARAI_MAX_MAX_TOKENS = 1_000_000;
+const STARAI_MAX_IDENTIFIER_LENGTH = 256;
+
+function safeIdentifier(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > STARAI_MAX_IDENTIFIER_LENGTH || /\p{Cc}/u.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+function boundedInt(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max ? value : undefined;
+}
+
+function parseCapabilityOverride(raw: unknown): StarAiModelCapabilityOverride | undefined {
+  const input = record(raw);
+  const out: StarAiModelCapabilityOverride = {};
+  const contextWindow = boundedInt(input.context_window, STARAI_MIN_CONTEXT_WINDOW, STARAI_MAX_CONTEXT_WINDOW);
+  if (contextWindow !== undefined) out.contextWindow = contextWindow;
+  const maxTokens = boundedInt(input.max_tokens, STARAI_MIN_MAX_TOKENS, STARAI_MAX_MAX_TOKENS);
+  if (maxTokens !== undefined) out.maxTokens = maxTokens;
+  if (Array.isArray(input.thinking_levels)) {
+    const valid = new Set<ThinkingLevel>();
+    let allStrings = true;
+    for (const item of input.thinking_levels) {
+      if (typeof item !== "string") { allStrings = false; break; }
+      const level = item.trim().toLowerCase();
+      if ((THINKING_LEVELS as readonly string[]).includes(level)) valid.add(level as ThinkingLevel);
+    }
+    if (allStrings) {
+      out.thinkingLevels = THINKING_LEVELS.filter((level) => valid.has(level));
+    }
+  }
+  if (typeof input.default_thinking_level === "string") {
+    const level = input.default_thinking_level.trim().toLowerCase();
+    if (isSessionThinkingLevel(level)) out.defaultThinkingLevel = level;
+  }
+  if (typeof input.thinking_protocol === "string") {
+    const protocol = input.thinking_protocol.trim().toLowerCase();
+    if ((THINKING_PROTOCOLS as readonly string[]).includes(protocol)) {
+      out.thinkingProtocol = protocol as ThinkingProtocol;
+    }
+  }
+  if (typeof input.supports_reasoning_effort === "boolean") out.supportsReasoningEffort = input.supports_reasoning_effort;
+  if (typeof input.supports_images === "boolean") out.supportsImages = input.supports_images;
+  if (typeof input.supports_documents === "boolean") out.supportsDocuments = input.supports_documents;
+  if (typeof input.chat_eligible === "boolean") out.chatEligible = input.chat_eligible;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseStarAiDesktopConfig(raw: unknown): StarAiDesktopConfig {
+  const input = record(raw);
+  const config: StarAiDesktopConfig = {};
+
+  const rawServices = record(input.service_overrides);
+  const serviceOverrides: Partial<Record<StarAiService, StarAiModelCapabilityOverride>> = {};
+  for (const [key, value] of Object.entries(rawServices)) {
+    const service = key.trim().toLowerCase();
+    if (!isStarAiService(service)) continue;
+    const parsed = parseCapabilityOverride(value);
+    if (parsed) serviceOverrides[service] = parsed;
+  }
+  if (Object.keys(serviceOverrides).length > 0) config.serviceOverrides = serviceOverrides;
+
+  const rawGroups = record(input.group_overrides);
+  const groupOverrides: Record<string, StarAiGroupOverride> = {};
+  for (const [key, value] of Object.entries(rawGroups)) {
+    const group = safeIdentifier(key);
+    if (!group) continue;
+    const entry = record(value);
+    const serviceCandidate = typeof entry.service === "string" ? entry.service.trim().toLowerCase() : "";
+    const service = isStarAiService(serviceCandidate) ? serviceCandidate : undefined;
+    const cap = parseCapabilityOverride(entry);
+    if (service || cap) {
+      groupOverrides[group] = { ...(service ? { service } : {}), ...(cap ?? {}) };
+    }
+  }
+  if (Object.keys(groupOverrides).length > 0) config.groupOverrides = groupOverrides;
+
+  const rawModels = record(input.model_overrides);
+  const modelOverrides: Record<string, StarAiModelCapabilityOverride> = {};
+  for (const [key, value] of Object.entries(rawModels)) {
+    const model = safeIdentifier(key);
+    if (!model) continue;
+    const parsed = parseCapabilityOverride(value);
+    if (parsed) modelOverrides[model] = parsed;
+  }
+  if (Object.keys(modelOverrides).length > 0) config.modelOverrides = modelOverrides;
+
+  const rawGroupModels = record(input.group_model_overrides);
+  const groupModelOverrides: Record<string, Record<string, StarAiModelCapabilityOverride>> = {};
+  for (const [groupKey, groupVal] of Object.entries(rawGroupModels)) {
+    const group = safeIdentifier(groupKey);
+    if (!group) continue;
+    const inner: Record<string, StarAiModelCapabilityOverride> = {};
+    for (const [modelKey, modelVal] of Object.entries(record(groupVal))) {
+      const model = safeIdentifier(modelKey);
+      if (!model) continue;
+      const parsed = parseCapabilityOverride(modelVal);
+      if (parsed) inner[model] = parsed;
+    }
+    if (Object.keys(inner).length > 0) groupModelOverrides[group] = inner;
+  }
+  if (Object.keys(groupModelOverrides).length > 0) config.groupModelOverrides = groupModelOverrides;
+
+  if (Array.isArray(input.recommended_models)) {
+    const seen = new Set<string>();
+    const recommended: StarAiRecommendedModel[] = [];
+    for (const item of input.recommended_models) {
+      const entry = record(item);
+      const model = safeIdentifier(entry.model);
+      if (!model) continue;
+      const group = entry.group !== undefined && entry.group !== "" ? safeIdentifier(entry.group) : undefined;
+      if (entry.group !== undefined && entry.group !== "" && !group) continue;
+      const dedupe = `${group ?? ""}\0${model.toLowerCase()}`;
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
+      recommended.push(group ? { group, model } : { model });
+    }
+    if (recommended.length > 0) config.recommendedModels = recommended;
+  }
+
+  const rawDefault = record(input.default_selection);
+  const defaultGroup = safeIdentifier(rawDefault.group);
+  const defaultModel = safeIdentifier(rawDefault.model);
+  if (defaultGroup || defaultModel) {
+    config.defaultSelection = { ...(defaultGroup ? { group: defaultGroup } : {}), ...(defaultModel ? { model: defaultModel } : {}) };
+  }
+
+  const rawStudio = record(input.studio_defaults);
+  const imageModel = safeIdentifier(rawStudio.image_model);
+  const videoModel = safeIdentifier(rawStudio.video_model);
+  if (imageModel || videoModel) {
+    config.studioDefaults = { ...(imageModel ? { imageModel } : {}), ...(videoModel ? { videoModel } : {}) };
+  }
+
+  return config;
+}
+
+function mergeCapabilityOverrides(
+  ...layers: Array<StarAiModelCapabilityOverride | undefined>
+): StarAiModelCapabilityOverride | undefined {
+  const merged: StarAiModelCapabilityOverride = {};
+  for (const layer of layers) {
+    if (!layer) continue;
+    if (layer.contextWindow !== undefined) merged.contextWindow = layer.contextWindow;
+    if (layer.maxTokens !== undefined) merged.maxTokens = layer.maxTokens;
+    if (layer.thinkingLevels !== undefined) merged.thinkingLevels = [...layer.thinkingLevels];
+    if (layer.defaultThinkingLevel !== undefined) merged.defaultThinkingLevel = layer.defaultThinkingLevel;
+    if (layer.thinkingProtocol !== undefined) merged.thinkingProtocol = layer.thinkingProtocol;
+    if (layer.supportsReasoningEffort !== undefined) merged.supportsReasoningEffort = layer.supportsReasoningEffort;
+    if (layer.supportsImages !== undefined) merged.supportsImages = layer.supportsImages;
+    if (layer.supportsDocuments !== undefined) merged.supportsDocuments = layer.supportsDocuments;
+    if (layer.chatEligible !== undefined) merged.chatEligible = layer.chatEligible;
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function lookupCaseInsensitive<T>(map: Record<string, T> | undefined, key: string): T | undefined {
+  if (!map) return undefined;
+  if (Object.prototype.hasOwnProperty.call(map, key)) return map[key];
+  const lower = key.toLowerCase();
+  for (const [candidate, value] of Object.entries(map)) {
+    if (candidate.toLowerCase() === lower) return value;
+  }
+  return undefined;
+}
+
+export type StarAiDirectorySnapshot = {
+  groups: StarAiGroup[];
+  defaultSelection?: StarAiDefaultSelection;
+  studioDefaults?: StarAiStudioDefaults;
+};
+
 async function observeChatResponse(
   observe: StarAiRequestObserver, route: StarAiChatRoute, body: RecordValue, serializedBody: string, response: Response,
 ) {
@@ -44,6 +236,7 @@ export class StarAiSession {
   private current: AccountSession | null = null;
   private pending: Promise<AccountSession | null> | null = null;
   private currencyCache: { config: StarAiCurrencyConfig; expiresAt: number } | null = null;
+  private groupServices = new Map<string, StarAiService>();
   private revision = 0;
   private readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   private readonly hasCookie: () => Promise<boolean>;
@@ -69,6 +262,7 @@ export class StarAiSession {
     this.current = null;
     this.pending = null;
     this.currencyCache = null;
+    this.groupServices.clear();
     this.unscopedSessionId = randomUUID();
   }
 
@@ -165,18 +359,39 @@ export class StarAiSession {
     return groups;
   }
 
-  async groups(session: AccountSession): Promise<StarAiGroup[]> {
-    const [{ data }, market] = await Promise.all([
+  async directory(session: AccountSession): Promise<StarAiDirectorySnapshot> {
+    const [groupsEnvelope, market] = await Promise.all([
       this.getEnvelope("/api/user/self/groups", session), this.marketplace(session),
     ]);
+    const { data } = groupsEnvelope;
     if (!data || Array.isArray(data) || typeof data !== "object") throw invalid();
+    const desktopConfig = parseStarAiDesktopConfig(groupsEnvelope.starai_config);
     const items = Object.entries(data).map(([id, value]): Omit<StarAiGroup, "models"> => {
       const { desc, ratio } = record(value);
       const description = typeof desc === "string" ? desc.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
       const effectiveRatio = typeof ratio === "number" && Number.isFinite(ratio) && ratio >= 0 ? ratio
         : ratio === "自动" || ratio === "auto" ? "auto" : undefined;
-      return { id, label: id, ...(description && { description }), ...(effectiveRatio !== undefined && { ratio: effectiveRatio }) };
+      const groupOverride = desktopConfig.groupOverrides?.[id];
+      const service = groupOverride?.service;
+      const resolvedService = resolveStarAiGroupService({ id, service });
+      const serviceOverride = desktopConfig.serviceOverrides?.[resolvedService];
+      const defaultThinkingLevel: SessionThinkingLevel | undefined =
+        groupOverride?.defaultThinkingLevel ?? serviceOverride?.defaultThinkingLevel;
+      return {
+        id,
+        label: id,
+        ...(description && { description }),
+        ...(effectiveRatio !== undefined && { ratio: effectiveRatio }),
+        ...(service ? { service } : {}),
+        ...(defaultThinkingLevel ? { defaultThinkingLevel } : {}),
+      };
     });
+    const nextGroupServices = new Map<string, StarAiService>();
+    for (const group of items) {
+      if (group.service) nextGroupServices.set(group.id, group.service);
+    }
+    this.groupServices = nextGroupServices;
+
     const groups: StarAiGroup[] = [];
     // Only the site's published groups require an entitlement request. Limit concurrency for large accounts.
     const visibleGroups = items.filter((group) => market.has(group.id));
@@ -185,16 +400,64 @@ export class StarAiSession {
         const published = market.get(group.id)!;
         const authorized = await this.models(group.id, session);
         const models = authorized.filter((id) => published.has(id));
-        const chatModels = models.filter((id) => published.get(id)?.chat);
+        const resolvedService = resolveStarAiGroupService({ id: group.id, service: group.service });
+        const serviceOverride = desktopConfig.serviceOverrides?.[resolvedService];
+        const groupOverride = desktopConfig.groupOverrides?.[group.id];
+        const groupModelMap = desktopConfig.groupModelOverrides?.[group.id];
+
+        const modelOverrides: Record<string, StarAiModelCapabilityOverride> = {};
+        const chatModels: string[] = [];
+        for (const id of models) {
+          const override = mergeCapabilityOverrides(
+            serviceOverride,
+            groupOverride,
+            lookupCaseInsensitive(desktopConfig.modelOverrides, id),
+            lookupCaseInsensitive(groupModelMap, id),
+          );
+          if (override) modelOverrides[id] = override;
+          const eligible =
+            typeof override?.chatEligible === "boolean"
+              ? override.chatEligible
+              : published.get(id)?.chat === true;
+          if (eligible) chatModels.push(id);
+        }
+
+        const recommendedModels: string[] = [];
+        const seenRec = new Set<string>();
+        for (const item of desktopConfig.recommendedModels ?? []) {
+          if (item.group && item.group !== group.id) continue;
+          const matched = chatModels.find((id) => id.toLowerCase() === item.model.toLowerCase());
+          if (!matched) continue;
+          const key = matched.toLowerCase();
+          if (seenRec.has(key)) continue;
+          seenRec.add(key);
+          recommendedModels.push(matched);
+        }
+
         const vendorPairs = models.flatMap((id) => {
           const vendor = published.get(id)?.vendor;
           return vendor ? [[id, vendor]] : [];
         });
-        return { ...group, models, chatModels, ...(vendorPairs.length && { modelVendors: Object.fromEntries(vendorPairs) }) };
+        return {
+          ...group,
+          models,
+          chatModels,
+          ...(recommendedModels.length ? { recommendedModels } : {}),
+          ...(Object.keys(modelOverrides).length ? { modelOverrides } : {}),
+          ...(vendorPairs.length && { modelVendors: Object.fromEntries(vendorPairs) }),
+        };
       }));
       groups.push(...batch.filter((group) => group.models.length > 0));
     }
-    return groups;
+    return {
+      groups,
+      ...(desktopConfig.defaultSelection ? { defaultSelection: desktopConfig.defaultSelection } : {}),
+      ...(desktopConfig.studioDefaults ? { studioDefaults: desktopConfig.studioDefaults } : {}),
+    };
+  }
+
+  async groups(session: AccountSession): Promise<StarAiGroup[]> {
+    return (await this.directory(session)).groups;
   }
 
   private async currencyConfig(): Promise<StarAiCurrencyConfig> {
@@ -271,7 +534,7 @@ export class StarAiSession {
     const epoch = this.revision;
     const session = await this.session();
     if (!session || session.account.id !== route.accountId) throw required();
-    const claudeCode = isStarAiClaudeGroup(route.group);
+    const claudeCode = isStarAiClaudeGroup(route.group, this.groupServices.get(route.group));
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     let requestBody: RecordValue = { ...body, model: route.model, group: route.group };
     let toolNames = new Map<string, string>();

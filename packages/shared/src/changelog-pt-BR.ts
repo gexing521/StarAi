@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.19",
+    highlights: [
+      "O StarAI agora recebe diretamente do relay os limites de contexto atualizados, os modelos padrão de imagem e vídeo do Studio e os modelos recomendados. Os grupos Gemini usam 1M de contexto por padrão, e os modelos recomendados aparecem fixados no seletor com um ícone de chama.",
+      "Conversas longas permanecem fluidas ao rolar para cima ou para baixo, reciclando o conteúdo fora da tela enquanto mantêm texto legível em vez de piscar em branco.",
+      "Nomes de arquivo simples citados no chat são verificados no workspace da sessão ativa antes de virarem links clicáveis; nomes ausentes ou ambíguos permanecem como texto simples.",
+    ],
+  },
+  {
     version: "0.0.18",
     highlights: [
       "Visualize arquivos locais DOCX, XLSX, PPTX, PDF, CSV, TSV e Markdown offline direto no chat, mesmo sem um projeto aberto.",

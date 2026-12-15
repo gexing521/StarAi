@@ -5,7 +5,7 @@ import {
   type ThinkingLevel,
 } from "./types.js";
 import { isStarAiProviderId } from "./types/providers.js";
-import { starAiGroupService } from "./star-ai-services.js";
+import { resolveStarAiGroupService, type StarAiService } from "./star-ai-services.js";
 
 export function isSessionThinkingLevel(value: unknown): value is SessionThinkingLevel {
   return typeof value === "string" && (SESSION_THINKING_LEVELS as readonly string[]).includes(value);
@@ -87,13 +87,17 @@ export const DEFAULT_THINKING_LEVEL: ThinkingLevel = "high";
 export type DefaultThinkingProviderTarget = {
   id?: string | null;
   name?: string | null;
-  starAiGroup?: { id?: string | null } | null;
+  starAiGroup?: {
+    id?: string | null;
+    service?: StarAiService | null;
+    defaultThinkingLevel?: SessionThinkingLevel | null;
+  } | null;
 };
 
 /**
  * Default thinking level for a provider when no explicit model/session override
- * is set. StarAI domestic groups default to `max`; Claude groups and all other
- * groups and providers default to `high`.
+ * is set. Relay-pushed group defaults take precedence when configured; otherwise
+ * StarAI domestic groups default to `max`, and all other groups/providers default to `high`.
  */
 export function defaultThinkingLevelForProvider(
   provider?: DefaultThinkingProviderTarget | null,
@@ -103,7 +107,14 @@ export function defaultThinkingLevelForProvider(
     isStarAiProviderId(provider?.id ?? undefined) &&
     typeof groupId === "string"
   ) {
-    const service = starAiGroupService(groupId);
+    const pushed = provider?.starAiGroup?.defaultThinkingLevel;
+    if (pushed && pushed !== "omit" && (THINKING_LEVELS as readonly string[]).includes(pushed)) {
+      return pushed as ThinkingLevel;
+    }
+    const service = resolveStarAiGroupService({
+      id: groupId,
+      service: provider?.starAiGroup?.service,
+    });
     if (service === "domestic") return "max";
   }
   return DEFAULT_THINKING_LEVEL;

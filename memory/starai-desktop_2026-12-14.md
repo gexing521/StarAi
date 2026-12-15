@@ -37,3 +37,9 @@
 
 - The v0.0.17 tag failed the CI unit test gate before packaging or publication. Leave the tag intact and move the nine unpublished preview notes to 0.0.18, following the last public release 0.0.16.
 - Updated the Markdown inline image contract to require the offline network-path guard. The isolated Mermaid esbuild fixture now handles the PDF worker URL as a file like Vite. Neither change alters the shipped renderer. Rechecked the model snapshot against models.dev.
+
+## Verify inferred chat filenames before linking
+
+- Reproduced a clickable but ambiguous `order_service.go` in sandboxed Electron. The renderer now confirms inferred basenames through the owning local session's existing resolver, sharing the bounded queue and deduplicating up to 32 names across message blocks. Missing or ambiguous names keep their original formatting.
+- Kept explicit links, paths, standalone previews and click-time resolution intact. No file permissions or IPC contracts changed.
+- macOS arm64: verified the nested file opens at line 2, streaming reuse, lookup limits, remote pane isolation and delayed results across session switches. Desktop selection: 274 passed, one Windows-only skip. Production JS build, desktop typecheck, lint and diff checks passed. No release or homepage update.

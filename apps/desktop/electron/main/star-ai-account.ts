@@ -7,6 +7,7 @@ import {
   type StarAiCatalog,
   type StarAiGroup,
   type StarAiSelection,
+  type StarAiStudioDefaults,
 } from "@pi-desktop/shared";
 import type { BrowserWindow } from "electron";
 import type { HostProcess } from "./host-process";
@@ -19,7 +20,12 @@ import { createStarAiTransport } from "./star-ai-transport";
 
 type Route = StarAiGroup & { providerId: string };
 type Choice = { group: string; model: string };
-type Directory = { accountId: string; groups: Route[]; selection: StarAiSelection | null };
+type Directory = {
+  accountId: string;
+  groups: Route[];
+  selection: StarAiSelection | null;
+  studioDefaults?: StarAiStudioDefaults;
+};
 type Legacy = { accountId: string; group: string; model: string; models: string[] };
 const signedOut: StarAiCatalog = { account: null, selection: null, groups: [] };
 
@@ -59,6 +65,7 @@ export function createStarAiAccount(
   const makeTransport = () => createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));
   type Bound = { accountId: string; route: Route; transport: ReturnType<typeof makeTransport>; baseUrl: string; secretValue: string };
   let active = new Map<string, Bound>();
+  let latestStudioDefaults: StarAiStudioDefaults | undefined;
   const host = () => {
     const current = getHost();
     if (!current) throw starAiError("HOST_UNAVAILABLE", "Host unavailable.");
@@ -66,7 +73,7 @@ export function createStarAiAccount(
   };
   const saved = async () => normalizeSaved((await host().call<{ selection: Directory | Legacy | null }>("providers.starAiSelection", {})).selection);
   const close = () => { closeStarAiTopUp(); for (const binding of active.values()) binding.transport.close(); active.clear(); };
-  const disconnect = async () => { close(); await host().call("providers.starAiDisconnect", {}); };
+  const disconnect = async () => { close(); latestStudioDefaults = undefined; await host().call("providers.starAiDisconnect", {}); };
   const suspend = async () => { close(); await host().call("providers.starAiSuspend", {}); };
   let tail: Promise<unknown> = Promise.resolve();
   function serial<T>(op: () => Promise<T>) {
@@ -114,16 +121,21 @@ export function createStarAiAccount(
     }
     const accountId = String(session.account.id);
     if (previous && previous.accountId !== accountId) { await disconnect(); previous = null; }
-    const rawGroups = await account.groups(session).catch(async (error) => { await suspend(); throw error; });
+    const { groups: rawGroups, defaultSelection, studioDefaults } = await account.directory(session).catch(async (error) => { await suspend(); throw error; });
     await options?.ensureCatalogLoaded?.().catch(() => {});
     const sortOptions = options?.resolveModelReleaseDate
       ? { getReleaseDate: options.resolveModelReleaseDate }
       : undefined;
-    const groups = rawGroups.map((group) => ({
-      ...group,
-      models: sortStarAiModels(group.models, sortOptions),
-      ...(group.chatModels ? { chatModels: sortStarAiModels(group.chatModels, sortOptions) } : {}),
-    }));
+    const groups = rawGroups.map((group) => {
+      const groupSort = group.recommendedModels?.length
+        ? { ...sortOptions, recommendedModels: group.recommendedModels }
+        : sortOptions;
+      return {
+        ...group,
+        models: sortStarAiModels(group.models, groupSort),
+        ...(group.chatModels ? { chatModels: sortStarAiModels(group.chatModels, groupSort) } : {}),
+      };
+    });
     const routes = groups.filter((group) => group.models.length).map((group): Route => ({
       ...group, providerId: previous?.groups.find((old) => old.id === group.id)?.providerId ??
         `${STARAI_PROVIDER_ID}-${createHash("sha256").update(accountId + "\0" + group.id).digest("hex")}`,
@@ -136,25 +148,45 @@ export function createStarAiAccount(
     const defaultGptGroup = findStarAiDefaultGptGroup(
       routes.filter((group) => (group.chatModels?.length ?? 0) > 0),
     );
+    const relayDefaultSelection = (): StarAiSelection | null => {
+      if (!defaultSelection) return null;
+      const targetGroup = defaultSelection.group ? byGroup(defaultSelection.group) : undefined;
+      if (defaultSelection.group && defaultSelection.model) {
+        return find(targetGroup, defaultSelection.model);
+      }
+      if (defaultSelection.group) {
+        return find(targetGroup, targetGroup?.chatModels?.[0]);
+      }
+      if (defaultSelection.model) {
+        return find(defaultGptGroup, defaultSelection.model)
+          ?? routes.map((route) => find(route, defaultSelection.model)).find((hit): hit is StarAiSelection => hit !== null)
+          ?? null;
+      }
+      return null;
+    };
     let selection = choice ? find(byGroup(choice.group), choice.model) : null;
     const choiceAvailable = selection !== null;
     selection ??= find(routes.find((group) => group.providerId === settings.defaultProviderId), settings.defaultModelId);
     selection ??= find(byGroup(previous?.selection?.group), previous?.selection?.model);
     if (!previous?.selection) {
-      selection ??= find(defaultGptGroup, "gpt-6.2-astra") ?? find(defaultGptGroup, defaultGptGroup?.chatModels?.[0]);
+      selection ??= relayDefaultSelection()
+        ?? find(defaultGptGroup, "gpt-6.2-astra")
+        ?? find(defaultGptGroup, defaultGptGroup?.chatModels?.[0]);
     } else if (!byGroup(previous.selection.group) && isStarAiDefaultGptGroup(previous.selection.group)) {
       selection ??=
         find(defaultGptGroup, previous.selection.model)
+        ?? relayDefaultSelection()
         ?? find(defaultGptGroup, "gpt-6.2-astra")
         ?? find(defaultGptGroup, defaultGptGroup?.chatModels?.[0]);
     }
     for (const group of [byGroup(previous?.selection?.group), defaultGptGroup, byGroup("default"), ...routes]) {
       selection ??= find(group, group?.chatModels?.[0]);
     }
-    await configure({ accountId, groups: routes, selection }, choiceAvailable)
+    await configure({ accountId, groups: routes, selection, ...(studioDefaults ? { studioDefaults } : {}) }, choiceAvailable)
       .catch(async (error) => { await suspend(); throw error; });
+    latestStudioDefaults = studioDefaults;
     if (choice && !choiceAvailable) throw starAiError("STARAI_MODEL_UNAVAILABLE", "This chat model is unavailable in this group.");
-    return { account: session.account, groups, selection };
+    return { account: session.account, groups, selection, ...(studioDefaults ? { studioDefaults } : {}) };
   }
 
   let directorySync: Promise<StarAiCatalog> | undefined;
@@ -231,6 +263,7 @@ export function createStarAiAccount(
     }),
     logout: () => serial(async () => {
       close();
+      latestStudioDefaults = undefined;
       try { await account.revoke().catch(() => {}); }
       finally {
         account.forget();
@@ -248,6 +281,7 @@ export function createStarAiAccount(
       const balance = await account.balance().catch(() => null);
       return { ok: true, balance };
     },
+    studioDefaults: () => latestStudioDefaults,
     studioMedia: {
       submit: (form: FormData, signal: AbortSignal) => account.submitStudioGeneration(form, signal),
       get: (id: string, signal: AbortSignal) => account.getStudioGeneration(id, signal),

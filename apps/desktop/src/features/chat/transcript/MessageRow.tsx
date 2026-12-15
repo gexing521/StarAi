@@ -1,5 +1,6 @@
 import {
   memo,
+  useContext,
   useMemo,
   useEffect,
   useRef,
@@ -12,8 +13,11 @@ import type { MessageAttachment, UiMessage } from "@pi-desktop/shared";
 import { fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
 import { DirectoryReferenceCard } from "../DirectoryReferenceCard";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
-import { sessionAllows } from "../../../lib/remote-session-safety";
-import { useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
+import { useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
+import { useTranscriptContentWindow } from "../../../hooks/use-transcript-content-window";
+import { FilenameChecks, useMessageFilenameChecks } from "../../../hooks/use-message-filename-checks";
+import { useSlotEntries, useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
+import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
 import {
@@ -125,13 +129,13 @@ export const MessageRow = memo(function MessageRow({
   const activateMessageRevision = useAppStore((s) => s.activateMessageRevision);
   const deleteMessage = useAppStore((s) => s.deleteMessage);
   const paneSessionId = useSlotSessionId();
-  const session = useAppStore((s) => s.sessions.find((item) => item.id === paneSessionId));
-  const canEditMessages = sessionAllows(session ?? (paneSessionId.startsWith("remote:") ? { id: paneSessionId } : undefined), "canEditMessages");
+  const canEditMessages = useChatSessionCapability("canEditMessages");
+  const canUseLocalTools = useChatSessionCapability("canUseLocalTools");
   const isUser = message.role === "user";
   const isSessionMessage = Boolean(message.sessionMessage);
   const editableUserMessage = isUser && !isSessionMessage && canEditMessages;
   const localWorkspaceRoot = useAppStore((s) => s.workspace?.path);
-  const workspaceRoot = sessionAllows(session, "canUseLocalTools") ? localWorkspaceRoot : undefined;
+  const workspaceRoot = canUseLocalTools ? localWorkspaceRoot : undefined;
   const openFileRef = useOpenChatFileRef();
   // userAction belongs to user cards; other rows keep a plugin-free bar.
   const slotUser = isUser ? slotMessage("user", message) : undefined;
@@ -155,8 +159,7 @@ export const MessageRow = memo(function MessageRow({
     () => isUser ? splitComposerDirectoryPrompt(displayed) : { text: displayed, paths: [] },
     [isUser, displayed],
   );
-  const folderSessionId = sessionAllows(session ?? { id: paneSessionId }, "canUseLocalTools")
-    ? paneSessionId : undefined;
+  const folderSessionId = canUseLocalTools ? paneSessionId : undefined;
   const hasAnswer = Boolean((message.content || "").trim());
   const revisionCount = message.revisionCount ?? 0;
   const activeRevision = message.activeRevision ?? revisionCount;
@@ -320,8 +323,22 @@ export const MessageRow = memo(function MessageRow({
       }),
     });
   };
+  const target = useContext(TranscriptSearchContext);
+  const actions = useSlotEntries("userAction");
+  const checks = useMessageFilenameChecks(!isUser, workspaceRoot, message);
+  const plainUser = isUser && !isSessionMessage && !message.command && !message.attachments?.length &&
+    !directories.paths.length && !showRevisionPager && (!message.status || message.status === "complete");
+  const recyclable = plainUser && !editing && !loadingEdit && !retryingEdit &&
+    !actions.length && target?.messageId !== message.id;
+  const { ref, snapshot } = useTranscriptContentWindow<HTMLDivElement>(
+    message, recyclable, ".message-user-text", ".message-col",
+  );
   return (
     <div
+      ref={ref}
+      // Chromium's auto containment reports the intrinsic estimate and empty
+      // innerText for skipped rows. Measure the real row before recycling it.
+      style={plainUser ? { contentVisibility: "visible" } : undefined}
       className={`message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`}
       data-minimap-id={message.id}
       data-message-id={message.id}
@@ -330,7 +347,11 @@ export const MessageRow = memo(function MessageRow({
       role="article"
       aria-label={isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage")}
     >
-      <div className="message-col">
+      {snapshot ? (
+        <div className="message-col" style={{ height: snapshot.height, overflow: "clip" }}>
+          <div className="message-bubble"><div className="message-user-text selectable" dir={userTextDirection}>{snapshot.text}</div></div>
+        </div>
+      ) : <div className="message-col">
         {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
         {isUser || displayed ? (
           <div className="message-bubble">
@@ -419,7 +440,7 @@ export const MessageRow = memo(function MessageRow({
                           .map((part, index) => renderContentPart(part, index, "inline"))}
                       </>
                     ) : (
-                      userParagraphs
+                      <FilenameChecks.Provider value={checks ?? "disabled"}>{userParagraphs}</FilenameChecks.Provider>
                     )}
                     {attachmentChips}
                   </div>
@@ -497,7 +518,7 @@ export const MessageRow = memo(function MessageRow({
             <ActionSlotSide slot="userAction" side="right" message={slotUser} />
           </div>
         ) : null}
-      </div>
+      </div>}
     </div>
   );
 });

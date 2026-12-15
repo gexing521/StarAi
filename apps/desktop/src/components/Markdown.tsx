@@ -1,3 +1,4 @@
+import { useTranscriptContentWindow } from "../hooks/use-transcript-content-window";
 import { useChatSessionCapability } from "../hooks/use-chat-session-capability";
 import {
   createContext,
@@ -20,9 +21,8 @@ import {
 } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import { AudioBlock, OfflineMarkdown, VideoBlock } from "./MarkdownMedia";
-import rehypeKatex from "rehype-katex";
-import rehypeRaw from "rehype-raw";
-import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import { rehypePlugins } from "../lib/markdown-rehype";
+import { FilenameChecks, useFilenameConfirmed, useMessageFilenameChecks } from "../hooks/use-message-filename-checks";
 import {
   advanceMarkdownBlocks,
   emptyMarkdownBlockCache,
@@ -220,13 +220,7 @@ function useHighlightedTokens(
  * Tokenized code body (no chrome). Shared with the transcript's tool result
  * blocks so both use the one incremental highlighter cache.
  */
-export function HighlightedCode({
-  code,
-  lang,
-}: {
-  code: string;
-  lang: string;
-}) {
+export function HighlightedCode({ code, lang }: { code: string; lang: string }) {
   const tokens = useHighlightedTokens(code, lang);
   if (!tokens) return <>{code}</>;
   return (
@@ -244,8 +238,9 @@ export function HighlightedCode({
 function CodeBlock({ code, lang, ...position }: { code: string; lang: string } & SourcePositionProps) {
   const { t } = useTranslation();
   const { copied, copy } = useCopy();
+  const { ref, snapshot } = useTranscriptContentWindow<HTMLDivElement>(code, Boolean(resolveLang(lang)), null);
   return (
-    <div className="code-block" {...position}>
+    <div className="code-block" ref={ref} {...position}>
       <div className="code-block-head">
         <span className="code-block-lang">{lang || "text"}</span>
         <TooltipButton
@@ -257,11 +252,7 @@ function CodeBlock({ code, lang, ...position }: { code: string; lang: string } &
           {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
         </TooltipButton>
       </div>
-      <pre>
-        <code>
-          <HighlightedCode code={code} lang={lang} />
-        </code>
-      </pre>
+      <pre><code>{snapshot ? code : <HighlightedCode code={code} lang={lang} />}</code></pre>
     </div>
   );
 }
@@ -535,11 +526,14 @@ function InlineCode({ node: _node, ...props }: ComponentProps<"code"> & { node?:
 const MarkdownLinkLabel = createContext(false);
 
 function Anchor({
-  node: _node,
+  node,
+  "data-inferred-filename": inferred,
   children,
   href,
   ...rest
-}: ComponentProps<"a"> & SourcePositionProps & { node?: unknown }) {
+}: ComponentProps<"a"> & SourcePositionProps & {
+  node?: { position?: unknown }; "data-inferred-filename"?: string;
+}) {
   const { t } = useTranslation();
   const localToolsAllowed = useChatSessionCapability("canUseLocalTools");
   const root = useAppStore((s) => localToolsAllowed ? s.workspace?.path : undefined);
@@ -571,6 +565,11 @@ function Anchor({
 
   const web = /^https?:\/\//i.test(href ?? "");
   const file = href && !web ? markdownLinkFileTarget(href, root, baseDir) : null;
+  // Authored links (including raw HTML) have a source position. Only the
+  // generated wrapper may opt into a speculative basename lookup.
+  const guess = inferred === "true" && !node?.position;
+  const confirmed = useFilenameConfirmed(guess ? file?.path : undefined);
+  if (guess && !confirmed) return <>{children}</>;
   const samePage = href?.startsWith("#");
   const external = web || /^(?:mailto|ircs?|xmpp):/i.test(href ?? "");
   // An invalid local ref stays inert, never a relative browser navigation.
@@ -831,30 +830,6 @@ const staticRemarkPlugins = [
   remarkNormalizeWrappedMarkdownLinkDestinations,
 ];
 
-// Extend the default schema only for the media elements rendered above, plus
-// `remark-math`'s math classes on `<code>`: the default `language-*` allow list
-// drops `math-display`, which leaves `rehype-katex` rendering TeX `\[ … \]`
-// (single-line or mid-paragraph) as inline math instead of display math.
-const sanitizeSchema = {
-  ...defaultSchema,
-  attributes: {
-    ...defaultSchema.attributes,
-    code: [["className", /^language-./, "math-inline", "math-display"]],
-    img: [...(defaultSchema.attributes?.img || []), "src", "alt", "title", "className"],
-    audio: ["src", "controls", "preload", "className"],
-    video: ["src", "controls", "preload", "className", "poster"],
-    source: ["src", "type"],
-  },
-  tagNames: [
-    ...(defaultSchema.tagNames || []),
-    "audio",
-    "video",
-    "source",
-  ],
-};
-
-const rehypePlugins = [rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex] as Options["rehypePlugins"];
-
 /* ---------- block splitting ---------- */
 
 /*
@@ -947,19 +922,27 @@ export const Markdown = memo(function Markdown({
   source,
   renderDiagrams = true,
   baseDir,
+  standalone = baseDir !== undefined,
   streaming = false,
+  previewText,
   maxSyncCodeUnits = MAX_SYNC_MARKDOWN_CODE_UNITS,
 }: {
   source: string;
   renderDiagrams?: boolean;
   /** True only while an assistant message is still receiving text. */
   streaming?: boolean;
+  /** Measured transcript shells retain preparation and filename checks, not the rich tree. */
+  previewText?: string;
   /** Workspace-relative directory of the source file, for `./` / `../` links. */
   baseDir?: string;
+  /** Standalone documents do not initiate chat filename lookups. */
+  standalone?: boolean;
   /** Optional override for standalone file previews (non-streaming). */
   maxSyncCodeUnits?: number;
 }) {
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
+  const offline = useContext(OfflineMarkdown);
+  const checks = useMessageFilenameChecks(standalone || offline, workspaceRoot);
 
   /*
     One menu for every file reference in this tree. Its blocks are memoized and
@@ -1002,13 +985,11 @@ export const Markdown = memo(function Markdown({
     },
     [fullSourceTooLarge, preparedText],
   );
-  const blocks = useBlocks(
-    fullSourceTooLarge ? "" : normalizedSource,
-    markdownTailLimit,
-  );
+  const blocks = useBlocks(fullSourceTooLarge ? "" : normalizedSource, markdownTailLimit);
+  if (previewText !== undefined && !fileMenu) return <>{previewText}</>;
   const offsetMapper = prepared.images.size > 0 ? prepared.mapOffset : undefined;
   let sourceOffset = 0;
-  return (
+  const content = (
     <MarkdownFileMenuContext.Provider value={openMarkdownFileMenu}>
       <MarkdownInlineImagesContext.Provider value={prepared.images}>
         <MarkdownBaseDirContext.Provider value={baseDir ?? ""}>
@@ -1059,4 +1040,5 @@ export const Markdown = memo(function Markdown({
       <ContextMenu state={fileMenu} onClose={closeFileMenu} />
     </MarkdownFileMenuContext.Provider>
   );
+  return <FilenameChecks.Provider value={checks}>{content}</FilenameChecks.Provider>;
 });

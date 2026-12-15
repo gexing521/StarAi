@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.19",
+    highlights: [
+      "StarAI ahora recibe directamente del relay los límites de contexto actualizados, los modelos predeterminados de imagen y vídeo de Studio y los modelos recomendados. Los grupos de Gemini usan 1M de contexto por defecto y los modelos recomendados aparecen fijados en el selector con un distintivo de llama.",
+      "Las conversaciones largas se desplazan con fluidez hacia arriba y hacia abajo, reciclando el contenido fuera de pantalla y manteniendo texto legible en lugar de parpadear en blanco.",
+      "Los nombres de archivo simples mencionados en el chat se verifican en el espacio de trabajo activo antes de convertirse en enlaces clicables; los nombres inexistentes o ambiguos permanecen como texto sin formato.",
+    ],
+  },
+  {
     version: "0.0.18",
     highlights: [
       "Previsualiza archivos locales DOCX, XLSX, PPTX, PDF, CSV, TSV y Markdown sin conexión desde el chat, incluso sin abrir un proyecto.",

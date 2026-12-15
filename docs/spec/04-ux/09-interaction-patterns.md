@@ -1574,6 +1574,14 @@ Project drag/drop follows these patterns:
   undo the send. That undo restores the original chip order and labels; it
   never parses serialized `@path` text. Once reply content begins, abort keeps
   the partial transcript and restores no draft.
+- For a filename inferred from chat Markdown prose or inline code, wait for
+  `pi-desktop/fs/resolveRef` in the owning local session before showing a link.
+  Pending, missing, ambiguous, or failed matches keep the original text or code.
+  Share the existing lookup queue and check at most 32 distinct names per
+  message across streaming blocks. Discard results on session or project change.
+  Clicks resolve again with their original line and column. Authored links,
+  `@` references, paths with directories, URLs and standalone document previews
+  retain their existing behavior.
 - After a successful send, the user bubble parses those serialized `@path`
   tokens back into composer-matching leaf-name chips for display only. The
   persisted message and model context stay canonical `@path` text. Clicking a
@@ -1683,16 +1691,21 @@ Project drag/drop follows these patterns:
   earlier fragments prepend. Existing message, page, mounted-window, snapshot,
   and retained session-pane data caches remain unchanged, with no idle TTL or
   session-data reclamation.
-- Assistant prose may release its Markdown renderer outside a five-screen
-  retention buffer and restore it inside a three-screen entry buffer, keeping
-  measured-height message/prose shells. Measurements must match the current
-  width; unknown geometry is rendered, not estimated. Streaming, focus,
-  selection, and search targets protect mounted content. Fenced blocks and
-  tables also stay mounted because they can own diagram/plugin state or a
-  portalled table preview. Collapsed disclosure scopes still release their prose
-  without losing explicit disclosure choices.
-  This bounds expensive offscreen prose, not retained data, row shells, or the
-  size of a single intersecting answer; it never initiates a history request.
+- Recycle ordinary assistant prose, plain user messages and completed,
+  plugin-free action bars more than five screen heights above or below the
+  viewport. Restore them within three. Keep message and minimap anchors and
+  readable text at the measured height. Render unknown geometry; remeasure on
+  width or source changes, including edits that reuse a message ID.
+- Protect streaming prose, editing, focus, selection and search targets.
+  Keep stateful user cards, plugin actions, table previews, diagrams and fence
+  owners mounted. Ordinary code can release highlighting while retaining its
+  source and copy control. Collapsing a disclosure still releases its prose
+  without losing explicit choices.
+- Re-entry reuses Markdown preparation and the owning message's bounded file
+  checks. Invalidate checks on a session, workspace, project or worktree change,
+  and on replacement of the user message. Never use the active pane's local
+  permissions for a different pane. Opening a file still resolves it afresh.
+  Recycling does not request history, evict data or cap a single large reply.
 - A real upward scroll gesture starts ahead-loading within a base lead of
   `min(2400px, max(120px, 3 * clientHeight))`. Upward speed times measured read
   latency plus `150ms` can increase the lead, capped at
