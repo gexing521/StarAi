@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
-    version: "0.0.19",
+    version: "0.0.20",
     highlights: [
       "StarAI 支持由中转站实时下发模型上下文上限、Studio 默认生图/生视频模型与推荐模型配置；Gemini 分组默认支持 1M 上下文，推荐模型会在模型下拉列表中置顶并显示火焰标识。",
       "优化长会话上下滚动性能，双向回收视口外的渲染内容并保留可读预览，不再出现越用越卡或白屏后再加载的现象。",

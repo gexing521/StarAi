@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
-    version: "0.0.19",
+    version: "0.0.20",
     highlights: [
       "StarAI reçoit désormais directement du relais les limites de contexte mises à jour, les modèles d'image et de vidéo par défaut de Studio ainsi que les modèles recommandés. Les groupes Gemini utilisent une fenêtre de contexte de 1M par défaut et les modèles recommandés s'affichent épinglés avec une icône de flamme dans le menu des modèles.",
       "Les longues conversations restent fluides lors du défilement vers le haut ou le bas : le contenu hors écran est recyclé tout en conservant un texte lisible plutôt que de clignoter en blanc.",

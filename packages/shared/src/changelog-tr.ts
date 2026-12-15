@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
-    version: "0.0.19",
+    version: "0.0.20",
     highlights: [
       "StarAI artık güncel model bağlam sınırlarını, varsayılan Studio görsel ve video modellerini ve önerilen modelleri doğrudan aktarıcıdan alır. Gemini grupları varsayılan olarak 1M bağlam penceresi kullanır ve önerilen modeller model listesinde alev simgesiyle üstte sabitlenir.",
       "Uzun sohbetlerde yukarı veya aşağı kaydırma artık akıcıdır; ekran dışındaki içerik çift yönlü geri dönüştürülürken boş ekran yanıp sönmesi yerine okunabilir metin korunur.",
