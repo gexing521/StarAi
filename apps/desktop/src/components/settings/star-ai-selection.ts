@@ -1,4 +1,4 @@
-import { starAiGroupService, type StarAiCatalog, type StarAiService } from "@pi-desktop/shared";
+import { resolveStarAiGroupService, type StarAiCatalog, type StarAiService } from "@pi-desktop/shared";
 
 export type StarAiDraft = { service: StarAiService | null; group: string; model: string };
 export const emptyStarAiDraft: StarAiDraft = { service: null, group: "", model: "" };
@@ -8,17 +8,17 @@ export function starAiDraft(catalog: StarAiCatalog, preferred?: StarAiDraft | nu
   const choice = preferred ?? catalog.selection;
   if (!choice) return emptyStarAiDraft;
   const isChatGroup = (entry: StarAiCatalog["groups"][number]) =>
-    (entry.chatModels?.length ?? 0) > 0 && (entry.id === "auto" || starAiGroupService(entry.id) !== "media");
+    (entry.chatModels?.length ?? 0) > 0 && (entry.id === "auto" || resolveStarAiGroupService(entry) !== "media");
   const group = catalog.groups.find((entry) => entry.id === choice.group && isChatGroup(entry));
   if (group) {
     return {
-      service: group.id === "auto" ? null : starAiGroupService(group.id),
+      service: group.id === "auto" ? null : resolveStarAiGroupService(group),
       group: group.id,
       model: group.chatModels?.includes(choice.model) ? choice.model : "",
     };
   }
   const service = preferred?.service;
-  if (service && service !== "media" && catalog.groups.some((entry) => entry.id !== "auto" && isChatGroup(entry) && starAiGroupService(entry.id) === service)) {
+  if (service && service !== "media" && catalog.groups.some((entry) => entry.id !== "auto" && isChatGroup(entry) && resolveStarAiGroupService(entry) === service)) {
     return { service, group: "", model: "" };
   }
   return emptyStarAiDraft;

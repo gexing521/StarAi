@@ -129,10 +129,13 @@ function compareVersionsDesc(left: readonly number[], right: readonly number[]):
 
 export type SortStarAiModelsOptions = {
   getReleaseDate?: (modelId: string) => string | undefined;
+  recommendedModels?: readonly string[];
 };
 
 /**
  * Sort StarAI model IDs newest-first:
+ * - Recommended models (when configured by the relay) pin to the very top in
+ *   their configured priority order.
  * - Tier 0: Uncatalogued newly added versioned models (e.g. brand-new releases
  *   not yet indexed in models.dev) appear at the very top.
  * - Tier 1: Models with a known release date (exact or effort-variant base),
@@ -145,23 +148,34 @@ export function sortStarAiModels(
   options?: SortStarAiModelsOptions,
 ): string[] {
   const unique = [...new Set(modelIds)];
+  const recommendedRank = new Map<string, number>();
+  for (const rawId of options?.recommendedModels ?? []) {
+    const key = rawId.trim().toLowerCase();
+    if (key && !recommendedRank.has(key)) recommendedRank.set(key, recommendedRank.size);
+  }
   const meta = new Map(
     unique.map((id) => {
       const releaseDate = starAiModelReleaseDate(id, options?.getReleaseDate);
       const version = extractVersionTuple(id);
       const base = bareModelName(stripStarAiModelEffortSuffix(id));
       const effortRank = effortSuffixRank(id);
+      const recRank = recommendedRank.get(id.trim().toLowerCase());
       // Tier 0 = new versioned release not yet in models.dev
       // Tier 1 = dated release (exact or base-variant)
       // Tier 2 = unversioned utility alias
       const tier = releaseDate ? 1 : version.length > 0 ? 0 : 2;
-      return [id, { releaseDate, version, base, effortRank, tier }] as const;
+      return [id, { releaseDate, version, base, effortRank, tier, recRank }] as const;
     }),
   );
 
   return unique.sort((a, b) => {
     const left = meta.get(a)!;
     const right = meta.get(b)!;
+    if (left.recRank !== undefined || right.recRank !== undefined) {
+      if (left.recRank === undefined) return 1;
+      if (right.recRank === undefined) return -1;
+      if (left.recRank !== right.recRank) return left.recRank - right.recRank;
+    }
     if (left.tier !== right.tier) return left.tier - right.tier;
 
     if (left.tier === 1) {

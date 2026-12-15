@@ -64,7 +64,10 @@ function invalid(message: string): never {
   throw Object.assign(new Error(message), { errorCode: "INVALID_ARGUMENT" });
 }
 
-export function parseVideoGenerationInput(value: unknown): VideoGenerationInput {
+export function parseVideoGenerationInput(
+  value: unknown,
+  defaultModel: string = STARAI_DEFAULT_VIDEO_MODEL,
+): VideoGenerationInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     invalid("video generation arguments must be an object");
   }
@@ -73,7 +76,7 @@ export function parseVideoGenerationInput(value: unknown): VideoGenerationInput 
   if (!prompt || prompt.length > 20_000) {
     invalid("prompt must contain 1–20000 characters");
   }
-  const rawModel = record.model == null ? STARAI_DEFAULT_VIDEO_MODEL : record.model;
+  const rawModel = record.model == null ? defaultModel : record.model;
   if (typeof rawModel !== "string" || !rawModel.trim() || rawModel.trim().length > 128) {
     invalid("model must be a non-empty string");
   }

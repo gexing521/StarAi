@@ -1,5 +1,6 @@
 /** Shared public types grouped by the owning application domain. */
-import type { ModelBinding, ThinkingLevel } from "./models.js";
+import type { ModelBinding, SessionThinkingLevel, ThinkingLevel, ThinkingProtocol } from "./models.js";
+import type { StarAiService } from "../star-ai-services.js";
 
 export const OAUTH_AUTH_KIND = "oauth";
 
@@ -10,21 +11,68 @@ export function isStarAiProviderId(id?: string): boolean {
 
 export type StarAiSelection = { group: string; model: string; providerId: string };
 export type StarAiGroupRatio = number | "auto";
+export type StarAiModelCapabilityOverride = {
+  contextWindow?: number;
+  maxTokens?: number;
+  thinkingLevels?: ThinkingLevel[];
+  defaultThinkingLevel?: SessionThinkingLevel;
+  thinkingProtocol?: ThinkingProtocol;
+  supportsReasoningEffort?: boolean;
+  supportsImages?: boolean;
+  supportsDocuments?: boolean;
+  chatEligible?: boolean;
+};
+export type StarAiGroupOverride = StarAiModelCapabilityOverride & {
+  service?: StarAiService;
+};
+export type StarAiRecommendedModel = {
+  group?: string;
+  model: string;
+};
+export type StarAiDefaultSelection = {
+  group?: string;
+  model?: string;
+};
+export type StarAiStudioDefaults = {
+  imageModel?: string;
+  videoModel?: string;
+};
+export type StarAiDesktopConfig = {
+  serviceOverrides?: Partial<Record<StarAiService, StarAiModelCapabilityOverride>>;
+  groupOverrides?: Record<string, StarAiGroupOverride>;
+  modelOverrides?: Record<string, StarAiModelCapabilityOverride>;
+  groupModelOverrides?: Record<string, Record<string, StarAiModelCapabilityOverride>>;
+  recommendedModels?: StarAiRecommendedModel[];
+  defaultSelection?: StarAiDefaultSelection;
+  studioDefaults?: StarAiStudioDefaults;
+};
 export type StarAiGroupInfo = {
   /** Site channel name and billing route, verbatim. */
   id: string;
   description?: string;
   ratio?: StarAiGroupRatio;
+  /** Optional relay-assigned service bucket overriding keyword classification. */
+  service?: StarAiService;
   /** Verified chat subset of this group's marketplace models. Missing in legacy directories. */
   chatModels?: string[];
   /** Exact wire model ID to site publisher name. */
   modelVendors?: Record<string, string>;
+  /** Relay-configured recommended chat model IDs in priority order for this group. */
+  recommendedModels?: string[];
+  /** Optional group-level default thinking level pushed by the relay. */
+  defaultThinkingLevel?: SessionThinkingLevel;
 };
-export type StarAiGroup = StarAiGroupInfo & { label: string; models: string[] };
+export type StarAiGroup = StarAiGroupInfo & {
+  label: string;
+  models: string[];
+  /** Resolved per-model capability overrides pushed by the relay for this group. */
+  modelOverrides?: Record<string, StarAiModelCapabilityOverride>;
+};
 export type StarAiCatalog = {
   account: { id: number; name: string } | null;
   groups: StarAiGroup[];
   selection: StarAiSelection | null;
+  studioDefaults?: StarAiStudioDefaults;
 };
 export type StarAiCurrencyDisplayType = "USD" | "CNY" | "TOKENS" | "CUSTOM";
 export type StarAiCurrencyConfig = {

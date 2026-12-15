@@ -1,9 +1,9 @@
 import {
   findStarAiDefaultGptGroup,
   isStarAiProviderId,
+  resolveStarAiGroupService,
   sortStarAiGroupsByRatio,
   STARAI_CHAT_SERVICES,
-  starAiGroupService,
   type ModelInfo,
   type ProviderPublic,
   type StarAiService,
@@ -40,7 +40,7 @@ export function composerModelSections(groups: ComposerModelGroup[]): Source[] {
       otherSources.push({ id: "auto", kind: "auto", label: "auto", count: group.models.length, groups: [group] });
       continue;
     }
-    const service = starAiGroupService(channel.id);
+    const service = resolveStarAiGroupService(channel);
     if (service === "media") continue;
     const options = services.get(service) ?? [];
     options.push(group);

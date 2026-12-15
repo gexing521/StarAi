@@ -11,7 +11,7 @@
  * are owned by the request layer and are not templated here.
  */
 
-import { starAiGroupService } from "@pi-desktop/shared";
+import { resolveStarAiGroupService, type StarAiService } from "@pi-desktop/shared";
 
 export const STARAI_CLAUDE_CODE_VERSION = "2.1.332";
 
@@ -33,6 +33,6 @@ export const STARAI_CLAUDE_CODE_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /** Claude groups follow the site's own group classification; `auto` stays generic. */
-export function isStarAiClaudeGroup(group: string): boolean {
-  return starAiGroupService(group) === "claude";
+export function isStarAiClaudeGroup(group: string, service?: StarAiService): boolean {
+  return resolveStarAiGroupService({ id: group, service }) === "claude";
 }
