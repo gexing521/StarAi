@@ -7,6 +7,7 @@ mod computer;
 mod config_sync;
 mod data_relocation;
 mod db;
+mod employee_knowledge;
 mod file_batches;
 mod file_resources;
 mod keyboard;

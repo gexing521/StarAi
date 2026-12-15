@@ -1,4 +1,7 @@
+mod employee_meta;
 mod model_fallbacks;
+
+pub use employee_meta::{EmployeeKnowledgeSource, EmployeeMeta};
 
 use crate::activation::ActivationScope;
 use crate::agent_capabilities::{
@@ -67,6 +70,8 @@ pub struct UserSubagentRecord {
     pub thinking_level: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_tokens: Option<u32>,
+    #[serde(default, flatten)]
+    pub employee: EmployeeMeta,
     pub path: String,
     #[serde(default)]
     pub size_bytes: u64,
@@ -86,6 +91,16 @@ pub struct UserSubagentInput {
     pub fallback_models: Option<Vec<String>>,
     pub thinking_level: Option<String>,
     pub max_tokens: Option<u32>,
+    pub display_name: Option<String>,
+    pub role: Option<String>,
+    pub category: Option<String>,
+    pub avatar_tone: Option<String>,
+    pub avatar_glyph: Option<String>,
+    pub permission_preset: Option<String>,
+    pub knowledge_sources: Option<Vec<EmployeeKnowledgeSource>>,
+    pub memory_enabled: Option<bool>,
+    pub skills: Option<Vec<String>>,
+    pub mcp_servers: Option<Vec<String>>,
     pub enabled: Option<bool>,
     /// Kept for protocol compatibility; subagents are global-only now.
     #[allow(dead_code)]
@@ -221,6 +236,7 @@ fn parse_record(path: &Path, state: &CapabilityState) -> Option<UserSubagentReco
         fallback_models: model_fallbacks::parse(&raw).ok()?,
         thinking_level: normalize_thinking(front.get("thinkinglevel").map(String::as_str)),
         max_tokens,
+        employee: employee_meta::parse_from_document(&raw, &front),
         path: path.to_string_lossy().to_string(),
         size_bytes: raw.len() as u64,
         created_at: updated_at.clone(),
@@ -255,6 +271,7 @@ fn render_document(record: &UserSubagentRecord, body: &str) -> String {
     if let Some(max_tokens) = record.max_tokens {
         output.push_str(&format!("maxTokens: {max_tokens}\n"));
     }
+    employee_meta::append_frontmatter(&mut output, &record.employee);
     output.push_str("---\n\n");
     output.push_str(body.trim());
     output.push('\n');
@@ -341,6 +358,24 @@ impl UserSubagentRegistry {
         if tools.is_empty() {
             bail!("SUBAGENT_INVALID: grant at least one known tool");
         }
+        let mut employee = EmployeeMeta::default();
+        employee_meta::apply_optional_scalar(&mut employee.display_name, input.display_name, 40);
+        employee_meta::apply_optional_scalar(&mut employee.role, input.role, 40);
+        employee_meta::apply_optional_scalar(&mut employee.category, input.category, 32);
+        employee.avatar_tone = employee_meta::normalize_avatar_tone(input.avatar_tone.as_deref());
+        employee_meta::apply_optional_scalar(&mut employee.avatar_glyph, input.avatar_glyph, 4);
+        employee.permission_preset =
+            employee_meta::normalize_permission_preset(input.permission_preset.as_deref());
+        if let Some(sources) = input.knowledge_sources {
+            employee.knowledge_sources = employee_meta::normalize_knowledge_sources(&sources);
+        }
+        employee.memory_enabled = input.memory_enabled;
+        if let Some(skills) = input.skills {
+            employee.skills = employee_meta::normalize_tokens(&skills, 32);
+        }
+        if let Some(servers) = input.mcp_servers {
+            employee.mcp_servers = employee_meta::normalize_tokens(&servers, 16);
+        }
         let record = UserSubagentRecord {
             id: name.clone(),
             name,
@@ -358,6 +393,7 @@ impl UserSubagentRegistry {
                 .max_tokens
                 .filter(|value| *value > 0)
                 .map(|value| value.min(MAX_TOKENS_CEILING)),
+            employee,
             path: String::new(),
             size_bytes: 0,
             created_at: Utc::now().to_rfc3339(),
@@ -441,6 +477,29 @@ impl UserSubagentRegistry {
             Some(value) => Some(value.min(MAX_TOKENS_CEILING)),
             None => current.max_tokens,
         };
+        employee_meta::apply_optional_scalar(&mut next.employee.display_name, input.display_name, 40);
+        employee_meta::apply_optional_scalar(&mut next.employee.role, input.role, 40);
+        employee_meta::apply_optional_scalar(&mut next.employee.category, input.category, 32);
+        if let Some(tone) = input.avatar_tone {
+            next.employee.avatar_tone = employee_meta::normalize_avatar_tone(Some(tone.as_str()));
+        }
+        employee_meta::apply_optional_scalar(&mut next.employee.avatar_glyph, input.avatar_glyph, 4);
+        if let Some(preset) = input.permission_preset {
+            next.employee.permission_preset =
+                employee_meta::normalize_permission_preset(Some(preset.as_str()));
+        }
+        if let Some(sources) = input.knowledge_sources {
+            next.employee.knowledge_sources = employee_meta::normalize_knowledge_sources(&sources);
+        }
+        if let Some(memory) = input.memory_enabled {
+            next.employee.memory_enabled = Some(memory);
+        }
+        if let Some(skills) = input.skills {
+            next.employee.skills = employee_meta::normalize_tokens(&skills, 32);
+        }
+        if let Some(servers) = input.mcp_servers {
+            next.employee.mcp_servers = employee_meta::normalize_tokens(&servers, 16);
+        }
         next.enabled = input.enabled.unwrap_or(current.enabled);
         next.path = current.path.clone();
         if next.id != current.id {
@@ -651,6 +710,7 @@ mod tests {
             fallback_models: Vec::new(),
             thinking_level: None,
             max_tokens: None,
+            employee: EmployeeMeta::default(),
             path: "/tmp/review.md".into(),
             size_bytes: 0,
             created_at: String::new(),
@@ -673,6 +733,7 @@ mod tests {
             fallback_models: Vec::new(),
             thinking_level: None,
             max_tokens: Some(16_000),
+            employee: EmployeeMeta::default(),
             path: "/tmp/review.md".into(),
             size_bytes: 0,
             created_at: String::new(),

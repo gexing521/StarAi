@@ -2,6 +2,7 @@ mod background_continuations;
 mod background_jobs;
 mod computer_rpc;
 mod config_sync_rpc;
+mod employee_rpc;
 mod file_batches;
 mod gen_ui;
 mod market_browse_rpc;
@@ -2944,6 +2945,15 @@ async fn handle_request(
                 params.get("modeSnapshot"),
             )
             .map_err(modes_rpc::error)?;
+            let session = if let Some(kind) = params.get("sessionKind").and_then(|v| v.as_str()) {
+                let employee_id = params.get("employeeId").and_then(|v| v.as_str());
+                let group_config = params.get("groupConfig");
+                sessions::set_session_identity(&st.db, &session.id, kind, employee_id, group_config)
+                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?
+                    .unwrap_or(session)
+            } else {
+                session
+            };
             let Some(project) = isolated_project else {
                 let session = remote_tools::decorate_session(
                     &st.db,
@@ -2961,6 +2971,31 @@ async fn handle_request(
             let session = remote_tools::session_value(&st.db, session)?;
             Ok(json!({ "session": session, "worktree": created }))
         }
+        "session.updateGroupConfig" => {
+            let session_id = params
+                .get("sessionId")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+            let group_config = params
+                .get("groupConfig")
+                .filter(|v| v.is_object())
+                .ok_or_else(|| rpc_err(1002, "groupConfig object required", "INVALID_PARAMS"))?;
+            let title = params.get("title").and_then(|v| v.as_str());
+            let st = state.lock().await;
+            let session =
+                sessions::update_session_group_config(&st.db, session_id, group_config, title)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                    .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?;
+            let session = remote_tools::decorate_session(
+                &st.db,
+                serde_json::to_value(session)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
+            )?;
+            Ok(json!({ "session": session }))
+        }
+        "employee.knowledgeIndex" => employee_rpc::knowledge_index(&params),
+        "employee.knowledgeSearch" => employee_rpc::knowledge_search(&params),
+        "employee.knowledgeRead" => employee_rpc::knowledge_read(&params),
         "session.fork" => {
             let session_id = params
                 .get("sessionId")
