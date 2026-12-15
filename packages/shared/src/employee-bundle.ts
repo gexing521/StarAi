@@ -129,8 +129,8 @@ export function sanitizeEmployeeForExport(
       : {}),
     ...(employee.thinkingLevel ? { thinkingLevel: employee.thinkingLevel } : {}),
     memoryEnabled: employee.memoryEnabled,
-    ...(employee.skills.length ? { skills: [...employee.skills] } : {}),
-    ...(employee.mcpServers.length
+    ...(employee.skills?.length ? { skills: [...employee.skills] } : {}),
+    ...(employee.mcpServers?.length
       ? { mcpServers: [...employee.mcpServers] }
       : {}),
     body: body.trim(),

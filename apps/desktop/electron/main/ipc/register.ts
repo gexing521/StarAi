@@ -34,6 +34,7 @@ import { registerStorageIpc } from "../storage/ipc";
 import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
+import { registerEmployeesIpc } from "./employees-ipc";
 import { registerAgentImportIpc } from "./agent-import-ipc";
 import { registerRemoteHostIpc } from "./remote-host-ipc";
 import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
@@ -540,6 +541,28 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     stripWinLongPrefix,
     sendToRenderer,
     logger,
+  });
+
+  registerEmployeesIpc({
+    registrar,
+    getHost,
+    getMainWindow,
+    sendToRenderer,
+    listAvailableModels: async () => {
+      const { providers } = await sessionCapabilityContext();
+      const out: Array<{ providerId: string; modelId: string }> = [];
+      for (const provider of providers ?? []) {
+        const models = Array.isArray((provider as { models?: unknown[] }).models)
+          ? ((provider as { models?: Array<{ id?: string }> }).models ?? [])
+          : [];
+        for (const model of models) {
+          if (typeof model?.id === "string" && model.id.trim()) {
+            out.push({ providerId: String(provider.id), modelId: model.id.trim() });
+          }
+        }
+      }
+      return out;
+    },
   });
 
 

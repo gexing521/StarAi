@@ -68,6 +68,17 @@ export type GroupRouteMeta = {
   citations?: GroupKnowledgeCitation[];
 };
 
+export type GroupRunState = {
+  sessionId: string;
+  running: boolean;
+  activeSpeakerIds: string[];
+  queuedSpeakerIds: string[];
+  writeLockOwnerId?: string;
+  round: number;
+  maxRounds: number;
+  routingReason?: string;
+};
+
 export type ProjectedHistoryMessage = {
   role: "user" | "assistant";
   content: string;
