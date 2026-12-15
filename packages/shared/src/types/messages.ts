@@ -1,6 +1,7 @@
 import type { AppError } from "../errors.js";
 /** Shared public types grouped by the owning application domain. */
 import type { SessionMessageOrigin } from "../session-collaboration.js";
+import type { GroupRouteMeta, GroupSenderSnapshot } from "../group-chat.js";
 import type { PlanHistoryEntry } from "./plans.js";
 
 export type UiMessageRole = "user" | "assistant" | "system" | "tool";
@@ -197,6 +198,12 @@ export type UiMessage = {
   nestedParentToolCallId?: string;
   /** Definition name of the subagent that produced this row. */
   agentName?: string;
+  /** AI Employee ID that authored this row in a 1-on-1 employee chat or group chat. */
+  senderEmployeeId?: string;
+  /** Immutable display snapshot of the speaking employee when this message was produced. */
+  senderSnapshot?: GroupSenderSnapshot;
+  /** Group routing metadata and knowledge citations attached to this reply. */
+  routeMeta?: GroupRouteMeta;
   /**
    * Provider-hosted web search activity for this assistant turn, extracted
    * from the vendor stream by the pi-ai adapters. Present only when the

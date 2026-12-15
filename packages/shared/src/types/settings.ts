@@ -340,6 +340,7 @@ export type ContextUsageDisplay = "remaining" | "used";
  */
 export type SidebarModuleId =
   | "newTask"
+  | "employees"
   | "scheduled"
   | "pluginMarket"
   | "pinnedSessions"

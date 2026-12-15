@@ -19,6 +19,11 @@ import {
   SUBAGENT_THINKING_LEVELS,
   type SubagentThinkingLevel,
 } from "./types.js";
+import type {
+  EmployeeAvatarTone,
+  EmployeeKnowledgeSource,
+  EmployeePermissionPreset,
+} from "./employee-profile.js";
 
 /**
  * Where a definition came from. User-owned global documents shadow builtins by
@@ -82,6 +87,17 @@ export type SubagentDefinition = {
   /** Markdown body used as the delegate's system prompt. */
   prompt: string;
   source: SubagentSource;
+  /** Optional AI Employee profile metadata (backwards-compatible with legacy subagents). */
+  displayName?: string;
+  role?: string;
+  category?: string;
+  avatarTone?: EmployeeAvatarTone;
+  avatarGlyph?: string;
+  permissionPreset?: EmployeePermissionPreset;
+  knowledgeSources?: EmployeeKnowledgeSource[];
+  memoryEnabled?: boolean;
+  skills?: string[];
+  mcpServers?: string[];
   /** Absolute path of a user-owned global document. */
   filePath?: string;
 };
@@ -495,6 +511,40 @@ export function parseSubagentDefinition(
     warnings,
   );
 
+  const displayName = asScalar(frontmatter.get("displayname"))?.trim() || undefined;
+  const role = asScalar(frontmatter.get("role"))?.trim() || undefined;
+  const category = asScalar(frontmatter.get("category"))?.trim() || undefined;
+  const rawTone = asScalar(frontmatter.get("avatartone"))?.trim().toLowerCase();
+  const avatarTone = (["cyan", "indigo", "violet", "emerald", "amber", "rose", "teal"] as const).find(
+    (tone) => tone === rawTone,
+  );
+  const avatarGlyph = asScalar(frontmatter.get("avatarglyph"))?.trim() || undefined;
+  const rawPreset = asScalar(frontmatter.get("permissionpreset"))?.trim().toLowerCase();
+  const permissionPreset = (["readonly", "edit", "auto"] as const).find(
+    (preset) => preset === rawPreset,
+  );
+  const alwaysOnSet = new Set(asList(frontmatter.get("alwaysonknowledge")));
+  const rawKnowledge = [
+    ...asList(frontmatter.get("knowledgesources")),
+    ...asList(frontmatter.get("knowledge")),
+  ];
+  const knowledgeSources: EmployeeKnowledgeSource[] = [];
+  const seenKnowledge = new Set<string>();
+  for (const rawPath of [...alwaysOnSet, ...rawKnowledge]) {
+    const trimmed = rawPath.trim();
+    if (!trimmed || seenKnowledge.has(trimmed)) continue;
+    seenKnowledge.add(trimmed);
+    knowledgeSources.push({
+      path: trimmed,
+      ...(alwaysOnSet.has(trimmed) ? { alwaysOn: true } : {}),
+    });
+  }
+  const rawMemory = asScalar(frontmatter.get("memoryenabled"))?.trim().toLowerCase();
+  const memoryEnabled =
+    rawMemory === "true" ? true : rawMemory === "false" ? false : undefined;
+  const skills = asList(frontmatter.get("skills")).filter(Boolean);
+  const mcpServers = asList(frontmatter.get("mcpservers")).filter(Boolean);
+
   const prompt = body.trim();
   if (!prompt) errors.push("document body is empty (nothing to instruct)");
 
@@ -511,6 +561,16 @@ export function parseSubagentDefinition(
       ...(thinkingLevel ? { thinkingLevel } : {}),
       ...(permission ? { permission } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(displayName ? { displayName } : {}),
+      ...(role ? { role } : {}),
+      ...(category ? { category } : {}),
+      ...(avatarTone ? { avatarTone } : {}),
+      ...(avatarGlyph ? { avatarGlyph } : {}),
+      ...(permissionPreset ? { permissionPreset } : {}),
+      ...(knowledgeSources.length ? { knowledgeSources } : {}),
+      ...(memoryEnabled !== undefined ? { memoryEnabled } : {}),
+      ...(skills.length ? { skills } : {}),
+      ...(mcpServers.length ? { mcpServers } : {}),
       idleTimeoutSeconds,
       maxDurationSeconds,
       prompt,

@@ -1,5 +1,10 @@
 /** Shared public types grouped by the owning application domain. */
 import type { ActivationScope } from "../activation.js";
+import type {
+  EmployeeAvatarTone,
+  EmployeeKnowledgeSource,
+  EmployeePermissionPreset,
+} from "../employee-profile.js";
 import type { SubagentThinkingLevel } from "./models.js";
 
 /** The filesystem level that owns an agent capability. */
@@ -198,6 +203,17 @@ export type UserSubagentRecord = {
   thinkingLevel?: SubagentThinkingLevel;
   /** Output-token cap for one delegate response; omitted follows the model. */
   maxTokens?: number;
+  /** Optional AI Employee profile metadata (backwards-compatible with legacy subagents). */
+  displayName?: string;
+  role?: string;
+  category?: string;
+  avatarTone?: EmployeeAvatarTone;
+  avatarGlyph?: string;
+  permissionPreset?: EmployeePermissionPreset;
+  knowledgeSources?: EmployeeKnowledgeSource[];
+  memoryEnabled?: boolean;
+  skills?: string[];
+  mcpServers?: string[];
   /** Absolute path of the document, for revealing it. */
   path: string;
   sizeBytes: number;
@@ -216,9 +232,18 @@ export type UserSubagentInput = {
   /** Ordered fallback pins; empty clears the list, absent preserves it on update. */
   fallbackModels?: string[];
   thinkingLevel?: SubagentThinkingLevel | "";
-  /** `0` clears the override; absent leaves it unchanged. */
   /** `0` clears the cap; absent leaves it unchanged. */
   maxTokens?: number;
+  displayName?: string;
+  role?: string;
+  category?: string;
+  avatarTone?: EmployeeAvatarTone | "";
+  avatarGlyph?: string;
+  permissionPreset?: EmployeePermissionPreset | "";
+  knowledgeSources?: EmployeeKnowledgeSource[];
+  memoryEnabled?: boolean;
+  skills?: string[];
+  mcpServers?: string[];
   enabled?: boolean;
   scope?: ActivationScope;
 };
