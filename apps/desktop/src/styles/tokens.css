@@ -71,6 +71,21 @@
   --ds-icon-amber: #d97706;
   --ds-icon-emerald: #059669;
   --ds-icon-teal: #0d9488;
+  /* AI Employee Aurora identity surface/border/foreground tokens (light). */
+  --ds-emp-cyan-bg: color-mix(in oklab, var(--ds-icon-cyan) 10%, transparent);
+  --ds-emp-cyan-border: color-mix(in oklab, var(--ds-icon-cyan) 24%, transparent);
+  --ds-emp-indigo-bg: color-mix(in oklab, var(--ds-icon-indigo) 10%, transparent);
+  --ds-emp-indigo-border: color-mix(in oklab, var(--ds-icon-indigo) 24%, transparent);
+  --ds-emp-violet-bg: color-mix(in oklab, var(--ds-icon-violet) 10%, transparent);
+  --ds-emp-violet-border: color-mix(in oklab, var(--ds-icon-violet) 24%, transparent);
+  --ds-emp-emerald-bg: color-mix(in oklab, var(--ds-icon-emerald) 10%, transparent);
+  --ds-emp-emerald-border: color-mix(in oklab, var(--ds-icon-emerald) 24%, transparent);
+  --ds-emp-amber-bg: color-mix(in oklab, var(--ds-icon-amber) 11%, transparent);
+  --ds-emp-amber-border: color-mix(in oklab, var(--ds-icon-amber) 25%, transparent);
+  --ds-emp-rose-bg: color-mix(in oklab, var(--ds-icon-rose) 10%, transparent);
+  --ds-emp-rose-border: color-mix(in oklab, var(--ds-icon-rose) 24%, transparent);
+  --ds-emp-teal-bg: color-mix(in oklab, var(--ds-icon-teal) 10%, transparent);
+  --ds-emp-teal-border: color-mix(in oklab, var(--ds-icon-teal) 24%, transparent);
   --ds-win-shell-inset: 6px;
   --ds-win-pane-radius: var(--radius-md-plus);
   --ds-win-frame-radius: var(--radius-xs);
@@ -82,6 +97,28 @@
   --ds-icon-amber: #fbbf24;
   --ds-icon-emerald: #34d399;
   --ds-icon-teal: #2dd4bf;
+  /* AI Employee Aurora identity surface/border/foreground tokens (dark). */
+  --ds-emp-cyan-fg: var(--ds-icon-cyan);
+  --ds-emp-cyan-bg: color-mix(in oklab, var(--ds-icon-cyan) 15%, transparent);
+  --ds-emp-cyan-border: color-mix(in oklab, var(--ds-icon-cyan) 32%, transparent);
+  --ds-emp-indigo-fg: var(--ds-icon-indigo);
+  --ds-emp-indigo-bg: color-mix(in oklab, var(--ds-icon-indigo) 16%, transparent);
+  --ds-emp-indigo-border: color-mix(in oklab, var(--ds-icon-indigo) 34%, transparent);
+  --ds-emp-violet-fg: var(--ds-icon-violet);
+  --ds-emp-violet-bg: color-mix(in oklab, var(--ds-icon-violet) 15%, transparent);
+  --ds-emp-violet-border: color-mix(in oklab, var(--ds-icon-violet) 32%, transparent);
+  --ds-emp-emerald-fg: var(--ds-icon-emerald);
+  --ds-emp-emerald-bg: color-mix(in oklab, var(--ds-icon-emerald) 15%, transparent);
+  --ds-emp-emerald-border: color-mix(in oklab, var(--ds-icon-emerald) 32%, transparent);
+  --ds-emp-amber-fg: var(--ds-icon-amber);
+  --ds-emp-amber-bg: color-mix(in oklab, var(--ds-icon-amber) 15%, transparent);
+  --ds-emp-amber-border: color-mix(in oklab, var(--ds-icon-amber) 32%, transparent);
+  --ds-emp-rose-fg: var(--ds-icon-rose);
+  --ds-emp-rose-bg: color-mix(in oklab, var(--ds-icon-rose) 15%, transparent);
+  --ds-emp-rose-border: color-mix(in oklab, var(--ds-icon-rose) 32%, transparent);
+  --ds-emp-teal-fg: var(--ds-icon-teal);
+  --ds-emp-teal-bg: color-mix(in oklab, var(--ds-icon-teal) 15%, transparent);
+  --ds-emp-teal-border: color-mix(in oklab, var(--ds-icon-teal) 32%, transparent);
   --ds-thinking-high-chip-bg: linear-gradient(
     115deg,
     rgba(251, 113, 133, 0.3) 0%,
@@ -324,6 +361,21 @@
   --ds-icon-amber: #d97706;
   --ds-icon-emerald: #059669;
   --ds-icon-teal: #0d9488;
+  /* AI Employee Aurora identity surface/border/foreground tokens (light). */
+  --ds-emp-cyan-bg: color-mix(in oklab, var(--ds-icon-cyan) 10%, transparent);
+  --ds-emp-cyan-border: color-mix(in oklab, var(--ds-icon-cyan) 24%, transparent);
+  --ds-emp-indigo-bg: color-mix(in oklab, var(--ds-icon-indigo) 10%, transparent);
+  --ds-emp-indigo-border: color-mix(in oklab, var(--ds-icon-indigo) 24%, transparent);
+  --ds-emp-violet-bg: color-mix(in oklab, var(--ds-icon-violet) 10%, transparent);
+  --ds-emp-violet-border: color-mix(in oklab, var(--ds-icon-violet) 24%, transparent);
+  --ds-emp-emerald-bg: color-mix(in oklab, var(--ds-icon-emerald) 10%, transparent);
+  --ds-emp-emerald-border: color-mix(in oklab, var(--ds-icon-emerald) 24%, transparent);
+  --ds-emp-amber-bg: color-mix(in oklab, var(--ds-icon-amber) 11%, transparent);
+  --ds-emp-amber-border: color-mix(in oklab, var(--ds-icon-amber) 25%, transparent);
+  --ds-emp-rose-bg: color-mix(in oklab, var(--ds-icon-rose) 10%, transparent);
+  --ds-emp-rose-border: color-mix(in oklab, var(--ds-icon-rose) 24%, transparent);
+  --ds-emp-teal-bg: color-mix(in oklab, var(--ds-icon-teal) 10%, transparent);
+  --ds-emp-teal-border: color-mix(in oklab, var(--ds-icon-teal) 24%, transparent);
   --ds-thinking-high-chip-bg: linear-gradient(
     115deg,
     rgba(251, 113, 133, 0.24) 0%,

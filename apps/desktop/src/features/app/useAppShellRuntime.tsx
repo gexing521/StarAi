@@ -352,7 +352,8 @@ export function useAppShellRuntime() {
   }, []);
 
   useEffect(() => {
-    const pageHidesWorkPanel = page === "plugins" || page === "scheduled";
+    const pageHidesWorkPanel =
+      page === "plugins" || page === "scheduled" || page === "employees";
     const shouldPresent =
       ready && !pageHidesWorkPanel && workPanelOpen;
     const request = ++workPanelReservationRequest.current;

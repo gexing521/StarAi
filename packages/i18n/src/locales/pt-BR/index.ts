@@ -1,3 +1,4 @@
+import { employeesEn } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const ptBR = {
@@ -233,6 +234,7 @@ export const ptBR = {
     pluginMarket: "Mercado de plugins",
     home: "Início",
     newTask: "Nova tarefa",
+    employees: "Funcionários IA",
     newProject: "Novo projeto",
     projects: "Projetos",
     remoteProjects: "Remoto",
@@ -1102,6 +1104,7 @@ export const ptBR = {
     sidebarModules: "Módulos da barra lateral",
     sidebarModule: {
       newTask: "Nova tarefa",
+      employees: "Funcionários IA",
       scheduled: "Agendadas",
       pluginMarket: "Marketplace de plugins",
       pinnedSessions: "Sessões fixadas",
@@ -3328,7 +3331,8 @@ export const ptBR = {
       continue: "Continuar",
       dismiss: "Dispensar"
     }
-  }
+  },
+  ...employeesEn,
 } satisfies EnglishCatalog;
 
 export default ptBR;

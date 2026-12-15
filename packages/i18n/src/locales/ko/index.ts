@@ -1,3 +1,4 @@
+import { employeesEn } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const ko = {
@@ -243,6 +244,7 @@ export const ko = {
     pluginMarket: "플러그인 마켓",
     home: "홈",
     newTask: "새 작업",
+    employees: "AI 직원",
     newProject: "새 프로젝트",
     projects: "프로젝트",
     remoteProjects: "원격",
@@ -1112,6 +1114,7 @@ export const ko = {
     sidebarModules: "사이드바 모듈",
     sidebarModule: {
       newTask: "새 작업",
+      employees: "AI 직원",
       scheduled: "예약됨",
       pluginMarket: "플러그인 마켓",
       pinnedSessions: "고정된 세션",
@@ -3401,6 +3404,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       dismiss: "닫기",
     },
   },
+  ...employeesEn,
 } satisfies EnglishCatalog;
 
 export default ko;

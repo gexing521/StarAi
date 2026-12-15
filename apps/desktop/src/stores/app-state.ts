@@ -197,7 +197,7 @@ export type AppState = {
   toasts: ToastItem[];
   notifications: AppNotification[];
   unreadNotificationCount: number;
-  page: "chat" | "scheduled" | "plugins";
+  page: "chat" | "scheduled" | "plugins" | "employees";
   /**
    * Settings is a modal dialog over the current page, not a route. The dialog
    * may still wait behind higher-priority startup overlays (guide, notice).

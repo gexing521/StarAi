@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import { unreadAutomationNotificationCount } from "../lib/session-origin";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
 import { useAppStore } from "../stores/app-store";
+import { Users } from "lucide-react";
 import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
 import { StarAiBalanceControl } from "./StarAiBalanceControl";
 import { cx, TooltipButton } from "./ui";
@@ -39,6 +40,7 @@ export function SidebarPrimaryNav({
   );
   const modules = useAppStore((s) => s.settings?.sidebarModules);
   const showNewTask = sidebarModuleVisible(modules, "newTask");
+  const showEmployees = sidebarModuleVisible(modules, "employees");
   const showScheduled =
     scheduledTasksEnabled && sidebarModuleVisible(modules, "scheduled");
   const showPluginMarket = sidebarModuleVisible(modules, "pluginMarket");
@@ -47,7 +49,7 @@ export function SidebarPrimaryNav({
     setPage("plugins");
   };
 
-  if (!showNewTask && !showScheduled && !showPluginMarket) return null;
+  if (!showNewTask && !showEmployees && !showScheduled && !showPluginMarket) return null;
 
   return (
     <nav className="sidebar-primary-nav" aria-label={t("nav.primary")}>
@@ -63,6 +65,21 @@ export function SidebarPrimaryNav({
         >
           <IconNewSession size={15} aria-hidden />
           <span className="sidebar-primary-label">{t("nav.newTask")}</span>
+        </button>
+      )}
+      {showEmployees && (
+        <button
+          type="button"
+          className={cx("sidebar-primary-item", page === "employees" && "active")}
+          data-nav="employees"
+          aria-current={page === "employees" ? "page" : undefined}
+          onClick={() => {
+            onBeforeNavigate?.();
+            setPage("employees");
+          }}
+        >
+          <Users size={15} aria-hidden />
+          <span className="sidebar-primary-label">{t("nav.employees")}</span>
         </button>
       )}
       {showScheduled && (

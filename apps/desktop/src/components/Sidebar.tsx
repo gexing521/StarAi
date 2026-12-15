@@ -93,6 +93,7 @@ import {
 } from "../lib/sidebar-resize";
 import { BrandLogo } from "./BrandLogo";
 import { SidebarFooter, SidebarPrimaryNav } from "./SidebarNavigation";
+import { SessionIdentityBadge } from "./employees/EmployeeAvatar";
 import {
   WorktreeBadge,
   WorktreeDialogs,
@@ -2150,6 +2151,7 @@ export function Sidebar({
             <span className="thread-item-source" title={session.remoteHostLabel}>{t("remote:remote")}</span>
           ) : null}
           <WorktreeBadge worktree={session.worktree} sessionId={session.id} />
+          <SessionIdentityBadge session={session} />
           <span className="thread-item-title">{taskTitle(session.title)}</span>
           {options?.global ? (
             <span

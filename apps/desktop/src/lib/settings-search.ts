@@ -102,6 +102,7 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.sidebarSessionTime",
       "settings.sidebarModules",
       "settings.sidebarModule.newTask",
+      "settings.sidebarModule.employees",
       "settings.sidebarModule.scheduled",
       "settings.sidebarModule.pluginMarket",
       "settings.sidebarModule.pinnedSessions",

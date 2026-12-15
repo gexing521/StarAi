@@ -1,3 +1,4 @@
+import { employeesEn } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const tr = {
@@ -243,6 +244,7 @@ export const tr = {
     pluginMarket: "Eklenti pazarı",
     home: "Ana sayfa",
     newTask: "Yeni görev",
+    employees: "YZ Çalışanlar",
     newProject: "Yeni proje",
     projects: "Projeler",
     remoteProjects: "Uzak",
@@ -1112,6 +1114,7 @@ export const tr = {
     sidebarModules: "Kenar çubuğu modülleri",
     sidebarModule: {
       newTask: "Yeni görev",
+      employees: "YZ Çalışanlar",
       scheduled: "Zamanlanmış",
       pluginMarket: "Eklenti pazarı",
       pinnedSessions: "Sabitlenmiş oturumlar",
@@ -3394,6 +3397,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       dismiss: "Kapat",
     },
   },
+  ...employeesEn,
 } satisfies EnglishCatalog;
 
 export default tr;

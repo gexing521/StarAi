@@ -1,3 +1,4 @@
+import { employeesEn } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const de = {
@@ -234,6 +235,7 @@ export const de = {
     "pluginMarket": "Plugin-Marktplatz",
     "home": "Startseite",
     "newTask": "Neue Aufgabe",
+    employees: "KI-Mitarbeiter",
     "newProject": "Neues Projekt",
     "projects": "Projekte",
     "remoteProjects": "Remote",
@@ -1105,6 +1107,7 @@ export const de = {
     sidebarModules: "Seitenleistenmodule",
     sidebarModule: {
       newTask: "Neue Aufgabe",
+      employees: "KI-Mitarbeiter",
       scheduled: "Geplant",
       pluginMarket: "Plugin-Marktplatz",
       pinnedSessions: "Angeheftete Sitzungen",
@@ -3360,7 +3363,8 @@ sklm: {
       "continue": "Weiter",
       "dismiss": "Verwerfen"
     }
-  }
+  },
+  ...employeesEn,
 } satisfies EnglishCatalog;
 
 export default de;
