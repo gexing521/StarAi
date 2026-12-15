@@ -91,8 +91,11 @@ export function createVideoGenerationTool(options: {
   getStarAi: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> & Partial<Pick<StarAiAccount, "studioDefaults">> | undefined;
 }): LocalToolHandler {
   return async ({ sessionId, args, signal }) => {
-    const starAi = options.getStarAi();
-    const defaultVideoModel = starAi?.studioDefaults?.()?.videoModel || STARAI_DEFAULT_VIDEO_MODEL;
+    const hasExplicitModel =
+      Boolean(args && typeof args === "object" && !Array.isArray(args)) &&
+      (args as Record<string, unknown>).model != null;
+    const preflightStarAi = hasExplicitModel ? undefined : options.getStarAi();
+    const defaultVideoModel = preflightStarAi?.studioDefaults?.()?.videoModel || STARAI_DEFAULT_VIDEO_MODEL;
     const input = parseVideoGenerationInput(args, defaultVideoModel);
     if (
       (input.model === "minimax_h3_768p" || input.model === "minimax_h3_480p") &&
@@ -129,6 +132,7 @@ export function createVideoGenerationTool(options: {
     }
     const host = options.getHost();
     if (!host) return failure("HOST_UNAVAILABLE", "Host unavailable.");
+    const starAi = preflightStarAi ?? options.getStarAi();
     if (!starAi || !(await starAi.isSignedIn())) {
       return failure(
         "STARAI_LOGIN_REQUIRED",
