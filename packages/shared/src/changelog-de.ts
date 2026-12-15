@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.19",
+    highlights: [
+      "StarAI übernimmt aktualisierte Modell-Kontextlimits, Standard-Studio-Bild- und -Videomodelle sowie empfohlene Modelle direkt vom Relay. Gemini-Gruppen nutzen standardmäßig ein 1M-Kontextfenster, und empfohlene Modelle erscheinen angepinnt mit Flammen-Symbol in der Modellauswahl.",
+      "Lange Unterhaltungen scrollen jetzt nach oben und unten flüssig: Inhalte außerhalb des sichtbaren Bereichs werden recycelt, während lesbarer Text sichtbar bleibt statt kurz weiß aufzublitzen.",
+      "Im Chat genannte einfache Dateinamen werden vor dem Verlinken im aktiven Sitzungs-Workspace geprüft; fehlende oder mehrdeutige Namen bleiben normaler Text.",
+    ],
+  },
+  {
     version: "0.0.18",
     highlights: [
       "Lokale Dateien lassen sich auch ohne geöffnetes Projekt direkt im Chat offline ansehen: DOCX, XLSX, PPTX, PDF, CSV, TSV und Markdown.",

@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.19",
+    highlights: [
+      "StarAI 支持由中转站实时下发模型上下文上限、Studio 默认生图/生视频模型与推荐模型配置；Gemini 分组默认支持 1M 上下文，推荐模型会在模型下拉列表中置顶并显示火焰标识。",
+      "优化长会话上下滚动性能，双向回收视口外的渲染内容并保留可读预览，不再出现越用越卡或白屏后再加载的现象。",
+      "聊天中提及的纯文件名会先在当前会话目录中核验存在且唯一后才转为可点击链接，不存在或重名的文件名保持纯文本。",
+    ],
+  },
+  {
     version: "0.0.18",
     highlights: [
       "不用打开项目，也能直接在聊天中离线预览本地 DOCX、XLSX、PPTX、PDF、CSV、TSV 和 Markdown 文件。",

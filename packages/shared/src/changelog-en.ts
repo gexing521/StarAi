@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.19",
+    highlights: [
+      "StarAI now receives updated model context limits, default Studio image and video models, and recommended models directly from the relay. Gemini groups default to a 1M context window, and recommended models appear pinned in the model dropdown with a flame badge.",
+      "Long conversations now stay smooth when scrolling up or down, recycling off-screen content while keeping readable text in place instead of flashing blank.",
+      "Plain filenames mentioned in chat are verified against the active session workspace before becoming clickable links, leaving missing or ambiguous names as plain text.",
+    ],
+  },
+  {
     version: "0.0.18",
     highlights: [
       "Preview local documents right from chat, even without an open project. DOCX, XLSX, PPTX, PDF, CSV, TSV and Markdown work offline.",

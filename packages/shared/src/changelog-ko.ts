@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.0.19",
+    highlights: [
+      "이제 StarAI가 릴레이에서 모델 컨텍스트 한도, Studio 기본 이미지·동영상 모델, 추천 모델 설정을 바로 받아 적용합니다. Gemini 그룹은 기본적으로 1M 컨텍스트를 지원하며, 추천 모델은 모델 드롭다운 상단에 불꽃 배지와 함께 고정 표시됩니다.",
+      "긴 대화에서 위아래로 스크롤할 때 화면 밖 콘텐츠를 양방향으로 재활용하면서 읽기 가능한 텍스트를 유지해, 버벅임이나 흰 화면 깜빡임 없이 부드럽게 탐색할 수 있습니다.",
+      "채팅에 언급된 일반 파일 이름은 클릭 가능한 링크로 바꾸기 전에 현재 세션 작업 공간에서 실제로 존재하고 유일한지 확인하며, 없거나 중복되는 이름은 일반 텍스트로 유지합니다.",
+    ],
+  },
+  {
     version: "0.0.18",
     highlights: [
       "프로젝트를 열지 않아도 채팅에서 로컬 DOCX, XLSX, PPTX, PDF, CSV, TSV, Markdown 파일을 오프라인으로 미리 볼 수 있습니다.",

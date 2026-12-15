@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.19",
+    highlights: [
+      "StarAI artık güncel model bağlam sınırlarını, varsayılan Studio görsel ve video modellerini ve önerilen modelleri doğrudan aktarıcıdan alır. Gemini grupları varsayılan olarak 1M bağlam penceresi kullanır ve önerilen modeller model listesinde alev simgesiyle üstte sabitlenir.",
+      "Uzun sohbetlerde yukarı veya aşağı kaydırma artık akıcıdır; ekran dışındaki içerik çift yönlü geri dönüştürülürken boş ekran yanıp sönmesi yerine okunabilir metin korunur.",
+      "Sohbette geçen yalın dosya adları tıklanabilir bağlantıya dönüştürülmeden önce etkin oturum çalışma alanında doğrulanır; bulunmayan veya belirsiz adlar düz metin olarak kalır.",
+    ],
+  },
+  {
     version: "0.0.18",
     highlights: [
       "Bir proje açmadan da yerel DOCX, XLSX, PPTX, PDF, CSV, TSV ve Markdown dosyalarını doğrudan sohbette çevrimdışı önizleyin.",
