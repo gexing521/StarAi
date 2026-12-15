@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
-const { observeTranscriptContent } = await import("../src/lib/transcript-content-observer.ts");
+const { observeTranscriptContent, scheduleTranscriptContent } = await import("../src/lib/transcript-content-observer.ts");
 
 test("content observers share viewport work and dispose after the last shell", () => {
   const original = { ResizeObserver: globalThis.ResizeObserver,
@@ -97,5 +97,40 @@ test("native boundary notifications wake only crossing shells and resize margins
     stop.forEach((dispose, index) => { if (index !== 42) dispose(); });
     assert.equal(frames.size, 0);
     assert(boundaries.every(b => b.observed.size === 0));
+  } finally { Object.assign(globalThis, original); }
+});
+
+test("scheduleTranscriptContent re-queues one observed shell across frame delivery", () => {
+  const original = { ResizeObserver: globalThis.ResizeObserver, IntersectionObserver: globalThis.IntersectionObserver,
+    requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
+  const frames = new Map();
+  let nextFrame = 0;
+  const flush = () => {
+    const queued = [...frames.values()];
+    frames.clear();
+    for (const callback of queued) callback();
+  };
+  globalThis.requestAnimationFrame = callback => { const id = ++nextFrame; frames.set(id, callback); return id; };
+  globalThis.cancelAnimationFrame = id => frames.delete(id);
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
+  try {
+    const viewport = Object.assign(new EventTarget(), { clientHeight: 600, ownerDocument: new EventTarget() });
+    const row = { closest: () => viewport };
+    let calls = 0;
+    const stop = observeTranscriptContent(row, () => {
+      calls++;
+      // Scheduling inside a frame callback must survive the current batch clear.
+      if (calls === 1) scheduleTranscriptContent(row);
+    });
+    flush();
+    assert.equal(calls, 1);
+    assert.equal(frames.size, 1);
+    flush();
+    assert.equal(calls, 2);
+    assert.equal(frames.size, 0);
+    scheduleTranscriptContent({ closest: () => null });
+    assert.equal(frames.size, 0);
+    stop();
   } finally { Object.assign(globalThis, original); }
 });

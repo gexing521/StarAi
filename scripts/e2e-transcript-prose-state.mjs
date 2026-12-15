@@ -83,6 +83,9 @@ window.proseProbe=async()=>{
  const previousHeight=far.offsetHeight;
  far.parentElement.style.width='140px';
  await until(()=>far.dataset.transcriptContent==='placeholder' && far.offsetHeight>previousHeight,'Stale preview height after narrowing');
+ code().closest('.thread-scroll').style.width='320px';
+ await frames();
+ await until(()=>!code().childElementCount,'Non-wrapping offscreen code stayed mounted after horizontal resize');
  render({messageId:'2'});
  check(far.querySelector('strong'),'Offscreen search must restore rendered text before alignment');
  render(null);

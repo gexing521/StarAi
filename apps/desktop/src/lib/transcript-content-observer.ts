@@ -52,14 +52,15 @@ class TranscriptContentObserver {
     for (const element of this.listeners.keys()) this.schedule(element);
   };
 
-  private schedule(element: HTMLElement) {
+  schedule(element: HTMLElement) {
     if (!this.listeners.has(element)) return;
     this.dirty.add(element);
     if (this.frame !== null) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
-      for (const target of this.dirty) this.listeners.get(target)?.();
+      const batch = [...this.dirty];
       this.dirty.clear();
+      for (const target of batch) this.listeners.get(target)?.();
     });
   }
 
@@ -97,4 +98,11 @@ export function observeTranscriptContent(element: HTMLElement, listener: Content
     observers.set(viewport, observer);
   }
   return observer.add(element, listener);
+}
+
+/** Re-check one observed shell on the next frame (e.g. after remounting on a width change). */
+export function scheduleTranscriptContent(element: HTMLElement): void {
+  const viewport = element.closest<HTMLElement>(".thread-scroll");
+  if (!viewport) return;
+  observers.get(viewport)?.schedule(element);
 }

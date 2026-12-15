@@ -250,6 +250,9 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     // observation, but register only changed subtrees, never rescan the whole
     // transcript on a tail update. Observe moves in final DOM order.
     const selector = "[data-message-id], [data-minimap-id]";
+    // Message and minimap anchors never live inside leaf content subtrees;
+    // skip streaming Markdown, Shiki spans, and recycled preview churn early.
+    const leafSubtree = ".prose-chat, .code-block, .message-actions, .message-user-text, .mermaid-block, .markdown-table";
     const sync = (node: Node) => {
       if (!(node instanceof HTMLElement)) return;
       const watch = (row: HTMLElement) => {
@@ -262,6 +265,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     sync(content);
     const changes = new MutationObserver(records => {
       for (const record of records) {
+        if (record.target instanceof HTMLElement && record.target.closest(leafSubtree)) continue;
         record.removedNodes.forEach(sync);
         record.addedNodes.forEach(sync);
       }

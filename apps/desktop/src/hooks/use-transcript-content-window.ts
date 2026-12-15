@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { observeTranscriptContent } from "../lib/transcript-content-observer";
+import { observeTranscriptContent, scheduleTranscriptContent } from "../lib/transcript-content-observer";
 import { shouldMountTranscriptContent } from "../lib/transcript-content-window";
 
 type Snapshot = { source: unknown; height: number; width: number; text: string };
@@ -14,9 +14,16 @@ export function useTranscriptContentWindow<T extends HTMLElement>(
   const snapshot = enabled && saved?.source === source ? saved : null;
   const current = useRef(snapshot);
   useLayoutEffect(() => {
+    const wasRecycled = current.current !== null;
     current.current = snapshot;
     if (saved && !snapshot) setSaved(null);
-  }, [saved, snapshot]);
+    // A horizontal resize or same-id edit can remount an offscreen shell whose
+    // border-box height did not change, so neither ResizeObserver nor
+    // IntersectionObserver fires again; re-check once on the next frame.
+    if (wasRecycled && !snapshot && enabled && ref.current) {
+      scheduleTranscriptContent(ref.current);
+    }
+  }, [enabled, saved, snapshot]);
   useLayoutEffect(() => {
     const element = ref.current;
     const viewport = element?.closest<HTMLElement>(".thread-scroll");

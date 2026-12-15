@@ -23,8 +23,8 @@ export function useVerifiedChatText(text: string, attachments?: readonly Message
     verified: ReadonlySet<string>;
   } | null>(null);
   useEffect(() => {
-    if (request.paths.length === 0 || request.checks === "standalone") return;
-    const owner = request.checks;
+    if (request.paths.length === 0 || request.checks === "standalone" || request.checks === "disabled") return;
+    const owner = request.checks && typeof request.checks === "object" ? request.checks : null;
     const controller = new AbortController();
     void verifyChatFiles(
       request.paths,

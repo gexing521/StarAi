@@ -440,7 +440,7 @@ export const MessageRow = memo(function MessageRow({
                           .map((part, index) => renderContentPart(part, index, "inline"))}
                       </>
                     ) : (
-                      <FilenameChecks.Provider value={checks ?? "standalone"}>{userParagraphs}</FilenameChecks.Provider>
+                      <FilenameChecks.Provider value={checks ?? "disabled"}>{userParagraphs}</FilenameChecks.Provider>
                     )}
                     {attachmentChips}
                   </div>

@@ -37,7 +37,8 @@ function messageChecks(sessionId: string) {
 }
 
 type Checks = ReturnType<typeof messageChecks>;
-export const FilenameChecks = createContext<Checks | "standalone" | null>(null);
+export type FilenameChecksValue = Checks | "standalone" | "disabled" | null;
+export const FilenameChecks = createContext<FilenameChecksValue>(null);
 
 export function useMessageFilenameChecks(standalone: boolean, workspaceRoot?: string | null, revision?: object) {
   const paneId = useSlotSessionId();
@@ -58,7 +59,7 @@ export function useFilenameConfirmed(path: string | undefined) {
   const checks = useContext(FilenameChecks);
   const [confirmed, setConfirmed] = useState<{ checks: Checks; path: string } | null>(null);
   useEffect(() => {
-    if (!path || !checks || checks === "standalone" || /[\\/]/.test(path)) return;
+    if (!path || !checks || checks === "standalone" || checks === "disabled" || /[\\/]/.test(path)) return;
     let current = true;
     void checks.check(path)?.then((found) => {
       if (current && found) setConfirmed({ checks, path });
