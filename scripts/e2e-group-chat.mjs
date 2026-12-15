@@ -1,0 +1,313 @@
+#!/usr/bin/env node
+/**
+ * Isolated end-to-end verification for StarAI Custom AI Employees & Group Chat.
+ *
+ * Boots the real Rust `host-core` binary against a temporary data directory &
+ * isolated HOME, then exercises:
+ *   1. Creating custom AI employees via `agents.create` with rich employee frontmatter
+ *   2. Local knowledge indexing, search, bounded read, and symlink-escape rejection
+ *   3. Creating a `sessionKind: "group"` session & mutating `session.updateGroupConfig`
+ *   4. Running a real multi-employee turn via `GroupOrchestrator` against `host-core`
+ *   5. Reloading the durable session from SQLite + JSONL and verifying `senderEmployeeId`,
+ *      `senderSnapshot`, `routeMeta`, and `citations` survive persistence losslessly
+ *   6. Exporting `.starai-team.zip` (stripping secrets) and importing with permission guard
+ */
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+import { GroupOrchestrator } from "../apps/desktop/electron/main/services/group-orchestrator.ts";
+import {
+  exportEmployeeBundle,
+  prepareEmployeeBundleImport,
+  previewEmployeeBundle,
+} from "../apps/desktop/electron/main/services/employee-bundle-service.ts";
+import {
+  PROTOCOL_VERSION,
+  employeeProfileFromSubagentRecord,
+} from "../packages/shared/dist/index.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const repoRoot = join(__dirname, "..");
+
+function resolveHostBinary() {
+  const candidates = [
+    join(repoRoot, "target/debug/pi-desktop-host-core"),
+    join(repoRoot, "target/release/pi-desktop-host-core"),
+  ];
+  for (const bin of candidates) {
+    if (existsSync(bin)) return bin;
+  }
+  throw new Error(
+    `host-core binary not found. Build it first with: cargo +1.95.0 build -p host-core --locked`,
+  );
+}
+
+class StdioHostRpcClient {
+  constructor(binary, env) {
+    this.nextId = 1;
+    this.pending = new Map();
+    this.child = spawn(binary, [], {
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    this.stderr = "";
+    this.child.stderr.on("data", (chunk) => {
+      this.stderr += chunk.toString();
+    });
+    this.rl = createInterface({ input: this.child.stdout });
+    this.rl.on("line", (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      let msg;
+      try {
+        msg = JSON.parse(trimmed);
+      } catch {
+        return;
+      }
+      if (msg.id && this.pending.has(msg.id)) {
+        const entry = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) {
+          entry.reject(new Error(`RPC ${entry.method} failed: ${msg.error.message || JSON.stringify(msg.error)}`));
+        } else {
+          entry.resolve(msg.result);
+        }
+      }
+    });
+  }
+
+  call(method, params = {}) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`RPC timeout on ${method}\nstderr:\n${this.stderr}`));
+      }, 15_000);
+      this.pending.set(id, {
+        method,
+        resolve: (val) => {
+          clearTimeout(timer);
+          resolve(val);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      });
+      this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    });
+  }
+
+  close() {
+    this.rl.close();
+    this.child.kill("SIGTERM");
+  }
+}
+
+async function main() {
+  const hostBin = resolveHostBinary();
+  const sandbox = mkdtempSync(join(tmpdir(), "starai-e2e-group-"));
+  const fakeHome = join(sandbox, "home");
+  const dataDir = join(sandbox, "data");
+  const docsDir = join(sandbox, "knowledge");
+  const secretDir = join(sandbox, "outside");
+
+  mkdirSync(fakeHome, { recursive: true });
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(docsDir, { recursive: true });
+  mkdirSync(secretDir, { recursive: true });
+
+  writeFileSync(
+    join(docsDir, "architecture.md"),
+    "# StarAI Group Architecture\nUse SQLite v35 schema and serial workspace write lock for mutating employees.\n",
+    "utf8",
+  );
+  writeFileSync(join(docsDir, ".env"), "SECRET_TOKEN=must-not-export\n", "utf8");
+  writeFileSync(join(secretDir, "topsecret.txt"), "OUTSIDE_BOUND_SECRET", "utf8");
+  symlinkSync(join(secretDir, "topsecret.txt"), join(docsDir, "escape.txt"));
+
+  const host = new StdioHostRpcClient(hostBin, {
+    ...process.env,
+    HOME: fakeHome,
+    PI_DESKTOP_DATA_DIR: dataDir,
+  });
+
+  try {
+    // 1. Handshake & verify host-core boots + SQLite v35 initializes cleanly
+    const handshake = await host.call("app.handshake", { protocolVersion: PROTOCOL_VERSION });
+    assert.equal(handshake.protocolVersion, PROTOCOL_VERSION, "host-core handshake succeeded");
+
+    // 2. Create two AI employees with rich metadata & bound local knowledge
+    const suheRes = await host.call("agents.create", {
+      subagent: {
+        id: "suhe-pm",
+        name: "suhe-pm",
+        displayName: "苏禾",
+        role: "产品总监",
+        category: "product",
+        avatarTone: "indigo",
+        avatarGlyph: "苏",
+        description: "需求拆解与验收",
+        body: "你是产品总监苏禾，专注用户价值。",
+        tools: ["Read", "Glob", "Grep"],
+        permissionPreset: "readonly",
+        knowledgeSources: [{ path: docsDir, label: "架构文档", alwaysOn: true }],
+        memoryEnabled: true,
+      },
+    });
+    assert.equal(suheRes.subagent.displayName, "苏禾");
+    assert.equal(suheRes.subagent.avatarTone, "indigo");
+
+    const chenmoRes = await host.call("agents.create", {
+      subagent: {
+        id: "chenmo-eng",
+        name: "chenmo-eng",
+        displayName: "陈默",
+        role: "全栈工程师",
+        category: "engineering",
+        avatarTone: "emerald",
+        avatarGlyph: "陈",
+        description: "工程实现与测试",
+        body: "你是全栈工程师陈默，专注稳定落地。",
+        tools: ["Read", "Glob", "Grep", "Edit", "Write"],
+        permissionPreset: "edit",
+        knowledgeSources: [],
+        memoryEnabled: false,
+      },
+    });
+    assert.equal(chenmoRes.subagent.permissionPreset, "edit");
+
+    // 3. Verify host-core local knowledge RPC indexes bound docs and blocks escaping symlink
+    const idxRes = await host.call("employee.knowledgeIndex", { roots: [docsDir] });
+    assert.ok(idxRes.entries.some((e) => e.label === "architecture.md"));
+    assert.ok(!idxRes.entries.some((e) => e.path.includes("topsecret.txt")));
+    await assert.rejects(
+      () =>
+        host.call("employee.knowledgeRead", {
+          roots: [docsDir],
+          path: join(docsDir, "escape.txt"),
+        }),
+      /escapes|outside|symlink|KNOWLEDGE_ERROR/i,
+    );
+
+    // 4. Create a durable Group Chat session & update its mode to handoff
+    const created = await host.call("session.create", {
+      title: "端到端验证群",
+      mode: "agent",
+      sessionKind: "group",
+      groupConfig: {
+        memberIds: ["suhe-pm", "chenmo-eng"],
+        leaderId: "suhe-pm",
+        mode: "discuss",
+        maxRounds: 2,
+        topic: "验证端到端协作链路",
+      },
+    });
+    const sessionId = created.session.id;
+    assert.equal(created.session.sessionKind, "group");
+    assert.deepEqual(created.session.groupConfig.memberIds, ["suhe-pm", "chenmo-eng"]);
+
+    await host.call("session.updateGroupConfig", {
+      sessionId,
+      groupConfig: {
+        memberIds: ["suhe-pm", "chenmo-eng"],
+        leaderId: "suhe-pm",
+        mode: "handoff",
+        maxRounds: 2,
+        topic: "接力验证 SQLite v35 + 写锁",
+      },
+    });
+
+    // 5. Run a real GroupOrchestrator handoff conversation persisted to host-core
+    const emittedEvents = [];
+    const orchestrator = new GroupOrchestrator({
+      getHost: () => host,
+      emitAgentEvent: (env) => emittedEvents.push(env),
+      emitGroupState: () => {},
+      resolveEmployeeLaunch: async () => ({
+        provider: { id: "starai", name: "StarAI", modelId: "claude-sonnet-4-6", apiKey: "mock" },
+        providerId: "starai",
+        modelId: "claude-sonnet-4-6",
+        thinkingLevel: "off",
+      }),
+      completeTurn: async (_provider, context) => {
+        if (context.systemPrompt.includes("姓名：苏禾")) {
+          assert.ok(context.systemPrompt.includes("SQLite v35"), "always-on knowledge injected");
+          return { text: "苏禾结论：需求清晰，请陈默按 SQLite v35 与写锁落地。" };
+        }
+        return { text: "陈默承接：已按架构文档完成实现并通过全部验证。" };
+      },
+      memoryBaseDir: join(fakeHome, ".agents", "employee-memory"),
+    });
+
+    await orchestrator.sendAndWait({
+      sessionId,
+      text: "请两位接力确认 SQLite v35 架构方案",
+    });
+
+    // 6. Reload session from host-core and confirm lossless persistence!
+    const reloaded = await host.call("session.get", { id: sessionId, messageLimit: 20 });
+    assert.equal(reloaded.session.groupConfig.mode, "handoff");
+    const msgs = reloaded.session.messages;
+    assert.equal(msgs.length, 3, "1 user + 2 employee replies persisted");
+    assert.equal(msgs[1].senderEmployeeId, "suhe-pm");
+    assert.equal(msgs[1].senderSnapshot.avatarTone, "indigo");
+    assert.equal(msgs[1].routeMeta.kind, "handoff");
+    assert.ok(
+      msgs[1].routeMeta.citations.some((c) => c.label.includes("architecture.md")),
+      "knowledge citation persisted on message",
+    );
+    assert.equal(msgs[2].senderEmployeeId, "chenmo-eng");
+    assert.equal(msgs[2].senderSnapshot.displayName, "陈默");
+
+    // 7. Export shareable .starai-team.zip and verify import permission downgrade guard
+    const bundlePath = join(sandbox, "team.starai-team.zip");
+    const exported = await exportEmployeeBundle({
+      outputPath: bundlePath,
+      includeKnowledge: true,
+      employees: [
+        { profile: employeeProfileFromSubagentRecord(suheRes.subagent), body: "苏禾 SOUL" },
+        { profile: employeeProfileFromSubagentRecord(chenmoRes.subagent), body: "陈默 SOUL" },
+      ],
+      team: {
+        name: "端到端团队包",
+        mode: "handoff",
+        memberIds: ["suhe-pm", "chenmo-eng"],
+        leaderId: "suhe-pm",
+        maxRounds: 2,
+      },
+    });
+    assert.ok(exported.skippedFiles.some((f) => f.includes(".env")));
+
+    const preview = await previewEmployeeBundle(bundlePath, ["suhe-pm", "chenmo-eng"]);
+    assert.deepEqual(preview.elevatedPermissionIds, ["chenmo-eng"]);
+
+    const imported = await prepareEmployeeBundleImport(bundlePath, {
+      existingEmployeeIds: ["suhe-pm", "chenmo-eng"],
+      conflictStrategy: "rename",
+      approvedElevatedIds: [],
+      knowledgeBaseDir: join(fakeHome, ".agents", "employee-knowledge"),
+    });
+    const chenmoImport = imported.planned.find((p) => p.sourceId === "chenmo-eng");
+    assert.equal(chenmoImport.downgradedPermission, true);
+    assert.equal(chenmoImport.input.permissionPreset, "readonly");
+
+    console.log(
+      "E2E PASS: host-core v35 + employee frontmatter + knowledge security + GroupOrchestrator persistence + .starai-team.zip guard verified.",
+    );
+  } finally {
+    host.close();
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+}
+
+main().catch((err) => {
+  console.error("E2E FAIL:", err);
+  process.exit(1);
+});

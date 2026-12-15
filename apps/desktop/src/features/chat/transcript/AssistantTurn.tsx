@@ -42,6 +42,10 @@ import { ActionSlotSide } from "./ActionBarSlots";
 import { EntryExtraStack } from "./EntryExtraStack";
 import { TurnChangesCard } from "./TurnChangesCard";
 import { slotMessage } from "../../../plugins/renderer-slots/slot-message";
+import {
+  GroupMessageCitations,
+  GroupMessageIdentityHeader,
+} from "../group/GroupMessageChrome";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -261,6 +265,14 @@ export const AssistantTurn = memo(function AssistantTurn({
     ? slotMessage("assistant", { ...actionMessage, content }) : undefined,
   [complete, actionMessage, content]);
   const streaming = isActive && summary.streaming;
+  const groupSenderMessage = useMemo(() => {
+    for (const part of entry.parts) {
+      if (part.kind === "message" && part.message.senderSnapshot) {
+        return part.message;
+      }
+    }
+    return undefined;
+  }, [entry.parts]);
   /*
     The turn owns the menu for its whole subtree, the answer rows it renders
     included: Regenerate and Branch act on the turn's answer message, so a menu
@@ -307,12 +319,24 @@ export const AssistantTurn = memo(function AssistantTurn({
       aria-label={t("chat.assistantMessage")}
     >
       <div className="message-col">
+        {groupSenderMessage ? (
+          <GroupMessageIdentityHeader message={groupSenderMessage} />
+        ) : null}
+        {groupSenderMessage && groupSenderMessage.status === "streaming" && !summary.hasContent ? (
+          <div className="group-msg-thinking">
+            <span className="group-speaking-dot" />
+            <span>{t("groupChat.header.runningStatus")}</span>
+          </div>
+        ) : null}
         <AssistantTurnBody
           entry={entry}
           isActive={isActive}
           delegationsLive={delegationsLive}
           runtimeActivity={runtimeActivity}
         />
+        {groupSenderMessage?.routeMeta?.citations?.length ? (
+          <GroupMessageCitations citations={groupSenderMessage.routeMeta.citations} />
+        ) : null}
         {/* Mounted with the reply slots, so a streaming turn never grows it;
             plugin entry extras stay beneath it. */}
         {hasFinalReply ? <TurnChangesCard tools={tools} /> : null}

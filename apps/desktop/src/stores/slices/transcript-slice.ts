@@ -5,6 +5,7 @@ import type {
 } from "@pi-desktop/shared";
 import { isRenderableAttachment } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
+import { employeesApi } from "../../lib/employees-api";
 import { resolveComposerSmartStop } from "../../lib/composer-smart-stop";
 import {
   clearSessionPermissions,
@@ -473,6 +474,15 @@ export function createTranscriptSlice({
       if (!sessionId) return;
       const target = stateBeforeAbort.sessions.find((session) => session.id === sessionId);
       if (!sessionAllows(target, "canStop")) return;
+      if (target?.sessionKind === "group") {
+        await employeesApi.stopGroupRun(sessionId);
+        runtime.submittedComposerDrafts.delete(sessionId);
+        set((current) => ({
+          runningSessions: { ...current.runningSessions, [sessionId]: false },
+          ...(current.activeSessionId === sessionId ? { isRunning: false } : {}),
+        }));
+        return;
+      }
       if (target?.source === "pi-native" || isRemoteSession(target)) {
         await api.abort(sessionId);
         runtime.submittedComposerDrafts.delete(sessionId);

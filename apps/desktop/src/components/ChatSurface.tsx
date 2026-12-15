@@ -18,6 +18,9 @@ import { headPermission } from "../lib/pending-permissions";
 import { headAsk } from "../lib/pending-asks";
 
 import { isRemoteSession } from "../lib/remote-session-safety";
+import { GroupChatHeader } from "../features/chat/group/GroupChatHeader";
+import { GroupInspectorDrawer } from "../features/chat/group/GroupInspectorDrawer";
+import { GroupComposerBar } from "../features/chat/group/GroupComposerBar";
 const StableComposer = memo(Composer);
 
 function i18nHasError(t: (key: string) => string, code: string) {
@@ -67,6 +70,7 @@ export const ChatSurface = memo(function ChatSurface({
   const [hiddenVendorModelKey, setHiddenVendorModelKey] = useState<string | null>(
     null,
   );
+  const [groupInspectorOpen, setGroupInspectorOpen] = useState(false);
   const providers = useAppStore((state) => state.providers);
   const activeSession = useAppStore((state) =>
     state.activeSessionId
@@ -184,6 +188,8 @@ export const ChatSurface = memo(function ChatSurface({
             ? t(`errors.${noticeCode}`)
             : noticeError
     : noticeError;
+  const isGroupSession = Boolean(activeSession?.sessionKind === "group" && activeSession.groupConfig);
+  const isEmployeeSession = Boolean(activeSession?.sessionKind === "employee" && activeSession.employeeId);
   return (
     <div
       ref={surfaceRef}
@@ -196,6 +202,15 @@ export const ChatSurface = memo(function ChatSurface({
         </div>
       ) : null}
       <ConversationWidthHandles />
+      {(isGroupSession || isEmployeeSession) && activeSession ? (
+        <GroupChatHeader
+          session={activeSession}
+          inspectorOpen={groupInspectorOpen}
+          onToggleInspector={() => setGroupInspectorOpen((v) => !v)}
+        />
+      ) : null}
+      <div className="group-workbench-body">
+        <div className="group-workbench-main">
       {showEmptyState ? (
         <div
           className="home-main-content"
@@ -215,7 +230,11 @@ export const ChatSurface = memo(function ChatSurface({
                   <HomeMascotLogo />
                 </div>
                 <h1>
-                  {heroProject ? (
+                  {isGroupSession && activeSession ? (
+                    activeSession.title
+                  ) : isEmployeeSession && activeSession ? (
+                    activeSession.title
+                  ) : heroProject ? (
                     <>
                       {emptyTitleParts.before}
                       <HomeProjectSwitcher name={heroProject} path={isRemoteSession(activeSession) ? null : workspace?.path || activeSession?.projectPath || null} />
@@ -235,6 +254,9 @@ export const ChatSurface = memo(function ChatSurface({
             </div>
           </div>
           <div className="home-composer-wrap">
+            {isGroupSession && activeSession ? (
+              <GroupComposerBar session={activeSession} />
+            ) : null}
             <StableComposer variant="home" dropZoneRef={surfaceRef} />
           </div>
         </div>
@@ -249,9 +271,20 @@ export const ChatSurface = memo(function ChatSurface({
               />
             ))}
           </div>
+          {isGroupSession && activeSession ? (
+            <GroupComposerBar session={activeSession} />
+          ) : null}
           <StableComposer variant="docked" dropZoneRef={surfaceRef} />
         </>
       )}
+        </div>
+        {isGroupSession && activeSession && groupInspectorOpen ? (
+          <GroupInspectorDrawer
+            session={activeSession}
+            onClose={() => setGroupInspectorOpen(false)}
+          />
+        ) : null}
+      </div>
 
       {noticeError ? (
         <div className="chat-error-layer">

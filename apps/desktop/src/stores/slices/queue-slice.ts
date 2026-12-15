@@ -8,6 +8,7 @@ import type {
   QueuedTurnSummary,
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
+import { employeesApi } from "../../lib/employees-api";
 import { useModesStore } from "../../features/modes/modes-store";
 import { isRemoteSession, sessionAllows } from "../../lib/remote-session-safety";
 import {
@@ -403,6 +404,30 @@ export function createQueueSlice({
           materializedKey = key;
         }
         if (!sessionId) throw new Error(i18n.t("errors.noActiveSession"));
+        const targetSession = get().sessions.find((session) => session.id === sessionId);
+        if (targetSession?.sessionKind === "group") {
+          const groupSessionId = sessionId;
+          set((state) => ({
+            error: null,
+            errorCode: null,
+            errorRetriable: false,
+            runningSessions: { ...state.runningSessions, [groupSessionId]: true },
+            ...(state.activeSessionId === groupSessionId ? { isRunning: true } : {}),
+          }));
+          try {
+            await employeesApi.sendGroupMessage({ sessionId: groupSessionId, text: content });
+            onAccepted?.(groupSessionId);
+            return true;
+          } catch (groupErr) {
+            const msg = groupErr instanceof Error ? groupErr.message : String(groupErr);
+            set((state) => ({
+              runningSessions: { ...state.runningSessions, [groupSessionId]: false },
+              ...(state.activeSessionId === groupSessionId ? { isRunning: false, error: msg } : {}),
+            }));
+            get().showToast(msg, { variant: "error" });
+            return false;
+          }
+        }
         // Reusing an empty chat can display its inherited model while the
         // host is still saving the binding. A launch reads the durable row.
         while (!get().runningSessions[sessionId]) {

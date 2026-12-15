@@ -1,0 +1,91 @@
+import type { GroupKnowledgeCitation, UiMessage } from "@pi-desktop/shared";
+import { BookOpen } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
+import { cx } from "../../../components/ui";
+import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
+import { useAppStore } from "../../../stores/app-store";
+import { insertGroupMention } from "./GroupChatHeader";
+
+export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) {
+  const { t } = useTranslation();
+  const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const snap = message.senderSnapshot;
+  if (!snap) return null;
+
+  const routeMeta = message.routeMeta;
+  const shortModel = snap.modelId?.includes("/")
+    ? snap.modelId.split("/").slice(1).join("/")
+    : snap.modelId;
+
+  return (
+    <div
+      className={cx("group-msg-header", `emp-tone-${snap.avatarTone}`)}
+      data-testid="group-message-identity"
+      data-employee-id={snap.employeeId}
+    >
+      <div className="group-msg-ident">
+        <EmployeeAvatar tone={snap.avatarTone} glyph={snap.avatarGlyph} size="sm" />
+        <span className="group-msg-name">{snap.displayName}</span>
+        {snap.role ? (
+          <span className={cx("emp-role-pill", `emp-tone-${snap.avatarTone}`)}>
+            {snap.role}
+          </span>
+        ) : null}
+        {shortModel ? <span className="group-msg-meta-pill">{shortModel}</span> : null}
+        {routeMeta?.kind ? (
+          <span className="group-msg-meta-pill" title={routeMeta.reason}>
+            {t(`groupChat.routeKinds.${routeMeta.kind}`, { defaultValue: routeMeta.kind })}
+            {routeMeta.round && routeMeta.maxRounds
+              ? ` · ${routeMeta.round}/${routeMeta.maxRounds}`
+              : ""}
+          </span>
+        ) : null}
+      </div>
+
+      {activeSessionId ? (
+        <button
+          type="button"
+          className="group-msg-followup"
+          onClick={() => insertGroupMention(activeSessionId, snap.displayName)}
+        >
+          {t("groupChat.message.mentionFollowUp")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export function GroupMessageCitations({
+  citations,
+}: {
+  citations?: readonly GroupKnowledgeCitation[];
+}) {
+  const { t } = useTranslation();
+  const openFile = useOpenChatFileRef();
+  if (!citations?.length) return null;
+
+  return (
+    <div
+      className="group-msg-citations"
+      aria-label={t("groupChat.message.citationsLabel")}
+      data-testid="group-message-citations"
+    >
+      {citations.map((c) => (
+        <button
+          key={`${c.path}:${c.locator ?? ""}`}
+          type="button"
+          className="group-citation-chip"
+          title={c.path}
+          onClick={() => openFile(c.path)}
+        >
+          <BookOpen size={11} />
+          <span>
+            {c.label}
+            {c.locator ? ` (${c.locator})` : ""}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}

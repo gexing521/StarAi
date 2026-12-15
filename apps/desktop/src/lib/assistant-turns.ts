@@ -76,6 +76,9 @@ export function messageThinking(message: UiMessage): string {
 
 function isVisibleMessage(message: UiMessage): boolean {
   if (message.role === "system" && message.modelSystem) return false;
+  if (message.role === "assistant" && message.senderSnapshot && message.status === "streaming") {
+    return true;
+  }
   return !(
     message.role === "assistant" &&
     !messageContentFacts(message).hasContent &&
@@ -339,11 +342,20 @@ export function buildTranscriptEntries(
   };
 
   let previousRootTurnId: string | undefined;
+  let previousSenderEmployeeId: string | undefined;
   for (const message of visible) {
     const rootTurnId = typeof message.turnId === "string" ? message.turnId.trim() : undefined;
     if (rootTurnId) {
       if (previousRootTurnId && rootTurnId !== previousRootTurnId) turn = undefined;
       previousRootTurnId = rootTurnId;
+    }
+    const senderEmployeeId =
+      message.role === "assistant" && typeof message.senderEmployeeId === "string"
+        ? message.senderEmployeeId.trim()
+        : undefined;
+    if (senderEmployeeId || previousSenderEmployeeId) {
+      if (senderEmployeeId !== previousSenderEmployeeId) turn = undefined;
+      previousSenderEmployeeId = senderEmployeeId;
     }
     appendMessage(message);
     const marks = anchored.get(message.id);
