@@ -2473,10 +2473,13 @@ Renderer: `apps/desktop/src/components/Markdown.tsx` + `apps/desktop/src/lib/shi
   `target="_blank"` so main routes through `shell.openExternal` after the
   http(s)/mailto allowlist (D330); in-window navigation stays blocked.
 - **Long transcript behavior**: `.thread-scroll` sets `overflow-anchor: none`
-  (pinned-follow owns the scroll position), `.message-row` and
-  `.tool-activity-group` use `content-visibility: auto` with an intrinsic size so
-  far-offscreen rows skip layout and paint, and offscreen Mermaid diagrams defer
-  loading and layout until they approach the viewport.
+  (the transcript owns positioning). Plain user messages and assistant turns
+  require real layout for measured recycling. Other message rows and
+  `.tool-activity-group` can still skip offscreen work with `content-visibility:
+  auto` and an intrinsic size. Recycled prose and user bubbles show rendered
+  text at their measured height, not raw Markdown or hidden link destinations.
+  The assistant action bar and its spacer use the same column width. Offscreen
+  Mermaid diagrams defer loading and layout until near the viewport.
 - **Bounded first commit**: activating a session whose history exceeds the
   initial mount budget mounts only the newest entries in that commit, with a
   spacer holding the remaining scroll height, and expands to the steady-state

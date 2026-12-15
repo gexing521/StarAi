@@ -1,3 +1,6 @@
+export const ENTRY_SCREENS = 3;
+export const EXIT_SCREENS = 5;
+
 /** Fences and tables can own lazy layout, plugin state, or portalled previews. */
 export function hasStatefulTranscriptContent(source: string): boolean {
   return /`{3,}|~{3,}/.test(source) ||
@@ -34,6 +37,6 @@ export function shouldMountTranscriptContent(geometry: TranscriptContentGeometry
     measuredHeight === null || !Number.isFinite(measuredHeight) || measuredHeight < 0 ||
     measuredWidth === null || !Number.isFinite(measuredWidth) || measuredWidth !== width
   ) return true;
-  const buffer = viewportHeight * (geometry.mounted ? 5 : 3);
+  const buffer = viewportHeight * (geometry.mounted ? EXIT_SCREENS : ENTRY_SCREENS);
   return bottom >= -buffer && top <= viewportHeight + buffer;
 }

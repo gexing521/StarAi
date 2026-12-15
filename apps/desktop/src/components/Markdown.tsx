@@ -1,3 +1,4 @@
+import { useTranscriptContentWindow } from "../hooks/use-transcript-content-window";
 import { useChatSessionCapability } from "../hooks/use-chat-session-capability";
 import {
   createContext,
@@ -219,13 +220,7 @@ function useHighlightedTokens(
  * Tokenized code body (no chrome). Shared with the transcript's tool result
  * blocks so both use the one incremental highlighter cache.
  */
-export function HighlightedCode({
-  code,
-  lang,
-}: {
-  code: string;
-  lang: string;
-}) {
+export function HighlightedCode({ code, lang }: { code: string; lang: string }) {
   const tokens = useHighlightedTokens(code, lang);
   if (!tokens) return <>{code}</>;
   return (
@@ -243,8 +238,9 @@ export function HighlightedCode({
 function CodeBlock({ code, lang, ...position }: { code: string; lang: string } & SourcePositionProps) {
   const { t } = useTranslation();
   const { copied, copy } = useCopy();
+  const { ref, snapshot } = useTranscriptContentWindow<HTMLDivElement>(code, Boolean(resolveLang(lang)), null);
   return (
-    <div className="code-block" {...position}>
+    <div className="code-block" ref={ref} {...position}>
       <div className="code-block-head">
         <span className="code-block-lang">{lang || "text"}</span>
         <TooltipButton
@@ -256,11 +252,7 @@ function CodeBlock({ code, lang, ...position }: { code: string; lang: string } &
           {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
         </TooltipButton>
       </div>
-      <pre>
-        <code>
-          <HighlightedCode code={code} lang={lang} />
-        </code>
-      </pre>
+      <pre><code>{snapshot ? code : <HighlightedCode code={code} lang={lang} />}</code></pre>
     </div>
   );
 }
@@ -932,12 +924,15 @@ export const Markdown = memo(function Markdown({
   baseDir,
   standalone = baseDir !== undefined,
   streaming = false,
+  previewText,
   maxSyncCodeUnits = MAX_SYNC_MARKDOWN_CODE_UNITS,
 }: {
   source: string;
   renderDiagrams?: boolean;
   /** True only while an assistant message is still receiving text. */
   streaming?: boolean;
+  /** Measured transcript shells retain preparation and filename checks, not the rich tree. */
+  previewText?: string;
   /** Workspace-relative directory of the source file, for `./` / `../` links. */
   baseDir?: string;
   /** Standalone documents do not initiate chat filename lookups. */
@@ -990,10 +985,8 @@ export const Markdown = memo(function Markdown({
     },
     [fullSourceTooLarge, preparedText],
   );
-  const blocks = useBlocks(
-    fullSourceTooLarge ? "" : normalizedSource,
-    markdownTailLimit,
-  );
+  const blocks = useBlocks(fullSourceTooLarge ? "" : normalizedSource, markdownTailLimit);
+  if (previewText !== undefined && !fileMenu) return <>{previewText}</>;
   const offsetMapper = prepared.images.size > 0 ? prepared.mapOffset : undefined;
   let sourceOffset = 0;
   const content = (

@@ -1,10 +1,12 @@
+import { useShallow } from "zustand/react/shallow";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
-import { MAX_MESSAGE_CANDIDATES } from "../lib/verified-chat-files";
+import { createChatFileVerificationQueue, MAX_MESSAGE_CANDIDATES } from "../lib/verified-chat-files";
 import { useSlotSessionId } from "../plugins/renderer-slots/use-slots";
 import { useAppStore } from "../stores/app-store";
 import { useChatNativeFilesAllowed } from "./use-chat-session-capability";
-import { scheduleVerification } from "./use-verified-chat-text";
+
+export const scheduleVerification = createChatFileVerificationQueue();
 
 // One budget across all blocks of a message, including replacements of its
 // streaming tail. Cache booleans only; the opener must resolve again on click.
@@ -37,14 +39,17 @@ function messageChecks(sessionId: string) {
 type Checks = ReturnType<typeof messageChecks>;
 export const FilenameChecks = createContext<Checks | "standalone" | null>(null);
 
-export function useMessageFilenameChecks(standalone: boolean, workspaceRoot?: string | null) {
+export function useMessageFilenameChecks(standalone: boolean, workspaceRoot?: string | null, revision?: object) {
   const paneId = useSlotSessionId();
   const allowed = useChatNativeFilesAllowed();
-  const owner = useAppStore((s) => s.sessions.find((item) => item.id === (paneId || s.activeSessionId)));
-  const id = !standalone && allowed ? owner?.id : undefined;
+  const [id, projectPath, branch, status] = useAppStore(useShallow((s) => {
+    const owner = !standalone && allowed
+      ? s.sessions.find((item) => item.id === (paneId || s.activeSessionId)) : undefined;
+    return [owner?.id, owner?.projectPath, owner?.worktree?.branch, owner?.worktree?.status] as const;
+  }));
   // Invalidate results even if a workspace or worktree changes under the same ID.
   const checks = useMemo(() => id ? messageChecks(id) : null,
-    [id, workspaceRoot, owner?.projectPath, owner?.worktree?.branch, owner?.worktree?.status]);
+    [id, workspaceRoot, projectPath, branch, status, revision]);
   useEffect(() => () => checks?.cancel(), [checks]);
   return standalone ? "standalone" : checks;
 }

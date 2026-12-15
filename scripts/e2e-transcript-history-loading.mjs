@@ -55,6 +55,20 @@ app.whenReady().then(async () => {
   console.log('HISTORY_MOTION ' + await js('JSON.stringify({ reduced: matchMedia("(prefers-reduced-motion: reduce)").matches })'));
   if (${manual}) return;
   if (${manualSmoke}) {
+    await js('(' + (() => {
+      const rect = Element.prototype.getBoundingClientRect;
+      const query = Element.prototype.querySelectorAll;
+      Element.prototype.getBoundingClientRect = function () {
+        if (globalThis.historyWork) globalThis.historyWork.rects++;
+        return rect.call(this);
+      };
+      Element.prototype.querySelectorAll = function (selector) {
+        if (globalThis.historyWork && this.classList.contains('thread-content') && selector.startsWith('[data-message-id]')) {
+          globalThis.historyWork.scans++;
+        }
+        return query.call(this, selector);
+      };
+    }).toString() + ')()');
     const click = label => { console.log('MANUAL_CLICK ' + label); return js('Array.from(document.querySelectorAll("nav button")).find(button => button.textContent === ' + JSON.stringify(label) + ').click()'); };
     const wait = expression => js('new Promise((resolve,reject)=>{const end=performance.now()+8000;const check=()=>{if(' + expression + ')resolve();else if(performance.now()>end)reject(new Error("manual control did not settle"));else requestAnimationFrame(check)};check()})');
     await wait('document.querySelector("#history-manual-status").textContent.includes("40 of 1000")');
@@ -63,6 +77,7 @@ app.whenReady().then(async () => {
       await wait('globalThis.historyLoadingFixture.inspect().busy');
       for (const deltaY of [-120, 120]) {
       const before = await call('inspect()');
+      await js('globalThis.historyWork = { rects: 0, scans: 0 }');
       await js('globalThis.manualFrameProbe = { gaps: [], last: performance.now(), active: true }; requestAnimationFrame(function sample(now) { const p = globalThis.manualFrameProbe; if (!p.active) return; p.gaps.push(now - p.last); p.last = now; requestAnimationFrame(sample); })');
       win.webContents.sendInputEvent({ type: 'mouseMove', x: before.x, y: before.y });
       for (let step = 0; step < 24; step++) {
@@ -75,7 +90,20 @@ app.whenReady().then(async () => {
       const sorted = gaps.filter(value => value > 0).sort((a, b) => a - b);
       assert(sorted.length >= 20, 'native scrolling did not produce enough frame samples');
       const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
-      console.log('MANUAL_NATIVE_SCROLL ' + JSON.stringify({ count, deltaY, events: 24, moved: after.top - before.top, samples: sorted.length, p95, max: sorted.at(-1) }));
+      const work = await js('globalThis.historyWork');
+      const richRows = await js('(' + (() => {
+        const countRows = selector => document.querySelectorAll('.thread-content ' + selector).length;
+        return { users: countRows('.message-row.user .message-actions'), all: countRows('.message-actions'),
+          prose: countRows('[data-transcript-content=mounted]'), total: countRows('.message-row') };
+      }).toString() + ')()');
+      console.log('MANUAL_NATIVE_SCROLL ' + JSON.stringify({ count, deltaY, events: 24, moved: after.top - before.top, samples: sorted.length, p95, max: sorted.at(-1), ...work, richRows }));
+      // Fixed fixture: alternating 260–360px rows in a 639px viewport.
+      // Allow boundary hysteresis, not an ever-growing second rich page.
+      assert.equal(richRows.total, count - 100, 'missing addressable history rows');
+      assert(richRows.all > 0 && richRows.all <= 32 && richRows.users > 0 && richRows.users <= 16,
+        'ordinary action bars did not recycle or restore');
+      assert(richRows.prose > 0 && richRows.prose <= 16, 'ordinary prose did not recycle or restore');
+      assert(work.scans < 24, 'native scrolling scanned every message on each wheel event');
       assert((after.top - before.top) * -Math.sign(deltaY) > 240, 'pending page swallowed sustained native input');
       assert.equal(after.calls, before.calls, 'native input duplicated a held page request');
       assert(p95 <= 100, 'native scroll frame p95 exceeded the renderer responsiveness budget');

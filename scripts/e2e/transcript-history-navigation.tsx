@@ -468,7 +468,10 @@ globalThis.transcriptHistoryNavigationProbe = async (reducedOnly = false) => {
         // Cached window expansion may precede the physical read. Each attempt
         // is a new upward gesture, never an observer-driven idle drain.
         for (let attempt = 0; pending.length === 0 && attempt < 12; attempt++) {
-          const mounted = begin(scroller().clientHeight * 2);
+          // A fetched page can remain entirely outside the mounted window.
+          // Targeting two screens again would then move down or not at all.
+          const el = scroller();
+          const mounted = begin(Math.min(el.clientHeight * 2, el.scrollTop - 100));
           mounted.stop();
           await frame();
           await until(() => pending.length > 0 || !busy(), "cached expansion did not settle");
@@ -498,6 +501,11 @@ globalThis.transcriptHistoryNavigationProbe = async (reducedOnly = false) => {
           const drift = Math.abs(anchor.measure() - offset);
           assert(drift <= 2, `continuous prepend drifted by ${drift}`);
           assert(reads.length === firstRead + page + 1, "page settlement eagerly requested more history");
+          assert(el.querySelectorAll(".message-row.user .message-actions").length <= 16,
+            "continuous paging retained distant user controls");
+          assert([...el.querySelectorAll(".message-row.user")].every(row =>
+            row.querySelector(".message-user-text")?.textContent?.includes("Stationary visible reading paragraph")),
+            "a user row was blank after recycling");
           pages.push({ cursor: reads.at(-1)!, drift,
             mounted: el.querySelectorAll("[data-message-id]").length });
         } finally { anchor.stop(); }

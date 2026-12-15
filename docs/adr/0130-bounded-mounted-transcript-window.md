@@ -71,6 +71,25 @@ the mounted window, or a window transition can each leave `scrollTop` unchanged.
 An unchanged message list then hands `TranscriptHistory` a reference-equal array
 whose comparator bails on identity instead of walking the mounted rows.
 
+### 8. A second, bidirectional window owns reconstructible content
+
+Removing whole rows would break the selectors used by the minimap, search and
+pre-paint reading repair. Keep those shells and recycle ordinary prose, plain
+user bodies and plugin-free controls beyond five viewport heights on either
+side. Restore within three. Use rendered labels and the measured height at the
+current width, never raw Markdown, an empty prose spacer or a CSS intrinsic
+estimate. A source change or a width mismatch requires real layout again.
+
+Each scroller shares two intersection boundaries and a resize observer for this
+window. A separate paging observer tracks inserted and removed row subtrees so
+balanced resizes still repair before paint. A stable reading sample also serves
+as the pane bookmark. Pending IO alone does not run an alignment frame loop.
+
+Keep Markdown preparation and bounded filename checks with their owners. Do
+not retain rich markup just to avoid a new lookup. Keep stateful fences and
+tables mounted; ordinary code can release token spans without removing the
+source, scroll container or copy control.
+
 No IPC, storage, host protocol, or pagination change; the
 `SESSION_TRANSCRIPT_PAGE_SIZE` and `session.get` window contract are untouched.
 
@@ -78,6 +97,9 @@ No IPC, storage, host protocol, or pagination change; the
 
 - Initial mounting is bounded and expands as the reader moves backward, but this
   is not a ceiling on retained transcript data or addressable row shells.
+- First layout and width invalidation still cost work; previews and prepared
+  text remain resident. A single very large answer or many interactive blocks
+  can still dominate memory. This is not fixed-size row virtualization.
 - Upward travel costs one frame per growth step before pagination resumes, with
   no extra IPC.
 - Native find-in-page reaches only mounted rows; in-app search over the full

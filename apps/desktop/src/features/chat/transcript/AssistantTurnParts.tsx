@@ -39,7 +39,7 @@ const SmoothMessageBubble = memo(function SmoothMessageBubble({ message, streami
       className={`message-bubble assistant-turn-fragment${streaming ? " streaming" : ""}${showCursor ? " smooth-cursor" : ""}`}
       data-message-id={message.id}
     >
-      {genUi.content ? <TranscriptProse source={genUi.content} streaming={streaming} /> : null}
+      {genUi.content ? <TranscriptProse source={genUi.content} streaming={streaming} messageId={message.id} /> : null}
       <GenUiCards references={genUi.references} sessionId={sessionId} remote={remote} />
       {message.outputTruncated ? (
         <p className="message-output-notice" role="status">{t("chat.outputTruncated")}</p>

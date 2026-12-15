@@ -471,7 +471,6 @@ export function useTranscriptScroll({
     const upwardSpeed = Math.max(0, lastScrollTopRef.current - el.scrollTop) /
       (elapsed > 0 && elapsed <= 200 ? Math.max(8, elapsed) : 16);
     if (latestNavigation.isActive()) { recordScrollPosition(el.scrollTop); return; }
-    trackHistoryPosition();
     if (paneVisibleRef.current && transcriptHasLayout(el)) {
       lastLaidOutScrollTopRef.current = el.scrollTop;
     }
@@ -503,7 +502,7 @@ export function useTranscriptScroll({
       pinnedRef.current = false;
       lastScrollTopRef.current = el.scrollTop;
       setShowJump(true);
-      rememberReadingPosition();
+      rememberReadingPosition(trackHistoryPosition(windowSize));
       return;
     }
     const wasPinned = pinnedRef.current;
@@ -544,8 +543,7 @@ export function useTranscriptScroll({
       pinnedRef.current = transition.pinned;
       setShowJump(transition.showJump);
     }
-    trackHistoryPosition(windowSize);
-    rememberReadingPosition();
+    rememberReadingPosition(trackHistoryPosition(windowSize));
   }, [cancelFollowScroll, historyReadLatency, latestNavigation, reachTop, readingPositionPendingRef, readingWindow, recordScrollPosition, rememberReadingPosition, scheduleFollowScroll, trackHistoryPosition, windowSize]);
 
   // Send / retry / regenerate always re-pins follow mode so the new prompt and

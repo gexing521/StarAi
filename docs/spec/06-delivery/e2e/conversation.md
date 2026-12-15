@@ -3654,14 +3654,20 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   The production `SessionPane` resource journey opens collapsed process groups,
   traverses both ends and the middle, and checks measured prose recycling plus
   restoration of visible content without additional history requests.
-  `node scripts/e2e-transcript-prose-state.mjs` opens a table preview and Mermaid
-  source view, moves their prose offscreen and back, and verifies both states
-  survive while ordinary prose still recycles.
-  A separate variant includes a 1,600-paragraph final answer. `--manual-smoke` drives the
-  manual toolbar through two 100-message pages and reset, sending 24 native
-  wheel events in each direction per pending page; directional movement,
-  single-flight requests, and frame-gap p95 <= 100ms are checked. This is a
-  measured fixture budget, not a universal zero-latency guarantee.
+  Continuous paging also checks nonblank user text and at most 16 user bars.
+  `node scripts/e2e-transcript-prose-state.mjs` preserves a portalled table
+  preview and Mermaid source view, releases and restores ordinary code tokens,
+  and checks readable labels without hidden URLs, width invalidation, same-ID
+  edits, search, selection and a 20px row spacing change around a recycled
+  user body. A user filename verifies once across re-entry,
+  again on a project or owner change, and never against a remote pane.
+  A separate variant includes a 1,600-paragraph final answer. `--manual-smoke`
+  drives two 100-message pages and reset, with 24 native wheel events per
+  direction per pending page. Require movement, single-flight reads, frame-gap
+  p95 <= 100ms and fewer than 24 full message queries per burst. Preserve all
+  40 or 140 addressable rows while keeping at most 32 action bars (16 user)
+  and 16 mounted prose regions in this fixture. Log rectangle reads and the
+  maximum frame gap separately. These budgets are not a latency guarantee.
   `node scripts/manual-transcript-desktop.mjs --interaction-smoke` complements
   this with the complete product shell and real Host database: native upward
   wheel input crosses the initial 100-message page without mounting all 1,000

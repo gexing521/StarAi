@@ -52,8 +52,6 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
   // Request ownership ends after settlement; reading ownership lasts until
   // explicit navigation, follow, hide, or unmount takes the viewport back.
   const readingRef = useRef<Hold | null>(null);
-  const resizeRef = useRef<ResizeObserver | null>(null);
-  const observedRowsRef = useRef(new Set<HTMLElement>());
   const inFlightRef = useRef(false);
   const frameRef = useRef(0);
   const autoBlockedRef = useRef(false);
@@ -124,6 +122,9 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
       held.point = contentPoint(scroller, content, held.position);
     }
     held.top = scroller.scrollTop;
+    // Share this sample with the pane bookmark. A pending geometry repair
+    // owns an intended offset, not necessarily a visible one yet.
+    return held.position.messageId && !layoutChanged(held, sourceHeadRef.current) ? held.position : undefined;
   }, [captureHold, contentRef, readingHold, scrollRef]);
   const restore = useCallback(() => {
     const held = readingHold();
@@ -205,7 +206,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     if (!visible) { cancel(); return; }
     restore();
     const hold = holdRef.current;
-    if (!hold) return;
+    if (!hold?.settled) return;
     if (frameRef.current) return;
     const align = () => {
       frameRef.current = 0;
@@ -235,7 +236,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
   useLayoutEffect(() => {
     const content = contentRef.current;
     const scroller = scrollRef.current;
-    if (!content || !scroller) return;
+    if (!visible || !content || !scroller) return;
     const observer = new ResizeObserver(() => {
       const held = readingHold();
       if (!held) return;
@@ -245,26 +246,32 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     });
     observer.observe(content, { box: "border-box" });
     observer.observe(scroller, { box: "border-box" });
-    resizeRef.current = observer;
-    return () => {
-      observer.disconnect();
-      resizeRef.current = null;
-      observedRowsRef.current.clear();
+    // A balanced pair of resizes can leave the total unchanged. Keep row
+    // observation, but register only changed subtrees, never rescan the whole
+    // transcript on a tail update. Observe moves in final DOM order.
+    const selector = "[data-message-id], [data-minimap-id]";
+    const sync = (node: Node) => {
+      if (!(node instanceof HTMLElement)) return;
+      const watch = (row: HTMLElement) => {
+        if (content.contains(row)) observer.observe(row, { box: "border-box" });
+        else observer.unobserve(row);
+      };
+      if (node.matches(selector)) watch(node);
+      if (node.childElementCount) node.querySelectorAll<HTMLElement>(selector).forEach(watch);
     };
-  }, [contentRef, readingHold, restore, scrollRef]);
-
-  // Opposing row resizes can leave the content's total height unchanged.
-  // Observe row boxes too, and repair the anchor in this pre-paint delivery,
-  // rather than scheduling a correction for the next painted frame.
-  useLayoutEffect(() => {
-    const observer = resizeRef.current;
-    const content = contentRef.current;
-    if (!observer || !content) return;
-    const rows = new Set(content.querySelectorAll<HTMLElement>("[data-message-id], [data-minimap-id]"));
-    for (const row of observedRowsRef.current) if (!rows.has(row)) observer.unobserve(row);
-    for (const row of rows) if (!observedRowsRef.current.has(row)) observer.observe(row, { box: "border-box" });
-    observedRowsRef.current = rows;
-  });
+    sync(content);
+    const changes = new MutationObserver(records => {
+      for (const record of records) {
+        record.removedNodes.forEach(sync);
+        record.addedNodes.forEach(sync);
+      }
+    });
+    changes.observe(content, { childList: true, subtree: true });
+    return () => {
+      changes.disconnect();
+      observer.disconnect();
+    };
+  }, [contentRef, readingHold, restore, scrollRef, visible]);
 
   useLayoutEffect(() => () => dropHold(), [dropHold]);
 

@@ -20,6 +20,12 @@
   overflow-clip-margin: 34px;
 }
 
+/* The inner window needs real geometry and readable text even when a
+   disclosure opens outside Chromium's automatic layout band. */
+.message-row.assistant-turn {
+  content-visibility: visible;
+}
+
 .message-row.user {
   justify-content: flex-end;
 }
@@ -1263,6 +1269,13 @@
   padding-top: 2px;
   opacity: 0;
   transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+/* Both states must measure the same width, or swapping invalidates the
+   saved measurement and immediately remounts the bar. */
+.assistant-turn .message-actions,
+.assistant-turn .message-actions-placeholder {
+  width: 100%;
 }
 
 .message-row.user .message-actions {
