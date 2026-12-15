@@ -35,6 +35,8 @@ import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
 import { registerEmployeesIpc } from "./employees-ipc";
+import { completeOneShot, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
+import { GroupOrchestrator } from "../services/group-orchestrator";
 import { registerAgentImportIpc } from "./agent-import-ipc";
 import { registerRemoteHostIpc } from "./remote-host-ipc";
 import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
@@ -543,11 +545,42 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     logger,
   });
 
+  const groupOrchestrator = new GroupOrchestrator({
+    getHost,
+    emitAgentEvent,
+    emitGroupState: (state) => sendToRenderer(IPC.event.groupStateChanged, state),
+    emitSessionsChanged: (payload) => sendToRenderer(IPC.event.sessionsChanged, payload),
+    completeTurn: completeOneShot,
+    resolveEmployeeLaunch: async ({ sessionId, session, overridePin, overrideThinking }) => {
+      const host = getHost();
+      if (!host) throw new Error("Host process is unavailable");
+      const settings = await host.call<any>("settings.get");
+      const launch = await resolveAgentRuntimeLaunch(sessionId, session, settings, {
+        mode: "agent",
+        ...(overridePin ? { providerId: overridePin.providerId, modelId: overridePin.modelId } : {}),
+        ...(overrideThinking ? { thinkingLevel: overrideThinking } : {}),
+      });
+      const provider = {
+        ...launch.sidecarParams.provider,
+        ...(launch.sidecarParams.provider.authKind === "oauth"
+          ? { resolveAuth: () => vendorOAuth.resolveAuth(launch.providerId) }
+          : {}),
+      } as RuntimeProviderConfig;
+      return {
+        provider,
+        providerId: launch.providerId,
+        modelId: launch.modelId,
+        thinkingLevel: launch.sidecarParams.thinkingLevel ?? "off",
+      };
+    },
+  });
+
   registerEmployeesIpc({
     registrar,
     getHost,
     getMainWindow,
     sendToRenderer,
+    groupOrchestrator,
     listAvailableModels: async () => {
       const { providers } = await sessionCapabilityContext();
       const out: Array<{ providerId: string; modelId: string }> = [];

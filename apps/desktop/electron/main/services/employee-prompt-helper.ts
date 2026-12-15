@@ -1,0 +1,161 @@
+import type {
+  EmployeeKnowledgeSource,
+  EmployeeProfile,
+  GroupKnowledgeCitation,
+} from "@pi-desktop/shared";
+import {
+  deduplicateCitations,
+  getEmployeeMemory,
+  indexEmployeeKnowledge,
+  loadEmployeeAlwaysOnKnowledge,
+  searchEmployeeKnowledge,
+  type KnowledgeHostClient,
+} from "./employee-knowledge-service.ts";
+
+export type BuiltEmployeeContext = {
+  systemPrompt: string;
+  citations: GroupKnowledgeCitation[];
+};
+
+export function parseEmployeeModelPin(
+  modelPin: string | undefined,
+): { providerId: string; modelId: string } | null {
+  const raw = modelPin?.trim();
+  if (!raw) return null;
+  const slash = raw.indexOf("/");
+  if (slash <= 0 || slash >= raw.length - 1) return null;
+  return {
+    providerId: raw.slice(0, slash).trim(),
+    modelId: raw.slice(slash + 1).trim(),
+  };
+}
+
+function extractQueryTerms(prompt: string): string[] {
+  const cleaned = prompt
+    .replace(/@[\w\u4e00-\u9fff-]+/g, " ")
+    .replace(/[^\p{L}\p{N}_-]+/gu, " ")
+    .trim();
+  if (!cleaned) return [];
+  const rawTokens = cleaned
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+  const unique: string[] = [];
+  for (const token of rawTokens) {
+    if (!unique.includes(token)) unique.push(token);
+    if (unique.length >= 4) break;
+  }
+  return unique;
+}
+
+export async function buildEmployeeSystemContext(params: {
+  employee: EmployeeProfile;
+  body: string;
+  sharedKnowledgePaths?: readonly string[];
+  queryHint?: string;
+  groupContext?: {
+    groupTitle?: string;
+    topic?: string;
+    mode: string;
+    peerRoster: string;
+    round: number;
+    maxRounds: number;
+    instruction?: string;
+  };
+  host?: KnowledgeHostClient | null;
+  memoryBaseDir?: string;
+}): Promise<BuiltEmployeeContext> {
+  const { employee, body, sharedKnowledgePaths = [], queryHint, groupContext, host, memoryBaseDir } = params;
+  const citations: GroupKnowledgeCitation[] = [];
+
+  const mergedSources: EmployeeKnowledgeSource[] = [
+    ...(employee.knowledgeSources ?? []),
+    ...sharedKnowledgePaths.map((p) => ({ path: p, label: p.split(/[\\/]/).pop() || p, alwaysOn: false })),
+  ];
+
+  const sections: string[] = [];
+  sections.push(
+    [
+      `# AI 员工身份`,
+      `- 姓名：${employee.displayName}`,
+      `- 岗位：${employee.role || employee.category}`,
+      employee.description ? `- 职责简介：${employee.description}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+
+  if (body.trim()) {
+    sections.push(`# 人设与工作准则 (SOUL)\n${body.trim()}`);
+  }
+
+  // Layer 1: Always-on local knowledge (hard 8 KB cap)
+  if (mergedSources.some((s) => s.alwaysOn)) {
+    const alwaysOn = await loadEmployeeAlwaysOnKnowledge(mergedSources);
+    if (alwaysOn.text) {
+      sections.push(`# 常驻参考资料\n${alwaysOn.text}`);
+      citations.push(...alwaysOn.citations);
+    }
+  }
+
+  // Layer 2: On-demand knowledge index + targeted excerpt retrieval
+  if (mergedSources.length > 0) {
+    const indexed = await indexEmployeeKnowledge(mergedSources, host);
+    if (indexed.entries.length > 0) {
+      const catalogLines = indexed.entries
+        .slice(0, 24)
+        .map((e) => `- ${e.label} (${e.extension || "file"})`);
+      sections.push(`# 专属本地知识库目录\n${catalogLines.join("\n")}`);
+    }
+
+    if (queryHint?.trim()) {
+      const terms = extractQueryTerms(queryHint);
+      const excerpts: string[] = [];
+      for (const term of terms) {
+        const found = await searchEmployeeKnowledge(mergedSources, term, { limit: 4 }, host);
+        for (const hit of found.hits) {
+          excerpts.push(`- [${hit.label}:L${hit.line}] ${hit.excerpt}`);
+        }
+        citations.push(...found.citations);
+        if (excerpts.length >= 8) break;
+      }
+      if (excerpts.length > 0) {
+        sections.push(`# 与当前议题相关的本地知识检索摘录\n${excerpts.slice(0, 8).join("\n")}`);
+      }
+    }
+  }
+
+  // Per-employee isolated Markdown memory
+  if (employee.memoryEnabled) {
+    try {
+      const mem = getEmployeeMemory(employee.id, memoryBaseDir);
+      if (mem.content.trim()) {
+        sections.push(`# 你的专属长期记忆\n${mem.content.trim()}`);
+      }
+    } catch {
+      // Non-fatal if memory cannot be read.
+    }
+  }
+
+  // Group collaboration rules (only in group chats)
+  if (groupContext) {
+    sections.push(
+      [
+        `# 群聊协作上下文`,
+        groupContext.groupTitle ? `- 群名称：${groupContext.groupTitle}` : "",
+        groupContext.topic ? `- 群议题/背景：${groupContext.topic}` : "",
+        `- 协作模式：${groupContext.mode}（第 ${groupContext.round}/${groupContext.maxRounds} 轮）`,
+        `- 群成员：${groupContext.peerRoster}`,
+        groupContext.instruction ? `- 本轮任务指引：${groupContext.instruction}` : "",
+        `- 发言规范：只以「${employee.displayName}」的身份直接回复，不要在开头重复写自己的名字前缀，不要替其他成员发言；若需请某位同事接棒，可在结尾自然提及 @同事名。回答务实、清晰、有信息增量，避免客套废话。`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  }
+
+  return {
+    systemPrompt: sections.join("\n\n"),
+    citations: deduplicateCitations(citations),
+  };
+}

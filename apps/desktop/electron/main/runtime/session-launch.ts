@@ -37,7 +37,12 @@ import {
   trustedExtensionAgentKeyFromProviderId,
   type UserSkillRecord,
   type UserSubagentRecord,
+  employeeProfileFromSubagentRecord,
 } from "@pi-desktop/shared";
+import {
+  buildEmployeeSystemContext,
+  parseEmployeeModelPin,
+} from "../services/employee-prompt-helper";
 import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
 import { builtinSkills, effectiveDisabledBuiltinSkills, VISUALIZE_SKILL_ID } from "../builtin-skills";
 import type { Logger } from "../logger";
@@ -385,7 +390,29 @@ export function createSessionLaunchRuntime({
     const commandShell = remoteWorkspace
       ? await remoteBoot!.workspaceCommandShell(remoteWorkspace.hostKey)
       : (await resolveEffectiveCommandShell()).effective!;
-    const requestedProviderId = overrides.providerId ?? session.providerId;
+    // For 1-on-1 AI employee sessions, default to the employee's pinned model if
+    // the session hasn't explicitly chosen a provider/model override.
+    let loadedEmployee: { profile: ReturnType<typeof employeeProfileFromSubagentRecord>; body: string } | null = null;
+    if (session?.sessionKind === "employee" && typeof session.employeeId === "string" && session.employeeId.trim()) {
+      try {
+        const empRes = await runtimeState.host!.call<{ subagent?: UserSubagentRecord | null; body?: string }>(
+          "agents.read",
+          { id: session.employeeId.trim() },
+        );
+        if (empRes?.subagent) {
+          loadedEmployee = {
+            profile: employeeProfileFromSubagentRecord(empRes.subagent),
+            body: empRes.body ?? "",
+          };
+        }
+      } catch {
+        // Non-fatal: fall back to standard direct session launch.
+      }
+    }
+    const employeePin = !overrides.providerId && !session.providerId
+      ? parseEmployeeModelPin(loadedEmployee?.profile.model)
+      : null;
+    const requestedProviderId = overrides.providerId ?? session.providerId ?? employeePin?.providerId;
     const { providers, modelDefaults } = await loadLaunchDirectory(
       runtimeState.host, logger, sessionId, requestedProviderId, settings,
       { getPendingStarAiSync, recoverStarAiDirectory },
@@ -433,7 +460,7 @@ export function createSessionLaunchRuntime({
     const modelId = isExtensionAgent
       ? overrides.modelId ?? session.modelId
       : (provider.id === requestedProviderId
-        ? overrides.modelId ?? session.modelId
+        ? overrides.modelId ?? session.modelId ?? employeePin?.modelId
         : undefined) ||
       (provider.id === modelDefaults.defaultProviderId
         ? modelDefaults.defaultModelId
@@ -551,7 +578,27 @@ export function createSessionLaunchRuntime({
     }
     // pi-compatible SYSTEM.md / APPEND_SYSTEM.md (issue #542): resolved once
     // per launch; a change retires the runtime through the reuse match.
-    const customSystemPrompt = await loadCustomSystemPrompt(localInstructionRoot);
+    let customSystemPrompt = await loadCustomSystemPrompt(localInstructionRoot);
+    if (loadedEmployee) {
+      try {
+        const empCtx = await buildEmployeeSystemContext({
+          employee: loadedEmployee.profile,
+          body: loadedEmployee.body,
+          host: runtimeState.host,
+        });
+        if (empCtx.systemPrompt) {
+          const combinedAppend = customSystemPrompt?.append
+            ? `${empCtx.systemPrompt}\n\n${customSystemPrompt.append}`
+            : empCtx.systemPrompt;
+          customSystemPrompt = {
+            ...(customSystemPrompt ?? {}),
+            append: combinedAppend,
+          };
+        }
+      } catch {
+        // Best effort: never block launch if employee context fails.
+      }
+    }
     let projectMemory: string | undefined;
     if (projectPath) {
       try {

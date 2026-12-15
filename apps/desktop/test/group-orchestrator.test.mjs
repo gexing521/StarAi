@@ -1,0 +1,253 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { GroupOrchestrator } from "../electron/main/services/group-orchestrator.ts";
+import { GroupWriteLock } from "../electron/main/services/group-write-lock.ts";
+
+function makeSubagent(overrides) {
+  return {
+    id: overrides.id,
+    name: overrides.id,
+    displayName: overrides.displayName,
+    role: overrides.role ?? "专家",
+    category: overrides.category ?? "general",
+    avatarTone: overrides.avatarTone ?? "indigo",
+    avatarGlyph: overrides.avatarGlyph ?? overrides.displayName[0],
+    description: overrides.description ?? "测试员工",
+    tools: overrides.tools ?? ["Read", "Grep", "Glob"],
+    permissionPreset: overrides.permissionPreset ?? "readonly",
+    model: overrides.model,
+    knowledgeSources: overrides.knowledgeSources ?? [],
+    memoryEnabled: false,
+    enabled: true,
+    scope: "all",
+    path: `/tmp/${overrides.id}.md`,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function makeMockHarness({ mode = "discuss", maxRounds = 4, members, mutedIds = [], completeTurn }) {
+  const persisted = [];
+  const events = [];
+  const states = [];
+  const subagentsById = new Map(members.map((m) => [m.record.id, m]));
+
+  const session = {
+    id: "sess-group-1",
+    title: "产品研发铁三角",
+    mode: "agent",
+    sessionKind: "group",
+    groupConfig: {
+      memberIds: members.map((m) => m.record.id),
+      leaderId: members[0].record.id,
+      mode,
+      maxRounds,
+      mutedIds,
+      topic: "评审 AI 员工与群聊上线方案",
+    },
+    messages: persisted,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const host = {
+    async call(method, params) {
+      if (method === "session.get") return { session: { ...session, messages: [...persisted] } };
+      if (method === "session.appendMessage") {
+        persisted.push(params.message);
+        return { ok: true };
+      }
+      if (method === "agents.read") {
+        const entry = subagentsById.get(params.id);
+        return entry ? { subagent: entry.record, body: entry.body } : { subagent: null };
+      }
+      if (method === "employee.knowledgeIndex") return { entries: [] };
+      if (method === "employee.knowledgeSearch") return { hits: [] };
+      return {};
+    },
+  };
+
+  const orchestrator = new GroupOrchestrator({
+    getHost: () => host,
+    emitAgentEvent: (env) => events.push(env),
+    emitGroupState: (st) => states.push(st),
+    resolveEmployeeLaunch: async ({ overridePin }) => ({
+      provider: { id: overridePin?.providerId ?? "starai", name: "StarAI", modelId: overridePin?.modelId ?? "claude-sonnet-4-6", apiKey: "test" },
+      providerId: overridePin?.providerId ?? "starai",
+      modelId: overridePin?.modelId ?? "claude-sonnet-4-6",
+      thinkingLevel: "off",
+    }),
+    completeTurn,
+  });
+
+  return { orchestrator, persisted, events, states };
+}
+
+test("explicit @mention bypasses router and only dispatches targeted employee", async () => {
+  const seenPrompts = [];
+  const members = [
+    { record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", role: "产品总监" }), body: "关注需求边界。" },
+    { record: makeSubagent({ id: "luming-arch", displayName: "陆鸣", role: "系统架构师", avatarTone: "cyan" }), body: "关注并发安全。" },
+  ];
+
+  const { orchestrator, persisted } = makeMockHarness({
+    mode: "discuss",
+    members,
+    completeTurn: async (_provider, context) => {
+      seenPrompts.push(context.systemPrompt);
+      return { text: "这是架构师陆鸣的回复：建议写操作加串行锁。" };
+    },
+  });
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "@陆鸣 请评估写锁并发风险",
+  });
+
+  // 1 user message + 1 assistant reply (router was NOT called!)
+  assert.equal(seenPrompts.length, 1);
+  assert.ok(seenPrompts[0].includes("陆鸣"));
+  assert.equal(persisted.length, 2);
+  assert.equal(persisted[1].senderEmployeeId, "luming-arch");
+  assert.equal(persisted[1].routeMeta.kind, "mention");
+});
+
+test("handoff mode runs sequentially, projects peer turns as user, and respects maxRounds", async () => {
+  const calls = [];
+  const members = [
+    { record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", role: "产品总监" }), body: "拆解需求。" },
+    { record: makeSubagent({ id: "luming-arch", displayName: "陆鸣", role: "架构师" }), body: "设计架构。" },
+    { record: makeSubagent({ id: "chenmo-eng", displayName: "陈默", role: "工程师" }), body: "落地代码。" },
+  ];
+
+  const { orchestrator, persisted } = makeMockHarness({
+    mode: "handoff",
+    maxRounds: 2,
+    members,
+    completeTurn: async (_provider, context) => {
+      calls.push({ system: context.systemPrompt, messages: context.messages });
+      if (context.systemPrompt.includes("姓名：苏禾")) {
+        return { text: "需求结论：先做 3-tab 员工编辑器。" };
+      }
+      return { text: "架构承接：SQLite v35 + 主进程编排器。" };
+    },
+  });
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "请规划员工功能第一期",
+  });
+
+  // maxRounds = 2 -> only Suhe and Luming speak, Chenmo is capped out.
+  assert.equal(calls.length, 2);
+  assert.equal(persisted.length, 3);
+  assert.equal(persisted[1].senderEmployeeId, "suhe-pm");
+  assert.equal(persisted[2].senderEmployeeId, "luming-arch");
+
+  // Luming must see Suhe's reply projected as a user turn with [苏禾 · 产品总监] prefix!
+  const lumingUserMsg = calls[1].messages.map((m) => `${m.role}:${m.content}`).join("\n");
+  assert.ok(lumingUserMsg.includes("[苏禾 · 产品总监]:\n需求结论：先做 3-tab 员工编辑器。"));
+});
+
+test("parallel mode isolates sibling errors and lets leader synthesize in round 2", async () => {
+  const members = [
+    { record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", role: "产品总监" }), body: "产品视角。" },
+    { record: makeSubagent({ id: "luming-arch", displayName: "陆鸣", role: "架构师" }), body: "架构视角。" },
+  ];
+
+  let lumingCalls = 0;
+  const { orchestrator, persisted } = makeMockHarness({
+    mode: "parallel",
+    maxRounds: 2,
+    members,
+    completeTurn: async (_provider, context) => {
+      if (context.systemPrompt.includes("姓名：陆鸣")) {
+        lumingCalls += 1;
+        throw new Error("Simulated provider 429 rate limit");
+      }
+      if (context.systemPrompt.includes("汇总并行方案")) {
+        return { text: "最终汇总：采用稳健方案推进。" };
+      }
+      return { text: "苏禾独立方案：优先保证首屏质感。" };
+    },
+  });
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "给出两套 UI 方案并收敛",
+  });
+
+  assert.equal(lumingCalls, 1);
+  const assistantMsgs = persisted.filter((m) => m.role === "assistant");
+  assert.equal(assistantMsgs.length, 3);
+  const errMsg = assistantMsgs.find((m) => m.senderEmployeeId === "luming-arch");
+  assert.equal(errMsg.status, "error");
+  assert.ok(errMsg.content.includes("Simulated provider 429"));
+  const summaryMsg = assistantMsgs.find((m) => m.routeMeta?.kind === "summary");
+  assert.ok(summaryMsg);
+  assert.equal(summaryMsg.senderEmployeeId, "suhe-pm");
+});
+
+test("mutating employees serialize cleanly under GroupWriteLock without overlapping", async () => {
+  const lock = new GroupWriteLock();
+  const timeline = [];
+  let inCriticalSection = 0;
+  let maxOverlap = 0;
+
+  const task = async (ownerId) => {
+    const release = await lock.acquire("ws-1", ownerId);
+    try {
+      inCriticalSection += 1;
+      maxOverlap = Math.max(maxOverlap, inCriticalSection);
+      timeline.push(`start:${ownerId}`);
+      await new Promise((r) => setTimeout(r, 20));
+      timeline.push(`end:${ownerId}`);
+    } finally {
+      inCriticalSection -= 1;
+      release();
+    }
+  };
+
+  await Promise.all([task("eng-1"), task("eng-2")]);
+  assert.equal(maxOverlap, 1);
+  assert.deepEqual(timeline, ["start:eng-1", "end:eng-1", "start:eng-2", "end:eng-2"]);
+});
+
+test("stop() aborts an in-flight group run immediately", async () => {
+  const members = [
+    { record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", role: "产品总监" }), body: "产品。" },
+    { record: makeSubagent({ id: "luming-arch", displayName: "陆鸣", role: "架构师" }), body: "架构。" },
+  ];
+
+  let startedResolve;
+  const started = new Promise((r) => { startedResolve = r; });
+
+  const { orchestrator, persisted } = makeMockHarness({
+    mode: "handoff",
+    maxRounds: 2,
+    members,
+    completeTurn: async (_provider, _context, _thinking, opts) => {
+      startedResolve();
+      return new Promise((_resolve, reject) => {
+        opts?.signal?.addEventListener("abort", () => {
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+        });
+      });
+    },
+  });
+
+  const sendPromise = orchestrator.send({
+    sessionId: "sess-group-1",
+    text: "请依次分析",
+  });
+  await sendPromise;
+  await started;
+  assert.equal(orchestrator.isRunning("sess-group-1"), true);
+  assert.equal(orchestrator.stop("sess-group-1"), true);
+
+  // Wait briefly for cleanup.
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(orchestrator.isRunning("sess-group-1"), false);
+  // Only the user message was persisted; aborted reply did not continue to round 2.
+  assert.equal(persisted.length, 1);
+});

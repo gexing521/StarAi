@@ -25,6 +25,7 @@ import {
   type AvailableModelDescriptor,
   type ExportableEmployee,
 } from "../services/employee-bundle-service";
+import type { GroupOrchestrator } from "../services/group-orchestrator";
 
 export type RegisterEmployeesIpcDeps = {
   registrar: IpcRegistrar;
@@ -32,6 +33,7 @@ export type RegisterEmployeesIpcDeps = {
   getMainWindow: () => BrowserWindow | null;
   sendToRenderer: (channel: string, payload?: unknown) => void;
   listAvailableModels?: () => Promise<AvailableModelDescriptor[]>;
+  groupOrchestrator?: GroupOrchestrator;
 };
 
 function requireHost(getHost: () => HostProcess | null): HostProcess {
@@ -50,6 +52,7 @@ export function registerEmployeesIpc({
   getMainWindow,
   sendToRenderer,
   listAvailableModels,
+  groupOrchestrator,
 }: RegisterEmployeesIpcDeps): void {
   const { handle } = registrar;
 
@@ -161,6 +164,40 @@ export function registerEmployeesIpc({
       return { ok: res?.ok !== false, groupConfig: normalized };
     },
   );
+
+  handle(
+    IPC.invoke.groupSend,
+    async (payload: { sessionId?: string; text?: string; mentionedEmployeeIds?: string[] } = {}) => {
+      if (!groupOrchestrator) {
+        throw Object.assign(new Error("Group orchestrator is unavailable"), {
+          errorCode: ErrorCodes.INTERNAL,
+        });
+      }
+      const sessionId = String(payload.sessionId ?? "").trim();
+      const text = String(payload.text ?? "").trim();
+      if (!sessionId || !text) {
+        throw Object.assign(new Error("sessionId and text are required"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      return groupOrchestrator.send({
+        sessionId,
+        text,
+        mentionedEmployeeIds: Array.isArray(payload.mentionedEmployeeIds)
+          ? payload.mentionedEmployeeIds.map((id) => String(id).trim()).filter(Boolean)
+          : undefined,
+      });
+    },
+  );
+
+  handle(IPC.invoke.groupStop, async (payload: { sessionId?: string } = {}) => {
+    if (!groupOrchestrator) {
+      return { ok: true, stopped: false };
+    }
+    const sessionId = String(payload.sessionId ?? "").trim();
+    const stopped = sessionId ? groupOrchestrator.stop(sessionId) : false;
+    return { ok: true, stopped };
+  });
 
   handle(
     IPC.invoke.employeesExportBundle,
