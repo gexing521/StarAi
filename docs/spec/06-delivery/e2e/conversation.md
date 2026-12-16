@@ -23,6 +23,21 @@ draft. Compare the titlebar on both sides of the panel in light and dark mode.
 Check localized fallback, missing-vision, failure and unserved-member notices.
 Coverage: `group-workspace.test.mjs`, `group-chat-ui.test.mjs`, `sidebar-height.test.mjs`.
 
+## E2E-GROUP-memory
+
+Open group settings, expand memory, switch from the default 24K to 12K,
+save a note, reject an oversized draft, ignore and restore a decision, then
+disable each automatic source. Right-click a selection and a multi-paragraph
+message to pin and remove each. Confirm existing participation settings and
+avatar actions still work. With simulated speakers check the final projected
+input against the smaller model window, including images. A required request
+that does not fit fails before speaker completion. Oversized supervisor input
+falls back to local routing. Verify one shared lookup per enabled source per
+run, newer decisions winning, and pinned notes surviving unavailable search.
+Reopen the host database and check isolation, truncation and soft deletion.
+Coverage: `group-workspace.test.mjs`, `group-participation-user-path.test.mjs`,
+`group-orchestrator.test.mjs`, `group-chat.test.ts`, `session_search`.
+
 ## E2E-GROUP-participation
 
 In a three-member free discussion send a collective greeting. Expect three

@@ -158,6 +158,39 @@ async function run() {
   check(current().groupConfig?.avatarImage === "group-abc.png", "manual replacement");
   await click(".group-inspector-drawer .group-avatar-picker button:last-child");
   check(!useAppStore.getState().sessions[0].groupConfig.avatarImage, "reset photo");
+  employeesApi.groupDecisions = async () => [{ messageId: "choice", text: "Framework: React" }];
+  await click(".group-memory summary");
+  const budget = find(".group-memory select") as HTMLSelectElement;
+  check(budget.value === "24000", "default group budget");
+  budget.value = "12000";
+  budget.dispatchEvent(new Event("change", { bubbles: true }));
+  await paint();
+  check(current().groupConfig?.contextBudget === 12000, "budget saved");
+  find('.group-memory [role="switch"]:is([aria-label="召回本群相关消息"])').click();
+  await paint();
+  check(current().groupConfig?.recallHistory === false, "recall disabled");
+  const notes = find(".group-memory textarea");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(notes, "Ocean palette");
+  notes.dispatchEvent(new Event("input", { bubbles: true }));
+  await paint();
+  find(".group-memory section > button").click();
+  await paint();
+  check(current().groupConfig?.groupMemory === "Ocean palette", "pinned memory saved");
+  find(".group-memory-row:last-child button").click();
+  await paint();
+  check(current().groupConfig?.ignoredDecisions?.includes("choice"), "ignore automatic decision");
+  find(".group-memory-row:last-child button").click();
+  await paint();
+  check(!current().groupConfig?.ignoredDecisions?.length, "restore automatic decision");
+  find('.group-memory [role="switch"][aria-label="自动整理决定"]').click();
+  await paint();
+  check(current().groupConfig?.autoMemory === false && !find(".group-memory").innerText.includes("Framework"), "disable automatic decisions");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(notes, "字".repeat(2500));
+  notes.dispatchEvent(new Event("input", { bubbles: true }));
+  await paint();
+  check(find('.group-memory [role="alert"]') && find(".group-memory section > button").matches(":disabled") &&
+    current().groupConfig?.groupMemory === "Ocean palette", "oversized draft preserves saved notes");
+  await click(".group-memory summary");
   await click(generate);
   await click(".group-inspector-head button");
   finishAvatar("group-late.png");
@@ -166,6 +199,38 @@ async function run() {
   const user = { id: "msg-1", role: "user", status: "complete", content: "Last visible message", createdAt: new Date().toISOString() };
   const session = { ...created, groupConfig: { ...created.groupConfig, memberIds: employees.map((e) => e.id) } };
   useAppStore.setState({ sessions: [session], workspace: { path: "/repo", name: "repo" }, messages: [user], settings: { chatContentMaxWidth: 760 } });
+  await paint();
+  async function togglePin(remove: boolean, select = false) {
+    const bubble = find(".message-bubble");
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    if (select) {
+      const node = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT).nextNode()!;
+      selection.setBaseAndExtent(node, 0, node, 4);
+    }
+    bubble.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 180, clientY: 200 }));
+    await paint();
+    const action = find('[data-context-menu-item="group-memory"]');
+    check(action?.innerText.includes(remove ? "移除" : "置顶"), "group memory context action");
+    action.click();
+    await paint();
+  }
+  await togglePin(false, true);
+  check(current().groupConfig?.groupMemory === "Last", "pin selected text only");
+  const saveConfig = employeesApi.updateSessionGroupConfig;
+  employeesApi.updateSessionGroupConfig = async () => { throw new Error("Save unavailable"); };
+  await togglePin(true, true);
+  check(current().groupConfig?.groupMemory === "Last", "failed removal preserves existing pin");
+  employeesApi.updateSessionGroupConfig = saveConfig;
+  await togglePin(true, true);
+  check(!current().groupConfig?.groupMemory, "remove selected text");
+  useAppStore.setState({ messages: [{ ...user, content: "First paragraph\n\nSecond paragraph" }] });
+  await paint();
+  await togglePin(false);
+  check(current().groupConfig?.groupMemory === "First paragraph\n\nSecond paragraph", "pin full message");
+  await togglePin(true);
+  check(!current().groupConfig?.groupMemory, "remove entire multi-paragraph pin");
+  useAppStore.setState({ messages: [user] });
   await paint();
   await checkCompletions();
   useAppStore.setState({ messages: [user, { ...user, id: "reply", role: "assistant", status: "error", content: "⚠️",

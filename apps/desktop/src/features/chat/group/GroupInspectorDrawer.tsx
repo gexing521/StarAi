@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
+import { GroupMemoryPanel } from "./GroupMemoryPanel";
 import { Select, cx } from "../../../components/ui";
 import { employeesApi } from "../../../lib/employees-api";
 import { useAppStore } from "../../../stores/app-store";
@@ -217,6 +218,8 @@ export function GroupInspectorDrawer({
           />
         </section>
 
+        <GroupMemoryPanel key={session.id} sessionId={session.id} config={config} commit={commitConfig} />
+
         <section className="group-inspector-section">
           <span className="emp-label">
             {t("groupChat.inspector.members")} ({config.memberIds.length})
@@ -350,7 +353,7 @@ export function GroupInspectorDrawer({
           </div>
         </section>
 
-        <section className="group-inspector-section">
+        <section className="group-inspector-section group-participation-settings">
           {config.mode === "discuss" ? (
             <>
               <label className="group-policy-field">

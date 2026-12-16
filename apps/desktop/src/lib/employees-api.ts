@@ -195,6 +195,9 @@ export const employeesApi = {
       { sessionId, groupConfig },
     ),
 
+  groupDecisions: (sessionId: string) =>
+    invokeResult<import("@pi-desktop/shared").GroupDecision[]>(IPC.invoke.groupDecisions, { sessionId }),
+
   sendGroupMessage: (payload: {
     sessionId: string;
     text: string;

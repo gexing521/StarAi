@@ -13,6 +13,7 @@ mod review_actions_rpc;
 mod scheduled_rpc;
 mod scheduled_settings;
 mod scheduled_tools;
+mod search_rpc;
 mod session_display;
 mod todos;
 mod window_corner_rpc;
@@ -3871,30 +3872,8 @@ async fn handle_request(
             Ok(json!({ "ok": true }))
         }
 
-        "search.sessions" => {
-            let query = params.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            if query.chars().count() > 500 {
-                return Err(rpc_err(
-                    1001,
-                    "query exceeds 500 characters",
-                    "INVALID_ARGUMENT",
-                ));
-            }
-            let offset = params.get("offset").and_then(|v| v.as_i64()).unwrap_or(0);
-            // The desktop merges this cursor with the sidecar's cursorless
-            // native catalog, so it asks for the whole prefix in one reply
-            // instead of walking the query from the beginning once per page.
-            // The default keeps the thirty-row contract for every other
-            // caller, and host-core clamps the request to a bounded maximum.
-            let limit = params
-                .get("limit")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(crate::session_search::SEARCH_PAGE_SIZE);
-            let st = state.lock().await;
-            let page = crate::session_search::search(&st.db, query, offset, limit)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-            Ok(json!(page))
-        }
+        "search.group" => search_rpc::group(&state, &params).await,
+        "search.sessions" => search_rpc::sessions(&state, &params).await,
         "search.context" => {
             let session_id = params
                 .get("sessionId")

@@ -299,6 +299,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           if (actionMessage) void forkAssistantMessage(actionMessage.id);
         },
       }),
+      groupMemoryText: complete ? groupSenderMessage?.content : undefined,
     });
   };
 

@@ -1,3 +1,4 @@
+import { groupDecisions } from "../services/group-memory.ts";
 import { basename } from "node:path";
 import { dialog, nativeImage, type BrowserWindow } from "electron";
 import type { ImageApi, ImageModel } from "@earendil-works/pi-ai";
@@ -299,6 +300,14 @@ export function registerEmployeesIpc({
       });
     },
   );
+
+  handle(IPC.invoke.groupDecisions, async (payload: { sessionId?: string } = {}) => {
+    const id = payload.sessionId;
+    if (typeof id !== "string" || !id.trim() || id.length > 128) {
+      throw Object.assign(new Error("Invalid group id"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    return groupDecisions(requireHost(getHost), id);
+  });
 
   handle(IPC.invoke.groupStop, async (payload: { sessionId?: string } = {}) => {
     if (!groupOrchestrator) {

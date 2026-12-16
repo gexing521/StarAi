@@ -24,7 +24,27 @@ export const MAX_GROUP_MAX_TURNS = 32;
 export const GROUP_REPLY_POLICIES = ["smart", "everyone", "mentions"] as const;
 export type GroupReplyPolicy = (typeof GROUP_REPLY_POLICIES)[number];
 
+export const GROUP_CONTEXT_BUDGETS = [12000, 24000, 48000] as const;
+export const GROUP_MEMORY_LIMIT = 4000;
+
+/** Conservative local estimate, not a vendor tokenizer or a billing counter. */
+export function groupTextCost(text: string): number {
+  let units = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    units += code < 128 ? 1 : code > 0xffff ? 9 : 5;
+  }
+  return Math.ceil(units / 3);
+}
+
+export type GroupDecision = { messageId: string; text: string };
+
 export type GroupChatConfig = {
+  contextBudget?: (typeof GROUP_CONTEXT_BUDGETS)[number];
+  groupMemory?: string;
+  autoMemory?: boolean;
+  recallHistory?: boolean;
+  ignoredDecisions?: string[];
   /** Local avatar asset filename, never a URL, absolute path or image payload. */
   avatarImage?: string;
   /** Ordered employee IDs in the group. */
@@ -181,6 +201,9 @@ export function normalizeGroupChatConfig(
 
   const mode = isGroupCollaborationMode(raw?.mode) ? raw.mode : "discuss";
   const avatarImage = normalizeEmployeeAvatarImage(raw?.avatarImage);
+  const notes = typeof raw?.groupMemory === "string" ? raw.groupMemory.trim() : "";
+  const ignored = Array.isArray(raw?.ignoredDecisions)
+    ? raw.ignoredDecisions.filter((id) => typeof id === "string" && id.length <= 128).slice(-64) : [];
   const topic =
     typeof raw?.topic === "string" && raw.topic.trim()
       ? raw.topic.trim().slice(0, 500)
@@ -189,6 +212,11 @@ export function normalizeGroupChatConfig(
   return {
     memberIds,
     ...(avatarImage ? { avatarImage } : {}),
+    ...(raw?.contextBudget && GROUP_CONTEXT_BUDGETS.includes(raw.contextBudget) ? { contextBudget: raw.contextBudget } : {}),
+    ...(notes && notes.length <= 12000 && groupTextCost(notes) <= GROUP_MEMORY_LIMIT ? { groupMemory: notes } : {}),
+    ...(raw?.autoMemory === false ? { autoMemory: false } : {}),
+    ...(raw?.recallHistory === false ? { recallHistory: false } : {}),
+    ...(ignored.length ? { ignoredDecisions: ignored } : {}),
     ...(leaderId ? { leaderId } : {}),
     mode,
     ...(mutedIds.length ? { mutedIds } : {}),

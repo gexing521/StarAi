@@ -42,3 +42,9 @@
 - Added one-click group icons to creation and settings via the existing avatar IPC, image model and storage. Use only the custom title for inspiration, with a generic team theme for blank or roster-style names.
 - Preview before creation, merge into the latest saved settings, and retain upload and reset. Block duplicate submissions, surface failures and ignore late results on dismissal.
 - Verified with simulated image generation and Electron group workspace interactions. No paid requests or installer release.
+
+## Bounded group context and shared memory
+
+- Added per-group 12K / 24K default / 48K estimated input budgets. Cap each speaker by its model window, reserve output space, and keep the latest request and prepared attachments intact. Bound supervisor requests separately and keep the local transcript.
+- Reused the same-group SQLite index for explicit user decisions and related excerpts, once per enabled source per run. No extra model calls, background summaries or shared employee-private notes.
+- Added editable pinned notes, selection and message menu actions, independent toggles, ignore and restore. Documented the internal RPC and group workspace scenarios. Tested with local mock providers, isolated host databases and Electron fixtures; no installer release.

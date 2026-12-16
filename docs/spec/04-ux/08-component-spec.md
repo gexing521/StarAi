@@ -18,6 +18,22 @@ Preview before creation and block submission while pending. In settings,
 apply success to the latest group configuration. Preserve the photo on
 failure, never retry automatically, and ignore late results after dismissal.
 
+**Group memory.** Expand the group inspector's memory section to choose an
+estimated input budget per speaker (12K / 24K default / 48K), edit pinned
+notes (4K estimated units), or separately disable automatic decisions and
+same-group history recall. Both switches default on. A message menu pins or
+removes the selected passage, otherwise the full message. Notes are shared
+with speaking models, not silently rewritten by automatic decisions. The
+latest explicit single-line user decision per topic wins, for example
+`Decision: framework: React` or `决定：框架：React`. Ignore and restore act
+on the source message. Disabling recall does not erase recent conversation.
+
+The effective budget shrinks for smaller models and reserves reply space.
+Counts are local estimates, not billing counts. Keep the latest request,
+its prepared attachments, identity and coordination rules; reject an
+oversized required input rather than silently cutting it. Other layers fit
+as space permits. Local history is not deleted to meet an input budget.
+
 The member strip clears the titlebar. Width handles, conversation and measured
 Composer dock share one column; the mention row and progress contribute to
 the dock reserve. Below 780 px of available workbench width the inspector

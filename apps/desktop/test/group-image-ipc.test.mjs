@@ -18,14 +18,30 @@ const hooks = registerHooks({
 const { registerEmployeesIpc } = await import("../electron/main/ipc/employees-ipc.ts");
 hooks.deregister();
 
-function groupHandler() {
+function groupHandler(channel = IPC.invoke.groupSend, getHost = () => null) {
   const handlers = new Map();
   registerEmployeesIpc({
+    getHost,
     registrar: { handle: (name, handler) => handlers.set(name, handler) },
     groupOrchestrator: { send: async (input) => input },
   });
-  return handlers.get(IPC.invoke.groupSend);
+  return handlers.get(channel);
 }
+
+test("group decision IPC checks the session and returns only explicit user decisions", async () => {
+  const decisions = groupHandler(IPC.invoke.groupDecisions, () => ({ call: async (method, params) => {
+    assert.equal(method, "search.group");
+    assert.equal(params.sessionId, "team");
+    assert.equal(params.decisions, true);
+    return { hits: [
+      { messageId: "1", role: "assistant", snippet: "Decision: vendor: demo" },
+      { messageId: "2", role: "user", snippet: "Decision: framework: React" },
+      { messageId: "3", role: "user", snippet: "Decision: framework: Vue" },
+    ] };
+  } }));
+  await assert.rejects(decisions({ sessionId: " " }), { errorCode: "INVALID_ARGUMENT" });
+  assert.deepEqual(await decisions({ sessionId: "team" }), [{ messageId: "2", text: "framework: React" }]);
+});
 
 const image = { name: "image.png", path: "/repo/image.png", kind: "image", mimeType: "image/png", localReference: "selected" };
 

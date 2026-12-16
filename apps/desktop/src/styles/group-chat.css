@@ -856,6 +856,15 @@
   align-items: center;
   gap: 8px;
 }
+.group-memory { flex: none; font-size: var(--text-sm); }
+.group-memory summary { cursor: pointer; padding-block: 4px; }
+.group-memory .group-inspector-section { margin-top: 8px; }
+.group-memory-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.group-memory-row span { overflow-wrap: anywhere; min-width: 0; }
+.group-memory-row button { flex: none; }
+.group-memory textarea { width: 100%; resize: vertical; }
+.group-memory [role="alert"] { color: var(--ds-error); }
+
 .group-avatar-picker { flex: none; flex-wrap: wrap; gap: 6px 10px; }
 .group-avatar-actions { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; gap: 6px; }
 .group-avatar-picker > :is(.emp-hint, [role="alert"]) { flex-basis: 100%; font-size: var(--text-xs); }

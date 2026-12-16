@@ -9,6 +9,7 @@ import { createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendi
 import { referenceComposerFiles } from "../electron/main/composer-file-references.ts";
 
 import { getEmployeeMemory } from "../electron/main/services/employee-knowledge-service.ts";
+import { boundedGroupContext, contextCost, inputBudget, routerContext } from "../electron/main/services/group-context.ts";
 import {
   GroupOrchestrator,
   groupAffinitySessionId,
@@ -48,7 +49,7 @@ function makeMockHarness({
   memoryBaseDir,
   dataDir,
   modelFor = () => undefined,
-  projectPath, read, referenced, resolveLaunch,
+  projectPath, read, referenced, resolveLaunch, searchGroup,
   retryDelaysMs = [],
 }) {
   const persisted = [];
@@ -79,6 +80,7 @@ function makeMockHarness({
 
   const host = {
     async call(method, params) {
+      if (method === "search.group") return { hits: await searchGroup?.(params) ?? [] };
       if (method === "tools.execute") return read?.(params);
       if (method === "session.get" && params.id !== session.id) return { session: referenced?.[params.id] };
       if (method === "session.get") return { session: { ...session, messages: [...persisted] } };
@@ -128,6 +130,26 @@ function makeMockHarness({
 
   return { orchestrator, persisted, events, states, truncateCalls };
 }
+
+test("bounded group input keeps the latest request, shared note and transcript", async () => {
+  const h = discussion({ preferences: { contextBudget: 12000, groupMemory: "Use ocean blue" } });
+  for (let i = 0; i < 60; i++) h.persisted.push({ id: `old-${i}`, role: "user", content: "历史".repeat(2000), status: "complete" });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@林澈 review final palette" });
+  assert.equal(h.calls.length, 1);
+  const request = JSON.stringify(h.calls[0]);
+  assert.ok(contextCost(h.calls[0]) <= 12000);
+  assert.ok(request.length < 30000, `request grew to ${request.length}`);
+  assert.match(request, /review final palette/);
+  assert.match(request, /Use ocean blue/);
+  assert.equal(h.persisted[0].content.length, 4000);
+});
+
+test("a request too large for this member fails before completion instead of truncating", async () => {
+  const h = discussion({ modelFor: () => ({ input: ["text"], contextWindow: 4096 }) });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `@林澈 ${"文".repeat(9000)}` });
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.persisted.at(-1).routeMeta.failure, "context");
+});
 
 test("explicit @mention bypasses router and only dispatches targeted employee", async () => {
   const seenPrompts = [];
@@ -914,4 +936,61 @@ test("fallback preserves thinking, reports the change and handles empty completi
   assert.equal(h.persisted.at(-1).routeMeta.failure, "empty");
   assert.ok(h.persisted.at(-1).routeMeta.warnings.includes("modelFallback"));
   assert.doesNotMatch(JSON.stringify([h.persisted, h.events]), /Private provider text/);
+});
+
+test("a group shares one lookup per run, keeps only latest explicit decisions and respects exclusions", async () => {
+  const lookups = [];
+  const h = discussion({ preferences: { ignoredDecisions: ["ignored"] }, searchGroup: (params) => {
+    lookups.push(params);
+    const hit = (messageId, snippet) => ({ messageId, snippet, role: "user", createdAt: "2026-01-01" });
+    return params.decisions ? [hit("new", "决定：框架：React"), hit("old", "决定：框架：Vue"), hit("ignored", "记住：hidden"), hit("key", "记住：password=example")]
+      : [hit("source", "Ocean palette from last month"), hit("old", "决定：框架：Vue"), hit("ignored", "记住：hidden")];
+  } });
+  await h.send("@所有人 Ocean palette");
+  assert.equal(lookups.length, 2);
+  assert.ok(lookups.every((call) => call.sessionId === groupId));
+  assert.equal(h.calls.length, 3);
+  for (const ctx of h.calls) {
+    const text = JSON.stringify(ctx.messages);
+    assert.match(text, /React/);
+    assert.match(text, /Ocean palette from last month/);
+    assert.doesNotMatch(text, /Vue|password|hidden/);
+  }
+  const disabled = discussion({ preferences: { autoMemory: false, recallHistory: false }, searchGroup: () => lookups.push(1) });
+  await disabled.send("@林澈 Ocean palette");
+  assert.equal(lookups.length, 2);
+});
+
+test("model windows cap the actual projected input, including images, and the router can fall back", () => {
+  const provider = { modelConfig: { input: ["text", "image"], contextWindow: 128000, catalogContextWindow: 8192 } };
+  const config = { contextBudget: 48000, groupMemory: "蓝".repeat(1200) };
+  const limit = inputBudget(provider, config);
+  assert.equal(limit, 8192 - 2048 - 410);
+  assert.equal(inputBudget({}, {}), 24000);
+  assert.equal(routerContext(provider, config, "sys", "", "文".repeat(4000)), null);
+  assert.equal(routerContext({}, config, "sys", "", "x".repeat(18500)), null);
+  const image = { kind: "image", name: "image.png", mimeType: "image/png" };
+  const request = { id: "latest", role: "user", content: "keep this request", attachments: [image] };
+  const sources = new Map([[request, [{ message: image, inlineData: "YWJj" }]]]);
+  const history = [{ id: "old", role: "assistant", senderEmployeeId: "a", content: "previous answer" }, request];
+  const ctx = boundedGroupContext({ systemPrompt: "optional".repeat(600), requiredPrompt: "identity and rules" },
+    history, "a", { sources }, { provider }, undefined, config, { decisions: [], matches: [] }, "designer");
+  assert.ok(contextCost(ctx) <= limit);
+  assert.equal(ctx.systemPrompt, "identity and rules");
+  assert.equal(ctx.messages[0].role, "user");
+  assert.match(JSON.stringify(ctx.messages), /keep this request/);
+  assert.match(JSON.stringify(ctx.messages), /蓝{1200}/);
+  assert.ok(ctx.messages[0].content.some((part) => part.type === "image" && part.data === "YWJj"));
+});
+
+test("missing group search does not lose pinned notes or send an oversized routing request", async () => {
+  const h = discussion({ preferences: { groupMemory: "remember Ocean" }, searchGroup: () => { throw new Error("offline"); } });
+  const text = "Ocean " + "x".repeat(19000);
+  await h.send(text);
+  assert.ok(h.calls.length > 0);
+  for (const ctx of h.calls) {
+    assert.ok(JSON.stringify(ctx.messages).includes(text));
+    assert.match(JSON.stringify(ctx.messages), /remember Ocean/);
+    assert.ok(contextCost(ctx) <= 24000);
+  }
 });

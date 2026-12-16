@@ -14,6 +14,7 @@ import {
 
 export type BuiltEmployeeContext = {
   systemPrompt: string;
+  requiredPrompt?: string;
   citations: GroupKnowledgeCitation[];
 };
 
@@ -90,6 +91,7 @@ export async function buildEmployeeSystemContext(params: {
     sections.push(`# 人设与工作准则 (SOUL)\n${body.trim()}`);
   }
 
+  const identity = sections.slice();
   // Layer 1: Always-on local knowledge (hard 8 KB cap)
   if (mergedSources.some((s) => s.alwaysOn)) {
     const alwaysOn = await loadEmployeeAlwaysOnKnowledge(mergedSources);
@@ -153,6 +155,7 @@ export async function buildEmployeeSystemContext(params: {
     );
   }
 
+  const optionalEnd = sections.length;
   // Group collaboration rules (only in group chats)
   if (groupContext) {
     sections.push(
@@ -175,6 +178,7 @@ export async function buildEmployeeSystemContext(params: {
 
   return {
     systemPrompt: sections.join("\n\n"),
+    ...(groupContext ? { requiredPrompt: [...identity, ...sections.slice(optionalEnd)].join("\n\n") } : {}),
     citations: deduplicateCitations(citations),
   };
 }

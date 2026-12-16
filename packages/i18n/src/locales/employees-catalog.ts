@@ -143,6 +143,14 @@ export const employeesEn = {
     },
   },
   groupChat: {
+    memory: {
+      title: "Group memory", budget: "Input per reply (estimated)", small: "Economy · 12K", medium: "Balanced · 24K", large: "Deep · 48K",
+      auto: "Remember decisions", recall: "Find related group messages", notes: "Pinned notes", save: "Save notes",
+      hint: "Start a message with “Decision: topic: value”. The latest value wins. Notes are shared with replying models.",
+      pin: "Pin to group memory", remove: "Remove from group memory", ignore: "Ignore", restore: "Restore",
+      full: "Group memory is full. Shorten the notes or select a shorter passage.", saved: "Group memory updated", failed: "Could not update group memory.",
+      unavailable: "Decisions are unavailable. Your pinned notes are still accessible.",
+    },
     toolLimit: "In groups, employees can discuss supplied content and knowledge excerpts, but cannot run tools, open paths or edit files.",
     warnings: {
       modelFallback: "Assigned model unavailable. Using the session model.", noVision: "This model cannot see images.",
@@ -425,6 +433,14 @@ export const employeesZhCN: EmployeesCatalog = {
     },
   },
   groupChat: {
+    memory: {
+      title: "群记忆", budget: "每次发言的输入预算（估算）", small: "节省 · 12K", medium: "均衡 · 24K", large: "深度 · 48K",
+      auto: "自动整理决定", recall: "召回本群相关消息", notes: "置顶记忆", save: "保存记忆",
+      hint: "发送「决定：主题：内容」可自动记录，同一主题以最新为准。记忆会提供给发言模型。",
+      pin: "置顶到群记忆", remove: "从群记忆移除", ignore: "忽略", restore: "恢复",
+      full: "群记忆已满，请精简内容或选中较短的段落。", saved: "群记忆已更新", failed: "群记忆更新失败。",
+      unavailable: "暂时无法读取自动决定，仍可使用置顶记忆。",
+    },
     toolLimit: "群聊员工只能根据消息内容和知识库片段讨论，不能调用工具、打开路径或修改文件。",
     warnings: {
       modelFallback: "指定模型不可用，已改用会话模型。", noVision: "当前模型无法查看图片。",
@@ -627,6 +643,14 @@ export const employeesZhTW: EmployeesCatalog = {
   },
   groupChat: {
     ...employeesZhCN.groupChat,
+    memory: {
+      title: "群組記憶", budget: "每次發言的輸入預算（估算）", small: "節省 · 12K", medium: "均衡 · 24K", large: "深入 · 48K",
+      auto: "自動整理決定", recall: "找回本群組相關訊息", notes: "置頂記憶", save: "儲存記憶",
+      hint: "傳送「決定：主題：內容」可自動記錄，同一主題以最新為準。記憶會提供給發言模型。",
+      pin: "置頂到群組記憶", remove: "從群組記憶移除", ignore: "忽略", restore: "還原",
+      full: "群組記憶已滿，請精簡內容或選取較短的段落。", saved: "群組記憶已更新", failed: "群組記憶更新失敗。",
+      unavailable: "暫時無法讀取自動決定，仍可使用置頂記憶。",
+    },
     toolLimit: "群組員工只能根據訊息內容和知識庫片段討論，不能呼叫工具、開啟路徑或修改檔案。",
     warnings: {
       modelFallback: "指定模型無法使用，已改用對話模型。", noVision: "目前模型無法檢視圖片。",

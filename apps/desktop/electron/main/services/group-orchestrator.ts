@@ -24,7 +24,9 @@ import { composerReferenceProject } from "../composer-file-references.ts";
 import { preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments.ts";
 import { resolveSessionReferences } from "../session-references.ts";
 import { prepareGroupInput, type GroupInput } from "./group-input.ts";
-import { formatRecentTranscriptForRouter, groupEmployeeContext, groupRoutingText } from "./group-prompt.ts";
+import { formatRecentTranscriptForRouter, groupRoutingText } from "./group-prompt.ts";
+import { boundedGroupContext, routerContext } from "./group-context.ts";
+import { groupReferences, type GroupReferences } from "./group-memory.ts";
 import { buildEmployeeSystemContext, parseEmployeeModelPin } from "./employee-prompt-helper.ts";
 import {
   applyEmployeeMemoryIteration,
@@ -191,7 +193,7 @@ async function delayWithAbort(ms: number, signal: AbortSignal): Promise<void> {
 
 async function loadGroupSession(host: KnowledgeHostClient, sessionId: string) {
   const { session } = await host.call<{ session?: SessionDetail | null }>("session.get", {
-    id: sessionId, messageLimit: 60,
+    id: sessionId, messageLimit: 60, contentLimit: 64 * 1024,
   });
   if (!session) throw new Error(`Group session not found: ${sessionId}`);
   if (session.sessionKind !== "group" || !session.groupConfig) throw new Error("Target session is not a group chat");
@@ -447,23 +449,17 @@ export class GroupOrchestrator {
     const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
     const participation = groupParticipationHistory(session.messages ?? []);
     let input: GroupInput | undefined;
+    let references: GroupReferences | undefined;
     let handoffIds: string[] = [];
 
     const llmRouter: LightweightRouterFn = async (routerInput) => {
       if (signal.aborted) return null;
       const launch = await this.deps.resolveEmployeeLaunch({ sessionId, session });
       if (signal.aborted) return null;
-      const routerPrompt = buildSupervisorPrompt(routerInput);
+      const context = routerContext(launch.provider, config, buildSupervisorPrompt(routerInput), routerInput.recentTranscript, routerInput.userText);
+      if (!context) return null;
       const res = await this.deps.completeTurn(
-        launch.provider,
-        {
-          systemPrompt: routerPrompt,
-          messages: [{
-            role: "user",
-            content: `最近对话：\n${routerInput.recentTranscript}\n\n最新用户消息：${routerInput.userText}`,
-            timestamp: Date.now(),
-          }],
-        },
+        launch.provider, context,
         "off",
         {
           signal,
@@ -514,6 +510,7 @@ export class GroupOrchestrator {
 
         const roundInput = input ??= await prepareGroupInput(host, this.deps.dataDir, session, history,
           params.userMessage, params.prepared, userText, signal);
+        const roundReferences = references ??= await groupReferences(host, sessionId, config, userText);
         if (signal.aborted) break;
         const allowHandoff = Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
 
@@ -529,7 +526,7 @@ export class GroupOrchestrator {
 
           const msg = await this.executeEmployeeTurn({
             host, sessionId, session, config, loaded, historySnapshot: [...history],
-            peerRoster, queryHint: userText, routeMeta, round, maxRounds,
+            peerRoster, queryHint: userText, routeMeta, round, maxRounds, references: roundReferences,
             instruction: plan.instruction, activeRun, signal, input: roundInput, allowHandoff,
           });
           if (msg) {
@@ -590,6 +587,7 @@ export class GroupOrchestrator {
     config: GroupChatConfig;
     loaded: LoadedEmployee;
     historySnapshot: readonly UiMessage[];
+    references: GroupReferences;
     peerRoster: string;
     queryHint: string;
     routeMeta: GroupRouteMeta;
@@ -679,7 +677,8 @@ export class GroupOrchestrator {
       });
 
       signal.throwIfAborted();
-      builtCitations = ctx.citations.length > 0 ? ctx.citations : undefined;
+      const piContext = boundedGroupContext(ctx, historySnapshot, profile.id, params.input, resolvedLaunch, instruction, config, params.references, profile.role);
+      builtCitations = piContext.systemPrompt === ctx.systemPrompt && ctx.citations.length ? ctx.citations : undefined;
       const finalRouteMeta: GroupRouteMeta = {
         ...routeMeta,
         ...(warnings.size ? { warnings: [...warnings] } : {}),
@@ -699,7 +698,6 @@ export class GroupOrchestrator {
       };
       this.emit(sessionId, activeRun.runId, { type: "message_start", message: streamingMsg });
 
-      const piContext = groupEmployeeContext(ctx.systemPrompt, historySnapshot, profile.id, params.input, resolvedLaunch, instruction);
       const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
       const retryDelays = this.deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
       let completion!: { text: string; usage?: UiMessage["usage"] };

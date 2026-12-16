@@ -89,7 +89,7 @@ async function click(button) {
   await nextPaint();
 }
 async function select(index, value) {
-  const control = all(".group-policy-field select")[index];
+  const control = all(".group-participation-settings select")[index];
   control.value = value;
   control.dispatchEvent(new Event("change", { bubbles: true }));
   await nextPaint();
@@ -164,10 +164,10 @@ window.groupProbe = async () => {
   await nextPaint();
   check(status().includes("@所有人") && find('[data-status="idle"]'), "missing no-reply explanation");
   await click(all('[role="radio"]')[1]);
-  const limits = all(".group-policy-field select");
+  const limits = all(".group-participation-settings select");
   check(limits.length === 1 && limits[0].value === "5", "handoff uses only the turn limit");
   await click(all('[role="radio"]')[0]);
-  check(all(".group-policy-field select")[0].value === "mentions", "policy lost after mode change");
+  check(all(".group-participation-settings select")[0].value === "mentions", "policy lost after mode change");
   checkDraft(expected);
   flushSync(() => app.unmount());
 

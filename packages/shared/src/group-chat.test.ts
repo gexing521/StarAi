@@ -13,6 +13,24 @@ import {
 } from "./group-chat.js";
 
 describe("group chat contracts and perspective projection", () => {
+  it("bounds shared notes and ignore lists while retaining independent group preferences", () => {
+    const group = { memberIds: ["a", "b"] };
+    const legacy = normalizeGroupChatConfig(group);
+    expect(legacy.contextBudget).toBeUndefined();
+    expect(legacy.recallHistory).not.toBe(false);
+    expect(legacy.autoMemory).not.toBe(false);
+    for (const contextBudget of [12000, 24000, 48000] as const) {
+      const config = normalizeGroupChatConfig({ ...group, contextBudget, autoMemory: false, recallHistory: false,
+        groupMemory: "  Team note  ", ignoredDecisions: [...Array.from({ length: 70 }, (_, i) => `n${i}`), "x".repeat(129)] });
+      expect(config).toMatchObject({ contextBudget, groupMemory: "Team note", autoMemory: false, recallHistory: false });
+      expect(config.ignoredDecisions).toHaveLength(64);
+      expect(config.ignoredDecisions?.at(-1)).toBe("n69");
+    }
+    expect(normalizeGroupChatConfig({ ...group, groupMemory: "字".repeat(2401) }).groupMemory).toBeUndefined();
+    expect(normalizeGroupChatConfig({ ...group, groupMemory: "x".repeat(12000) }).groupMemory).toHaveLength(12000);
+    expect(normalizeGroupChatConfig(JSON.parse('{"contextBudget":99999}')).contextBudget).toBeUndefined();
+  });
+
   it("keeps a local group avatar filename and ignores external, malformed and legacy values", () => {
     const group = { memberIds: ["a", "b"] };
     expect(normalizeGroupChatConfig({ ...group, avatarImage: " group-1.webp " }).avatarImage).toBe("group-1.webp");

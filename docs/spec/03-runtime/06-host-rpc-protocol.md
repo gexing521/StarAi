@@ -901,6 +901,17 @@ activation-scope filtering (`CAPABILITY_INVALID` for an unknown scope).
 
 ### Search, artifacts, keyboard
 - `search.query` — legacy indexed-message hits; existing response and limit remain compatible
+- `search.group({ sessionId, terms, decisions? }) -> { hits }` — internal
+  same-group FTS lookup, newest first. Consider at most ten literal terms
+  of 3–48 characters. Return up to 40 `{ messageId, role, createdAt, snippet }`
+  records with a 420-character excerpt budget, excluding deleted sessions,
+  errors and streaming rows. `decisions: true` restricts results to user
+  messages; otherwise include user and assistant text. Electron derives
+  explicit decisions locally and exposes only `{ messageId, text }[]` via
+  `pi-desktop/group/decisions`. Lookup failure does not block a group reply.
+  Optional `groupConfig` keys `contextBudget`, `groupMemory`, `autoMemory`,
+  `recallHistory` and `ignoredDecisions` use existing session persistence.
+  No new index, schema migration or remote summarization is required.
 - `search.sessions({ query, offset? }) -> { hits, nextOffset }` — global session
   discovery with title/project metadata and indexed user/assistant text. Trimmed
   literal queries have a 500-character limit (`INVALID_ARGUMENT` above it).

@@ -468,6 +468,7 @@ export const IPC = {
     employeesExportBundle: "pi-desktop/employees/bundle/export",
     employeesPreviewImportBundle: "pi-desktop/employees/bundle/previewImport",
     employeesConfirmImportBundle: "pi-desktop/employees/bundle/confirmImport",
+    groupDecisions: "pi-desktop/group/decisions",
     groupSend: "pi-desktop/group/send",
     groupStop: "pi-desktop/group/stop",
     marketRefresh: "pi-desktop/market/refresh",

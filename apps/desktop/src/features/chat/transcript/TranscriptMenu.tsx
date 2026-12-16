@@ -32,10 +32,11 @@ import { pluginViewIcon } from "../../../lib/plugin-view-icons";
 import { pluginWorkPanelTab } from "../../../lib/work-panel-tabs";
 import { useAppStore } from "../../../stores/app-store";
 import { copySelectionOrFallback } from "../../../lib/chat-transcript-text";
+import { groupMemoryItems } from "../group/group-memory-items";
 
 export type OpenTranscriptMenu = (
   event: ReactMouseEvent<HTMLElement>,
-  request: ContextMenuRequest,
+  request: ContextMenuRequest & { groupMemoryText?: string },
 ) => void;
 
 /**
@@ -53,11 +54,13 @@ export function TranscriptMenuProvider({ children, sessionId }: {
   sessionId?: string;
 }) {
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
-  const openTranscriptMenu: OpenTranscriptMenu = useCallback((event, request) => {
+  const { t } = useTranslation();
+  const openTranscriptMenu: OpenTranscriptMenu = useCallback((event, { groupMemoryText, ...request }) => {
+    const memory = (selection: string) => groupMemoryItems(t, sessionId, groupMemoryText, selection);
     const state = useAppStore.getState();
     const views = state.pluginViews.filter((view) => view.acceptsTranscriptSelection);
     if (views.length === 0) {
-      openContextMenu(event, request);
+      openContextMenu(event, request, memory);
       return;
     }
     const target = event.target instanceof Element ? event.target.closest(".message-bubble") : null;
@@ -65,12 +68,13 @@ export function TranscriptMenuProvider({ children, sessionId }: {
     if (!sessionId || sessionId !== state.activeSessionId || state.selectingSessionId || sessionId.startsWith("remote:") ||
         !target || !event.currentTarget.contains(target) || !selection || selection.isCollapsed ||
         !target.contains(selection.anchorNode) || !target.contains(selection.focusNode)) {
-      openContextMenu(event, request);
+      openContextMenu(event, request, memory);
       return;
     }
     openContextMenu(event, request, (text) => {
-      if (!text.trim() || new TextEncoder().encode(text).length >= 64 * 1024) return [];
-      return views.map((view, index) => {
+      const items = memory(text);
+      if (!text.trim() || new TextEncoder().encode(text).length >= 64 * 1024) return items;
+      return [...items, ...views.map((view, index) => {
         const Icon = pluginViewIcon(view.icon) ?? IconPlug;
         return {
           id: `plugin-selection:${view.ref}`,
@@ -93,9 +97,9 @@ export function TranscriptMenuProvider({ children, sessionId }: {
             );
           },
         };
-      });
+      })];
     });
-  }, [openContextMenu, sessionId]);
+  }, [openContextMenu, sessionId, t]);
 
   return (
     <TranscriptMenuContext.Provider value={openTranscriptMenu}>
