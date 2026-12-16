@@ -48,7 +48,7 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
               )}
               onClick={() => insertGroupMention(session.id, name)}
             >
-              <EmployeeAvatar tone={tone} glyph={glyph} size="xs" />
+              <EmployeeAvatar tone={tone} glyph={glyph} image={emp?.avatarImage} size="xs" />
               <span>@{name}</span>
             </button>
           );

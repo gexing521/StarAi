@@ -1,16 +1,26 @@
 import { basename } from "node:path";
-import { dialog, type BrowserWindow } from "electron";
+import { dialog, nativeImage, type BrowserWindow } from "electron";
+import type { ImageApi, ImageModel } from "@earendil-works/pi-ai";
 import {
   ErrorCodes,
   IPC,
   employeeProfileFromSubagentRecord,
   normalizeGroupChatConfig,
+  type EmployeeAvatarStyle,
   type EmployeeBundleTeamTemplate,
   type EmployeeKnowledgeSource,
+  type ProviderPublic,
   type UserSubagentRecord,
 } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
+import type { VendorOAuth } from "../oauth";
+import type { StarAiAccount } from "../star-ai-account";
 import type { IpcRegistrar } from "./types";
+import {
+  generateEmployeeAvatar,
+  importEmployeeAvatarFromFile,
+  type AvatarResizeFn,
+} from "../services/employee-avatar-service";
 import {
   getEmployeeMemory,
   indexEmployeeKnowledge,
@@ -34,6 +44,40 @@ export type RegisterEmployeesIpcDeps = {
   sendToRenderer: (channel: string, payload?: unknown) => void;
   listAvailableModels?: () => Promise<AvailableModelDescriptor[]>;
   groupOrchestrator?: GroupOrchestrator;
+  starAi?: StarAiAccount;
+  resolveAuth?: VendorOAuth["resolveAuth"];
+  resolveImageModel?: (
+    provider: ProviderPublic,
+    modelId: string,
+  ) => Promise<ImageModel<ImageApi> | undefined>;
+  allowFakeIp?: () => boolean;
+};
+
+const resizeAvatarWithNativeImage: AvatarResizeFn = (bytes) => {
+  const img = nativeImage.createFromBuffer(Buffer.from(bytes));
+  if (img.isEmpty()) return null;
+  const size = img.getSize();
+  const minSide = Math.min(size.width, size.height);
+  const cropped =
+    minSide > 0 && size.width !== size.height
+      ? img.crop({
+          x: Math.floor((size.width - minSide) / 2),
+          y: Math.floor((size.height - minSide) / 2),
+          width: minSide,
+          height: minSide,
+        })
+      : img;
+  const resized =
+    minSide > 256
+      ? cropped.resize({ width: 256, height: 256, quality: "best" })
+      : cropped;
+  const png = resized.toPNG();
+  if (!png.length) return null;
+  return {
+    bytes: new Uint8Array(png),
+    mimeType: "image/png",
+    extension: "png",
+  };
 };
 
 function requireHost(getHost: () => HostProcess | null): HostProcess {
@@ -53,6 +97,10 @@ export function registerEmployeesIpc({
   sendToRenderer,
   listAvailableModels,
   groupOrchestrator,
+  starAi,
+  resolveAuth,
+  resolveImageModel,
+  allowFakeIp,
 }: RegisterEmployeesIpcDeps): void {
   const { handle } = registrar;
 
@@ -142,6 +190,55 @@ export function registerEmployeesIpc({
     IPC.invoke.employeesMemorySave,
     async (payload: { employeeId: string; content: string }) => {
       return saveEmployeeMemory(payload.employeeId, payload.content ?? "");
+    },
+  );
+
+  handle(
+    IPC.invoke.employeesGenerateAvatar,
+    async (
+      payload: {
+        employeeId?: string;
+        displayName?: string;
+        role?: string;
+        description?: string;
+        prompt?: string;
+        style?: EmployeeAvatarStyle;
+      } = {},
+    ) => {
+      const host = requireHost(getHost);
+      return generateEmployeeAvatar(payload, {
+        host,
+        starAi,
+        resolveAuth,
+        resolveImageModel,
+        allowFakeIp,
+        resizeImage: resizeAvatarWithNativeImage,
+      });
+    },
+  );
+
+  handle(
+    IPC.invoke.employeesPickAvatarFile,
+    async (payload: { employeeId?: string } = {}) => {
+      const win = getMainWindow();
+      const dialogOpts: Electron.OpenDialogOptions = {
+        properties: ["openFile"],
+        filters: [
+          { name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] },
+        ],
+      };
+      const res = win
+        ? await dialog.showOpenDialog(win, dialogOpts)
+        : await dialog.showOpenDialog(dialogOpts);
+      if (res.canceled || !res.filePaths.length) {
+        return { canceled: true as const };
+      }
+      const saved = await importEmployeeAvatarFromFile({
+        filePath: res.filePaths[0],
+        employeeId: payload.employeeId,
+        resizeImage: resizeAvatarWithNativeImage,
+      });
+      return { canceled: false as const, ...saved };
     },
   );
 

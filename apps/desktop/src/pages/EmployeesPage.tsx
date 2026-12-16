@@ -9,7 +9,14 @@ import {
   type StarterEmployeeTeam,
 } from "@pi-desktop/shared";
 
-const EMPLOYEE_CATEGORY_LIST = [
+function normalizeEmployeeCategory(raw: string | undefined): string {
+  const trimmed = raw?.trim().toLowerCase() ?? "";
+  if (!trimmed || trimmed === "custom" || trimmed === "builtin") return "general";
+  if (trimmed === "content") return "writing";
+  return trimmed;
+}
+
+const EMPLOYEE_CATEGORY_ORDER = [
   "product",
   "engineering",
   "design",
@@ -75,10 +82,49 @@ export function EmployeesPage() {
     void ensureLoaded();
   }, [ensureLoaded]);
 
+  const employeesById = useMemo(
+    () => new Map(employees.map((e) => [e.id, e])),
+    [employees],
+  );
+
+  const visibleCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const emp of employees) {
+      const cat = normalizeEmployeeCategory(emp.category);
+      counts.set(cat, (counts.get(cat) ?? 0) + 1);
+    }
+    const ordered: Array<{ id: string; count: number }> = [];
+    for (const id of EMPLOYEE_CATEGORY_ORDER) {
+      const count = counts.get(id) ?? 0;
+      if (count > 0) {
+        ordered.push({ id, count });
+        counts.delete(id);
+      }
+    }
+    for (const [id, count] of counts) {
+      if (count > 0) ordered.push({ id, count });
+    }
+    return ordered;
+  }, [employees]);
+
+  useEffect(() => {
+    if (
+      categoryFilter !== "all" &&
+      !visibleCategories.some((c) => c.id === categoryFilter)
+    ) {
+      setCategoryFilter("all");
+    }
+  }, [categoryFilter, visibleCategories]);
+
   const filteredEmployees = useMemo(() => {
     const q = query.trim().toLowerCase();
     return employees.filter((emp) => {
-      if (categoryFilter !== "all" && emp.category !== categoryFilter) return false;
+      if (
+        categoryFilter !== "all" &&
+        normalizeEmployeeCategory(emp.category) !== categoryFilter
+      ) {
+        return false;
+      }
       if (!q) return true;
       const hay = `${emp.displayName} ${emp.role} ${emp.description} ${emp.id}`.toLowerCase();
       return hay.includes(q);
@@ -200,13 +246,14 @@ export function EmployeesPage() {
   };
 
   return (
-    <div className="employees-page" data-testid="employees-page">
+    <div className="route-scroll">
+      <div className="employees-page" data-testid="employees-page">
       <header className="employees-header">
         <div className="employees-header-copy">
           <h1 className="employees-title">{t("employees.title")}</h1>
           <p className="employees-subtitle">{t("employees.subtitle")}</p>
         </div>
-        <div className="employees-header-actions">
+        <div className="employees-header-actions no-drag">
           <button
             type="button"
             className="emp-btn"
@@ -247,12 +294,16 @@ export function EmployeesPage() {
             const members = team.memberPresetIds
               .map((id) => EMPLOYEE_STARTER_PRESETS.find((p) => p.id === id))
               .filter(Boolean)
-              .map((p) => ({
-                id: p!.id,
-                displayName: p!.displayName,
-                avatarTone: p!.avatarTone,
-                avatarGlyph: p!.avatarGlyph,
-              }));
+              .map((p) => {
+                const installed = employeesById.get(p!.id);
+                return {
+                  id: p!.id,
+                  displayName: installed?.displayName ?? p!.displayName,
+                  avatarTone: installed?.avatarTone ?? p!.avatarTone,
+                  avatarGlyph: installed?.avatarGlyph ?? p!.avatarGlyph,
+                  avatarImage: installed?.avatarImage,
+                };
+              });
             return (
               <div key={team.id} className="starter-team-card">
                 <div className="starter-team-top">
@@ -288,19 +339,25 @@ export function EmployeesPage() {
           <div className="employees-filter-pills" role="tablist">
             <button
               type="button"
+              role="tab"
+              aria-selected={categoryFilter === "all"}
               className={cx("emp-filter-pill", categoryFilter === "all" && "is-active")}
               onClick={() => setCategoryFilter("all")}
             >
-              {t("employees.categories.all")} ({employees.length})
+              <span>{t("employees.categories.all")}</span>
+              <span className="emp-filter-pill-count">{employees.length}</span>
             </button>
-            {EMPLOYEE_CATEGORY_LIST.map((cat) => (
+            {visibleCategories.map((cat) => (
               <button
-                key={cat}
+                key={cat.id}
                 type="button"
-                className={cx("emp-filter-pill", categoryFilter === cat && "is-active")}
-                onClick={() => setCategoryFilter(cat)}
+                role="tab"
+                aria-selected={categoryFilter === cat.id}
+                className={cx("emp-filter-pill", categoryFilter === cat.id && "is-active")}
+                onClick={() => setCategoryFilter(cat.id)}
               >
-                {t(`employees.categories.${cat}`, { defaultValue: cat })}
+                <span>{t(`employees.categories.${cat.id}`, { defaultValue: cat.id })}</span>
+                <span className="emp-filter-pill-count">{cat.count}</span>
               </button>
             ))}
           </div>
@@ -367,6 +424,7 @@ export function EmployeesPage() {
                   <EmployeeAvatar
                     tone={emp.avatarTone}
                     glyph={emp.avatarGlyph}
+                    image={emp.avatarImage}
                     size="md"
                   />
                   <div className="employee-card-ident">
@@ -533,6 +591,7 @@ export function EmployeesPage() {
           onImported={() => setImportState(null)}
         />
       ) : null}
+      </div>
     </div>
   );
 }

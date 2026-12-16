@@ -78,7 +78,7 @@ export function GroupChatHeader({
     return (
       <div className="employee-chat-header" data-testid="employee-chat-header">
         <div className="group-chat-title-block">
-          <EmployeeAvatar tone={tone} glyph={glyph} size="sm" />
+          <EmployeeAvatar tone={tone} glyph={glyph} image={emp?.avatarImage} size="sm" />
           <div className="group-chat-title-meta">
             <h2 className="group-chat-title">{emp?.displayName ?? session.title}</h2>
             {emp?.role ? (
@@ -127,6 +127,7 @@ export function GroupChatHeader({
         role: emp?.role,
         avatarTone: emp?.avatarTone ?? defaultEmployeeAvatarTone(id),
         avatarGlyph: emp?.avatarGlyph ?? defaultEmployeeAvatarGlyph(emp?.displayName ?? id, id),
+        avatarImage: emp?.avatarImage,
         muted: mutedSet.has(id),
       };
     });
@@ -223,6 +224,7 @@ export function GroupChatHeader({
               <EmployeeAvatar
                 tone={m.avatarTone!}
                 glyph={m.avatarGlyph!}
+                image={m.avatarImage}
                 size="xs"
               />
               <span>@{m.displayName}</span>

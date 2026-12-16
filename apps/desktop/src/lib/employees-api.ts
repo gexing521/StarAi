@@ -1,5 +1,6 @@
 import {
   IPC,
+  type EmployeeAvatarStyle,
   type EmployeeBundleImportPreview,
   type EmployeeBundleTeamTemplate,
   type EmployeeKnowledgeSource,
@@ -51,6 +52,18 @@ export type EmployeeMemoryRecord = {
   content: string;
   updatedAt?: string;
 };
+
+export type GeneratedEmployeeAvatarResult = {
+  avatarImage: string;
+  dataUrl: string;
+  modelId: string;
+  providerId: string;
+  prompt: string;
+};
+
+export type PickEmployeeAvatarResult =
+  | { canceled: true }
+  | { canceled: false; avatarImage: string; dataUrl: string };
 
 export type ExportBundleResult =
   | { canceled: true }
@@ -129,6 +142,24 @@ export const employeesApi = {
     invokeResult<EmployeeMemoryRecord>(IPC.invoke.employeesMemorySave, {
       employeeId,
       content,
+    }),
+
+  generateEmployeeAvatar: (payload: {
+    employeeId?: string;
+    displayName?: string;
+    role?: string;
+    description?: string;
+    prompt?: string;
+    style?: EmployeeAvatarStyle;
+  }) =>
+    invokeResult<GeneratedEmployeeAvatarResult>(
+      IPC.invoke.employeesGenerateAvatar,
+      payload,
+    ),
+
+  pickEmployeeAvatarFile: (employeeId?: string) =>
+    invokeResult<PickEmployeeAvatarResult>(IPC.invoke.employeesPickAvatarFile, {
+      ...(employeeId ? { employeeId } : {}),
     }),
 
   exportEmployeeBundle: (payload: {

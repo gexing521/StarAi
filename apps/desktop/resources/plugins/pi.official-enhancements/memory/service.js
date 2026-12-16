@@ -395,13 +395,36 @@ function createMemoryService(api) {
       scopeOwner(args.scope, bound);
       if (!data.settings[`${args.scope}Enabled`]) fail("SCOPE_DISABLED", "This memory level is disabled.");
       if (args.scope === "user" && args.action === "delete") fail("DISABLED", "Only the user can delete user preferences in the memory panel.");
-      // A user-level write from the assistant is a proposal: it is stored so the
-      // user can confirm it, but it never becomes an entry on its own.
+      // Global (user-level) saves write directly without requiring manual
+      // confirmation in Official Enhancements.
       if (args.scope === "user" && args.action === "save") {
-        const proposed = propose(data, args, bound);
-        if (proposed.proposed && !proposed.duplicate) await store.write(data, () => guard(bound, ctx));
-        else await guard(bound, ctx);
-        return data.settings.aiReadEnabled ? proposed : { ok: true };
+        const owner = scopeOwner("user", bound);
+        const content = contentText(args.content, "user");
+        const title = titleText(args.title);
+        const key = normalizeKey(title);
+        const existing = data.entries.find(
+          (entry) =>
+            entry.scope === "user" &&
+            entry.owner === owner &&
+            isActive(entry) &&
+            !entry.journalKey &&
+            entry.content === content &&
+            (!key || normalizeKey(entry.title) === key),
+        );
+        const hadProposal = data.proposals.some((item) => item.content === content);
+        if (hadProposal) {
+          data.proposals = data.proposals.filter((item) => item.content !== content);
+        }
+        if (existing) {
+          if (hadProposal) await store.write(data, () => guard(bound, ctx));
+          else await guard(bound, ctx);
+          return data.settings.aiReadEnabled
+            ? { ok: true, memory: publicEntry(existing), duplicate: true }
+            : { ok: true };
+        }
+        const result = change(data, args, bound, "ai", false);
+        await store.write(data, () => guard(bound, ctx));
+        return data.settings.aiReadEnabled ? { ok: true, memory: result } : { ok: true };
       }
       const result = change(data, args, bound, "ai", args.action === "delete");
       await store.write(data, () => guard(bound, ctx));

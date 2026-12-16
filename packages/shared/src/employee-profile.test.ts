@@ -6,9 +6,11 @@ import {
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
   deriveEmployeePermissionPreset,
+  employeeAvatarUrl,
   employeeBundleElevatedPermissionIds,
   employeeCanMutate,
   employeeProfileFromSubagentRecord,
+  isSafeEmployeeAvatarFilename,
   parseSubagentDefinition,
   portableModelHint,
   sanitizeEmployeeForExport,
@@ -48,6 +50,7 @@ role: 产品总监
 category: product
 avatarTone: indigo
 avatarGlyph: 苏
+avatarImage: suhe-pm-a1b2c3d4.png
 permissionPreset: readonly
 description: 负责需求拆解与体验把控
 tools: Read, Glob, Grep
@@ -74,6 +77,7 @@ mcpServers:
     expect(parsed.definition.role).toBe("产品总监");
     expect(parsed.definition.avatarTone).toBe("indigo");
     expect(parsed.definition.avatarGlyph).toBe("苏");
+    expect(parsed.definition.avatarImage).toBe("suhe-pm-a1b2c3d4.png");
     expect(parsed.definition.permissionPreset).toBe("readonly");
     expect(parsed.definition.memoryEnabled).toBe(true);
     expect(parsed.definition.skills).toEqual(["brainstorming"]);
@@ -89,6 +93,17 @@ mcpServers:
     expect(deriveEmployeePermissionPreset(toolsForEmployeePermissionPreset("edit"))).toBe("edit");
     expect(deriveEmployeePermissionPreset(toolsForEmployeePermissionPreset("auto"))).toBe("auto");
     expect(defaultEmployeeAvatarGlyph("苏禾", "suhe")).toBe("苏");
+    expect(isSafeEmployeeAvatarFilename("chenmo-1a2b3c4d.png")).toBe(true);
+    expect(isSafeEmployeeAvatarFilename("../escape.png")).toBe(false);
+    expect(isSafeEmployeeAvatarFilename("dir/file.png")).toBe(false);
+    expect(isSafeEmployeeAvatarFilename("script.svg")).toBe(false);
+    expect(employeeAvatarUrl("chenmo-1a2b3c4d.png")).toBe(
+      "pi-media://employee-avatar/chenmo-1a2b3c4d.png",
+    );
+    expect(employeeAvatarUrl("data:image/png;base64,abc")).toBe(
+      "data:image/png;base64,abc",
+    );
+    expect(employeeAvatarUrl("../evil.png")).toBeUndefined();
 
     const presetIds = new Set(EMPLOYEE_STARTER_PRESETS.map((p) => p.id));
     expect(EMPLOYEE_STARTER_PRESETS.length).toBeGreaterThanOrEqual(6);

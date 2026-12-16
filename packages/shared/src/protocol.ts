@@ -462,6 +462,8 @@ export const IPC = {
     employeesKnowledgeRead: "pi-desktop/employees/knowledge/read",
     employeesMemoryGet: "pi-desktop/employees/memory/get",
     employeesMemorySave: "pi-desktop/employees/memory/save",
+    employeesGenerateAvatar: "pi-desktop/employees/avatar/generate",
+    employeesPickAvatarFile: "pi-desktop/employees/avatar/pick",
     employeesExportBundle: "pi-desktop/employees/bundle/export",
     employeesPreviewImportBundle: "pi-desktop/employees/bundle/previewImport",
     employeesConfirmImportBundle: "pi-desktop/employees/bundle/confirmImport",

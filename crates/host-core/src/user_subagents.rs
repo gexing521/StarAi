@@ -96,6 +96,7 @@ pub struct UserSubagentInput {
     pub category: Option<String>,
     pub avatar_tone: Option<String>,
     pub avatar_glyph: Option<String>,
+    pub avatar_image: Option<String>,
     pub permission_preset: Option<String>,
     pub knowledge_sources: Option<Vec<EmployeeKnowledgeSource>>,
     pub memory_enabled: Option<bool>,
@@ -364,6 +365,8 @@ impl UserSubagentRegistry {
         employee_meta::apply_optional_scalar(&mut employee.category, input.category, 32);
         employee.avatar_tone = employee_meta::normalize_avatar_tone(input.avatar_tone.as_deref());
         employee_meta::apply_optional_scalar(&mut employee.avatar_glyph, input.avatar_glyph, 4);
+        employee.avatar_image =
+            employee_meta::normalize_avatar_image(input.avatar_image.as_deref());
         employee.permission_preset =
             employee_meta::normalize_permission_preset(input.permission_preset.as_deref());
         if let Some(sources) = input.knowledge_sources {
@@ -484,6 +487,13 @@ impl UserSubagentRegistry {
             next.employee.avatar_tone = employee_meta::normalize_avatar_tone(Some(tone.as_str()));
         }
         employee_meta::apply_optional_scalar(&mut next.employee.avatar_glyph, input.avatar_glyph, 4);
+        if let Some(image) = input.avatar_image {
+            next.employee.avatar_image = if image.trim().is_empty() {
+                None
+            } else {
+                employee_meta::normalize_avatar_image(Some(image.as_str()))
+            };
+        }
         if let Some(preset) = input.permission_preset {
             next.employee.permission_preset =
                 employee_meta::normalize_permission_preset(Some(preset.as_str()));

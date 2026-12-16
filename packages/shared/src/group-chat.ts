@@ -41,6 +41,7 @@ export type GroupSenderSnapshot = {
   role?: string;
   avatarTone: EmployeeAvatarTone;
   avatarGlyph: string;
+  avatarImage?: string;
   modelId?: string;
   providerId?: string;
 };

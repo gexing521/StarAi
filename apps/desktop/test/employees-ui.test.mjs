@@ -30,16 +30,33 @@ test("AppShell mounts lazy EmployeesPage route and hides WorkPanel on employees 
 
 test("EmployeesPage provides starter teams, search/category filter, quick group dock, and import/export", () => {
   const pageSrc = read("../src/pages/EmployeesPage.tsx");
+  const cssSrc = read("../src/styles/employees.css");
   const editorSrc = read("../src/components/employees/EmployeeEditorDrawer.tsx");
+  const pickerSrc = read("../src/components/employees/EmployeeModelPicker.tsx");
+  const avatarSrc = read("../src/components/employees/EmployeeAvatar.tsx");
   const importSrc = read("../src/components/employees/EmployeeImportDialog.tsx");
   assert.ok(pageSrc.includes("STARTER_EMPLOYEE_TEAMS"));
   assert.ok(pageSrc.includes('data-testid="quick-group-bar"'));
   assert.ok(pageSrc.includes("EmployeeEditorDrawer"));
   assert.ok(pageSrc.includes("EmployeeImportDialog"));
-  // 3-tab minimalist editor contract
+  // Top titlebar clearance & no-drag header actions (prevents macOS/Windows titlebar occlusion)
+  assert.ok(pageSrc.includes('className="route-scroll"'));
+  assert.ok(pageSrc.includes("employees-header-actions no-drag"));
+  assert.ok(cssSrc.includes("var(--ds-toolbar-height"));
+  // Dynamic non-empty category pills with counts
+  assert.ok(pageSrc.includes("visibleCategories"));
+  assert.ok(pageSrc.includes("emp-filter-pill-count"));
+  // 3-tab minimalist editor contract with AI Avatar Studio & categorized model picker
   assert.ok(editorSrc.includes('tab === "identity"'));
   assert.ok(editorSrc.includes('tab === "knowledge"'));
   assert.ok(editorSrc.includes('tab === "model"'));
+  assert.ok(editorSrc.includes("ModalLayer"));
+  assert.ok(editorSrc.includes('data-testid="employee-avatar-studio"'));
+  assert.ok(editorSrc.includes('data-testid="generate-avatar-btn"'));
+  assert.ok(editorSrc.includes("EmployeeModelPicker"));
+  assert.ok(pickerSrc.includes("useComposerModelMenu"));
+  assert.ok(pickerSrc.includes("ComposerModelList"));
+  assert.ok(avatarSrc.includes("employeeAvatarUrl"));
   // Import permission downgrade guard UI
   assert.ok(importSrc.includes("elevatedPermissionIds"));
   assert.ok(importSrc.includes("approvedElevatedIds"));

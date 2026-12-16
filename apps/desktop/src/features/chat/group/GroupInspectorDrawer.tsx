@@ -186,7 +186,7 @@ export function GroupInspectorDrawer({
             return (
               <div key={id} className="group-inspector-member-row">
                 <div className="group-inspector-member-info">
-                  <EmployeeAvatar tone={tone} glyph={glyph} size="sm" />
+                  <EmployeeAvatar tone={tone} glyph={glyph} image={emp?.avatarImage} size="sm" />
                   <div className="group-inspector-member-text">
                     <span className="group-inspector-member-name">
                       {name} {isLeader ? `· ${t("groupChat.inspector.leader")}` : ""}

@@ -93,6 +93,7 @@ export type SubagentDefinition = {
   category?: string;
   avatarTone?: EmployeeAvatarTone;
   avatarGlyph?: string;
+  avatarImage?: string;
   permissionPreset?: EmployeePermissionPreset;
   knowledgeSources?: EmployeeKnowledgeSource[];
   memoryEnabled?: boolean;
@@ -519,6 +520,7 @@ export function parseSubagentDefinition(
     (tone) => tone === rawTone,
   );
   const avatarGlyph = asScalar(frontmatter.get("avatarglyph"))?.trim() || undefined;
+  const avatarImage = asScalar(frontmatter.get("avatarimage"))?.trim() || undefined;
   const rawPreset = asScalar(frontmatter.get("permissionpreset"))?.trim().toLowerCase();
   const permissionPreset = (["readonly", "edit", "auto"] as const).find(
     (preset) => preset === rawPreset,
@@ -566,6 +568,7 @@ export function parseSubagentDefinition(
       ...(category ? { category } : {}),
       ...(avatarTone ? { avatarTone } : {}),
       ...(avatarGlyph ? { avatarGlyph } : {}),
+      ...(avatarImage ? { avatarImage } : {}),
       ...(permissionPreset ? { permissionPreset } : {}),
       ...(knowledgeSources.length ? { knowledgeSources } : {}),
       ...(memoryEnabled !== undefined ? { memoryEnabled } : {}),

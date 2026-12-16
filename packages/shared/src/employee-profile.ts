@@ -41,12 +41,61 @@ export type EmployeeKnowledgeSource = {
   label?: string;
 };
 
+export const EMPLOYEE_AVATAR_STYLES = [
+  "default",
+  "illustration",
+  "realistic",
+  "3d",
+  "anime",
+] as const;
+
+export type EmployeeAvatarStyle = (typeof EMPLOYEE_AVATAR_STYLES)[number];
+
+const SAFE_EMPLOYEE_AVATAR_FILENAME_RE =
+  /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.(png|jpe?g|webp)$/i;
+
+export function isSafeEmployeeAvatarFilename(
+  value: unknown,
+): value is string {
+  return (
+    typeof value === "string" &&
+    SAFE_EMPLOYEE_AVATAR_FILENAME_RE.test(value.trim())
+  );
+}
+
+export function normalizeEmployeeAvatarImage(
+  value: unknown,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return SAFE_EMPLOYEE_AVATAR_FILENAME_RE.test(trimmed) ? trimmed : undefined;
+}
+
+export function employeeAvatarUrl(
+  avatarImage: string | undefined | null,
+): string | undefined {
+  if (!avatarImage) return undefined;
+  const trimmed = avatarImage.trim();
+  if (!trimmed) return undefined;
+  if (
+    trimmed.startsWith("data:image/") ||
+    trimmed.startsWith("blob:") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("pi-media://")
+  ) {
+    return trimmed;
+  }
+  if (!SAFE_EMPLOYEE_AVATAR_FILENAME_RE.test(trimmed)) return undefined;
+  return `pi-media://employee-avatar/${encodeURIComponent(trimmed)}`;
+}
+
 export type EmployeeProfileMeta = {
   displayName?: string;
   role?: string;
   category?: string;
   avatarTone?: EmployeeAvatarTone;
   avatarGlyph?: string;
+  avatarImage?: string;
   permissionPreset?: EmployeePermissionPreset;
   knowledgeSources?: EmployeeKnowledgeSource[];
   memoryEnabled?: boolean;
@@ -62,6 +111,7 @@ export type EmployeeProfile = {
   category: string;
   avatarTone: EmployeeAvatarTone;
   avatarGlyph: string;
+  avatarImage?: string;
   description: string;
   permissionPreset: EmployeePermissionPreset;
   tools: string[];
@@ -212,6 +262,7 @@ export function employeeProfileFromSubagentRecord(
   const avatarGlyph =
     record.avatarGlyph?.trim() ||
     defaultEmployeeAvatarGlyph(displayName, record.id);
+  const avatarImage = normalizeEmployeeAvatarImage(record.avatarImage);
   const permissionPreset = deriveEmployeePermissionPreset(
     record.tools,
     record.permissionPreset,
@@ -224,6 +275,7 @@ export function employeeProfileFromSubagentRecord(
     category: record.category?.trim() || "custom",
     avatarTone,
     avatarGlyph,
+    ...(avatarImage ? { avatarImage } : {}),
     description: record.description,
     permissionPreset,
     tools: record.tools.length ? [...record.tools] : [...DEFAULT_SUBAGENT_TOOLS],
@@ -258,6 +310,7 @@ export function employeeProfileFromDefinition(
   const avatarGlyph =
     definition.avatarGlyph?.trim() ||
     defaultEmployeeAvatarGlyph(displayName, definition.name);
+  const avatarImage = normalizeEmployeeAvatarImage(definition.avatarImage);
   const tools = definition.inheritTools
     ? ["inherit", ...definition.tools]
     : [...definition.tools];
@@ -273,6 +326,7 @@ export function employeeProfileFromDefinition(
     category: definition.category?.trim() || "builtin",
     avatarTone,
     avatarGlyph,
+    ...(avatarImage ? { avatarImage } : {}),
     description: definition.description,
     permissionPreset,
     tools,

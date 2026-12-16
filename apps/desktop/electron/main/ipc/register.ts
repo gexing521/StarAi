@@ -35,6 +35,7 @@ import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
 import { registerEmployeesIpc } from "./employees-ipc";
+import { relaxedNetworkPolicyEnabled } from "../endpoint-policy";
 import { completeOneShot, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import { GroupOrchestrator } from "../services/group-orchestrator";
 import { registerAgentImportIpc } from "./agent-import-ipc";
@@ -581,6 +582,18 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
     sendToRenderer,
     groupOrchestrator,
+    starAi: dependencies.starAi,
+    resolveAuth: (providerId) => vendorOAuth.resolveAuth(providerId),
+    resolveImageModel: async (provider, modelId) => {
+      await modelsDevCatalog.ensureLoaded();
+      return modelsDevCatalog.findModelOfType("image", {
+        providerId: provider.id,
+        vendorKey: provider.vendorKey,
+        baseUrl: provider.baseUrl,
+        modelId,
+      });
+    },
+    allowFakeIp: () => relaxedNetworkPolicyEnabled(),
     listAvailableModels: async () => {
       const { providers } = await sessionCapabilityContext();
       const out: Array<{ providerId: string; modelId: string }> = [];

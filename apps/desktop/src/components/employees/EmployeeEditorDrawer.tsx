@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  EMPLOYEE_AVATAR_STYLES,
   EMPLOYEE_AVATAR_TONES,
   EMPLOYEE_PERMISSION_PRESETS,
   EMPLOYEE_STARTER_PRESETS,
   defaultEmployeeAvatarGlyph,
   toolsForEmployeePermissionPreset,
+  type EmployeeAvatarStyle,
   type EmployeeAvatarTone,
   type EmployeeKnowledgeSource,
   type EmployeePermissionPreset,
@@ -21,14 +23,25 @@ const EMPLOYEE_CATEGORY_LIST = [
   "operations",
   "general",
 ] as const;
-import { FilePlus2, FolderPlus, Trash2, X } from "lucide-react";
+import {
+  FilePlus2,
+  FolderPlus,
+  ImagePlus,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../lib/api";
 import { employeesApi } from "../../lib/employees-api";
+import { ModalLayer } from "../../lib/portal-visibility";
 import { useAppStore } from "../../stores/app-store";
 import { useEmployeesStore } from "../../stores/employees-store";
 import { cx } from "../ui";
 import { EmployeeAvatar } from "./EmployeeAvatar";
+import { EmployeeModelPicker } from "./EmployeeModelPicker";
 
 type EditorTab = "identity" | "knowledge" | "model";
 
@@ -54,20 +67,32 @@ export function EmployeeEditorDrawer({
 }) {
   const { t } = useTranslation();
   const isEditing = Boolean(employee);
-  const providers = useAppStore((s) => s.providers);
   const showToast = useAppStore((s) => s.showToast);
   const createEmployee = useEmployeesStore((s) => s.createEmployee);
   const updateEmployee = useEmployeesStore((s) => s.updateEmployee);
   const removeEmployee = useEmployeesStore((s) => s.removeEmployee);
 
+  const initialCategory =
+    employee?.category === "content"
+      ? "writing"
+      : employee?.category &&
+          (EMPLOYEE_CATEGORY_LIST as readonly string[]).includes(employee.category)
+        ? employee.category
+        : "general";
+
   const [tab, setTab] = useState<EditorTab>("identity");
   const [displayName, setDisplayName] = useState(employee?.displayName ?? "");
   const [role, setRole] = useState(employee?.role ?? "");
-  const [category, setCategory] = useState(employee?.category ?? "general");
+  const [category, setCategory] = useState(initialCategory);
   const [avatarTone, setAvatarTone] = useState<EmployeeAvatarTone>(
     employee?.avatarTone ?? "indigo",
   );
   const [avatarGlyph, setAvatarGlyph] = useState(employee?.avatarGlyph ?? "");
+  const [avatarImage, setAvatarImage] = useState(employee?.avatarImage ?? "");
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const [avatarPrompt, setAvatarPrompt] = useState("");
+  const [avatarStyle, setAvatarStyle] = useState<EmployeeAvatarStyle>("default");
+  const [generatingAvatar, setGeneratingAvatar] = useState(false);
   const [description, setDescription] = useState(employee?.description ?? "");
   const [body, setBody] = useState("");
   const [knowledgeSources, setKnowledgeSources] = useState<EmployeeKnowledgeSource[]>(
@@ -125,23 +150,51 @@ export function EmployeeEditorDrawer({
     };
   }, [knowledgeSources]);
 
-  const modelOptions = useMemo(() => {
-    const out: Array<{ value: string; label: string }> = [];
-    for (const provider of providers ?? []) {
-      if (provider.enabled === false) continue;
-      for (const m of provider.models ?? []) {
-        if (!m?.id) continue;
-        out.push({
-          value: `${provider.id}/${m.id}`,
-          label: `${m.id} (${provider.name || provider.id})`,
-        });
-      }
-    }
-    return out;
-  }, [providers]);
-
   const effectiveGlyph =
     avatarGlyph.trim() || defaultEmployeeAvatarGlyph(displayName || role || "A", "emp");
+  const activeAvatarSrc = avatarPreviewUrl || avatarImage || undefined;
+
+  const handleGenerateAvatar = async () => {
+    if (generatingAvatar) return;
+    setGeneratingAvatar(true);
+    try {
+      const targetId = employee?.id ?? slugifyEmployeeId(displayName.trim() || role.trim() || "employee");
+      const res = await employeesApi.generateEmployeeAvatar({
+        employeeId: targetId,
+        displayName: displayName.trim() || undefined,
+        role: role.trim() || undefined,
+        description: description.trim() || undefined,
+        prompt: avatarPrompt.trim() || undefined,
+        style: avatarStyle,
+      });
+      setAvatarImage(res.avatarImage);
+      setAvatarPreviewUrl(res.dataUrl);
+      showToast(t("employees.editor.avatarGeneratedToast"), { variant: "info" });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), { variant: "error" });
+    } finally {
+      setGeneratingAvatar(false);
+    }
+  };
+
+  const handlePickAvatarFile = async () => {
+    if (generatingAvatar) return;
+    try {
+      const targetId = employee?.id ?? slugifyEmployeeId(displayName.trim() || role.trim() || "employee");
+      const res = await employeesApi.pickEmployeeAvatarFile(targetId);
+      if (!res.canceled) {
+        setAvatarImage(res.avatarImage);
+        setAvatarPreviewUrl(res.dataUrl);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), { variant: "error" });
+    }
+  };
+
+  const handleResetAvatarImage = () => {
+    setAvatarImage("");
+    setAvatarPreviewUrl(null);
+  };
 
   const applyStarterPreset = (presetId: string) => {
     const preset = EMPLOYEE_STARTER_PRESETS.find((p) => p.id === presetId);
@@ -198,6 +251,7 @@ export function EmployeeEditorDrawer({
         category,
         avatarTone,
         avatarGlyph: effectiveGlyph,
+        avatarImage: avatarImage.trim(),
         description: trimmedDesc,
         body: body.trim() || `你是 ${trimmedName}（${role.trim() || "专业顾问"}）。${trimmedDesc}`,
         permissionPreset,
@@ -249,19 +303,25 @@ export function EmployeeEditorDrawer({
   };
 
   return (
-    <div
-      className="emp-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={isEditing ? t("employees.editor.editTitle") : t("employees.editor.newTitle")}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="emp-drawer">
-        <div className="emp-drawer-header">
-          <div className="emp-drawer-preview">
-            <EmployeeAvatar tone={avatarTone} glyph={effectiveGlyph} size="lg" />
+    <ModalLayer>
+      <div
+        className="emp-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-label={isEditing ? t("employees.editor.editTitle") : t("employees.editor.newTitle")}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <div className="emp-drawer">
+          <div className="emp-drawer-header">
+            <div className="emp-drawer-preview">
+              <EmployeeAvatar
+                tone={avatarTone}
+                glyph={effectiveGlyph}
+                image={activeAvatarSrc}
+                size="lg"
+              />
             <div className="employee-card-ident">
               <div className="employee-card-name-row">
                 <h2 className="employee-card-name">
@@ -387,6 +447,97 @@ export function EmployeeEditorDrawer({
                     onChange={(e) => setAvatarGlyph(e.target.value)}
                     placeholder={effectiveGlyph}
                   />
+                </div>
+              </div>
+
+              <div className="emp-avatar-studio" data-testid="employee-avatar-studio">
+                <div className="emp-avatar-studio-top">
+                  <EmployeeAvatar
+                    tone={avatarTone}
+                    glyph={effectiveGlyph}
+                    image={activeAvatarSrc}
+                    size="xl"
+                  />
+                  <div className="emp-avatar-studio-copy">
+                    <div className="emp-avatar-studio-title-row">
+                      <span className="emp-label">{t("employees.editor.avatarStudioTitle")}</span>
+                      {activeAvatarSrc ? (
+                        <button
+                          type="button"
+                          className="emp-btn emp-btn--ghost emp-btn--sm"
+                          disabled={generatingAvatar}
+                          onClick={handleResetAvatarImage}
+                        >
+                          <RotateCcw size={12} />
+                          <span>{t("employees.editor.avatarReset")}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                    <span className="emp-hint">{t("employees.editor.avatarStudioHint")}</span>
+                  </div>
+                </div>
+
+                <input
+                  className="emp-input"
+                  value={avatarPrompt}
+                  disabled={generatingAvatar}
+                  onChange={(e) => setAvatarPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void handleGenerateAvatar();
+                    }
+                  }}
+                  placeholder={t("employees.editor.avatarPromptPlaceholder")}
+                />
+
+                <div className="emp-avatar-style-chips" role="radiogroup" aria-label={t("employees.editor.avatarStyleLabel")}>
+                  {EMPLOYEE_AVATAR_STYLES.map((style) => (
+                    <button
+                      key={style}
+                      type="button"
+                      role="radio"
+                      aria-checked={avatarStyle === style}
+                      disabled={generatingAvatar}
+                      className={cx(
+                        "emp-avatar-style-chip",
+                        avatarStyle === style && "is-active",
+                      )}
+                      onClick={() => setAvatarStyle(style)}
+                    >
+                      {t(`employees.editor.avatarStyles.${style}`)}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="emp-avatar-studio-actions">
+                  <button
+                    type="button"
+                    className="emp-btn emp-btn--primary emp-btn--sm"
+                    disabled={generatingAvatar || saving}
+                    onClick={() => void handleGenerateAvatar()}
+                    data-testid="generate-avatar-btn"
+                  >
+                    {generatingAvatar ? (
+                      <Loader2 size={13} className="emp-spin" />
+                    ) : (
+                      <Sparkles size={13} />
+                    )}
+                    <span>
+                      {generatingAvatar
+                        ? t("employees.editor.avatarGenerating")
+                        : t("employees.editor.avatarGenerate")}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="emp-btn emp-btn--sm"
+                    disabled={generatingAvatar || saving}
+                    onClick={() => void handlePickAvatarFile()}
+                  >
+                    <ImagePlus size={13} />
+                    <span>{t("employees.editor.avatarUpload")}</span>
+                  </button>
                 </div>
               </div>
 
@@ -543,18 +694,11 @@ export function EmployeeEditorDrawer({
               <div className="emp-field">
                 <label className="emp-label">{t("employees.editor.modelLabel")}</label>
                 <span className="emp-hint">{t("employees.editor.modelHint")}</span>
-                <select
-                  className="emp-select"
+                <EmployeeModelPicker
                   value={modelPin}
-                  onChange={(e) => setModelPin(e.target.value)}
-                >
-                  <option value="">{t("employees.editor.modelInherit")}</option>
-                  {modelOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  disabled={saving}
+                  onChange={setModelPin}
+                />
               </div>
 
               <div className="emp-field">
@@ -627,7 +771,8 @@ export function EmployeeEditorDrawer({
             </button>
           </div>
         </div>
+        </div>
       </div>
-    </div>
+    </ModalLayer>
   );
 }

@@ -213,7 +213,7 @@ test('active journal entries share project slots; panel deletion frees a slot', 
   assert.equal((await write()).items[0].text, 'task');
 });
 
-test('confirming a replacement at the user limit retires only the old preference', async t => {
+test('replacing a preference at the user limit retires only the old preference directly', async t => {
   const { api, path } = await fixture(t);
   const raw = JSON.parse(await readFile(path, 'utf8'));
   const stamp = '2024-02-01T00:00:00Z';
@@ -223,11 +223,12 @@ test('confirming a replacement at the user limit retires only the old preference
   }));
   await writeFile(path, JSON.stringify(raw));
   const memory = service.createMemoryService(api);
-  const offer = await memory.execute({ action: 'save', scope: 'user', title: 'key 0', content: 'replacement' }, { sessionId: 'session', mode: 'agent' });
-  assert.equal((await memory.state()).entries[0].content, 'old 0');
-  const accepted = await memory.acceptProposal({ id: offer.proposal.id });
-  assert.equal(accepted.proposals.length, 0);
-  assert.equal(accepted.entries.length, raw.entries.length);
-  assert.ok(accepted.entries.every(e => e.id !== 'user-0'));
+  const saved = await memory.execute({ action: 'save', scope: 'user', title: 'key 0', content: 'replacement' }, { sessionId: 'session', mode: 'agent' });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.memory.content, 'replacement');
+  const current = await memory.state();
+  assert.equal(current.proposals.length, 0);
+  assert.equal(current.entries.length, raw.entries.length);
+  assert.ok(current.entries.every(e => e.id !== 'user-0'));
   assert.ok((await service.createMemoryService(api).state()).entries.some(e => e.content === 'replacement'));
 });

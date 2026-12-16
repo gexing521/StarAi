@@ -1,11 +1,13 @@
 import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { extname, isAbsolute, relative, resolve } from "node:path";
+import { homedir } from "node:os";
+import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { protocol, type CustomScheme } from "electron";
 import {
   GENERATED_MEDIA_MAX_BYTES,
   GENERATED_MEDIA_SCHEME,
+  isSafeEmployeeAvatarFilename,
   parseByteRange,
 } from "@pi-desktop/shared";
 
@@ -14,6 +16,15 @@ const MIME_BY_EXT: Record<string, string> = {
   ".webm": "video/webm",
   ".mov": "video/quicktime",
 };
+
+const AVATAR_MIME_BY_EXT: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+};
+
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
 export const GENERATED_MEDIA_SCHEME_PRIVILEGES: CustomScheme = {
   scheme: GENERATED_MEDIA_SCHEME,
@@ -39,6 +50,42 @@ export function installGeneratedMediaProtocol(dataDir: string): void {
       url = new URL(request.url);
     } catch {
       return notFound();
+    }
+    if (url.hostname === "employee-avatar") {
+      const avatarRoot = resolve(join(homedir(), ".agents", "employee-avatars"));
+      const rawName = url.pathname.replace(/^\/+/, "");
+      let filename = "";
+      try {
+        filename = decodeURIComponent(rawName);
+      } catch {
+        return notFound();
+      }
+      if (!isSafeEmployeeAvatarFilename(filename)) return notFound();
+      const mime = AVATAR_MIME_BY_EXT[extname(filename).toLowerCase()];
+      if (!mime) return notFound();
+      let realTarget: string;
+      let size: number;
+      try {
+        const realRoot = await realpath(avatarRoot);
+        realTarget = await realpath(resolve(avatarRoot, filename));
+        const rel = relative(realRoot, realTarget);
+        if (!rel || rel.startsWith("..") || isAbsolute(rel)) return notFound();
+        const stats = await stat(realTarget);
+        if (!stats.isFile() || stats.size <= 0 || stats.size > MAX_AVATAR_BYTES) return notFound();
+        size = stats.size;
+      } catch {
+        return notFound();
+      }
+      const stream = Readable.toWeb(createReadStream(realTarget)) as ReadableStream<Uint8Array>;
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": mime,
+          "content-length": String(size),
+          "cache-control": "public, max-age=31536000, immutable",
+          "x-content-type-options": "nosniff",
+        },
+      });
     }
     if (url.hostname !== "scratch") return notFound();
     const parts = url.pathname

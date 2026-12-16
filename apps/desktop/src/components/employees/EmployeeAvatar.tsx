@@ -1,7 +1,8 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
+  employeeAvatarUrl,
   type EmployeeAvatarTone,
   type EmployeeProfile,
   type SessionSummary,
@@ -14,28 +15,51 @@ export type AvatarMemberLike = {
   displayName: string;
   avatarTone?: EmployeeAvatarTone;
   avatarGlyph?: string;
+  avatarImage?: string;
 };
 
 export function EmployeeAvatar({
   tone,
   glyph,
+  image,
   size = "md",
   title,
   className,
 }: {
   tone: EmployeeAvatarTone;
   glyph: string;
+  image?: string;
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   title?: string;
   className?: string;
 }) {
+  const src = employeeAvatarUrl(image);
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
+  const showImage = Boolean(src && brokenSrc !== src);
+
   return (
     <span
-      className={cx("emp-avatar", `emp-avatar--${size}`, `emp-tone-${tone}`, className)}
+      className={cx(
+        "emp-avatar",
+        `emp-avatar--${size}`,
+        `emp-tone-${tone}`,
+        showImage && "emp-avatar--image",
+        className,
+      )}
       title={title}
       aria-hidden={!title}
     >
-      {glyph}
+      {showImage ? (
+        <img
+          src={src}
+          alt={title ?? ""}
+          className="emp-avatar-img"
+          draggable={false}
+          onError={() => setBrokenSrc(src ?? null)}
+        />
+      ) : (
+        glyph
+      )}
     </span>
   );
 }
@@ -67,6 +91,7 @@ export function EmployeeAvatarCluster({
           key={m.id}
           tone={m.avatarTone ?? defaultEmployeeAvatarTone(m.id)}
           glyph={m.avatarGlyph ?? defaultEmployeeAvatarGlyph(m.displayName, m.id)}
+          image={m.avatarImage}
           size={size}
           title={m.displayName}
         />
@@ -100,7 +125,7 @@ export function SessionIdentityBadge({ session }: { session: SessionSummary }) {
       emp?.avatarGlyph ?? defaultEmployeeAvatarGlyph(session.title, session.employeeId);
     return (
       <span className="sidebar-session-identity" data-session-kind="employee">
-        <EmployeeAvatar tone={tone} glyph={glyph} size="xs" />
+        <EmployeeAvatar tone={tone} glyph={glyph} image={emp?.avatarImage} size="xs" />
       </span>
     );
   }
@@ -114,6 +139,7 @@ export function SessionIdentityBadge({ session }: { session: SessionSummary }) {
             displayName: emp.displayName,
             avatarTone: emp.avatarTone,
             avatarGlyph: emp.avatarGlyph,
+            avatarImage: emp.avatarImage,
           }
         : {
             id,

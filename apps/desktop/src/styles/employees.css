@@ -15,10 +15,24 @@
   font-weight: var(--font-weight-semibold);
   line-height: var(--leading-none);
   user-select: none;
+  overflow: hidden;
   border: 1px solid var(--emp-border, var(--ds-border-default));
   background: var(--emp-bg, var(--ds-bg-tertiary));
   color: var(--emp-fg, var(--ds-text-primary));
   transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.emp-avatar--image {
+  padding: 0;
+  background: var(--ds-bg-tertiary);
+}
+
+.emp-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: inherit;
 }
 
 .emp-avatar--xs {
@@ -141,10 +155,8 @@
 .employees-page {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 28px 32px 96px;
+  min-height: 100%;
+  padding: calc(var(--ds-toolbar-height, 46px) + 14px) 32px 96px;
   max-width: 1120px;
   margin: 0 auto;
   width: 100%;
@@ -186,6 +198,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  --window-drag-region: no-drag;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 .emp-btn {
@@ -347,6 +362,9 @@
 }
 
 .emp-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 28px;
   padding: 0 11px;
   border-radius: var(--radius-full);
@@ -357,6 +375,16 @@
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.emp-filter-pill-count {
+  font-size: var(--text-2xs);
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.emp-filter-pill.is-active .emp-filter-pill-count {
+  opacity: 0.85;
 }
 
 .emp-filter-pill:hover {
@@ -593,8 +621,8 @@
 .emp-overlay {
   position: fixed;
   inset: 0;
-  z-index: 80;
-  background: rgba(0, 0, 0, 0.45);
+  z-index: 40;
+  background: var(--ds-scrim);
   backdrop-filter: blur(3px);
   display: flex;
   justify-content: flex-end;
@@ -879,4 +907,242 @@
   flex-direction: column;
   align-items: center;
   gap: 10px;
+}
+
+/* --- AI Avatar Studio ----------------------------------------------------- */
+
+.emp-avatar-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-secondary);
+}
+
+.emp-avatar-studio-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.emp-avatar-studio-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.emp-avatar-studio-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.emp-avatar-style-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.emp-avatar-style-chip {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-primary);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.emp-avatar-style-chip:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.emp-avatar-style-chip.is-active {
+  background: var(--ds-text-primary);
+  color: var(--ds-bg-primary);
+  border-color: transparent;
+}
+
+.emp-avatar-style-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.emp-avatar-studio-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.emp-spin {
+  animation: emp-spin-kf 0.9s linear infinite;
+}
+
+@keyframes emp-spin-kf {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* --- Categorized Employee Model Picker ------------------------------------ */
+
+.emp-model-picker {
+  width: 100%;
+}
+
+.emp-model-anchor {
+  width: 100%;
+}
+
+.emp-model-trigger-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.emp-model-trigger {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-secondary);
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.emp-model-trigger:hover:not(:disabled),
+.emp-model-trigger.is-open {
+  border-color: var(--ds-border-strong);
+  background: var(--ds-bg-hover);
+}
+
+.emp-model-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.emp-model-trigger-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ds-text-muted);
+  flex-shrink: 0;
+}
+
+.emp-model-trigger-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.emp-model-trigger-name {
+  font-weight: var(--font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emp-model-trigger-provider {
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: var(--ds-bg-primary);
+  border: 1px solid var(--ds-border-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 190px;
+}
+
+.emp-model-trigger-chevron {
+  flex-shrink: 0;
+  color: var(--ds-text-muted);
+  transition: transform 0.14s ease;
+}
+
+.emp-model-trigger-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.emp-model-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-secondary);
+  color: var(--ds-text-secondary);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.emp-model-clear:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+  border-color: var(--ds-border-strong);
+}
+
+.emp-model-menu {
+  width: min(500px, calc(100vw - 32px));
+  max-height: min(480px, calc(100vh - 96px));
+}
+
+.emp-model-inherit-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.12s ease;
+}
+
+.emp-model-inherit-btn:hover {
+  background: var(--ds-bg-hover);
+}
+
+.emp-model-inherit-btn.is-active {
+  background: var(--ds-bg-active);
+}
+
+.emp-model-menu-divider {
+  height: 1px;
+  margin: 4px 4px 6px;
+  background: var(--ds-border-subtle);
 }

@@ -85,6 +85,7 @@ function makeSenderSnapshot(
     role: employee.role,
     avatarTone: employee.avatarTone,
     avatarGlyph: employee.avatarGlyph,
+    ...(employee.avatarImage ? { avatarImage: employee.avatarImage } : {}),
     modelId: launch?.modelId,
     providerId: launch?.providerId,
   };

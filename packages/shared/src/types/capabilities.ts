@@ -209,6 +209,7 @@ export type UserSubagentRecord = {
   category?: string;
   avatarTone?: EmployeeAvatarTone;
   avatarGlyph?: string;
+  avatarImage?: string;
   permissionPreset?: EmployeePermissionPreset;
   knowledgeSources?: EmployeeKnowledgeSource[];
   memoryEnabled?: boolean;
@@ -239,6 +240,8 @@ export type UserSubagentInput = {
   category?: string;
   avatarTone?: EmployeeAvatarTone | "";
   avatarGlyph?: string;
+  /** Safe filename inside `~/.agents/employee-avatars/`; empty string clears it. */
+  avatarImage?: string;
   permissionPreset?: EmployeePermissionPreset | "";
   knowledgeSources?: EmployeeKnowledgeSource[];
   memoryEnabled?: boolean;

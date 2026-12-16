@@ -175,27 +175,25 @@ export function MemoryPanel({ bridge, disabled = false, locale: panelLocale }) {
         </div>
         <p className="memory-hint">{copy.privacy}</p>
 
-        <section className="memory-proposals" aria-labelledby="memory-proposals-heading">
+        {proposals.length > 0 && <section className="memory-proposals" aria-labelledby="memory-proposals-heading">
           <div className="memory-heading">
             <h3 id="memory-proposals-heading">{copy.proposals}</h3>
             <span className="memory-hint">{proposals.length}</span>
           </div>
           <p className="memory-hint">{copy.proposalHint}</p>
-          {proposals.length === 0
-            ? <p className="memory-hint">{copy.proposalNone}</p>
-            : <ul className="memory-list">
-              {proposals.map((proposal) => <li key={proposal.id} className="memory-entry memory-proposal">
-                {proposal.title && <p className="memory-title">{proposal.title}</p>}
-                <p className="memory-content">{proposal.content}</p>
-                <div className="memory-actions">
-                  <button className="memory-primary" type="button" disabled={busy}
-                    onClick={() => void mutate("memory.acceptProposal", { id: proposal.id }, "proposalAccepted")}>{copy.proposalAccept}</button>
-                  <button type="button" disabled={busy}
-                    onClick={() => void mutate("memory.rejectProposal", { id: proposal.id }, "proposalRejected")}>{copy.proposalReject}</button>
-                </div>
-              </li>)}
-            </ul>}
-        </section>
+          <ul className="memory-list">
+            {proposals.map((proposal) => <li key={proposal.id} className="memory-entry memory-proposal">
+              {proposal.title && <p className="memory-title">{proposal.title}</p>}
+              <p className="memory-content">{proposal.content}</p>
+              <div className="memory-actions">
+                <button className="memory-primary" type="button" disabled={busy}
+                  onClick={() => void mutate("memory.acceptProposal", { id: proposal.id }, "proposalAccepted")}>{copy.proposalAccept}</button>
+                <button type="button" disabled={busy}
+                  onClick={() => void mutate("memory.rejectProposal", { id: proposal.id }, "proposalRejected")}>{copy.proposalReject}</button>
+              </div>
+            </li>)}
+          </ul>
+        </section>}
 
         <div className="memory-heading"><h3>{copy.manage}</h3><span className="memory-hint">{copy.count(scoped.length)}</span></div>
         <label className="memory-field"><span>{copy.scope}</span>

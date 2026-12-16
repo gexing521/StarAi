@@ -224,9 +224,11 @@ test("project memory accepts a padded create and protects existing revisions", a
   const execute = (args) => runtime.getTools().find((tool) => tool.name === "memory").execute(args, ctx);
   const save = { action: "save", scope: "project", title: "Release branch", content: "Use main.", limit: 1, expectedRevision: 1 };
   const settings = (aiWriteEnabled) => runtime.invokePanelBridge(id, "memory.settings", { partial: { enabled: true, aiWriteEnabled } });
-  const proposal = await execute({ action: "save", scope: "user", content: "Prefer short answers." });
-  assert.equal(proposal.proposed, true);
-  assert.deepEqual((await runtime.invokePanelBridge(id, "memory.state")).entries, []);
+  const directUserSave = await execute({ action: "save", scope: "user", content: "Prefer short answers." });
+  assert.equal(directUserSave.ok, true);
+  assert.equal(directUserSave.proposed, undefined);
+  assert.equal(directUserSave.memory.content, "Prefer short answers.");
+  assert.deepEqual((await runtime.invokePanelBridge(id, "memory.state")).entries.map((e) => e.content), ["Prefer short answers."]);
   await assert.rejects(execute({ ...save, owner: "other" }), { code: "MEMORY_INVALID_INPUT" });
   await assert.rejects(execute({ ...save, expectedRevision: 2 }), { code: "MEMORY_INVALID_INPUT" });
   const first = await execute(save);
@@ -244,7 +246,10 @@ test("project memory accepts a padded create and protects existing revisions", a
   assert.equal(edited.memory.revision, 2);
   await assert.rejects(execute({ ...save, id: first.memory.id }), { code: "MEMORY_CONFLICT" });
   const state = await runtime.invokePanelBridge(id, "memory.state");
-  assert.deepEqual(state.entries.map((entry) => entry.content), [edit.content]);
+  assert.deepEqual(
+    state.entries.filter((entry) => entry.scope === "project").map((entry) => entry.content),
+    [edit.content],
+  );
 
   const tool = runtime.getTools().find((entry) => entry.name === "memory");
   for (const mode of ["plan", "goal"]) {
@@ -261,24 +266,27 @@ test("project memory accepts a padded create and protects existing revisions", a
     context: panel.context, scope: "project", id: note.id, expectedRevision: note.revision,
   });
   assert.equal(removed.ok, true);
-  assert.deepEqual(removed.entries.map((entry) => entry.id), [first.memory.id]);
+  assert.deepEqual(
+    removed.entries.filter((entry) => entry.scope === "project").map((entry) => entry.id),
+    [first.memory.id],
+  );
   const globalTool = (name) => runtime.getTools().find(tool => tool.pluginId === id && tool.name === name);
   const propose = globalTool("propose_user_memory");
   const recall = globalTool("recall_user_memory");
   assert.ok(propose && recall);
   const preference = { content: "Prefer short answers." };
+  const secondPreference = { content: "Prefer concise bullet lists." };
   const query = { query: "short" };
   await assert.rejects(propose.execute({ ...preference, scope: "project" }, ctx), { code: "MEMORY_INVALID_INPUT" });
   await assert.rejects(propose.execute(preference, { ...ctx, mode: "plan" }), { code: "PERMISSION_DENIED" });
-  const pending = await propose.execute(preference, ctx);
-  assert.equal(pending.proposed, true);
-  assert.equal(pending.proposal.id, proposal.proposal.id);
-  assert.deepEqual((await recall.execute(query, ctx)).memories, []);
-  assert.equal((await runtime.invokePanelBridge(id, "memory.state")).proposals.length, 1);
-  const accepted = await runtime.invokePanelBridge(id, "memory.acceptProposal", { id: pending.proposal.id });
-  assert.equal(accepted.ok, true);
-  assert.equal((await recall.execute(query, ctx)).memories[0].content, preference.content);
   assert.equal((await propose.execute(preference, ctx)).duplicate, true);
+  const savedGlobal = await propose.execute(secondPreference, ctx);
+  assert.equal(savedGlobal.ok, true);
+  assert.equal(savedGlobal.proposed, undefined);
+  assert.equal(savedGlobal.memory.content, secondPreference.content);
+  assert.equal((await runtime.invokePanelBridge(id, "memory.state")).proposals.length, 0);
+  assert.equal((await recall.execute(query, ctx)).memories[0].content, preference.content);
+  assert.equal((await recall.execute({ query: "bullet" }, ctx)).memories[0].content, secondPreference.content);
   await settings(false);
   await assert.rejects(propose.execute(preference, ctx), { code: "MEMORY_DISABLED" });
 });

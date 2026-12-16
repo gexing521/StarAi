@@ -34,6 +34,8 @@ pub struct EmployeeMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar_glyph: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_preset: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub knowledge_sources: Vec<EmployeeKnowledgeSource>,
@@ -60,6 +62,33 @@ pub(super) fn normalize_avatar_tone(value: Option<&str>) -> Option<String> {
         .iter()
         .find(|tone| **tone == candidate)
         .map(|tone| (*tone).to_string())
+}
+
+pub(super) fn normalize_avatar_image(value: Option<&str>) -> Option<String> {
+    let trimmed = value?.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return None;
+    }
+    let mut chars = trimmed.chars();
+    let first = chars.next()?;
+    if !first.is_ascii_alphanumeric() {
+        return None;
+    }
+    if !trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".webp"))
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
 }
 
 pub(super) fn normalize_permission_preset(value: Option<&str>) -> Option<String> {
@@ -203,6 +232,7 @@ pub(super) fn parse_from_document(raw: &str, front: &BTreeMap<String, String>) -
         category: clean_scalar(front.get("category").map(String::as_str), 32),
         avatar_tone: normalize_avatar_tone(front.get("avatartone").map(String::as_str)),
         avatar_glyph: clean_scalar(front.get("avatarglyph").map(String::as_str), 4),
+        avatar_image: normalize_avatar_image(front.get("avatarimage").map(String::as_str)),
         permission_preset: normalize_permission_preset(
             front.get("permissionpreset").map(String::as_str),
         ),
@@ -228,6 +258,9 @@ pub(super) fn append_frontmatter(output: &mut String, meta: &EmployeeMeta) {
     }
     if let Some(value) = &meta.avatar_glyph {
         output.push_str(&format!("avatarGlyph: {}\n", yaml_quote(value)));
+    }
+    if let Some(value) = &meta.avatar_image {
+        output.push_str(&format!("avatarImage: {}\n", yaml_quote(value)));
     }
     if let Some(value) = &meta.permission_preset {
         output.push_str(&format!("permissionPreset: {value}\n"));
@@ -290,6 +323,7 @@ mod tests {
             category: Some("product".into()),
             avatar_tone: Some("indigo".into()),
             avatar_glyph: Some("苏".into()),
+            avatar_image: Some("suhe-pm-a1b2c3d4.png".into()),
             permission_preset: Some("readonly".into()),
             knowledge_sources: vec![
                 EmployeeKnowledgeSource {
