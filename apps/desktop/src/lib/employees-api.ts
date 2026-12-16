@@ -197,6 +197,7 @@ export const employeesApi = {
     sessionId: string;
     text: string;
     mentionedEmployeeIds?: string[];
+    truncateFromMessageId?: string;
     attachments?: unknown[];
   }) =>
     invokeResult<{ ok: boolean; runId: string; userMessageId: string }>(

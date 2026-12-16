@@ -148,9 +148,58 @@ export function createTranscriptSlice({
       if (!prompt && !messageAttachments?.length) {
         return false;
       }
-      const promptAttachments = promptAttachmentsFromMessage(messageAttachments);
+      const targetSession = state.sessions.find((session) => session.id === sessionId);
       const kept = state.messages.slice(0, userIndex);
       const truncateFromMessageId = state.messages[userIndex].id;
+
+      if (targetSession?.sessionKind === "group") {
+        set((current) => ({
+          messages: kept,
+          isRunning: true,
+          error: null,
+          errorCode: null,
+          errorRetriable: null,
+          runningSessions: { ...current.runningSessions, [sessionId]: true },
+          latestTurnResults: withoutRecordKey(current.latestTurnResults, sessionId),
+          sessionOutcomes: withoutRecordKey(current.sessionOutcomes, sessionId),
+        }));
+        try {
+          await employeesApi.sendGroupMessage({
+            sessionId,
+            text: prompt,
+            truncateFromMessageId,
+          });
+          return true;
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          try {
+            const detail = await api.getSession(sessionId);
+            set((current) => ({
+              messages:
+                current.activeSessionId === sessionId
+                  ? detail.session?.messages ?? kept
+                  : current.messages,
+              isRunning:
+                current.activeSessionId === sessionId ? false : current.isRunning,
+              runningSessions: { ...current.runningSessions, [sessionId]: false },
+              error: msg,
+              errorCode: (error as { code?: string })?.code ?? null,
+            }));
+          } catch {
+            set((current) => ({
+              isRunning:
+                current.activeSessionId === sessionId ? false : current.isRunning,
+              runningSessions: { ...current.runningSessions, [sessionId]: false },
+              error: msg,
+              errorCode: (error as { code?: string })?.code ?? null,
+            }));
+          }
+          get().showToast(msg, { variant: "error" });
+          return false;
+        }
+      }
+
+      const promptAttachments = promptAttachmentsFromMessage(messageAttachments);
       const optimisticMessage = {
         ...optimisticUserMessage(crypto.randomUUID(), prompt),
         // Stored images retain their original chip position and their durable blob ref.
@@ -244,6 +293,7 @@ export function createTranscriptSlice({
         }
       }
       if (userIndex < 0) return;
+      const targetSession = state.sessions.find((session) => session.id === sessionId);
       const prompt = state.messages[userIndex].content;
       const promptAttachments = promptAttachmentsFromMessage(
         state.messages[userIndex].attachments,
@@ -261,13 +311,21 @@ export function createTranscriptSlice({
         sessionOutcomes: withoutRecordKey(current.sessionOutcomes, sessionId),
       }));
       try {
-        await api.prompt({
-          sessionId,
-          content: prompt,
-          viewingSessionId: viewingSessionIdForPrompt(get(), sessionId),
-          attachments: promptAttachments,
-          truncateFromMessageId,
-        });
+        if (targetSession?.sessionKind === "group") {
+          await employeesApi.sendGroupMessage({
+            sessionId,
+            text: prompt,
+            truncateFromMessageId,
+          });
+        } else {
+          await api.prompt({
+            sessionId,
+            content: prompt,
+            viewingSessionId: viewingSessionIdForPrompt(get(), sessionId),
+            attachments: promptAttachments,
+            truncateFromMessageId,
+          });
+        }
       } catch (error) {
         set((current) => ({
           isRunning:

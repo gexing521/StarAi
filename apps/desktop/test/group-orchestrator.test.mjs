@@ -5,7 +5,11 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { getEmployeeMemory } from "../electron/main/services/employee-knowledge-service.ts";
-import { GroupOrchestrator } from "../electron/main/services/group-orchestrator.ts";
+import {
+  GroupOrchestrator,
+  groupAffinitySessionId,
+  isRetriableGroupTurnError,
+} from "../electron/main/services/group-orchestrator.ts";
 import { GroupWriteLock } from "../electron/main/services/group-write-lock.ts";
 
 function makeSubagent(overrides) {
@@ -30,10 +34,19 @@ function makeSubagent(overrides) {
   };
 }
 
-function makeMockHarness({ mode = "discuss", maxRounds = 4, members, mutedIds = [], completeTurn, memoryBaseDir }) {
+function makeMockHarness({
+  mode = "discuss",
+  maxRounds = 4,
+  members,
+  mutedIds = [],
+  completeTurn,
+  memoryBaseDir,
+  retryDelaysMs = [],
+}) {
   const persisted = [];
   const events = [];
   const states = [];
+  const truncateCalls = [];
   const subagentsById = new Map(members.map((m) => [m.record.id, m]));
 
   const session = {
@@ -61,6 +74,19 @@ function makeMockHarness({ mode = "discuss", maxRounds = 4, members, mutedIds = 
         persisted.push(params.message);
         return { ok: true };
       }
+      if (method === "session.truncateFrom") {
+        truncateCalls.push(params);
+        const idx = persisted.findIndex((m) => m.id === params.fromMessageId);
+        if (idx >= 0) persisted.splice(idx);
+        return {
+          ok: true,
+          revision: {
+            rootUserId: params.fromMessageId,
+            revisionCount: 2,
+            activeRevision: 2,
+          },
+        };
+      }
       if (method === "agents.read") {
         const entry = subagentsById.get(params.id);
         return entry ? { subagent: entry.record, body: entry.body } : { subagent: null };
@@ -82,10 +108,11 @@ function makeMockHarness({ mode = "discuss", maxRounds = 4, members, mutedIds = 
       thinkingLevel: "off",
     }),
     completeTurn,
+    retryDelaysMs,
     ...(memoryBaseDir ? { memoryBaseDir } : {}),
   });
 
-  return { orchestrator, persisted, events, states };
+  return { orchestrator, persisted, events, states, truncateCalls };
 }
 
 test("explicit @mention bypasses router and only dispatches targeted employee", async () => {
@@ -322,4 +349,110 @@ test("group employee auto-iterates isolated memory with zero extra calls and str
   } finally {
     rmSync(memoryDir, { recursive: true, force: true });
   }
+});
+
+test("groupAffinitySessionId isolates employees and router with valid deterministic UUIDs", () => {
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const routerId = groupAffinitySessionId("sess-group-1", "__router__");
+  const chenmoId = groupAffinitySessionId("sess-group-1", "chenmo-engineer");
+  const lumingId = groupAffinitySessionId("sess-group-1", "luming-architect");
+  assert.match(routerId, uuidRe);
+  assert.match(chenmoId, uuidRe);
+  assert.match(lumingId, uuidRe);
+  assert.equal(chenmoId, groupAffinitySessionId("sess-group-1", "chenmo-engineer"));
+  assert.notEqual(routerId, chenmoId);
+  assert.notEqual(chenmoId, lumingId);
+  assert.notEqual(routerId, lumingId);
+});
+
+test("executeEmployeeTurn retries transient relay stream errors and isolates session affinity per member", async () => {
+  const members = [
+    { record: makeSubagent({ id: "chenmo-engineer", displayName: "陈默", role: "全栈工程师" }), body: "你是陈默。" },
+    { record: makeSubagent({ id: "luming-architect", displayName: "陆鸣", role: "系统架构师" }), body: "你是陆鸣。" },
+  ];
+
+  let chenmoAttempts = 0;
+  const seenAffinityIds = new Map();
+  const { orchestrator, persisted, events } = makeMockHarness({
+    mode: "handoff",
+    maxRounds: 2,
+    members,
+    retryDelaysMs: [1, 1],
+    completeTurn: async (_provider, context, _thinking, opts) => {
+      const sys = context.systemPrompt ?? "";
+      if (sys.includes("你是陈默")) {
+        chenmoAttempts += 1;
+        seenAffinityIds.set("chenmo", opts?.sessionId);
+        if (chenmoAttempts === 1) {
+          throw Object.assign(
+            new Error("站点出错了，请稍后重试；多次出现请联系管理员。（请求ID：c1ecbee7-6e03-4dca-a77c-ca7819256c50）"),
+            { errorCode: "PROVIDER_ERROR", data: { retriable: true } },
+          );
+        }
+        return { text: "陈默已恢复并完成回复。" };
+      }
+      seenAffinityIds.set("luming", opts?.sessionId);
+      return { text: "陆鸣已接力完成。" };
+    },
+  });
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "你们好",
+  });
+
+  assert.equal(chenmoAttempts, 2);
+  assert.notEqual(seenAffinityIds.get("chenmo"), seenAffinityIds.get("luming"));
+  const chenmoReply = persisted.find((m) => m.senderEmployeeId === "chenmo-engineer");
+  assert.equal(chenmoReply?.status, "complete");
+  assert.equal(chenmoReply?.content, "陈默已恢复并完成回复。");
+  assert.ok(events.some((e) => e.event.type === "agent_end"));
+
+  // Non-retriable errors must not retry.
+  assert.equal(
+    isRetriableGroupTurnError(
+      Object.assign(new Error("invalid api key"), { errorCode: "PROVIDER_UNAUTHORIZED" }),
+    ),
+    false,
+  );
+  assert.equal(
+    isRetriableGroupTurnError(
+      new Error("站点出错了，请稍后重试；多次出现请联系管理员。（请求ID：abc）"),
+    ),
+    true,
+  );
+});
+
+test("group send with truncateFromMessageId truncates previous turn and attaches revision metadata", async () => {
+  const members = [
+    { record: makeSubagent({ id: "chenmo-engineer", displayName: "陈默", role: "全栈工程师" }), body: "你是陈默。" },
+    { record: makeSubagent({ id: "luming-architect", displayName: "陆鸣", role: "系统架构师" }), body: "你是陆鸣。" },
+  ];
+
+  const { orchestrator, persisted, truncateCalls } = makeMockHarness({
+    mode: "discuss",
+    maxRounds: 1,
+    members,
+    completeTurn: async () => ({ text: "重新生成的群回复。" }),
+  });
+
+  const first = await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "@陈默 看看情况",
+  });
+  assert.equal(persisted.length, 2);
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "@陈默 看看情况",
+    truncateFromMessageId: first.userMessageId,
+  });
+
+  assert.equal(truncateCalls.length, 1);
+  assert.equal(truncateCalls[0].fromMessageId, first.userMessageId);
+  assert.equal(persisted.length, 2);
+  assert.equal(persisted[0].revisionRootId, first.userMessageId);
+  assert.equal(persisted[0].revisionCount, 2);
+  assert.equal(persisted[0].activeRevision, 2);
+  assert.equal(persisted[1].senderEmployeeId, "chenmo-engineer");
 });

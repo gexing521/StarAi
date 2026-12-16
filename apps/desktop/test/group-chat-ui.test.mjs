@@ -81,13 +81,22 @@ test("AssistantTurn renders GroupMessageIdentityHeader and GroupMessageCitations
   assert.ok(turn.includes("groupSenderMessage"));
 });
 
-test("Store slices route group chat sendPrompt and stop/abort cleanly through employeesApi", () => {
+test("Store slices route group chat sendPrompt, regenerate, retry, and stop cleanly through employeesApi", () => {
   const queue = read("../src/stores/slices/queue-slice.ts");
   const session = read("../src/stores/slices/session-slice.ts");
   const transcript = read("../src/stores/slices/transcript-slice.ts");
+  const register = read("../electron/main/ipc/register.ts");
+  const employeesStore = read("../src/stores/employees-store.ts");
   assert.ok(queue.includes("employeesApi.sendGroupMessage"));
   assert.ok(session.includes("employeesApi.stopGroupRun"));
   assert.ok(transcript.includes("employeesApi.stopGroupRun"));
+  // Regenerate (editUserMessage / retryAssistantMessage) and retryLastPrompt route group sessions via sendGroupMessage + truncateFromMessageId
+  assert.ok(transcript.includes("employeesApi.sendGroupMessage"));
+  assert.ok(transcript.includes("truncateFromMessageId"));
+  // GroupOrchestrator forwards agent_end directly to renderer (never dropped by sidecar activeTurns filter)
+  assert.ok(register.includes("emitAgentEvent: (envelope) => sendToRenderer(IPC.event.agentMessage, envelope)"));
+  // Group state running=false clears app-store running state as belt-and-suspenders defense
+  assert.ok(employeesStore.includes("if (!runState.running)"));
 });
 
 test("@ autocomplete renders employee avatar, displayName, and role in group and direct chats", () => {

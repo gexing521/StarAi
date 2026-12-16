@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Context, Message as PiMessage } from "@earendil-works/pi-ai";
 import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import {
@@ -66,6 +66,8 @@ export type GroupOrchestratorDeps = {
   }) => Promise<ResolvedGroupLaunch>;
   completeTurn: GroupCompletionFn;
   memoryBaseDir?: string;
+  /** Optional override for transient retry backoff delays in ms (for deterministic tests). */
+  retryDelaysMs?: readonly number[];
 };
 
 type LoadedEmployee = {
@@ -95,9 +97,88 @@ function makeSenderSnapshot(
   };
 }
 
+/**
+ * Derive a deterministic RFC-4122 UUID per (sessionId, scope) so each employee
+ * and the lightweight router get their own isolated upstream session affinity /
+ * prompt-cache slot instead of colliding different system prompts under one key.
+ */
+export function groupAffinitySessionId(sessionId: string, scope: string): string {
+  const bytes = createHash("sha256").update(`${sessionId}\0${scope}`).digest();
+  // Stamp RFC-4122 version 4 and variant 1 bits so strict UUID validators accept it.
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+const NON_RETRIABLE_GROUP_ERROR_CODES = new Set([
+  "TURN_ABORTED",
+  "PROVIDER_UNAUTHORIZED",
+  "CONTEXT_TOO_LARGE",
+  "MODEL_REFUSAL",
+  "MODEL_NOT_CONFIGURED",
+  "STARAI_LOGIN_REQUIRED",
+  "STARAI_SESSION_REFUSAL",
+]);
+
+const RETRIABLE_GROUP_ERROR_CODES = new Set([
+  "PROVIDER_ERROR",
+  "STREAM_FAILED",
+  "NETWORK_ERROR",
+  "TIMEOUT",
+  "PROVIDER_RATE_LIMITED",
+  "STARAI_AUTH_BUSY",
+  "EMPTY_COMPLETION",
+]);
+
+const TRANSIENT_GROUP_ERROR_PATTERN =
+  /站点出错了|请稍后重试|temporarily|rate.?limit|overloaded|502|503|504|bad gateway|service unavailable|socket hang up|econnreset|etimedout|terminated/i;
+
+export function isRetriableGroupTurnError(error: unknown): boolean {
+  if (isAbortError(error)) return false;
+  if (!error || typeof error !== "object") {
+    return TRANSIENT_GROUP_ERROR_PATTERN.test(String(error ?? ""));
+  }
+  const err = error as {
+    errorCode?: unknown;
+    code?: unknown;
+    message?: unknown;
+    data?: { retriable?: unknown; errorCode?: unknown };
+  };
+  const code = String(err.errorCode ?? err.data?.errorCode ?? err.code ?? "");
+  if (NON_RETRIABLE_GROUP_ERROR_CODES.has(code)) return false;
+  if (err.data?.retriable === true) return true;
+  if (RETRIABLE_GROUP_ERROR_CODES.has(code)) {
+    // Respect explicit retriable === false only when message doesn't report a transient relay hiccup.
+    if (err.data?.retriable === false && !TRANSIENT_GROUP_ERROR_PATTERN.test(String(err.message ?? ""))) {
+      return false;
+    }
+    return true;
+  }
+  return TRANSIENT_GROUP_ERROR_PATTERN.test(String(err.message ?? ""));
+}
+
+const DEFAULT_EMPLOYEE_RETRY_DELAYS_MS = [800, 1800] as const;
+
+async function delayWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return;
+  await new Promise<void>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function toPiContext(
   systemPrompt: string,
   projectedHistory: ReadonlyArray<{ role: "user" | "assistant"; content: string }>,
+  target?: { providerId?: string; modelId?: string },
 ): Context {
   const now = Date.now();
   const messages: PiMessage[] = projectedHistory.map((item, idx) =>
@@ -111,8 +192,8 @@ function toPiContext(
           role: "assistant",
           content: [{ type: "text", text: item.content }],
           api: "openai-completions",
-          provider: "starai",
-          model: "group-history",
+          provider: target?.providerId || "starai",
+          model: target?.modelId || "group-history",
           usage: {
             input: 0,
             output: 0,
@@ -178,6 +259,7 @@ export class GroupOrchestrator {
     sessionId: string;
     text: string;
     mentionedEmployeeIds?: string[];
+    truncateFromMessageId?: string;
   }): Promise<{ ok: true; runId: string; userMessageId: string }> {
     const sessionId = String(input.sessionId ?? "").trim();
     const text = String(input.text ?? "").trim();
@@ -193,6 +275,35 @@ export class GroupOrchestrator {
     // Instant user interjection: abort any currently running group turn first.
     if (this.activeRuns.has(sessionId)) {
       this.stop(sessionId);
+    }
+
+    let revisionMeta:
+      | { rootUserId: string; revisionCount: number; activeRevision: number }
+      | undefined;
+    const truncateFromMessageId = input.truncateFromMessageId?.trim();
+    if (truncateFromMessageId) {
+      const truncated = await host.call<{
+        revision?: {
+          rootUserId?: string;
+          revisionCount?: number;
+          activeRevision?: number;
+        } | null;
+      }>("session.truncateFrom", {
+        sessionId,
+        fromMessageId: truncateFromMessageId,
+      });
+      const rev = truncated?.revision;
+      if (
+        rev?.rootUserId &&
+        typeof rev.revisionCount === "number" &&
+        typeof rev.activeRevision === "number"
+      ) {
+        revisionMeta = {
+          rootUserId: rev.rootUserId,
+          revisionCount: rev.revisionCount,
+          activeRevision: rev.activeRevision,
+        };
+      }
     }
 
     const detailRes = await host.call<{ session?: SessionDetail | null }>("session.get", {
@@ -224,6 +335,13 @@ export class GroupOrchestrator {
       content: text,
       createdAt: new Date().toISOString(),
       status: "complete",
+      ...(revisionMeta
+        ? {
+            revisionRootId: revisionMeta.rootUserId,
+            revisionCount: revisionMeta.revisionCount,
+            activeRevision: revisionMeta.activeRevision,
+          }
+        : {}),
     };
 
     await host.call("session.appendMessage", { sessionId, message: userMessage });
@@ -269,6 +387,7 @@ export class GroupOrchestrator {
     sessionId: string;
     text: string;
     mentionedEmployeeIds?: string[];
+    truncateFromMessageId?: string;
   }): Promise<{ ok: true; runId: string; userMessageId: string }> {
     const res = await this.send(input);
     const started = Date.now();
@@ -368,14 +487,22 @@ export class GroupOrchestrator {
         .join("\n");
       const res = await this.deps.completeTurn(
         launch.provider,
-        toPiContext(routerPrompt, [
-          {
-            role: "user",
-            content: `最近对话：\n${routerInput.recentTranscript}\n\n最新用户消息：${routerInput.userText}`,
-          },
-        ]),
+        toPiContext(
+          routerPrompt,
+          [
+            {
+              role: "user",
+              content: `最近对话：\n${routerInput.recentTranscript}\n\n最新用户消息：${routerInput.userText}`,
+            },
+          ],
+          launch,
+        ),
         "off",
-        { signal, maxOutputTokens: 220, sessionId },
+        {
+          signal,
+          maxOutputTokens: 220,
+          sessionId: groupAffinitySessionId(sessionId, "__router__"),
+        },
       );
       return parseRouterJsonResponse(res.text);
     };
@@ -626,13 +753,32 @@ export class GroupOrchestrator {
       this.emit(sessionId, activeRun.runId, { type: "message_start", message: streamingMsg });
 
       const projected = projectGroupHistoryForEmployee(historySnapshot, profile.id);
-      const piContext = toPiContext(ctx.systemPrompt, projected);
-      const completion = await this.deps.completeTurn(
-        resolvedLaunch.provider,
-        piContext,
-        resolvedLaunch.thinkingLevel,
-        { signal, sessionId },
-      );
+      const piContext = toPiContext(ctx.systemPrompt, projected, resolvedLaunch);
+      const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
+      const retryDelays = this.deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
+      let completion!: { text: string; usage?: UiMessage["usage"] };
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          completion = await this.deps.completeTurn(
+            resolvedLaunch.provider,
+            piContext,
+            resolvedLaunch.thinkingLevel,
+            { signal, sessionId: affinitySessionId },
+          );
+          break;
+        } catch (err) {
+          const delayMs = retryDelays[attempt];
+          if (
+            delayMs === undefined ||
+            signal.aborted ||
+            !isRetriableGroupTurnError(err)
+          ) {
+            throw err;
+          }
+          await delayWithAbort(delayMs, signal);
+          if (signal.aborted) throw err;
+        }
+      }
 
       let finalContent = completion.text;
       if (profile.memoryEnabled && typeof finalContent === "string") {

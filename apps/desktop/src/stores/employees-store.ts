@@ -49,6 +49,15 @@ function ensureEventSubscriptions() {
   subscribed = true;
   employeesApi.onGroupStateChanged((runState) => {
     useEmployeesStore.getState().setGroupRunState(runState);
+    if (!runState.running) {
+      useAppStore.setState((appState) => ({
+        runningSessions: {
+          ...appState.runningSessions,
+          [runState.sessionId]: false,
+        },
+        ...(appState.activeSessionId === runState.sessionId ? { isRunning: false } : {}),
+      }));
+    }
   });
   api.onPluginChanged((ev) => {
     if (ev?.reason === "subagent") {

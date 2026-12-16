@@ -264,7 +264,14 @@ export function registerEmployeesIpc({
 
   handle(
     IPC.invoke.groupSend,
-    async (payload: { sessionId?: string; text?: string; mentionedEmployeeIds?: string[] } = {}) => {
+    async (
+      payload: {
+        sessionId?: string;
+        text?: string;
+        mentionedEmployeeIds?: string[];
+        truncateFromMessageId?: string;
+      } = {},
+    ) => {
       if (!groupOrchestrator) {
         throw Object.assign(new Error("Group orchestrator is unavailable"), {
           errorCode: ErrorCodes.INTERNAL,
@@ -277,12 +284,17 @@ export function registerEmployeesIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
+      const truncateFromMessageId =
+        typeof payload.truncateFromMessageId === "string" && payload.truncateFromMessageId.trim()
+          ? payload.truncateFromMessageId.trim()
+          : undefined;
       return groupOrchestrator.send({
         sessionId,
         text,
         mentionedEmployeeIds: Array.isArray(payload.mentionedEmployeeIds)
           ? payload.mentionedEmployeeIds.map((id) => String(id).trim()).filter(Boolean)
           : undefined,
+        ...(truncateFromMessageId ? { truncateFromMessageId } : {}),
       });
     },
   );

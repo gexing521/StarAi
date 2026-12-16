@@ -548,7 +548,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
 
   const groupOrchestrator = new GroupOrchestrator({
     getHost,
-    emitAgentEvent,
+    // Group runs are owned by GroupOrchestrator (turnId = group-run:*), not by
+    // sidecar's activeTurns map; forward directly so agent_end is never dropped
+    // by sidecar's isStaleTerminalEvent guard.
+    emitAgentEvent: (envelope) => sendToRenderer(IPC.event.agentMessage, envelope),
     emitGroupState: (state) => sendToRenderer(IPC.event.groupStateChanged, state),
     emitSessionsChanged: (payload) => sendToRenderer(IPC.event.sessionsChanged, payload),
     completeTurn: completeOneShot,
