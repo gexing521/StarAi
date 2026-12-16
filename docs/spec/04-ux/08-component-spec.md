@@ -4,11 +4,19 @@
 and shares its visibility setting. The employee page keeps its selection and
 export actions. Both creation paths open the same dialog: search and choose
 2–12 members, first selected leads, choose one of four collaboration modes,
-optionally name the group and upload a photo. With too few employees, offer a
+optionally name the group and upload or generate a photo. With too few employees, offer a
 route to manage them. Use the group name for the default glyph and tone, or a
 validated local avatar filename for the photo. The session list, header and
 empty view share that identity. Settings can replace or reset it; no migration
 is needed for existing groups.
+
+One-click AI generation uses the configured avatar image model for one square
+team icon. Only a custom group name is used for inspiration; use a generic
+team theme for blank or automatically composed names. Never include chat
+history or a roster. Show a cost hint and disable concurrent avatar actions.
+Preview before creation and block submission while pending. In settings,
+apply success to the latest group configuration. Preserve the photo on
+failure, never retry automatically, and ignore late results after dismissal.
 
 The member strip clears the titlebar. Width handles, conversation and measured
 Composer dock share one column; the mention row and progress contribute to

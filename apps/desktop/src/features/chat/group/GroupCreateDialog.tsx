@@ -30,6 +30,7 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   const [image, setImage] = useState<string>();
   const [mode, setMode] = useState(initialMode);
   const [busy, setBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const submitting = useRef(false);
   useEffect(() => {
@@ -45,7 +46,7 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   const groupTitle = (title.trim() || fallback).slice(0, MAX_SESSION_TITLE_LENGTH);
   const filter = query.trim().toLowerCase();
   const matches = employees.filter((e) => `${e.displayName} ${e.role ?? ""} ${e.id}`.toLowerCase().includes(filter));
-  const valid = loaded && selected.length >= MIN_GROUP_MEMBERS && selected.length <= MAX_GROUP_MEMBERS;
+  const valid = loaded && !avatarBusy && selected.length >= MIN_GROUP_MEMBERS && selected.length <= MAX_GROUP_MEMBERS;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -76,7 +77,8 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
           <p className="emp-hint">{t("groupChat.create.guide", { min: MIN_GROUP_MEMBERS, max: MAX_GROUP_MEMBERS })}</p>
         </header>
         <div className="group-create-body">
-          <GroupAvatarPicker title={groupTitle || t("groupChat.create.title")} image={image} onChange={setImage} disabled={busy} />
+          <GroupAvatarPicker title={groupTitle || t("groupChat.create.title")} generationTitle={title}
+            image={image} onChange={setImage} disabled={busy} onBusyChange={setAvatarBusy} />
           <div className="group-create-fields">
             <Field label={t("groupChat.create.name")}>
               <Input value={title} disabled={busy} maxLength={MAX_SESSION_TITLE_LENGTH}

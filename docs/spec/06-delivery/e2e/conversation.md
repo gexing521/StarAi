@@ -8,6 +8,13 @@ the group and verify one identity across the session badge, header and empty
 view. Change the photo and restore the default in settings. Also check the
 employee-page entry retains selected members and its existing export action.
 
+With a simulated image provider, generate a group icon before creation. Check
+the cost hint, pending lock, single request, draft and saved filename. Blank
+names must not send member names. In settings verify a title-only request,
+preservation of an intervening topic edit, failure without replacement or
+automatic retry, manual replacement and reset, and dismissal before completion.
+Check the controls in English, Simplified Chinese and Traditional Chinese.
+
 With twelve members, open `@`, select a project file and check the inline
 chip. No slash commands should appear. Resize the chat beside the work panel.
 Verify the last message, member menu, mention row, editor and drawer controls

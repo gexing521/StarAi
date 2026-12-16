@@ -79,6 +79,15 @@ async function run() {
   api.fsIndex = async () => ({ entries: [{ path: "README.md", kind: "file" }], truncated: false });
   api.setSettings = async (settings) => settings;
   employeesApi.pickEmployeeAvatarFile = async () => ({ canceled: false, avatarImage: "group-abc.png", dataUrl: "" });
+  const requests: unknown[] = [];
+  let finishAvatar: (file?: string) => void;
+  employeesApi.generateEmployeeAvatar = (payload) => new Promise((resolve, reject) => {
+    requests.push(payload);
+    finishAvatar = (avatarImage) => avatarImage
+      ? resolve({ avatarImage, dataUrl: "", modelId: "test", providerId: "test", prompt: "" })
+      : reject(new Error("Mock generation failed"));
+  });
+  const generate = ".group-avatar-picker .group-avatar-generate";
   employeesApi.updateSessionGroupConfig = async (_id, groupConfig) => ({ ok: true, groupConfig });
   useAppStore.setState({ refreshSessions: async () => {}, selectSession: async (sessionId) => {
     useAppStore.setState({ sessions: [created], retainedSessionIds: [sessionId], activeSessionId: sessionId });
@@ -92,8 +101,17 @@ async function run() {
   check(find('dialog [type="submit"]').matches(":disabled"), "one member accepted");
   await click(".group-create-roster label:nth-child(2)");
   await click("dialog .group-avatar-picker button");
+  check(find("dialog .group-avatar-picker .emp-hint").innerText.includes("费用"), "visible cost hint");
+  await click(generate);
+  find(generate).click();
+  check(JSON.stringify(requests) === '[{"groupTitle":""}]', "one request without auto-filled member names");
+  check(find('dialog [type="submit"]').matches(":disabled") && find(generate).matches(":disabled"), "pending avatar");
+  (find("dialog form") as HTMLFormElement).requestSubmit();
+  finishAvatar("group-draft.png");
+  await paint();
+  check(!created && !find('dialog [type="submit"]').matches(":disabled"), "preview before creation");
   await click('dialog [type="submit"]');
-  check(!find("dialog") && created.groupConfig.avatarImage === "group-abc.png" && created.groupConfig.leaderId === "member-0", "group creation");
+  check(!find("dialog") && created.groupConfig.avatarImage === "group-draft.png" && created.groupConfig.leaderId === "member-0", "group creation");
   function Workspace() {
     const session = useAppStore((s) => s.sessions[0]);
     return <div className="app-shell sidebar-collapsed" style={{ "--work-panel-width": "300px" }}>
@@ -110,9 +128,41 @@ async function run() {
   hit(".group-mention-all");
   check(document.querySelectorAll(".group-avatar").length >= 3, "no single group identity");
   await click('[data-testid="group-inspector-toggle"]');
+  const current = () => useAppStore.getState().sessions[0];
+  await click(generate);
+  check(JSON.stringify(requests[1]) === '{"groupTitle":""}', "saved default name is not a custom title");
+  finishAvatar();
+  await paint();
+  check(requests.length === 2 && find('.group-avatar-picker [role="alert"]') &&
+    current().groupConfig?.avatarImage === "group-draft.png", "generation failure preserves avatar");
+  useAppStore.setState({ sessions: [{ ...created, title: "Ocean Lab" }] });
+  await paint();
+  await click(generate);
+  check(JSON.stringify(requests[2]) === '{"groupTitle":"Ocean Lab"}', "only the group title is sent");
+  useAppStore.setState({ sessions: [{ ...current(), groupConfig: { ...created.groupConfig, topic: "updated" } }] });
+  await paint();
+  finishAvatar("group-saved.png");
+  await paint();
+  check(current().groupConfig?.avatarImage === "group-saved.png" && current().groupConfig?.topic === "updated", "save latest config");
+  await click(generate);
+  finishAvatar("../invalid.png");
+  await paint();
+  check(current().groupConfig?.avatarImage === "group-saved.png" && find('.group-avatar-picker [role="alert"]'), "invalid result preserves photo");
+  for (const locale of ["en", "zh-TW", "zh-CN"]) {
+    await i18n.changeLanguage(locale);
+    await paint();
+    const picker = find(".group-avatar-picker");
+    check(!hit(generate).innerText.includes("groupChat.") && picker.scrollWidth <= picker.clientWidth, `avatar layout ${locale}`);
+  }
+  await click(".group-inspector-drawer .group-avatar-picker button");
+  check(current().groupConfig?.avatarImage === "group-abc.png", "manual replacement");
   await click(".group-inspector-drawer .group-avatar-picker button:last-child");
   check(!useAppStore.getState().sessions[0].groupConfig.avatarImage, "reset photo");
+  await click(generate);
   await click(".group-inspector-head button");
+  finishAvatar("group-late.png");
+  await paint();
+  check(!current().groupConfig?.avatarImage, "closed picker ignores late result");
   const user = { id: "msg-1", role: "user", status: "complete", content: "Last visible message", createdAt: new Date().toISOString() };
   const session = { ...created, groupConfig: { ...created.groupConfig, memberIds: employees.map((e) => e.id) } };
   useAppStore.setState({ sessions: [session], workspace: { path: "/repo", name: "repo" }, messages: [user], settings: { chatContentMaxWidth: 760 } });

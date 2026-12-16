@@ -41,6 +41,20 @@ test("buildEmployeeAvatarPrompt incorporates user description, style, and fallba
   assert.ok(fallback.includes("3D collectible"));
 });
 
+test("group avatars use only a bounded title as inspiration, never employee metadata", () => {
+  const group = buildEmployeeAvatarPrompt({
+    groupTitle: '  Ocean\n  "Lab" ', displayName: "Private name", prompt: "Private prompt", role: "Private role",
+  });
+  assert.match(group, /team icon/i);
+  assert.ok(group.includes(JSON.stringify('Ocean "Lab"')));
+  assert.doesNotMatch(group, /Private|head-and-shoulders/);
+  assert.match(group, /no text/i);
+  const unnamed = buildEmployeeAvatarPrompt({ groupTitle: "  " });
+  assert.match(unnamed, /team icon/i);
+  assert.equal(unnamed, buildEmployeeAvatarPrompt({ groupTitle: "" }));
+  assert.doesNotMatch(buildEmployeeAvatarPrompt({ groupTitle: "a".repeat(80) + "extra" }), /extra/);
+});
+
 test("detectAvatarImageType and saveEmployeeAvatarBytes validate format and persist safely", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "emp-avatar-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -135,6 +149,35 @@ test("generateEmployeeAvatar uses signed-in StarAI studio media when no custom b
   assert.equal(result.modelId, "starai-image-pro");
   assert.match(result.avatarImage, /^suhe-pm-[a-f0-9]{8}\.png$/);
   assert.ok(result.dataUrl.startsWith("data:image/png;base64,"));
+});
+
+test("group generation submits one square Studio image and saves a neutral filename", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "group-avatar-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let submissions = 0;
+  const result = await generateEmployeeAvatar({ groupTitle: "Ocean Lab" }, {
+    overrideAvatarsDir: dir,
+    host: { call: async () => ({}) },
+    starAi: {
+      isSignedIn: async () => true,
+      studioDefaults: () => ({ imageModel: "test-icon" }),
+      studioMedia: {
+        submit: async (form) => {
+          submissions++;
+          assert.equal(form.get("model"), "test-icon");
+          assert.equal(form.get("aspect_ratio"), "1:1");
+          assert.match(form.get("prompt"), /team icon.*Ocean Lab/);
+          return Response.json({ success: true, data: {
+            id: "icon-1", status: "completed", result_urls: ["https://cdn.example/icon.png"],
+          } });
+        },
+        download: async () => new Response(TINY_PNG, { headers: { "content-type": "image/png" } }),
+      },
+    },
+  });
+  assert.equal(submissions, 1);
+  assert.match(result.avatarImage, /^group-[a-f0-9]{8}\.png$/);
+  assert.deepEqual(new Uint8Array(readFileSync(join(dir, result.avatarImage))), TINY_PNG);
 });
 
 test("generateEmployeeAvatar returns actionable error when neither binding nor StarAI sign-in exists", async () => {

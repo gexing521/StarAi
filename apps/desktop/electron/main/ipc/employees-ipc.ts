@@ -7,7 +7,6 @@ import {
   employeeProfileFromSubagentRecord,
   normalizeGroupChatConfig,
   type AgentPromptAttachment,
-  type EmployeeAvatarStyle,
   type EmployeeBundleTeamTemplate,
   type EmployeeKnowledgeSource,
   type ProviderPublic,
@@ -21,6 +20,7 @@ import {
   generateEmployeeAvatar,
   importEmployeeAvatarFromFile,
   type AvatarResizeFn,
+  type GenerateEmployeeAvatarInput,
 } from "../services/employee-avatar-service";
 import {
   getEmployeeMemory,
@@ -196,16 +196,7 @@ export function registerEmployeesIpc({
 
   handle(
     IPC.invoke.employeesGenerateAvatar,
-    async (
-      payload: {
-        employeeId?: string;
-        displayName?: string;
-        role?: string;
-        description?: string;
-        prompt?: string;
-        style?: EmployeeAvatarStyle;
-      } = {},
-    ) => {
+    async (payload: GenerateEmployeeAvatarInput = {}) => {
       const host = requireHost(getHost);
       return generateEmployeeAvatar(payload, {
         host,

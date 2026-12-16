@@ -197,7 +197,9 @@ export function GroupInspectorDrawer({
       </div>
 
       <div className="group-inspector-body">
-        <GroupAvatarPicker title={session.title} image={config.avatarImage}
+        {/* Saved titles have no provenance flag. Keep member lists out of image prompts even after roster changes. */}
+        <GroupAvatarPicker key={session.id} title={session.title} image={config.avatarImage}
+          generationTitle={session.title.includes(" · ") ? "" : session.title}
           onChange={(avatarImage) => commitConfig({ avatarImage })} />
         <section className="group-inspector-section">
           <span className="emp-label">{t("groupChat.inspector.topicLabel")}</span>

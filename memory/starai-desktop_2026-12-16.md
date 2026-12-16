@@ -36,3 +36,9 @@
 ## Vidu Q4 reference images
 
 - Updated GenerateVideo and the bundled skill to require 1–10 reference images. Tested that a catalog minimum of one rejects text-only input before submission.
+
+## AI group avatars
+
+- Added one-click group icons to creation and settings via the existing avatar IPC, image model and storage. Use only the custom title for inspiration, with a generic team theme for blank or roster-style names.
+- Preview before creation, merge into the latest saved settings, and retain upload and reset. Block duplicate submissions, surface failures and ignore late results on dismissal.
+- Verified with simulated image generation and Electron group workspace interactions. No paid requests or installer release.

@@ -146,6 +146,7 @@ export const employeesApi = {
     }),
 
   generateEmployeeAvatar: (payload: {
+    groupTitle?: string;
     employeeId?: string;
     displayName?: string;
     role?: string;
