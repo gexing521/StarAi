@@ -251,7 +251,8 @@ export async function preparePromptAttachments(
   sessionId: string,
   projectPath: string | null | undefined,
   attachments: readonly AgentPromptAttachment[],
-  supportsVision: boolean,
+  /** Mixed group launches need both inline bytes and a usable path for text-only peers. */
+  supportsVision: boolean | "mixed",
   /**
    * The prompt text this input carries, with the attachment chips the Composer
    * left inline. An image named there keeps that text on the durable message and
@@ -363,7 +364,7 @@ export async function preparePromptAttachments(
     // image there.
     const span = inlineSpans[index];
     const inlinePath = span ? promptContent.slice(span.start, span.end) : undefined;
-    const fallbackPath = inline
+    const fallbackPath = inline && supportsVision !== "mixed"
       ? displayPromptPath(source, projectPath)
       : await fallbackPathForStoredAttachment(
           dataRoot,

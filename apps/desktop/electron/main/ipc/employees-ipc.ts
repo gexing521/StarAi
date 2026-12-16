@@ -6,6 +6,7 @@ import {
   IPC,
   employeeProfileFromSubagentRecord,
   normalizeGroupChatConfig,
+  type AgentPromptAttachment,
   type EmployeeAvatarStyle,
   type EmployeeBundleTeamTemplate,
   type EmployeeKnowledgeSource,
@@ -269,6 +270,7 @@ export function registerEmployeesIpc({
         sessionId?: string;
         text?: string;
         mentionedEmployeeIds?: string[];
+        attachments?: AgentPromptAttachment[];
         truncateFromMessageId?: string;
       } = {},
     ) => {
@@ -279,8 +281,15 @@ export function registerEmployeesIpc({
       }
       const sessionId = String(payload.sessionId ?? "").trim();
       const text = String(payload.text ?? "").trim();
-      if (!sessionId || !text) {
-        throw Object.assign(new Error("sessionId and text are required"), {
+      const attachments = payload.attachments === undefined ? [] : payload.attachments;
+      if (!sessionId || !Array.isArray(attachments) || (!text && !attachments.length) ||
+          attachments.some((item) => !item || (item.kind !== "image" && item.kind !== "file") ||
+            typeof item.path !== "string" || !item.path.trim() || typeof item.name !== "string" ||
+            (item.localReference !== undefined && typeof item.localReference !== "string") ||
+            (item.inlinePath !== undefined && typeof item.inlinePath !== "string") ||
+            (item.mimeType !== undefined && typeof item.mimeType !== "string") ||
+            (item.size !== undefined && (!Number.isSafeInteger(item.size) || item.size < 0)))) {
+        throw Object.assign(new Error("Invalid group message or attachments"), {
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
@@ -291,6 +300,7 @@ export function registerEmployeesIpc({
       return groupOrchestrator.send({
         sessionId,
         text,
+        attachments,
         mentionedEmployeeIds: Array.isArray(payload.mentionedEmployeeIds)
           ? payload.mentionedEmployeeIds.map((id) => String(id).trim()).filter(Boolean)
           : undefined,

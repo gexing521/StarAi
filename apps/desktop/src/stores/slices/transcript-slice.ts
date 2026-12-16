@@ -167,6 +167,7 @@ export function createTranscriptSlice({
           await employeesApi.sendGroupMessage({
             sessionId,
             text: prompt,
+            attachments: promptAttachmentsFromMessage(messageAttachments),
             truncateFromMessageId,
           });
           return true;
@@ -177,7 +178,7 @@ export function createTranscriptSlice({
             set((current) => ({
               messages:
                 current.activeSessionId === sessionId
-                  ? detail.session?.messages ?? kept
+                  ? detail.session?.messages ?? state.messages
                   : current.messages,
               isRunning:
                 current.activeSessionId === sessionId ? false : current.isRunning,
@@ -187,6 +188,7 @@ export function createTranscriptSlice({
             }));
           } catch {
             set((current) => ({
+              messages: current.activeSessionId === sessionId && current.messages === kept ? state.messages : current.messages,
               isRunning:
                 current.activeSessionId === sessionId ? false : current.isRunning,
               runningSessions: { ...current.runningSessions, [sessionId]: false },
@@ -294,6 +296,11 @@ export function createTranscriptSlice({
       }
       if (userIndex < 0) return;
       const targetSession = state.sessions.find((session) => session.id === sessionId);
+      if (targetSession?.sessionKind === "group") {
+        const root = state.messages[userIndex];
+        await get().editUserMessage(root.id, root.content, root.attachments);
+        return;
+      }
       const prompt = state.messages[userIndex].content;
       const promptAttachments = promptAttachmentsFromMessage(
         state.messages[userIndex].attachments,
@@ -311,21 +318,13 @@ export function createTranscriptSlice({
         sessionOutcomes: withoutRecordKey(current.sessionOutcomes, sessionId),
       }));
       try {
-        if (targetSession?.sessionKind === "group") {
-          await employeesApi.sendGroupMessage({
-            sessionId,
-            text: prompt,
-            truncateFromMessageId,
-          });
-        } else {
-          await api.prompt({
-            sessionId,
-            content: prompt,
-            viewingSessionId: viewingSessionIdForPrompt(get(), sessionId),
-            attachments: promptAttachments,
-            truncateFromMessageId,
-          });
-        }
+        await api.prompt({
+          sessionId,
+          content: prompt,
+          viewingSessionId: viewingSessionIdForPrompt(get(), sessionId),
+          attachments: promptAttachments,
+          truncateFromMessageId,
+        });
       } catch (error) {
         set((current) => ({
           isRunning:

@@ -17,6 +17,22 @@ Switch back to Smart selection. With a simulated supervisor verify the second
 speaker sees the first reply and the host can end early or request a summary.
 Coverage: `group-orchestrator.test.mjs`, `group-participation-user-path.test.mjs`.
 
+## E2E-GROUP-image-input
+
+Attach a temporary PNG in a group, mention only the designer and ask for a
+review. Check that only the targeted vision-capable model receives the PNG
+with its original bytes, MIME type and position. No base64 should appear in
+persisted messages or UI events. Move the source, retry, edit the caption,
+then remove the attachment: replay must use the saved blob until removal.
+An invalid attachment must not discard the original turn.
+
+Send an image-only message to a mixed group. Confirm text-only and unknown
+models get file references and the supervisor never receives pixels. Check
+that repeated image chips, quoting a path in prior history, another round,
+transient provider retry and oversize fallback preserve position and scope.
+Coverage: `group-participation-user-path.test.mjs`, `group-image-ipc.test.mjs`,
+`group-orchestrator.test.mjs`, `prompt-inline-attachments.test.mjs`.
+
 ## E2E-SUBAGENT-composer-presence
 
 Start delegates in a local session with the default **In transcript** style.

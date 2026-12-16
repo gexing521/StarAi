@@ -20,6 +20,16 @@ writers still serialize. Member names append mentions to the draft. Avatar
 actions can invite a reply or summary when idle; the strip distinguishes queued,
 replying, replied, failed, muted and absent members. A stop cancels later batches.
 
+**Group images.** Group sends, edits and retries carry structured Composer
+attachments. Main validates sources using the same session roots and selection
+grants as direct chat before replacing a revision. The transcript holds only
+attachment metadata and content-addressed image references. Selected employees
+receive eligible images at their chip positions for this run, including later
+rounds, according to each resolved model's effective image-input capability.
+Text-only, unknown and over-limit cases keep the file reference fallback.
+The supervisor never receives image blocks; image chip text cannot address a
+participant. Paths typed as plain text never authorize reading local images.
+
 Refreshing provider settings preserves the active remote session's safe identity and capabilities when its Host is temporarily absent from the session inventory. Returned authoritative summaries still replace it. Remote filesystem paths never become a local workspace target, and missing inventory cannot turn denied remote controls into local defaults. (Refs #2370)
 
 The renderer commits a project-filtered plugin view refresh only when it is the latest request and its project is still active. Older success or failure responses cannot replace or clear the current project's view catalog. This protects UI response ownership; it does not change service lifetime or desktop.control permissions. (Refs #2377)

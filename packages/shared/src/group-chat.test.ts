@@ -66,6 +66,20 @@ describe("group chat contracts and perspective projection", () => {
     expect(extractGroupMentions(handle, [reserved])).toEqual(["all"]);
   });
 
+  it("tracks the current user body inside a merged turn without confusing repeated paths or empty captions", () => {
+    const peer = { role: "assistant" as const, senderEmployeeId: "peer", content: "same @view.png" };
+    for (const content of ["same @view.png", ""]) {
+      const input = { role: "user" as const, content };
+      const history = [peer, input, peer];
+      const [turn] = projectGroupHistoryForEmployee(history, "designer", input);
+      const start = "[peer]:\nsame @view.png\n\n[用户]:\n".length;
+      expect(turn!.inputRange).toEqual({ start, end: start + content.length });
+      expect(turn!.content.slice(start, start + content.length)).toBe(content);
+      expect(turn!.content.slice(start + content.length)).toBe("\n\n[peer]:\nsame @view.png");
+      expect(projectGroupHistoryForEmployee(history, "designer")[0]).not.toHaveProperty("inputRange");
+    }
+  });
+
   it("projects group history so only the target employee's replies stay assistant and consecutive user turns merge", () => {
     const history = projectGroupHistoryForEmployee(
       [

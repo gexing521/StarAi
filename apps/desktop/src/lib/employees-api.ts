@@ -1,5 +1,6 @@
 import {
   IPC,
+  type AgentPromptAttachment,
   type EmployeeAvatarStyle,
   type EmployeeBundleImportPreview,
   type EmployeeBundleTeamTemplate,
@@ -198,7 +199,7 @@ export const employeesApi = {
     text: string;
     mentionedEmployeeIds?: string[];
     truncateFromMessageId?: string;
-    attachments?: unknown[];
+    attachments?: AgentPromptAttachment[];
   }) =>
     invokeResult<{ ok: boolean; runId: string; userMessageId: string }>(
       IPC.invoke.groupSend,

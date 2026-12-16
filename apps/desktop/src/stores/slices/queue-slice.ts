@@ -415,7 +415,11 @@ export function createQueueSlice({
             ...(state.activeSessionId === groupSessionId ? { isRunning: true } : {}),
           }));
           try {
-            await employeesApi.sendGroupMessage({ sessionId: groupSessionId, text: content });
+            await employeesApi.sendGroupMessage({
+              sessionId: groupSessionId,
+              text: content,
+              attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],
+            });
             onAccepted?.(groupSessionId);
             return true;
           } catch (groupErr) {

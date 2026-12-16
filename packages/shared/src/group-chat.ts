@@ -99,6 +99,8 @@ export type GroupRunState = {
 export type ProjectedHistoryMessage = {
   role: "user" | "assistant";
   content: string;
+  /** Current user body only, excluding labels and neighboring peer turns. */
+  inputRange?: { start: number; end: number };
 };
 
 export type GroupHistoryInputMessage = {
@@ -199,25 +201,27 @@ export function normalizeGroupChatConfig(
 export function projectGroupHistoryForEmployee(
   messages: readonly GroupHistoryInputMessage[],
   targetEmployeeId: string,
+  /** The message object from `messages` whose attachment positions must survive merging. */
+  currentInput?: GroupHistoryInputMessage,
 ): ProjectedHistoryMessage[] {
   const projected: ProjectedHistoryMessage[] = [];
 
   const pushMessage = (role: "user" | "assistant", text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
     const prev = projected[projected.length - 1];
     if (prev && prev.role === role) {
-      prev.content = `${prev.content}\n\n${trimmed}`;
-      return;
+      prev.content = `${prev.content}\n\n${text}`;
+      return prev;
     }
-    projected.push({ role, content: trimmed });
+    const turn: ProjectedHistoryMessage = { role, content: text };
+    projected.push(turn);
+    return turn;
   };
 
   for (const msg of messages) {
     if (msg.role === "system" || msg.role === "tool") continue;
     if (msg.status === "error") continue;
     const body = (msg.content ?? "").trim();
-    if (!body) continue;
+    if (!body && !(msg === currentInput && msg.role === "user")) continue;
 
     if (msg.role === "assistant" && msg.senderEmployeeId === targetEmployeeId) {
       pushMessage("assistant", body);
@@ -236,7 +240,11 @@ export function projectGroupHistoryForEmployee(
       continue;
     }
 
-    pushMessage("user", `[用户]:\n${body}`);
+    const turn = pushMessage("user", `[用户]:\n${body}`);
+    if (msg === currentInput) {
+      const end = turn.content.length;
+      turn.inputRange = { start: end - body.length, end };
+    }
   }
 
   return projected;

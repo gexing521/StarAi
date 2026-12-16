@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { Context, Message as PiMessage } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/pi-ai";
 import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import {
   DEFAULT_GROUP_MAX_TURNS,
@@ -9,7 +9,7 @@ import {
   employeeProfileFromSubagentRecord,
   extractEmployeeMemoryDirectives,
   normalizeGroupChatConfig,
-  projectGroupHistoryForEmployee,
+  type AgentPromptAttachment,
   type AgentEventEnvelope,
   type EmployeeProfile,
   type GroupChatConfig,
@@ -21,6 +21,9 @@ import {
   type UiMessage,
   type UserSubagentRecord,
 } from "@pi-desktop/shared";
+import { composerReferenceProject } from "../composer-file-references.ts";
+import { preparePromptAttachments } from "../prompt-attachments.ts";
+import { formatRecentTranscriptForRouter, groupEmployeeContext, groupRoutingText, type GroupInput } from "./group-prompt.ts";
 import {
   buildEmployeeSystemContext,
   parseEmployeeModelPin,
@@ -56,6 +59,7 @@ export type ResolvedGroupLaunch = {
 };
 
 export type GroupOrchestratorDeps = {
+  dataDir: string;
   getHost: () => KnowledgeHostClient | null;
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   emitGroupState: (state: GroupRunState) => void;
@@ -78,8 +82,17 @@ type LoadedEmployee = {
   body: string;
 };
 
+type GroupSendInput = {
+  sessionId: string;
+  text: string;
+  attachments?: AgentPromptAttachment[];
+  mentionedEmployeeIds?: string[];
+  truncateFromMessageId?: string;
+};
+
 type ActiveGroupRun = {
   runId: string;
+  input: GroupInput;
   controller: AbortController;
   state: GroupRunState;
 };
@@ -178,51 +191,13 @@ async function delayWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function toPiContext(
-  systemPrompt: string,
-  projectedHistory: ReadonlyArray<{ role: "user" | "assistant"; content: string }>,
-  target?: { providerId?: string; modelId?: string },
-): Context {
-  const now = Date.now();
-  const messages: PiMessage[] = projectedHistory.map((item, idx) =>
-    item.role === "user"
-      ? {
-          role: "user",
-          content: item.content,
-          timestamp: now - (projectedHistory.length - idx) * 10,
-        }
-      : {
-          role: "assistant",
-          content: [{ type: "text", text: item.content }],
-          api: "openai-completions",
-          provider: target?.providerId || "starai",
-          model: target?.modelId || "group-history",
-          usage: {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 0,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-          },
-          stopReason: "stop",
-          timestamp: now - (projectedHistory.length - idx) * 10,
-        },
-  );
-  return { systemPrompt, messages };
-}
-
-function formatRecentTranscriptForRouter(messages: readonly UiMessage[]): string {
-  return messages
-    .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim()
-      && (!m.status || m.status === "complete"))
-    .slice(-8)
-    .map((m) => {
-      if (m.role === "user") return `[用户]: ${m.content.slice(0, 260)}`;
-      const name = m.senderSnapshot?.displayName || m.senderEmployeeId || "助手";
-      return `[${name}]: ${m.content.slice(0, 260)}`;
-    })
-    .join("\n");
+async function loadGroupSession(host: KnowledgeHostClient, sessionId: string) {
+  const { session } = await host.call<{ session?: SessionDetail | null }>("session.get", {
+    id: sessionId, messageLimit: 60,
+  });
+  if (!session) throw new Error(`Group session not found: ${sessionId}`);
+  if (session.sessionKind !== "group" || !session.groupConfig) throw new Error("Target session is not a group chat");
+  return session;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -260,16 +235,11 @@ export class GroupOrchestrator {
     return true;
   }
 
-  async send(input: {
-    sessionId: string;
-    text: string;
-    mentionedEmployeeIds?: string[];
-    truncateFromMessageId?: string;
-  }): Promise<{ ok: true; runId: string; userMessageId: string }> {
+  async send(input: GroupSendInput): Promise<{ ok: true; runId: string; userMessageId: string }> {
     const sessionId = String(input.sessionId ?? "").trim();
     const text = String(input.text ?? "").trim();
-    if (!sessionId || !text) {
-      throw new Error("sessionId and message text are required");
+    if (!sessionId || (!text && !input.attachments?.length)) {
+      throw new Error("A sessionId and message text or attachments are required");
     }
 
     const host = this.deps.getHost();
@@ -281,6 +251,12 @@ export class GroupOrchestrator {
     if (this.activeRuns.has(sessionId)) {
       this.stop(sessionId);
     }
+
+    let session = await loadGroupSession(host, sessionId);
+    // Validate and snapshot the sources before truncating any previous revision.
+    const prepared = await preparePromptAttachments(
+      this.deps.dataDir, sessionId, composerReferenceProject(session), input.attachments ?? [], "mixed", text,
+    );
 
     let revisionMeta:
       | { rootUserId: string; revisionCount: number; activeRevision: number }
@@ -309,18 +285,7 @@ export class GroupOrchestrator {
           activeRevision: rev.activeRevision,
         };
       }
-    }
-
-    const detailRes = await host.call<{ session?: SessionDetail | null }>("session.get", {
-      id: sessionId,
-      messageLimit: 60,
-    });
-    const session = detailRes?.session;
-    if (!session) {
-      throw new Error(`Group session not found: ${sessionId}`);
-    }
-    if (session.sessionKind !== "group" || !session.groupConfig) {
-      throw new Error("Target session is not a group chat");
+      session = await loadGroupSession(host, sessionId);
     }
 
     const config = normalizeGroupChatConfig(session.groupConfig);
@@ -338,6 +303,7 @@ export class GroupOrchestrator {
       id: userMessageId,
       role: "user",
       content: text,
+      ...(prepared.length ? { attachments: prepared.map((item) => item.message) } : {}),
       createdAt: new Date().toISOString(),
       status: "complete",
       ...(revisionMeta
@@ -365,7 +331,9 @@ export class GroupOrchestrator {
       round: 1,
       maxRounds,
     };
-    const activeRun: ActiveGroupRun = { runId, controller, state: initialState };
+    const activeRun: ActiveGroupRun = {
+      runId, controller, state: initialState, input: { message: userMessage, attachments: prepared },
+    };
     this.activeRuns.set(sessionId, activeRun);
 
     this.emit(sessionId, runId, { type: "message_start", message: userMessage });
@@ -383,7 +351,7 @@ export class GroupOrchestrator {
       maxRounds,
       loadedMembers,
       history,
-      userText: text,
+      userText: groupRoutingText(userMessage),
       mentionedEmployeeIds: input.mentionedEmployeeIds ?? [],
       activeRun,
     });
@@ -392,12 +360,7 @@ export class GroupOrchestrator {
   }
 
   /** Await completion of an active group run (useful for deterministic tests). */
-  async sendAndWait(input: {
-    sessionId: string;
-    text: string;
-    mentionedEmployeeIds?: string[];
-    truncateFromMessageId?: string;
-  }): Promise<{ ok: true; runId: string; userMessageId: string }> {
+  async sendAndWait(input: GroupSendInput): Promise<{ ok: true; runId: string; userMessageId: string }> {
     const res = await this.send(input);
     const started = Date.now();
     while (this.activeRuns.get(input.sessionId)?.runId === res.runId) {
@@ -487,16 +450,14 @@ export class GroupOrchestrator {
       const routerPrompt = buildSupervisorPrompt(routerInput);
       const res = await this.deps.completeTurn(
         launch.provider,
-        toPiContext(
-          routerPrompt,
-          [
-            {
-              role: "user",
-              content: `最近对话：\n${routerInput.recentTranscript}\n\n最新用户消息：${routerInput.userText}`,
-            },
-          ],
-          launch,
-        ),
+        {
+          systemPrompt: routerPrompt,
+          messages: [{
+            role: "user",
+            content: `最近对话：\n${routerInput.recentTranscript}\n\n最新用户消息：${routerInput.userText}`,
+            timestamp: Date.now(),
+          }],
+        },
         "off",
         {
           signal,
@@ -744,8 +705,7 @@ export class GroupOrchestrator {
       };
       this.emit(sessionId, activeRun.runId, { type: "message_start", message: streamingMsg });
 
-      const projected = projectGroupHistoryForEmployee(historySnapshot, profile.id);
-      const piContext = toPiContext(ctx.systemPrompt, projected, resolvedLaunch);
+      const piContext = groupEmployeeContext(ctx.systemPrompt, historySnapshot, profile.id, activeRun.input, resolvedLaunch);
       const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
       const retryDelays = this.deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
       let completion!: { text: string; usage?: UiMessage["usage"] };

@@ -554,6 +554,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
 
   const groupOrchestrator = new GroupOrchestrator({
     getHost,
+    dataDir,
     // Group runs are owned by GroupOrchestrator (turnId = group-run:*), not by
     // sidecar's activeTurns map; forward directly so agent_end is never dropped
     // by sidecar's isStaleTerminalEvent guard.

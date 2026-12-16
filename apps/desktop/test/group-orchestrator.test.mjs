@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { formatPromptPathText } from "@pi-desktop/shared";
+import { completeOneShot, genericModelConfig, modelConfigWithBinding } from "@pi-desktop/agent-runtime";
+import { createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
+import { referenceComposerFiles } from "../electron/main/composer-file-references.ts";
 
 import { getEmployeeMemory } from "../electron/main/services/employee-knowledge-service.ts";
 import {
@@ -42,6 +46,8 @@ function makeMockHarness({
   mutedIds = [],
   completeTurn,
   memoryBaseDir,
+  dataDir,
+  modelFor = () => undefined,
   retryDelaysMs = [],
 }) {
   const persisted = [];
@@ -100,11 +106,13 @@ function makeMockHarness({
   };
 
   const orchestrator = new GroupOrchestrator({
+    dataDir,
     getHost: () => host,
     emitAgentEvent: (env) => events.push(env),
     emitGroupState: (st) => states.push(st),
-    resolveEmployeeLaunch: async ({ overridePin }) => ({
-      provider: { id: overridePin?.providerId ?? "starai", name: "StarAI", modelId: overridePin?.modelId ?? "claude-sonnet-4-6", apiKey: "test" },
+    resolveEmployeeLaunch: async ({ overridePin, employee }) => ({
+      provider: { id: overridePin?.providerId ?? "starai", name: "StarAI", modelId: overridePin?.modelId ?? "claude-sonnet-4-6", apiKey: "test",
+        modelConfig: modelFor(employee?.id) },
       providerId: overridePin?.providerId ?? "starai",
       modelId: overridePin?.modelId ?? "claude-sonnet-4-6",
       thinkingLevel: "off",
@@ -662,4 +670,153 @@ test("traditional Chinese follow-ups invite only missing members", async () => {
   await send("@全體成員，請回答");
   assert.deepEqual(await send("其他人呢？"), []);
   assert.equal(states.at(-1).notice, "allSpoken");
+});
+
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+const vision = { input: ["text", "image"] };
+const imageBlocks = (context) => context.messages.flatMap((message) =>
+  Array.isArray(message.content) ? message.content.filter((part) => part.type === "image") : []);
+
+function screenshot(t, name = "image.png") {
+  const dataDir = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-image-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const scratch = join(dataDir, "scratch", groupId);
+  mkdirSync(scratch, { recursive: true });
+  const path = join(scratch, name);
+  writeFileSync(path, pixel);
+  return { dataDir, chip: formatPromptPathText(path), image: { path, name, kind: "image", mimeType: "image/png" } };
+}
+
+test("a mentioned designer receives real image bytes at the chip and retries from the saved blob", async (t) => {
+  const { dataDir, chip, image } = screenshot(t, "page preview.png");
+  const h = discussion({ dataDir, modelFor: () => vision });
+  const text = `${chip} @林澈 看下这个页面有哪些问题`;
+  const first = await h.orchestrator.sendAndWait({ sessionId: groupId, text, attachments: [image] });
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.persisted[1].senderEmployeeId, "member-1");
+  const block = { type: "image", data: pixel.toString("base64"), mimeType: "image/png" };
+  assert.deepEqual(imageBlocks(h.calls[0]), [block]);
+  assert.deepEqual(h.calls[0].messages.at(-1).content, [
+    { type: "text", text: "[用户]:\n" }, block, { type: "text", text: " @林澈 看下这个页面有哪些问题" },
+  ]);
+  const [saved] = h.persisted[0].attachments;
+  assert.match(saved.ref, /^attachments\/[a-f0-9]{64}$/);
+  assert.equal(saved.inlinePath, chip);
+  assert.deepEqual(readFileSync(join(dataDir, saved.ref)), pixel);
+  assert.equal(JSON.stringify([h.persisted, h.events, h.states]).includes(block.data), false);
+  rmSync(image.path);
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `@林澈 再看 ${chip} 这里`,
+    truncateFromMessageId: first.userMessageId, attachments: [{ ...image, path: saved.ref, inlinePath: saved.inlinePath }] });
+  assert.equal(h.persisted.length, 2);
+  assert.deepEqual(imageBlocks(h.calls[1]), [block]);
+  assert.equal(h.calls[1].messages[0].content[1].type, "image");
+  assert.equal(h.persisted[0].revisionRootId, first.userMessageId);
+  await h.send("@陆鸣 另一个问题");
+  assert.deepEqual(imageBlocks(h.calls.at(-1)), []);
+});
+
+test("an image-only broadcast uses each employee's resolved capabilities and no router images", async (t) => {
+  const { dataDir, image } = screenshot(t);
+  const h = discussion({ dataDir, preferences: { replyPolicy: "everyone" },
+    modelFor: (id) => id === "member-1" ? { input: ["text"], modalities: { input: ["text", "image"] } }
+      : id === "member-2" ? { input: ["text"] } : undefined });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "", attachments: [image] });
+  assert.equal(h.calls.length, 3);
+  for (const call of h.calls) {
+    const seesImage = call.systemPrompt.includes("姓名：林澈");
+    assert.equal(imageBlocks(call).length, seesImage ? 1 : 0);
+    if (!seesImage) assert.match(call.messages.at(-1).content, /image\.png/);
+  }
+  assert.equal(h.persisted[0].content, "");
+  await assert.rejects(h.orchestrator.send({ sessionId: groupId, text: " ", attachments: [] }));
+});
+
+test("images stay on the current input across supervisor rounds, repeated chips and a transient retry", async (t) => {
+  const { dataDir, image, chip } = screenshot(t);
+  const router = [], employees = [];
+  const h = discussion({ dataDir, modelFor: () => vision, maxRounds: 2, retryDelaysMs: [0],
+    completeTurn: async (_provider, ctx, _thinking, options) => {
+      if (options.maxOutputTokens) {
+        router.push(ctx);
+        return { text: JSON.stringify({ nextSpeakers: [`member-${router.length - 1}`], done: false }) };
+      }
+      employees.push(ctx);
+      if (employees.length === 1) throw new Error("503 service unavailable");
+      return { text: `peer reply ${chip}` };
+    } });
+  h.persisted.push({ role: "user", id: "older", content: `old marker ${chip}` });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `Compare ${chip} to ${chip} now`, attachments: [image, image] });
+  assert.equal(router.length, 2);
+  assert.ok(router.every((call) => imageBlocks(call).length === 0));
+  assert.equal(employees.length, 3);
+  for (const call of employees) {
+    assert.equal(imageBlocks(call).length, 2);
+    const content = call.messages[0].content;
+    assert.ok(content[0].text.includes(`old marker ${chip}`));
+    assert.equal(content[2].text, " to ");
+  }
+  assert.ok(employees.at(-1).messages[0].content.at(-1).text.includes(`peer reply ${chip}`));
+});
+
+test("group images respect session roots and invalid retries do not truncate a turn", async (t) => {
+  const { dataDir, image } = screenshot(t);
+  const h = discussion({ dataDir, modelFor: () => vision });
+  const outside = join(dataDir, "outside.png");
+  writeFileSync(outside, pixel);
+  await h.send(`@林澈 ${formatPromptPathText(outside)}`);
+  assert.deepEqual(imageBlocks(h.calls[0]), []);
+  await assert.rejects(h.orchestrator.send({ sessionId: groupId, text: "@林澈 retry",
+    truncateFromMessageId: h.persisted[0].id, attachments: [{ ...image, path: outside }] }),
+    { errorCode: "PATH_OUTSIDE_WORKSPACE" });
+  assert.deepEqual(h.truncateCalls, []);
+  assert.equal(h.persisted.length, 2);
+  assert.equal(h.calls.length, 1);
+});
+
+test("oversized image dimensions fall back even for a vision employee", async (t) => {
+  const { dataDir, image, chip } = screenshot(t);
+  const oversized = Buffer.from(pixel);
+  oversized.writeUInt32BE(50000, 16);
+  writeFileSync(image.path, oversized);
+  const h = discussion({ dataDir, modelFor: () => vision });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `@林澈 ${chip}`, attachments: [image] });
+  assert.deepEqual(imageBlocks(h.calls[0]), []);
+  assert.equal(h.calls[0].messages[0].content.split(chip).length, 2);
+  assert.equal(h.persisted[0].attachments?.[0].size, oversized.length);
+});
+
+test("the one-shot provider stream sees a selected image, while a handle in its filename cannot broadcast it", async (t) => {
+  const { dataDir } = screenshot(t);
+  const outside = join(dataDir, "mockup @everyone preview.png");
+  writeFileSync(outside, pixel);
+  const [selected] = await referenceComposerFiles(dataDir, groupId, null, [outside]);
+  assert.ok(selected.localReference);
+  const baseUrl = "https://example.invalid/v1";
+  const model = modelConfigWithBinding(genericModelConfig("fixture", baseUrl), {
+    thinkingLevels: ["off"], supportsImages: true,
+  });
+  const seen = [];
+  const faux = createFauxCore({ api: "openai-responses", provider: "fixture" });
+  faux.setResponses([fauxAssistantMessage([{ type: "text", text: "reviewed" }])]);
+  const h = discussion({ dataDir, modelFor: () => model,
+    completeTurn: (provider, context, thinking, options) => completeOneShot({
+      ...provider, id: "fixture", modelId: "fixture", baseUrl, apiStyle: "responses", authKind: "none",
+      supportsReasoning: false, supportedThinkingLevels: ["off"],
+    }, context, thinking, {
+      ...options,
+      stream: (resolved, input, streamOptions) => {
+        const normalized = normalizeContext(input);
+        seen.push({ resolved, normalized });
+        return faux.streamSimple(resolved, normalized, streamOptions);
+      },
+    }),
+  });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `${formatPromptPathText(selected.path)} @林澈 review`, attachments: [selected] });
+  assert.equal(h.persisted[1].content, "reviewed");
+  assert.equal(h.persisted[1].senderEmployeeId, "member-1");
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0].resolved.input.includes("image"));
+  assert.deepEqual(imageBlocks(seen[0].normalized), [{ type: "image", mimeType: "image/png", data: pixel.toString("base64") }]);
+  assert.ok(!JSON.stringify(seen[0].normalized).includes(selected.path));
+  assert.equal(h.persisted[0].attachments[0].localReference, undefined);
 });

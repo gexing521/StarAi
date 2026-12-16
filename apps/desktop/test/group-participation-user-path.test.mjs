@@ -43,7 +43,11 @@ const employees = ["陈默", "林澈", "陆鸣"].map((displayName, i) => ({
 }));
 const session = { id: sessionId, title: "Team", sessionKind: "group", mode: "agent",
   groupConfig: { mode: "discuss", memberIds: ["m0", "m1", "m2"], mutedIds: ["m1"] } };
-employeesApi.sendGroupMessage = async payload => { sent.push(payload); return { ok: true }; };
+window.piDesktop = { invoke: async (channel, payload) => {
+  if (channel !== "pi-desktop/group/send") throw new Error("Unexpected call: " + channel);
+  sent.push(payload);
+  return { ok: true, data: { ok: true } };
+} };
 employeesApi.updateSessionGroupConfig = async (id, config) => { configs.push({ id, config }); return { ok: true }; };
 employeesApi.stopGroupRun = async id => { stopped.push(id); return true; };
 useEmployeesStore.setState({ loaded: true, employees });
@@ -153,9 +157,9 @@ window.groupProbe = async () => {
   await select(0, "mentions");
   await select(1, "1");
   await select(2, "5");
-  const saved = configs.at(-1);
-  check(saved.id === sessionId && saved.config.replyPolicy === "mentions" && saved.config.maxRounds === 1 &&
-    saved.config.maxTurns === 5 && saved.config.mutedIds[0] === "m1", "limits or mute not saved together");
+  const settings = configs.at(-1);
+  check(settings.id === sessionId && settings.config.replyPolicy === "mentions" && settings.config.maxRounds === 1 &&
+    settings.config.maxTurns === 5 && settings.config.mutedIds[0] === "m1", "limits or mute not saved together");
   state({ notice: "mentionRequired" });
   await nextPaint();
   check(status().includes("@所有人") && find('[data-status="idle"]'), "missing no-reply explanation");
@@ -165,6 +169,39 @@ window.groupProbe = async () => {
   check(all(".group-policy-field select")[0].value === "mentions", "policy lost after mode change");
   checkDraft(expected);
   flushSync(() => app.unmount());
+
+  // Use the actual store and desktop API; capture only the IPC boundary.
+  const image = { kind: "image", name: "image.png", path: "/repo/image.png", mimeType: "image/png", localReference: "selected" };
+  const text = "@/repo/image.png @林澈 看下这个页面有哪些问题";
+  const ref = "attachments/" + "a".repeat(64);
+  const saved = { kind: "image", name: image.name, ref, inlinePath: "@/repo/image.png", mimeType: image.mimeType };
+  const messages = [{ id: "user", role: "user", content: text, attachments: [saved] },
+    { id: "reply", role: "assistant", content: "reply" }];
+  const reset = () => useAppStore.setState({ isRunning: false, runningSessions: {}, messages });
+  reset();
+  await useAppStore.getState().sendPrompt(text, { text, fileReferences: [{ ...image, token: "\ue001" }] }, sessionId);
+  check(sent.at(-1).attachments?.[0]?.localReference === image.localReference &&
+    sent.at(-1).attachments[0].path === image.path, "send lost the selected image");
+  const actions = [s => s.retryAssistantMessage("reply"), s => s.retryLastPrompt(),
+    s => s.editUserMessage("user", text + " again", [saved])];
+  for (const action of actions) {
+    reset();
+    const before = sent.length;
+    await action(useAppStore.getState());
+    const payload = sent.at(-1);
+    check(sent.length === before + 1 && payload.truncateFromMessageId === "user" &&
+      payload.attachments?.[0]?.path === ref && payload.attachments[0].inlinePath === saved.inlinePath,
+      "retry/edit must replay the saved image, not the original path");
+  }
+  reset();
+  await useAppStore.getState().editUserMessage("user", "@林澈 text only", []);
+  check(sent.at(-1).text === "@林澈 text only" && !sent.at(-1).attachments?.length, "removed image reappeared");
+  reset();
+  window.piDesktop.invoke = async () => { throw new Error("image is unavailable"); };
+  await useAppStore.getState().retryLastPrompt();
+  const restored = useAppStore.getState();
+  check(!restored.isRunning && restored.messages[0]?.attachments?.[0]?.ref === ref &&
+    restored.messages[1]?.id === "reply", "a failed image retry lost the original transcript");
   return "passed";
 };
 `;
