@@ -419,8 +419,6 @@
   background-image: var(--ds-bg-sidebar-image, none);
   background-repeat: no-repeat;
   background-size: cover;
-  border-right: 1px solid var(--ds-chrome-border);
-  box-sizing: border-box;
 }
 
 .sidebar {
@@ -638,8 +636,7 @@
   justify-content: flex-end;
   padding: 0 12px;
   background: var(--ds-bg-topbar);
-  border-bottom: 1px solid var(--ds-chrome-border);
-  box-sizing: border-box;
+  border-bottom: 0;
   --window-drag-region: drag;
   -webkit-app-region: drag;
 }
@@ -673,8 +670,7 @@
   justify-content: space-between;
   padding: 0 var(--ct-inline-padding);
   background: var(--ds-bg-topbar);
-  border-bottom: 1px solid var(--ds-chrome-border);
-  box-sizing: border-box;
+  border-bottom: 0;
   /* Where the returning dock toggle sits; platform rules below override it. */
   --ct-lead-inset: 12px;
   /*

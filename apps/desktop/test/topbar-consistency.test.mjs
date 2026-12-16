@@ -16,7 +16,7 @@ test("shell titlebar surfaces share the toolbar metric and chrome surface", () =
     const block = styleBlock(selector);
     assert.match(block, /height:\s*var\(--ds-toolbar-height\);/);
     assert.match(block, /background:\s*var\(--ds-bg-topbar\);/);
-    assert.match(block, /border-bottom:\s*1px solid var\(--ds-chrome-border\);/);
+    assert.match(block, /border-bottom:\s*0;/);
   }
 });
 

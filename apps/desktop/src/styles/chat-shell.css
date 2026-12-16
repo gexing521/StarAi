@@ -42,6 +42,7 @@
   anchor-name: --main-pane;
   position: relative;
   display: flex;
+  overflow: clip;
   /* MainChat is the first-priority column and must never be compressed below
      the shared three-column layout floor. */
   min-width: var(--ds-main-pane-min-width, 450px);
@@ -54,19 +55,38 @@
   --chat-width-transition: var(--motion-duration-normal) var(--motion-ease-out);
 }
 
-/* Full-width topbar chrome backing across the main pane, seamlessly continuing
- * behind the viewport-fixed work-panel toggle when the work panel is closed
- * without expanding the titlebar's native drag region over that button. */
+/* Full-width topbar chrome backing across the main pane, joining the sidebar
+ * seamlessly with no vertical gap in the toolbar band. */
 .main-pane::before {
   content: "";
   position: absolute;
   inset: 0 0 auto 0;
   height: var(--ds-toolbar-height);
   background: var(--ds-bg-topbar);
-  border-bottom: 1px solid var(--ds-chrome-border);
+  pointer-events: none;
+  z-index: 9;
+}
+
+/* Smooth rounded top-left inner corner framing the primary content canvas
+ * below the unified L-shaped sidebar + topbar chrome. */
+.main-pane::after {
+  content: "";
+  position: absolute;
+  inset: var(--ds-toolbar-height) 0 0 0;
+  border-top-left-radius: var(--radius-md);
+  border-top: 1px solid var(--ds-chrome-border);
+  border-left: 1px solid var(--ds-chrome-border);
+  box-shadow: -10px -10px 0 10px var(--ds-bg-topbar);
   box-sizing: border-box;
   pointer-events: none;
   z-index: 9;
+}
+
+.app-shell.sidebar-collapsed .main-pane::after,
+:root[data-platform="win32"] .main-pane::after {
+  border-top-left-radius: 0;
+  border-left: 0;
+  box-shadow: none;
 }
 
 /*

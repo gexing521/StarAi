@@ -428,11 +428,99 @@
   cursor: default;
 }
 
-/* Full-height clean sidebar surface flush to the top window edge. */
+/* Full-height clean sidebar surface flush to the top window edge, joining the
+ * topbar seamlessly without a vertical seam across the toolbar band. */
 :root .sidebar.sidebar-surface {
   background-color: var(--ds-sidebar-card-bg);
   background-image: var(--ds-bg-sidebar-image, none);
-  border-right: 1px solid var(--ds-border-subtle);
+  border-right: 0;
+}
+
+/* Unified macOS frosted translucent pastel L-frame: one continuous gradient
+ * layer on .app-shell over native vibrancy, seamless across sidebar + topbar
+ * with zero vertical seam, framing the crisp rounded content canvas. */
+:root[data-platform="darwin"]:not([data-plugin-theme]) .app-shell {
+  background-color: transparent;
+  background-image: var(--ds-chrome-gradient);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .sidebar.sidebar-surface {
+  background-color: transparent;
+  background-image: var(--ds-bg-sidebar-image, none);
+  border-right: 0;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .main-pane {
+  background: transparent;
+  padding-top: var(--ds-toolbar-height);
+  overflow: visible;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .main-pane::before,
+:root[data-platform="darwin"]:not([data-plugin-theme]) .main-pane::after {
+  content: none;
+  display: none;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .main-titlebar,
+:root[data-platform="darwin"]:not([data-plugin-theme]) .conversation-topbar {
+  background: transparent;
+  border-bottom: 0;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .main-pane > .chat-surface,
+:root[data-platform="darwin"]:not([data-plugin-theme]) .main-pane > .route-page,
+:root[data-platform="darwin"]:not([data-plugin-theme]) .main-pane > .route-pending {
+  background: var(--ds-bg-primary);
+  border-top-left-radius: var(--radius-md);
+  border-top: 1px solid var(--ds-chrome-border);
+  border-left: 1px solid var(--ds-chrome-border);
+  overflow: clip;
+  box-sizing: border-box;
+  transition: border-top-left-radius var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .app-shell.sidebar-collapsed .main-pane > .chat-surface,
+:root[data-platform="darwin"]:not([data-plugin-theme]) .app-shell.sidebar-collapsed .main-pane > .route-page,
+:root[data-platform="darwin"]:not([data-plugin-theme]) .app-shell.sidebar-collapsed .main-pane > .route-pending {
+  border-top-left-radius: 0;
+  border-left: 0;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .app-shell:has(.work-panel) .main-pane > .chat-surface,
+:root[data-platform="darwin"]:not([data-plugin-theme]) .app-shell:has(.work-panel) .main-pane > .route-page {
+  border-right: 1px solid var(--ds-chrome-border);
+}
+
+/* .main-pane already reserves --ds-toolbar-height on macOS so the rounded
+ * content card begins cleanly below the translucent topbar; avoid doubling
+ * that 46px offset inside transcript and destination views. */
+:root[data-platform="darwin"]:not([data-plugin-theme]) .thread-content {
+  padding-top: 20px;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .transcript-settle-veil-band {
+  padding-top: 20px;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .minimap-rail {
+  top: 12px;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .page-frame {
+  padding-top: 24px;
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .employees-page {
+  padding-top: 20px;
+}
+
+/* Harmonize the Settings modal rail with the frosted gradient palette. */
+:root:not([data-plugin-theme]) .settings-dialog .settings-nav.sidebar-surface {
+  background-color: var(--ds-bg-primary);
+  background-image: var(--ds-chrome-gradient);
 }
 
 /* Primary destinations above the session lists (new task, scheduled, plugins). */

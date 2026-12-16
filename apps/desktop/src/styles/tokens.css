@@ -38,12 +38,26 @@
   --ds-bg-primary: var(--gray-900);
   --ds-settings-rail-bg: var(--ds-bg-under);
   --ds-bg-sidebar: var(--ds-settings-rail-bg, var(--ds-bg-under));
-  --ds-bg-topbar: color-mix(in oklab, var(--ds-bg-primary) 72%, var(--ds-bg-under));
-  --ds-chrome-border: color-mix(in oklab, var(--gray-0) 8%, transparent);
-  --ds-sidebar-card-bg: var(--gray-900);
+  --ds-bg-topbar: color-mix(in oklab, #1c2736 72%, var(--ds-bg-under));
+  --ds-chrome-gradient:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.045) 0%,
+      transparent 44%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(22, 33, 48, 0.74) 0%,
+      rgba(24, 32, 45, 0.72) 14%,
+      rgba(27, 27, 36, 0.70) 40%,
+      rgba(32, 25, 32, 0.70) 72%,
+      rgba(26, 23, 31, 0.74) 100%
+    );
+  --ds-chrome-border: color-mix(in oklab, var(--gray-0) 9%, transparent);
+  --ds-sidebar-card-bg: var(--ds-bg-topbar);
   --ds-sidebar-card-border: color-mix(in oklab, var(--gray-0) 8%, transparent);
   --ds-sidebar-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
-  --ds-sidebar-active-bg: #2a2a2c;
+  --ds-sidebar-active-bg: color-mix(in oklab, var(--gray-0) 11%, transparent);
   --ds-sidebar-active-fg: #ffffff;
   --ds-sidebar-active-muted: color-mix(in oklab, #ffffff 62%, transparent);
   --ds-sidebar-active-hover-bg: color-mix(in oklab, #ffffff 10%, transparent);
@@ -325,24 +339,41 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  /* Light theme chrome: cool slate-gray L-shaped sidebar + topbar framing the crisp white canvas. */
+  /* Light theme chrome: frosted translucent ice-blue to soft lilac L-shaped
+   * sidebar + topbar framing the crisp white reading canvas. */
   --ds-bg-primary: #ffffff;
-  --ds-settings-rail-bg: #e8ebf0;
-  --ds-bg-sidebar: var(--ds-settings-rail-bg, #e8ebf0);
-  --ds-bg-topbar: color-mix(in oklab, var(--ds-bg-sidebar) 78%, var(--ds-bg-primary));
-  --ds-chrome-border: color-mix(in oklab, #1a1c1f 10%, transparent);
-  --ds-sidebar-card-bg: #ffffff;
+  --ds-settings-rail-bg: #dce8f2;
+  --ds-bg-sidebar: var(--ds-settings-rail-bg, #dce8f2);
+  --ds-bg-topbar: var(--ds-bg-sidebar);
+  --ds-chrome-gradient:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0) 40%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(198, 220, 239, 0.74) 0%,
+      rgba(206, 224, 240, 0.72) 14%,
+      rgba(218, 218, 230, 0.71) 34%,
+      rgba(229, 217, 222, 0.71) 68%,
+      rgba(217, 207, 218, 0.74) 100%
+    );
+  --ds-chrome-border: color-mix(in oklab, #1a1c1f 9%, transparent);
+  --ds-sidebar-card-bg: var(--ds-bg-sidebar);
   --ds-sidebar-card-border: color-mix(in oklab, #1a1c1f 6%, transparent);
   --ds-sidebar-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
-  --ds-sidebar-active-bg: color-mix(in oklab, #1a1c1f 9.5%, transparent);
+  --ds-sidebar-active-bg: color-mix(in oklab, #1a1c1f 8%, transparent);
   --ds-sidebar-active-fg: #111111;
   --ds-sidebar-active-muted: #5d5d5d;
   --ds-sidebar-active-hover-bg: color-mix(in oklab, #111111 8%, transparent);
-  --ds-win-shell-bg: #eaedf2;
-  --ds-win-shell-sheen: radial-gradient(
-    120% 90% at 0% 0%,
-    color-mix(in oklab, #ffffff 78%, transparent),
-    transparent 60%
+  --ds-win-shell-bg: #dce8f2;
+  --ds-win-shell-sheen: linear-gradient(
+    180deg,
+    rgba(202, 222, 240, 0.6) 0%,
+    rgba(219, 219, 230, 0.56) 36%,
+    rgba(229, 218, 222, 0.56) 72%,
+    rgba(218, 208, 218, 0.62) 100%
   );
   --ds-win-pane-border: color-mix(in oklab, #1a1c1f 7.5%, transparent);
   --ds-win-pane-highlight: color-mix(in oklab, #ffffff 90%, transparent);

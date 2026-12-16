@@ -67,8 +67,8 @@ test("home and settings use the same material without animating the settings pla
   assert.match(styles, /\.route-surface,\s*\.settings-content-enter\s*\{[^}]*animation:\s*route-surface-in/);
   assert.doesNotMatch(styles, /\.route-surface,\s*\.settings-shell-full\s*\{/);
   assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, var\(--ds-bg-under\)\)/);
-  assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #e8ebf0\)/);
+  assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #dce8f2\)/);
   assert.match(styles, /--ds-settings-rail-bg:\s*var\(--ds-bg-under\)/);
-  assert.match(styles, /--ds-settings-rail-bg:\s*#e8ebf0/);
+  assert.match(styles, /--ds-settings-rail-bg:\s*#dce8f2/);
   assert.doesNotMatch(styles, /--ds-settings-rail-bg:\s*var\(--ds-bg-sidebar/);
 });
