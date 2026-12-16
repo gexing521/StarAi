@@ -32,3 +32,7 @@
 - Added relay-driven model discovery and pricing, an independent video preference in Settings → Models, and preference validation on account refresh. An explicit empty directory disables generation; older relays keep four legacy models.
 - Updated GenerateVideo, Studio multipart uploads and the bundled skill for local MP4/MOV references, mixed inputs and a free listModels query. No automatic paid retries.
 - Verified 23 Node/Electron tests, 7 Rust provider tests, desktop typecheck and builds, and exact decoding of a Go catalog. No live generation, packaging or deployment.
+
+## Vidu Q4 reference images
+
+- Updated GenerateVideo and the bundled skill to require 1–10 reference images. Tested that a catalog minimum of one rejects text-only input before submission.

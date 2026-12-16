@@ -15,7 +15,7 @@ Use `GenerateVideo` directly. Do not install an SDK, request a key or call HTTP 
 
 - `seedance2.0-fast`: 720p, 4–15 s; up to 9 images, 3 videos, 3 audio files.
 - `happywan-1`: 480p/720p/1080p, 2–45 s; up to 50 images, 10 videos, 10 audio files.
-- `vidu-q4`: 1080p, 2–16 s; up to 10 images, no video, 3 audio files, per request.
+- `vidu-q4`: 1080p, 2–16 s; 1–10 reference images required, no video, up to 3 optional audio files, per request. If no image is available, ask for one before submitting.
 - Legacy default `minimax_h3_768p` or `minimax_h3_480p`: 1–9 images required, 0–3 audio, 1–15 s. For pure text first create a keyframe with `GenerateImages` and pass its local path.
 - `gk-video-3.5-lk`: exactly one first frame, 480p/720p, 1–15 s.
 - `grok-imagine-video-1.5（按次）`: 0–7 images, no audio or video, 4–15 s (default 6). Always pass `resolution: "720p"` and `aspectRatio: "16:9"`, `"9:16"` or `"1:1"`.

@@ -259,6 +259,11 @@ test("a future Studio model is discoverable without a charge and accepts local m
   const call = (args) => tool({ sessionId: "s", args, signal: new AbortController().signal });
   try {
     assert.equal((await call({ listModels: true })).content.models[0].model, "future");
+    models.push({ ...profile, model: "vidu-q4", min_images: 1, max_images: 10, max_videos: 0,
+      max_seconds: 16, max_audio: 3, resolutions: ["1080p"], billing_mode: "per-request", prices: { "1080p": 1.2 } });
+    const missingImage = await call({ prompt: "x", model: "vidu-q4" });
+    assert.equal(missingImage.errorCode, "INVALID_ARGUMENT");
+    assert.match(missingImage.content.message, /requires 1 or more images/);
     assert.equal((await call({ prompt: "x", model: "retired" })).ok, false);
     assert.equal((await call({ prompt: "x", resolution: "480p" })).ok, false);
     await (await import("node:fs/promises")).mkdir(path, { recursive: true });
