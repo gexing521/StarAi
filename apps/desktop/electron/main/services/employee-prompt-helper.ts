@@ -125,16 +125,31 @@ export async function buildEmployeeSystemContext(params: {
     }
   }
 
-  // Per-employee isolated Markdown memory
+  // Per-employee isolated Markdown memory + zero-extra-call auto-iteration protocol
   if (employee.memoryEnabled) {
+    let memoryBody = "";
     try {
       const mem = getEmployeeMemory(employee.id, memoryBaseDir);
-      if (mem.content.trim()) {
-        sections.push(`# 你的专属长期记忆\n${mem.content.trim()}`);
-      }
+      memoryBody = mem.content.trim();
     } catch {
       // Non-fatal if memory cannot be read.
     }
+    sections.push(
+      [
+        `# 你的专属长期记忆`,
+        memoryBody || "（当前暂无已沉淀的长期记忆）",
+        ``,
+        `## 记忆自动迭代规则（静默生效）`,
+        `- 仅当本轮对话中出现值得跨会话长期记住的信息时（例如：用户的明确偏好、稳定项目约定、已拍板的关键决策、对你的长期工作方式纠偏），在正常回复的最末尾另起一行追加：`,
+        `<employee_memory>`,
+        `- 简洁客观的一条长期记忆（1 句话以内）`,
+        `</employee_memory>`,
+        `- 若需要移除或更正已过期的旧记忆，可在末尾追加：`,
+        `<employee_memory action="forget">要移除的旧记忆关键词</employee_memory>`,
+        `- 严格克制：日常问答、一次性临时细节、已记住的重复内容不要输出该标签；严禁记录密码、API Key、Token 等凭据。`,
+        `- 系统会自动写入你的专属记忆并向用户隐藏该标签，切勿在正文中提及该标签。`,
+      ].join("\n"),
+    );
   }
 
   // Group collaboration rules (only in group chats)

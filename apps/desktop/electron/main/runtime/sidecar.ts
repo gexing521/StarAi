@@ -1,4 +1,5 @@
 import {
+  extractEmployeeMemoryDirectives,
   IPC,
   type AgentEventEnvelope,
   type ComputerCapabilities,
@@ -7,6 +8,7 @@ import {
   type ComputerGrantView,
   type UiMessage,
 } from "@pi-desktop/shared";
+import { applyEmployeeMemoryIteration } from "../services/employee-knowledge-service";
 import { capturePermissionState } from "../computer-use/capture";
 import { applicationAccessibility } from "../computer-use/permission";
 import {
@@ -102,6 +104,8 @@ export type SidecarRuntimeDependencies = {
   }) => Promise<ComputerConsentDecision>;
   /** Signed-in StarAI account used for built-in image and video generation. */
   getStarAi?: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> | undefined;
+  /** Active 1-on-1 employee sessions with auto-iterating memory enabled (sessionId -> employeeId). */
+  employeeMemorySessions?: Map<string, string>;
 };
 
 export function createSidecarRuntime({
@@ -140,6 +144,7 @@ export function createSidecarRuntime({
   publishComputerGrant,
   requestComputerConsent,
   getStarAi,
+  employeeMemorySessions,
 }: SidecarRuntimeDependencies): {
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   wireSidecar: (sidecar: AgentSidecar) => void;
@@ -286,8 +291,51 @@ export function createSidecarRuntime({
           },
         );
       }
-      emitAgentEvent(envelope);
-      const persistedMessage = persistAgentEvent(envelope);
+      let outgoingEnvelope = envelope;
+      if (
+        !envelope.parentToolCallId &&
+        !envelope.agentName &&
+        event.type === "message_end" &&
+        event.message.role === "assistant" &&
+        typeof event.message.content === "string"
+      ) {
+        const employeeId = employeeMemorySessions?.get(envelope.sessionId);
+        if (employeeId) {
+          const extracted = extractEmployeeMemoryDirectives(event.message.content);
+          if (extracted.hasDirectives) {
+            outgoingEnvelope = {
+              ...envelope,
+              event: {
+                ...event,
+                message: {
+                  ...event.message,
+                  content: extracted.cleanedText,
+                },
+              },
+            };
+            try {
+              const applied = applyEmployeeMemoryIteration(employeeId, extracted);
+              if (applied.changed) {
+                logger.app("session", "info", "employee memory auto-updated", {
+                  sessionId: envelope.sessionId,
+                  data: {
+                    employeeId,
+                    added: applied.added,
+                    removed: applied.removed,
+                  },
+                });
+              }
+            } catch (err) {
+              logger.app("session", "warn", "employee memory auto-update failed", {
+                sessionId: envelope.sessionId,
+                data: { employeeId, error: String(err) },
+              });
+            }
+          }
+        }
+      }
+      emitAgentEvent(outgoingEnvelope);
+      const persistedMessage = persistAgentEvent(outgoingEnvelope);
       if (persistedMessage) {
         // The renderer may have reloaded while a long-running tool was open.
         // Replay the completed row through the existing message_end contract so

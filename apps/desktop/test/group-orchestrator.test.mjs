@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
+import { getEmployeeMemory } from "../electron/main/services/employee-knowledge-service.ts";
 import { GroupOrchestrator } from "../electron/main/services/group-orchestrator.ts";
 import { GroupWriteLock } from "../electron/main/services/group-write-lock.ts";
 
@@ -18,7 +22,7 @@ function makeSubagent(overrides) {
     permissionPreset: overrides.permissionPreset ?? "readonly",
     model: overrides.model,
     knowledgeSources: overrides.knowledgeSources ?? [],
-    memoryEnabled: false,
+    memoryEnabled: overrides.memoryEnabled ?? false,
     enabled: true,
     scope: "all",
     path: `/tmp/${overrides.id}.md`,
@@ -26,7 +30,7 @@ function makeSubagent(overrides) {
   };
 }
 
-function makeMockHarness({ mode = "discuss", maxRounds = 4, members, mutedIds = [], completeTurn }) {
+function makeMockHarness({ mode = "discuss", maxRounds = 4, members, mutedIds = [], completeTurn, memoryBaseDir }) {
   const persisted = [];
   const events = [];
   const states = [];
@@ -78,6 +82,7 @@ function makeMockHarness({ mode = "discuss", maxRounds = 4, members, mutedIds = 
       thinkingLevel: "off",
     }),
     completeTurn,
+    ...(memoryBaseDir ? { memoryBaseDir } : {}),
   });
 
   return { orchestrator, persisted, events, states };
@@ -250,4 +255,71 @@ test("stop() aborts an in-flight group run immediately", async () => {
   assert.equal(orchestrator.isRunning("sess-group-1"), false);
   // Only the user message was persisted; aborted reply did not continue to round 2.
   assert.equal(persisted.length, 1);
+});
+
+test("group employee auto-iterates isolated memory with zero extra calls and strips memory tags from transcript", async () => {
+  const memoryDir = mkdtempSync(join(tmpdir(), "starai-group-mem-"));
+  try {
+    const members = [
+      {
+        record: makeSubagent({
+          id: "suhe-pm",
+          displayName: "苏禾",
+          role: "产品总监",
+          memoryEnabled: true,
+        }),
+        body: "你是苏禾。",
+      },
+      {
+        record: makeSubagent({
+          id: "luming-arch",
+          displayName: "陆鸣",
+          role: "架构师",
+          memoryEnabled: false,
+        }),
+        body: "你是陆鸣。",
+      },
+    ];
+
+    const seenSystemPrompts = [];
+    const { orchestrator, persisted } = makeMockHarness({
+      mode: "discuss",
+      maxRounds: 2,
+      members,
+      memoryBaseDir: memoryDir,
+      completeTurn: async (_provider, context) => {
+        seenSystemPrompts.push(context.systemPrompt ?? "");
+        if (seenSystemPrompts.length === 1) {
+          return {
+            text: "收到，后续方案都会先给结论再列风险。\n\n<employee_memory>\n- 用户要求所有评审结论先行，再补充风险项\n</employee_memory>",
+          };
+        }
+        return { text: "已按你偏好的结论先行格式整理完毕。" };
+      },
+    });
+
+    await orchestrator.sendAndWait({
+      sessionId: "sess-group-1",
+      text: "@苏禾 以后评审都要结论先行",
+    });
+
+    // Tag is stripped from persisted transcript, while MEMORY.md is updated automatically
+    const firstReply = persisted.find((m) => m.role === "assistant" && m.senderEmployeeId === "suhe-pm");
+    assert.ok(firstReply);
+    assert.equal(firstReply.content, "收到，后续方案都会先给结论再列风险。");
+    assert.ok(!firstReply.content.includes("<employee_memory>"));
+
+    const savedMemory = getEmployeeMemory("suhe-pm", memoryDir);
+    assert.ok(savedMemory.content.includes("用户要求所有评审结论先行，再补充风险项"));
+
+    // Next turn automatically sees the newly persisted memory in systemPrompt
+    await orchestrator.sendAndWait({
+      sessionId: "sess-group-1",
+      text: "@苏禾 再看下这个方案",
+    });
+    assert.equal(seenSystemPrompts.length, 2);
+    assert.ok(seenSystemPrompts[1].includes("用户要求所有评审结论先行，再补充风险项"));
+  } finally {
+    rmSync(memoryDir, { recursive: true, force: true });
+  }
 });

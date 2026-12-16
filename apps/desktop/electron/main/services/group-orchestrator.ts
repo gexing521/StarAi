@@ -5,6 +5,7 @@ import {
   clampGroupMaxRounds,
   employeeCanMutate,
   employeeProfileFromSubagentRecord,
+  extractEmployeeMemoryDirectives,
   normalizeGroupChatConfig,
   projectGroupHistoryForEmployee,
   type AgentEventEnvelope,
@@ -22,7 +23,10 @@ import {
   buildEmployeeSystemContext,
   parseEmployeeModelPin,
 } from "./employee-prompt-helper.ts";
-import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
+import {
+  applyEmployeeMemoryIteration,
+  type KnowledgeHostClient,
+} from "./employee-knowledge-service.ts";
 import {
   parseRouterJsonResponse,
   planGroupRound,
@@ -630,9 +634,26 @@ export class GroupOrchestrator {
         { signal, sessionId },
       );
 
+      let finalContent = completion.text;
+      if (profile.memoryEnabled && typeof finalContent === "string") {
+        const extracted = extractEmployeeMemoryDirectives(finalContent);
+        if (extracted.hasDirectives) {
+          finalContent = extracted.cleanedText;
+          try {
+            applyEmployeeMemoryIteration(
+              profile.id,
+              extracted,
+              this.deps.memoryBaseDir,
+            );
+          } catch {
+            // Non-fatal: never drop an employee reply if memory write fails.
+          }
+        }
+      }
+
       const finalMsg: UiMessage = {
         ...streamingMsg,
-        content: completion.text,
+        content: finalContent,
         status: "complete",
         ...(completion.usage ? { usage: completion.usage } : {}),
       };

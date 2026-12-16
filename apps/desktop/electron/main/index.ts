@@ -392,6 +392,7 @@ const {
   listRuntimeProviders,
 } = providerCatalogRuntime;
 
+const employeeMemorySessions = new Map<string, string>();
 const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   getPendingStarAiSync: () => starAi?.pendingDirectorySync(),
   recoverStarAiDirectory: () => starAi?.recoverDirectory(),
@@ -402,6 +403,7 @@ const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   userMcp,
   plugins,
   sessionProjects,
+  employeeMemorySessions,
   dataDir,
   vendorOAuth,
   modelsDevCatalog,
@@ -871,6 +873,7 @@ const sidecarRuntime = createSidecarRuntime({
   pluginActiveInProject,
   currentNetworkProxy,
   getStarAi: () => starAi,
+  employeeMemorySessions,
   computerCursorOverlay,
   publishComputerGrant,
   requestComputerConsent: computerConsentBroker.request,

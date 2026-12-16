@@ -631,10 +631,123 @@ export function appendEmployeeMemory(
   const cleanNote = note.trim();
   const current = getEmployeeMemory(employeeId, overrideBaseDir);
   if (!cleanNote) return current;
+  return applyEmployeeMemoryIteration(
+    employeeId,
+    { additions: [cleanNote] },
+    overrideBaseDir,
+  ).record;
+}
+
+function normalizeMemoryComparisonKey(line: string): string {
+  return line
+    .trim()
+    .replace(/^[-*•]\s+/, "")
+    .replace(/^\[\d{4}-\d{2}-\d{2}\]\s*/, "")
+    .replace(/[。.;；!！?？]+$/g, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+function isMemoryBulletLine(line: string): boolean {
+  return /^\s*[-*•]\s+\S/.test(line);
+}
+
+export type EmployeeMemoryIterationResult = {
+  record: EmployeeMemoryRecord;
+  added: number;
+  removed: number;
+  changed: boolean;
+};
+
+/**
+ * Incrementally merge newly extracted memory notes and forget-directives into
+ * an employee's isolated `MEMORY.md` with deduplication and oldest-first
+ * rotation under `MAX_EMPLOYEE_MEMORY_BYTES`.
+ */
+export function applyEmployeeMemoryIteration(
+  employeeId: string,
+  directives: {
+    additions?: readonly string[];
+    removals?: readonly string[];
+  },
+  overrideBaseDir?: string,
+): EmployeeMemoryIterationResult {
+  const current = getEmployeeMemory(employeeId, overrideBaseDir);
+  const removals = (directives.removals ?? [])
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => item.length >= 2);
+  const additions = (directives.additions ?? [])
+    .map((item) =>
+      item
+        .replace(/[\r\n]+/g, " ")
+        .trim()
+        .replace(/^[-*•]\s+/, "")
+        .replace(/^\[\d{4}-\d{2}-\d{2}\]\s*/, "")
+        .trim(),
+    )
+    .filter((item) => item.length >= 2);
+
+  if (!removals.length && !additions.length) {
+    return { record: current, added: 0, removed: 0, changed: false };
+  }
+
+  let lines = current.content.trim()
+    ? current.content.replace(/\r\n/g, "\n").trimEnd().split("\n")
+    : [];
+
+  let removed = 0;
+  if (removals.length && lines.length) {
+    const kept: string[] = [];
+    for (const line of lines) {
+      if (isMemoryBulletLine(line)) {
+        const key = normalizeMemoryComparisonKey(line);
+        if (removals.some((needle) => key.includes(needle))) {
+          removed += 1;
+          continue;
+        }
+      }
+      kept.push(line);
+    }
+    lines = kept;
+  }
+
+  const existingKeys = new Set(
+    lines
+      .filter((line) => isMemoryBulletLine(line))
+      .map((line) => normalizeMemoryComparisonKey(line))
+      .filter(Boolean),
+  );
+
   const stamp = new Date().toISOString().slice(0, 10);
-  const entry = `- [${stamp}] ${cleanNote}`;
-  const next = current.content.trim()
-    ? `${current.content.trim()}\n${entry}\n`
-    : `# Employee Memory\n\n${entry}\n`;
-  return saveEmployeeMemory(employeeId, next, overrideBaseDir);
+  let added = 0;
+  if (additions.length) {
+    if (lines.length === 0) {
+      lines = ["# 员工专属记忆", ""];
+    }
+    for (const note of additions) {
+      const key = normalizeMemoryComparisonKey(note);
+      if (!key || existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      lines.push(`- [${stamp}] ${note}`);
+      added += 1;
+    }
+  }
+
+  if (added === 0 && removed === 0) {
+    return { record: current, added: 0, removed: 0, changed: false };
+  }
+
+  // Rotate oldest bullet entries from the top if the file exceeds the 16 KB cap
+  // so fresh iterated memories are always retained cleanly line-by-line.
+  while (
+    Buffer.byteLength(`${lines.join("\n")}\n`, "utf8") > MAX_EMPLOYEE_MEMORY_BYTES
+  ) {
+    const oldestBulletIdx = lines.findIndex((line) => isMemoryBulletLine(line));
+    if (oldestBulletIdx === -1) break;
+    lines.splice(oldestBulletIdx, 1);
+  }
+
+  const nextContent = `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
+  const record = saveEmployeeMemory(employeeId, nextContent, overrideBaseDir);
+  return { record, added, removed, changed: true };
 }

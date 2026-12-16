@@ -6,7 +6,9 @@ import test from "node:test";
 
 import {
   MAX_ALWAYS_ON_KNOWLEDGE_BYTES,
+  MAX_EMPLOYEE_MEMORY_BYTES,
   appendEmployeeMemory,
+  applyEmployeeMemoryIteration,
   getEmployeeMemory,
   indexEmployeeKnowledge,
   loadEmployeeAlwaysOnKnowledge,
@@ -97,6 +99,57 @@ test("per-employee memory is isolated by id and blocks path traversal ids", () =
     assert.equal(other.content, "");
 
     assert.throws(() => getEmployeeMemory("../escape", base), /Invalid employee id/i);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("applyEmployeeMemoryIteration deduplicates, forgets outdated notes, and rotates oldest entries under 16KB", () => {
+  const base = mkdtempSync(join(tmpdir(), "starai-mem-iter-"));
+  try {
+    const first = applyEmployeeMemoryIteration(
+      "suhe-pm",
+      {
+        additions: [
+          "用户偏好三段式 PRD 输出。",
+          "使用旧版周报格式",
+        ],
+      },
+      base,
+    );
+    assert.equal(first.changed, true);
+    assert.equal(first.added, 2);
+
+    // Repeating same fact (even without trailing punctuation) does not duplicate
+    const dup = applyEmployeeMemoryIteration(
+      "suhe-pm",
+      { additions: ["用户偏好三段式 PRD 输出"] },
+      base,
+    );
+    assert.equal(dup.changed, false);
+    assert.equal(dup.added, 0);
+
+    // Forget removes matching old bullet and adds new preference
+    const updated = applyEmployeeMemoryIteration(
+      "suhe-pm",
+      {
+        removals: ["旧版周报"],
+        additions: ["周报改为按目标与风险双列呈现"],
+      },
+      base,
+    );
+    assert.equal(updated.changed, true);
+    assert.equal(updated.removed, 1);
+    assert.equal(updated.added, 1);
+    assert.ok(!updated.record.content.includes("旧版周报"));
+    assert.ok(updated.record.content.includes("周报改为按目标与风险双列呈现"));
+
+    // Exceeding 16KB rotates oldest bullets while keeping newest entry intact
+    const bulk = Array.from({ length: 120 }, (_, i) => `长期规则编号 ${i}：${"内容".repeat(45)}`);
+    const rotated = applyEmployeeMemoryIteration("suhe-pm", { additions: bulk }, base);
+    assert.ok(Buffer.byteLength(rotated.record.content, "utf8") <= MAX_EMPLOYEE_MEMORY_BYTES);
+    assert.ok(rotated.record.content.includes("长期规则编号 119"));
+    assert.ok(!rotated.record.content.includes("用户偏好三段式 PRD 输出"));
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

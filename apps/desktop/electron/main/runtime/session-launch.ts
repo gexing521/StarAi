@@ -74,6 +74,8 @@ export type SessionLaunchRuntimeDependencies = LaunchDirectorySync & {
   userMcp: UserMcpRuntime;
   plugins: PluginRuntime;
   sessionProjects: Map<string, string | null>;
+  /** Tracks active 1-on-1 AI employee sessions with auto-iterating memory enabled (sessionId -> employeeId). */
+  employeeMemorySessions?: Map<string, string>;
   dataDir: string;
   vendorOAuth: VendorOAuth;
   modelsDevCatalog: ModelsDevCatalog;
@@ -112,6 +114,7 @@ export function createSessionLaunchRuntime({
   userMcp,
   plugins,
   sessionProjects,
+  employeeMemorySessions,
   dataDir,
   vendorOAuth,
   modelsDevCatalog,
@@ -408,6 +411,11 @@ export function createSessionLaunchRuntime({
       } catch {
         // Non-fatal: fall back to standard direct session launch.
       }
+    }
+    if (loadedEmployee?.profile.memoryEnabled) {
+      employeeMemorySessions?.set(sessionId, loadedEmployee.profile.id);
+    } else {
+      employeeMemorySessions?.delete(sessionId);
     }
     const employeePin = !overrides.providerId && !session.providerId
       ? parseEmployeeModelPin(loadedEmployee?.profile.model)

@@ -10,10 +10,12 @@ import {
   employeeBundleElevatedPermissionIds,
   employeeCanMutate,
   employeeProfileFromSubagentRecord,
+  extractEmployeeMemoryDirectives,
   isSafeEmployeeAvatarFilename,
   parseSubagentDefinition,
   portableModelHint,
   sanitizeEmployeeForExport,
+  stripEmployeeMemoryTags,
   toolsForEmployeePermissionPreset,
   validateBundleRelativePath,
   validateEmployeeBundleManifest,
@@ -175,5 +177,53 @@ describe("employee share bundle validation", () => {
       ],
     });
     expect(bad.ok).toBe(false);
+  });
+});
+
+describe("zero-extra-call employee memory tag parsing", () => {
+  it("extracts additions and forget directives while filtering secrets and preserving code blocks", () => {
+    const raw = [
+      "好的，后续 PRD 我都会按三段式结构输出。",
+      "```html",
+      "<employee_memory>这是代码块示例，不应被提取</employee_memory>",
+      "```",
+      "",
+      "<employee_memory>",
+      "- 用户偏好 PRD 按背景/方案/验收三段式输出",
+      "- api_key=sk-1234567890abcdefghijklmnop",
+      "- 正式发布固定走 master 分支",
+      "</employee_memory>",
+      '<employee_memory action="forget">旧版周报模板</employee_memory>',
+    ].join("\n");
+
+    const extracted = extractEmployeeMemoryDirectives(raw);
+    expect(extracted.hasDirectives).toBe(true);
+    expect(extracted.additions).toEqual([
+      "用户偏好 PRD 按背景/方案/验收三段式输出",
+      "正式发布固定走 master 分支",
+    ]);
+    expect(extracted.removals).toEqual(["旧版周报模板"]);
+    expect(extracted.cleanedText).toContain("好的，后续 PRD 我都会按三段式结构输出。");
+    expect(extracted.cleanedText).toContain("<employee_memory>这是代码块示例，不应被提取</employee_memory>");
+    expect(extracted.cleanedText).not.toContain("正式发布固定走 master 分支");
+    expect(extracted.cleanedText).not.toContain("旧版周报模板");
+  });
+
+  it("hides incomplete streaming memory tails without corrupting normal angle brackets", () => {
+    expect(
+      stripEmployeeMemoryTags("正常回复 a < b 且 <div>ok</div>", {
+        stripIncompleteTail: true,
+      }),
+    ).toBe("正常回复 a < b 且 <div>ok</div>");
+    expect(
+      stripEmployeeMemoryTags("已经整理完毕。\n<employee_mem", {
+        stripIncompleteTail: true,
+      }),
+    ).toBe("已经整理完毕。");
+    expect(
+      stripEmployeeMemoryTags("已经整理完毕。\n<employee_memory>\n- 正在流式输出的记忆", {
+        stripIncompleteTail: true,
+      }),
+    ).toBe("已经整理完毕。");
   });
 });
