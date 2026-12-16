@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   EMPLOYEE_STARTER_PRESETS,
   GROUP_COLLABORATION_MODES,
+  MAX_GROUP_MEMBERS,
   STARTER_EMPLOYEE_TEAMS,
   type EmployeeBundleImportPreview,
   type EmployeeProfile,
@@ -45,7 +46,8 @@ import {
 } from "../components/employees/EmployeeAvatar";
 import { EmployeeEditorDrawer } from "../components/employees/EmployeeEditorDrawer";
 import { EmployeeImportDialog } from "../components/employees/EmployeeImportDialog";
-import { cx } from "../components/ui";
+import { Button, cx } from "../components/ui";
+import { GroupCreateDialog } from "../features/chat/group/GroupCreateDialog";
 import { employeesApi } from "../lib/employees-api";
 import { useAppStore } from "../stores/app-store";
 import { useEmployeesStore } from "../stores/employees-store";
@@ -64,6 +66,7 @@ export function EmployeesPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [creatingGroup, setCreatingGroup] = useState(false);
   const [groupTitle, setGroupTitle] = useState("");
   const [groupMode, setGroupMode] = useState<GroupCollaborationMode>("discuss");
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -139,6 +142,10 @@ export function EmployeesPage() {
   }, [employees, selectedIds]);
 
   const toggleSelect = (id: string) => {
+    if (!selectedIds.includes(id) && selectedIds.length >= MAX_GROUP_MEMBERS) {
+      showToast(t("groupChat.inspector.maxMembersHint", { max: MAX_GROUP_MEMBERS }), { variant: "info" });
+      return;
+    }
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
@@ -254,6 +261,9 @@ export function EmployeesPage() {
           <p className="employees-subtitle">{t("employees.subtitle")}</p>
         </div>
         <div className="employees-header-actions no-drag">
+          <Button type="button" onClick={() => setCreatingGroup(true)} aria-haspopup="dialog">
+            <Users size={14} />{t("groupChat.create.title")}
+          </Button>
           <button
             type="button"
             className="emp-btn"
@@ -575,6 +585,8 @@ export function EmployeesPage() {
         </div>
       ) : null}
 
+      {creatingGroup && <GroupCreateDialog initialIds={selectedIds} initialTitle={groupTitle}
+        initialMode={groupMode} onClose={() => setCreatingGroup(false)} />}
       {editorState.open ? (
         <EmployeeEditorDrawer
           employee={editorState.employee}

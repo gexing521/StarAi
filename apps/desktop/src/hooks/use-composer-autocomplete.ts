@@ -395,14 +395,13 @@ export function useComposerAutocomplete({
   const activeSession = useAppStore(
     (s) => s.sessions.find((session) => session.id === s.activeSessionId) ?? null,
   );
-  const isGroupSession = Boolean(
-    activeSession?.sessionKind === "group" && activeSession.groupConfig,
-  );
+  const isGroupSession = activeSession?.sessionKind === "group";
   const employees = useEmployeesStore((s) => s.employees);
   const employeesLoaded = useEmployeesStore((s) => s.loaded);
   const remoteSession = useAppStore(activeSessionHasRemoteWorkspace);
   const workspaceKey = useAppStore((s) => s.workspace?.path ?? "");
-  const hasWorkspace = workspaceKey !== "";
+  const hasWorkspace = workspaceKey !== "" && (!isGroupSession || (!remoteSession &&
+    activeSession.capabilities?.canAttach !== false && activeSession.capabilities?.canReadWorkspace !== false));
   const ready = useAppStore((s) => s.ready);
   const [commands, setCommands] = useState<ComposerCommand[] | null>(null);
   const [files, setFiles] = useState<{
@@ -422,12 +421,16 @@ export function useComposerAutocomplete({
   const frozenRef = useRef<ComposerTrigger | null>(null);
 
   const liveTrigger = useMemo(
-    () => (enabled ? detectTrigger(value, cursor) : null),
-    [enabled, value, cursor],
+    () => {
+      const next = enabled ? detectTrigger(value, cursor) : null;
+      return isGroupSession && next?.mode === "slash" ? null : next;
+    },
+    [enabled, value, cursor, isGroupSession],
   );
   // During IME composition the menu freezes: no opening, closing, or
   // re-filtering until compositionend re-evaluates (D125).
-  const trigger = composing ? frozenRef.current : liveTrigger;
+  const candidate = enabled && composing ? frozenRef.current : liveTrigger;
+  const trigger = isGroupSession && candidate?.mode === "slash" ? null : candidate;
   useEffect(() => {
     if (!composing) frozenRef.current = liveTrigger;
   }, [composing, liveTrigger]);
@@ -580,7 +583,7 @@ export function useComposerAutocomplete({
   // searches the main process's full listing (D669); the answer belongs to
   // this `@` token and its rows merge with the index's.
   const fileQuery =
-    trigger?.mode === "file" && !dismissed && files?.truncated ? trigger.query : "";
+    hasWorkspace && trigger?.mode === "file" && !dismissed && files?.truncated ? trigger.query : "";
   const searchScope = `${sessionId ?? ""}\n${workspaceKey}\n${triggerKey ?? ""}`;
   useEffect(() => {
     if (!fileQuery) return;
@@ -615,9 +618,9 @@ export function useComposerAutocomplete({
   // the pre-warm off the pre-hydration empty workspace key, which would spend a
   // full host assembly and then be discarded.
   useEffect(() => {
-    if (!enabled || !ready) return;
+    if (!enabled || !ready || isGroupSession) return;
     return prewarmComposerCommands(workspaceKey, agentMode);
-  }, [enabled, ready, workspaceKey, agentMode]);
+  }, [enabled, ready, workspaceKey, agentMode, isGroupSession]);
 
   const items = useMemo<AutocompleteItem[]>(() => {
     if (!trigger || dismissed) return [];
@@ -630,6 +633,7 @@ export function useComposerAutocomplete({
           )
         : [];
     }
+    if (isGroupSession && (!files || !hasWorkspace)) return filterGroupEmployees(groupMembers, trigger.query);
     if (!files) return [];
     const fileItems = filterFiles(
       foundHere ? [...foundHere.entries, ...files.entries] : files.entries,
@@ -651,6 +655,7 @@ export function useComposerAutocomplete({
     files,
     foundHere,
     isGroupSession,
+    hasWorkspace,
     groupMembers,
     agentsEnabled,
     enrichedAgents,
@@ -664,7 +669,7 @@ export function useComposerAutocomplete({
 
   const sourceReady =
     !!trigger &&
-    (trigger.mode === "slash" ? commands !== null : files !== null);
+    (trigger.mode === "slash" ? commands !== null : isGroupSession || files !== null);
   const open = !!trigger && !dismissed && sourceReady;
 
   const close = useCallback(() => {

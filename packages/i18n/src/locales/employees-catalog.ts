@@ -143,6 +143,25 @@ export const employeesEn = {
     },
   },
   groupChat: {
+    toolLimit: "In groups, employees can discuss supplied content and knowledge excerpts, but cannot run tools, open paths or edit files.",
+    warnings: {
+      modelFallback: "Assigned model unavailable. Using the session model.", noVision: "This model cannot see images.",
+      imageUnavailable: "Some images are missing or over the limit.", fileUnavailable: "Some files could not be read. Paste the relevant text.",
+      sessionUnavailable: "Some linked chats could not be included.", excerptLimited: "Only part of the referenced content was included.",
+    },
+    failures: {
+      empty: "The model returned no text. Try again.", unavailable: "Check the model settings and sign-in status.",
+      rateLimit: "Too many requests. Try again later.", context: "The conversation is too long. Shorten the message or attachments.",
+      failed: "This employee could not reply. Try again.",
+    },
+    skipped: "Did not speak: {{names}}",
+    create: {
+      title: "New group chat", guide: "Select {{min}}–{{max}} AI employees. The first person you select leads the group.",
+      name: "Group name", optional: "Use member names by default", selected: "{{count}} selected", submit: "Create group",
+      missing: "Add at least two AI employees to start a group.", manage: "Manage AI employees", failed: "Could not create the group. Please try again.",
+      upload: "Upload group photo", replace: "Change photo", reset: "Reset", avatarError: "Could not save the photo. Use a PNG, JPEG or WebP up to 5 MB.",
+      loadFailed: "Could not load AI employees.", retry: "Try again", loading: "Loading employees…",
+    },
     modeLabel: "Collaboration mode",
     modes: {
       discuss: "Free discuss",
@@ -152,9 +171,9 @@ export const employeesEn = {
     },
     modeHints: {
       discuss: "Greet the group, ask for opinions, or let the host choose specialists",
-      handoff: "Members build sequentially in roster order",
-      parallel: "Up to 3 specialists propose independently, then leader synthesizes",
-      debate: "Proposer presents, critic challenges, leader decides",
+      handoff: "One stage per member, up to the reply limit",
+      parallel: "Members propose independently in batches of three, then the lead summarizes",
+      debate: "One member proposes, others review, and the lead decides",
     },
     participation: {
       policy: "Who replies",
@@ -207,8 +226,6 @@ export const employeesEn = {
       unmute: "Unmute",
       maxRounds: "Max rounds",
       roundsOption: "{{count}} rounds",
-      writeLockActive: "Write lock: {{name}} editing",
-      writeLockIdle: "Write lock: idle",
       topicLabel: "Group topic / brief",
       topicPlaceholder: "Shared context visible to every employee in this group…",
       sharedKnowledge: "Shared group knowledge",
@@ -233,7 +250,6 @@ export const employeesEn = {
       removeMemberTitle: "Remove {{name}} from group",
       runningStatus: "Discussing…",
       roundProgress: "Round {{round}}/{{max}}",
-      writeLockBadge: "{{name}} holds write lock",
     },
     composer: {
       placeholder: "Message the group, or type @ to call specific employees…",
@@ -405,6 +421,25 @@ export const employeesZhCN: EmployeesCatalog = {
     },
   },
   groupChat: {
+    toolLimit: "群聊员工只能根据消息内容和知识库片段讨论，不能调用工具、打开路径或修改文件。",
+    warnings: {
+      modelFallback: "指定模型不可用，已改用会话模型。", noVision: "当前模型无法查看图片。",
+      imageUnavailable: "部分图片缺失或超出限制。", fileUnavailable: "部分文件无法读取，请粘贴相关内容。",
+      sessionUnavailable: "部分引用会话未能载入。", excerptLimited: "仅载入了部分引用内容。",
+    },
+    failures: {
+      empty: "模型未返回文字，请重试。", unavailable: "请检查模型配置和登录状态。",
+      rateLimit: "请求过于频繁，请稍后重试。", context: "上下文过长，请缩短消息或减少附件。",
+      failed: "该员工暂时无法回复，请重试。",
+    },
+    skipped: "未发言：{{names}}",
+    create: {
+      title: "新建群聊", guide: "选择 {{min}}–{{max}} 位 AI 员工，首位选中的成员将担任主理人。",
+      name: "群名称", optional: "留空则使用成员名称", selected: "已选 {{count}} 人", submit: "创建群聊",
+      missing: "至少需要两位 AI 员工才能建群。", manage: "去添加 AI 员工", failed: "未能创建群聊，请重试。",
+      upload: "上传群头像", replace: "更换头像", reset: "恢复默认", avatarError: "头像保存失败，请使用 5 MB 以内的 PNG、JPEG 或 WebP 图片。",
+      loadFailed: "未能加载 AI 员工。", retry: "重新加载", loading: "正在加载员工…",
+    },
     modeLabel: "群协作模式",
     modes: {
       discuss: "自由讨论",
@@ -414,9 +449,9 @@ export const employeesZhCN: EmployeesCatalog = {
     },
     modeHints: {
       discuss: "群体问候和征询意见时全员回应，专业问题由主持人按需安排",
-      handoff: "按成员顺序接力深化，前棒输出自动交接给下一棒",
-      parallel: "最多 3 位只读成员并行独立出方案，主理人收口汇总",
-      debate: "提案方立论 → 评审方红队挑刺 → 主理人最终裁决",
+      handoff: "每位成员接力一次，达到发言次数上限时结束",
+      parallel: "成员分批独立出方案，最多 3 人同时发言，主理人汇总",
+      debate: "一人提案，其他成员评审，主理人裁决",
     },
     participation: {
       policy: "发言策略",
@@ -469,8 +504,6 @@ export const employeesZhCN: EmployeesCatalog = {
       unmute: "取消静音",
       maxRounds: "最大讨论轮数",
       roundsOption: "{{count}} 轮",
-      writeLockActive: "工作区写锁：{{name}} 正在编辑",
-      writeLockIdle: "工作区写锁：空闲",
       topicLabel: "群议题 / 共享背景",
       topicPlaceholder: "写下本群的目标、背景或统一约束，所有成员可见…",
       sharedKnowledge: "群共享知识库",
@@ -495,7 +528,6 @@ export const employeesZhCN: EmployeesCatalog = {
       removeMemberTitle: "将 {{name}} 移出群聊",
       runningStatus: "群内讨论中…",
       roundProgress: "第 {{round}}/{{max}} 轮",
-      writeLockBadge: "{{name}} 持有写锁",
     },
     composer: {
       placeholder: "在群里发消息，输入 @ 可点名一位或多位员工…",
@@ -587,6 +619,25 @@ export const employeesZhTW: EmployeesCatalog = {
   },
   groupChat: {
     ...employeesZhCN.groupChat,
+    toolLimit: "群組員工只能根據訊息內容和知識庫片段討論，不能呼叫工具、開啟路徑或修改檔案。",
+    warnings: {
+      modelFallback: "指定模型無法使用，已改用對話模型。", noVision: "目前模型無法檢視圖片。",
+      imageUnavailable: "部分圖片遺失或超出限制。", fileUnavailable: "部分檔案無法讀取，請貼上相關內容。",
+      sessionUnavailable: "部分引用對話無法載入。", excerptLimited: "僅載入了部分引用內容。",
+    },
+    failures: {
+      empty: "模型未回傳文字，請重試。", unavailable: "請檢查模型設定與登入狀態。",
+      rateLimit: "請求過於頻繁，請稍後重試。", context: "上下文過長，請縮短訊息或減少附件。",
+      failed: "該員工暫時無法回覆，請重試。",
+    },
+    skipped: "未發言：{{names}}",
+    create: {
+      title: "新增群組聊天", guide: "選擇 {{min}}–{{max}} 位 AI 員工，第一位選取的成員將擔任主持人。",
+      name: "群組名稱", optional: "留空則使用成員名稱", selected: "已選 {{count}} 人", submit: "建立群組",
+      missing: "至少需要兩位 AI 員工才能建立群組。", manage: "前往新增 AI 員工", failed: "無法建立群組，請再試一次。",
+      upload: "上傳群組頭像", replace: "更換頭像", reset: "還原預設", avatarError: "頭像儲存失敗，請使用 5 MB 以內的 PNG、JPEG 或 WebP 圖片。",
+      loadFailed: "無法載入 AI 員工。", retry: "重新載入", loading: "正在載入員工…",
+    },
     routeKinds: { ...employeesZhCN.groupChat.routeKinds, broadcast: "全員回應" },
     participation: {
       policy: "發言策略",

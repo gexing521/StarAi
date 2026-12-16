@@ -84,8 +84,8 @@ export async function resolveSessionReferences({
   projectPath,
   content,
 }: {
-  host: HostProcess;
-  logger: Pick<Logger, "app">;
+  host: Pick<HostProcess, "call">;
+  logger?: Pick<Logger, "app">;
   sessionId: string;
   projectPath?: string;
   content: string;
@@ -102,14 +102,14 @@ export async function resolveSessionReferences({
       });
       const referenced = result.session;
       if (!referenced) {
-        logger.app("session", "warn", "session reference not found", {
+        logger?.app("session", "warn", "session reference not found", {
           sessionId,
           data: id,
         });
         continue;
       }
       if (canonicalProject(referenced.projectPath) !== canonicalProject(projectPath)) {
-        logger.app("session", "warn", "session reference outside this project was skipped", {
+        logger?.app("session", "warn", "session reference outside this project was skipped", {
           sessionId,
           data: id,
         });
@@ -124,7 +124,7 @@ export async function resolveSessionReferences({
         text,
       });
     } catch (error) {
-      logger.app("session", "warn", "session reference read failed", {
+      logger?.app("session", "warn", "session reference read failed", {
         sessionId,
         data: `${id}: ${String(error)}`,
       });

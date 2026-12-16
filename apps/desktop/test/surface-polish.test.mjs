@@ -14,7 +14,7 @@ test("work panel uses a quiet light-theme inset surface", () => {
   assert.match(styles, /\.work-panel\s*\{[\s\S]*?background:\s*var\(--ds-bg-dock\)/);
   assert.match(
     styles,
-    /\.work-panel-header\s*\{[\s\S]*?background:\s*var\(--ds-bg-dock-raised\)/,
+    /\.work-panel-header\s*\{[^}]*background:\s*var\(--ds-bg-topbar\)/,
   );
   assert.doesNotMatch(styles, /:root\[data-theme="light"\]\s+\.work-panel\s*\{/);
   assert.match(

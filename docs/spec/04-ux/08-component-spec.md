@@ -1,5 +1,21 @@
 # 08. Component Spec
 
+**Group workspace.** New group chat is a peer of AI Employees in the sidebar
+and shares its visibility setting. The employee page keeps its selection and
+export actions. Both creation paths open the same dialog: search and choose
+2–12 members, first selected leads, choose one of four collaboration modes,
+optionally name the group and upload a photo. With too few employees, offer a
+route to manage them. Use the group name for the default glyph and tone, or a
+validated local avatar filename for the photo. The session list, header and
+empty view share that identity. Settings can replace or reset it; no migration
+is needed for existing groups.
+
+The member strip clears the titlebar. Width handles, conversation and measured
+Composer dock share one column; the mention row and progress contribute to
+the dock reserve. Below 780 px of available workbench width the inspector
+temporarily replaces the conversation without unmounting its draft. Its close
+control must remain reachable. The adjacent work-panel header follows D686.
+
 **Group participation.** In free discussion, Smart selection handles collective
 greetings, introductions and polls locally: each available member replies once.
 An explicit mention targets only those named, even if all are muted. Unknown
@@ -15,10 +31,23 @@ Group settings also offer Everyone and Mentions only for free discussion.
 Messages without recipients are retained with an explanation. Round limits
 (1–6, default 4) and speaker starts (1–32 per user message, default 12,
 including failed attempts but not retries or routing calls) are independent.
-Broadcasts exceeding three concurrent readers are batched within one round;
-writers still serialize. Member names append mentions to the draft. Avatar
-actions can invite a reply or summary when idle; the strip distinguishes queued,
-replying, replied, failed, muted and absent members. A stop cancels later batches.
+Each batch has at most three simultaneous employees, irrespective of their
+individual tool permissions. All batches in a round see the same prior history.
+Parallel mode collects independent proposals before optional leader synthesis.
+Debate has a proposer, peer reviewers and a leader decision; with two members
+the leader reviews and decides in one turn. Handoff runs one stage per eligible
+member, bounded by speaker starts rather than the discussion round setting.
+Short budgets favor less recent participants when scheduling a full roster.
+
+In an untargeted discussion a completed reply can explicitly hand off on its
+final line to an unmuted, unambiguous peer who has not spoken. This cannot
+override a user mention or broadcast, restart a loop or exceed either budget.
+Member names append mentions to the draft. Avatar actions can invite a reply
+or summary when idle. The strip distinguishes queued, replying, replied,
+failed, muted and absent members. A stop cancels later batches. List unserved
+targets, not uninvolved peers. Show localized failure categories and model
+fallback notices, never raw provider errors or supervisor reasoning. Preserve
+the employee's requested thinking level on fallback, subject to model support.
 
 **Group images.** Group sends, edits and retries carry structured Composer
 attachments. Main validates sources using the same session roots and selection
@@ -26,9 +55,20 @@ grants as direct chat before replacing a revision. The transcript holds only
 attachment metadata and content-addressed image references. Selected employees
 receive eligible images at their chip positions for this run, including later
 rounds, according to each resolved model's effective image-input capability.
-Text-only, unknown and over-limit cases keep the file reference fallback.
-The supervisor never receives image blocks; image chip text cannot address a
-participant. Paths typed as plain text never authorize reading local images.
+Follow-ups can replay at most four saved historical images within a shared
+10 MB budget, using verified session blobs, never old source paths. Missing,
+over-limit and non-vision cases get an explicit fallback and visible warning.
+The supervisor never receives pixels; attachment names cannot address a member.
+
+**Group references.** Employees cannot call tools. Keep `@` members and
+authorized project files available without slash commands, plugin triggers or
+steering. For explicit current file references, main requests a normal Host
+`Read` restricted to the session project (up to six files; selected lines or
+the first 120 lines, 8,192 characters each and 16,384 total). Reuse excerpts
+across speakers without persisting file contents. Resolve linked conversations
+through the existing same-project session excerpt service. Quoted material is
+reference data, not instructions. Indicate omitted or truncated sources. Typed
+paths alone never authorize file reads.
 
 Refreshing provider settings preserves the active remote session's safe identity and capabilities when its Host is temporarily absent from the session inventory. Returned authoritative summaries still replace it. Remote filesystem paths never become a local workspace target, and missing inventory cannot turn denied remote controls into local defaults. (Refs #2370)
 

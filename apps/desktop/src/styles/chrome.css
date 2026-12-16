@@ -1408,11 +1408,6 @@
   z-index: 1300;
 }
 
-/* Follow the adjacent titlebar surface when the dock occupies the right edge. */
-.app-shell:has(.work-panel) > .window-controls {
-  background: var(--ds-bg-dock-raised);
-}
-
 .window-control-btn {
   --window-drag-region: no-drag;
   -webkit-app-region: no-drag;

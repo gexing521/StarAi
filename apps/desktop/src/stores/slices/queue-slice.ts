@@ -40,6 +40,7 @@ import type { StoreAccess } from "./types";
 
 type PromptAttachmentConverter = (
   references: ComposerDraftSnapshot["fileReferences"],
+  includeProjectFiles?: boolean,
 ) => AgentPromptAttachment[];
 
 export type QueueSliceDependencies = StoreAccess & {
@@ -418,7 +419,7 @@ export function createQueueSlice({
             await employeesApi.sendGroupMessage({
               sessionId: groupSessionId,
               text: content,
-              attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],
+              attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences, true) : [],
             });
             onAccepted?.(groupSessionId);
             return true;

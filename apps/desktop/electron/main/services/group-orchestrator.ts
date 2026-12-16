@@ -1,11 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/pi-ai";
-import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
+import { visionFromModelConfig, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import {
   DEFAULT_GROUP_MAX_TURNS,
   MAX_GROUP_PARALLEL_SPEAKERS,
   clampGroupMaxRounds,
-  employeeCanMutate,
   employeeProfileFromSubagentRecord,
   extractEmployeeMemoryDirectives,
   normalizeGroupChatConfig,
@@ -22,23 +21,23 @@ import {
   type UserSubagentRecord,
 } from "@pi-desktop/shared";
 import { composerReferenceProject } from "../composer-file-references.ts";
-import { preparePromptAttachments } from "../prompt-attachments.ts";
-import { formatRecentTranscriptForRouter, groupEmployeeContext, groupRoutingText, type GroupInput } from "./group-prompt.ts";
-import {
-  buildEmployeeSystemContext,
-  parseEmployeeModelPin,
-} from "./employee-prompt-helper.ts";
+import { preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments.ts";
+import { resolveSessionReferences } from "../session-references.ts";
+import { prepareGroupInput, type GroupInput } from "./group-input.ts";
+import { formatRecentTranscriptForRouter, groupEmployeeContext, groupRoutingText } from "./group-prompt.ts";
+import { buildEmployeeSystemContext, parseEmployeeModelPin } from "./employee-prompt-helper.ts";
 import {
   applyEmployeeMemoryIteration,
   type KnowledgeHostClient,
 } from "./employee-knowledge-service.ts";
 import {
+  employeeHandoff,
   parseRouterJsonResponse,
   planGroupRound,
   type LightweightRouterFn,
 } from "./group-router.ts";
 import { buildSupervisorPrompt, groupParticipationHistory } from "./group-discussion.ts";
-import { GroupWriteLock } from "./group-write-lock.ts";
+import { groupTurnFailure } from "./group-errors.ts";
 
 export type GroupCompletionFn = (
   provider: RuntimeProviderConfig,
@@ -92,7 +91,6 @@ type GroupSendInput = {
 
 type ActiveGroupRun = {
   runId: string;
-  input: GroupInput;
   controller: AbortController;
   state: GroupRunState;
 };
@@ -209,7 +207,6 @@ function isAbortError(error: unknown): boolean {
 export class GroupOrchestrator {
   private readonly deps: GroupOrchestratorDeps;
   private readonly activeRuns = new Map<string, ActiveGroupRun>();
-  private readonly writeLock = new GroupWriteLock();
 
   constructor(deps: GroupOrchestratorDeps) {
     this.deps = deps;
@@ -229,7 +226,6 @@ export class GroupOrchestrator {
       notice: "stopped",
       activeSpeakerIds: [],
       queuedSpeakerIds: [],
-      writeLockOwnerId: undefined,
     };
     this.deps.emitGroupState(active.state);
     return true;
@@ -289,7 +285,9 @@ export class GroupOrchestrator {
     }
 
     const config = normalizeGroupChatConfig(session.groupConfig);
-    const maxRounds = clampGroupMaxRounds(config.maxRounds);
+    const maxRounds = config.mode === "handoff"
+      ? Math.max(1, config.memberIds.filter((id) => !config.mutedIds?.includes(id)).length)
+      : clampGroupMaxRounds(config.maxRounds);
 
     // Load member profiles and SOUL bodies from host-core.
     const loadedMembers = await this.loadMembers(host, config.memberIds);
@@ -315,6 +313,9 @@ export class GroupOrchestrator {
         : {}),
     };
 
+    const userText = groupRoutingText(userMessage);
+    const references = await resolveSessionReferences({ host, sessionId, projectPath: session.projectPath, content: userText });
+    if (references.length) userMessage.attachments = [...(userMessage.attachments ?? []), ...references];
     await host.call("session.appendMessage", { sessionId, message: userMessage });
 
     const history: UiMessage[] = [...(session.messages ?? []), userMessage];
@@ -332,7 +333,7 @@ export class GroupOrchestrator {
       maxRounds,
     };
     const activeRun: ActiveGroupRun = {
-      runId, controller, state: initialState, input: { message: userMessage, attachments: prepared },
+      runId, controller, state: initialState,
     };
     this.activeRuns.set(sessionId, activeRun);
 
@@ -351,7 +352,7 @@ export class GroupOrchestrator {
       maxRounds,
       loadedMembers,
       history,
-      userText: groupRoutingText(userMessage),
+      userText, prepared, userMessage,
       mentionedEmployeeIds: input.mentionedEmployeeIds ?? [],
       activeRun,
     });
@@ -417,6 +418,8 @@ export class GroupOrchestrator {
     loadedMembers: readonly LoadedEmployee[];
     history: UiMessage[];
     userText: string;
+    userMessage: UiMessage;
+    prepared: PreparedPromptAttachment[];
     mentionedEmployeeIds: readonly string[];
     activeRun: ActiveGroupRun;
   }): Promise<void> {
@@ -439,9 +442,12 @@ export class GroupOrchestrator {
       .map((m) => `${m.displayName}（${m.role || m.category}，id=${m.id}）`)
       .join("、");
     const alreadySpokenIds: string[] = [];
+    const intended = new Set<string>();
     const producedMessageIds: string[] = [];
     const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
     const participation = groupParticipationHistory(session.messages ?? []);
+    let input: GroupInput | undefined;
+    let handoffIds: string[] = [];
 
     const llmRouter: LightweightRouterFn = async (routerInput) => {
       if (signal.aborted) return null;
@@ -479,6 +485,7 @@ export class GroupOrchestrator {
           members: profiles,
           userText,
           mentionedEmployeeIds,
+          handoffIds,
           recentTranscript: formatRecentTranscriptForRouter(history),
           round,
           maxRounds,
@@ -493,18 +500,22 @@ export class GroupOrchestrator {
           if (plan.notice) this.updateRunState(activeRun, { notice: plan.notice });
           break;
         }
+        const wholeGroup = plan.routeKind === "broadcast" || (config.mode !== "discuss" && plan.routeKind !== "mention");
+        for (const id of wholeGroup ? config.memberIds : plan.speakers.map((m) => m.id)) intended.add(id);
         const admitted = plan.speakers.slice(0, remainingTurns);
         const limited = admitted.length < plan.speakers.length ||
           (admitted.length === remainingTurns && !plan.doneAfterRound && round < maxRounds);
         this.updateRunState(activeRun, {
           round,
-          routingReason: plan.reason,
+          routeKind: plan.routeKind,
           queuedSpeakerIds: admitted.map((s) => s.id),
           notice: limited ? "turnLimit" : plan.notice,
         });
 
-        const readonlySpeakers = admitted.filter((s) => !employeeCanMutate(s));
-        const mutatingSpeakers = admitted.filter((s) => employeeCanMutate(s));
+        const roundInput = input ??= await prepareGroupInput(host, this.deps.dataDir, session, history,
+          params.userMessage, params.prepared, userText, signal);
+        if (signal.aborted) break;
+        const allowHandoff = Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
 
         const runOne = async (emp: EmployeeProfile): Promise<UiMessage | null> => {
           if (signal.aborted) return null;
@@ -514,52 +525,30 @@ export class GroupOrchestrator {
             kind: plan.routeKind,
             round,
             maxRounds,
-            reason: plan.reason,
           };
 
-          const lockKey = session.projectPath || sessionId;
-          let release: (() => void) | undefined;
-          try {
-            if (employeeCanMutate(emp)) {
-              release = await this.writeLock.acquire(lockKey, emp.id, signal);
-              this.updateRunState(activeRun, { writeLockOwnerId: emp.id });
-            }
-            if (signal.aborted) return null;
-            const msg = await this.executeEmployeeTurn({
-              host, sessionId, session, config, loaded, historySnapshot: [...history],
-              peerRoster, queryHint: userText, routeMeta, round, maxRounds,
-              instruction: plan.instruction, activeRun, signal,
-            });
-            if (msg) {
-              const completed = new Set(activeRun.state.completedSpeakerIds);
-              const failed = new Set(activeRun.state.failedSpeakerIds);
-              completed.delete(emp.id);
-              failed.delete(emp.id);
-              (msg.status === "error" ? failed : completed).add(emp.id);
-              this.updateRunState(activeRun, { completedSpeakerIds: [...completed], failedSpeakerIds: [...failed] });
-            }
-            return msg;
-          } catch (error) {
-            if (signal.aborted && isAbortError(error)) return null;
-            throw error;
-          } finally {
-            if (release) {
-              release();
-              this.updateRunState(activeRun, { writeLockOwnerId: this.writeLock.ownerOf(lockKey) });
-            }
+          const msg = await this.executeEmployeeTurn({
+            host, sessionId, session, config, loaded, historySnapshot: [...history],
+            peerRoster, queryHint: userText, routeMeta, round, maxRounds,
+            instruction: plan.instruction, activeRun, signal, input: roundInput, allowHandoff,
+          });
+          if (msg) {
+            const completed = new Set(activeRun.state.completedSpeakerIds);
+            const failed = new Set(activeRun.state.failedSpeakerIds);
+            completed.delete(emp.id);
+            failed.delete(emp.id);
+            (msg.status === "error" ? failed : completed).add(emp.id);
+            this.updateRunState(activeRun, { completedSpeakerIds: [...completed], failedSpeakerIds: [...failed] });
           }
+          return msg;
         };
 
         // Keep one history snapshot for the entire round, including later batches.
         const roundResults: Array<UiMessage | null> = [];
         const width = plan.parallel ? MAX_GROUP_PARALLEL_SPEAKERS : 1;
-        for (let i = 0; i < readonlySpeakers.length && !signal.aborted; i += width) {
-          const batch = readonlySpeakers.slice(i, i + width);
+        for (let i = 0; i < admitted.length && !signal.aborted; i += width) {
+          const batch = admitted.slice(i, i + width);
           roundResults.push(...await Promise.all(batch.map(runOne)));
-        }
-        for (const emp of mutatingSpeakers) {
-          if (signal.aborted) break;
-          roundResults.push(await runOne(emp));
         }
 
         for (const msg of roundResults) {
@@ -570,8 +559,14 @@ export class GroupOrchestrator {
           }
         }
 
-        if (plan.doneAfterRound || signal.aborted || limited) break;
+        handoffIds = allowHandoff ? employeeHandoff(roundResults, profiles, config, alreadySpokenIds) : [];
+        if ((plan.doneAfterRound && !handoffIds.length) || signal.aborted || limited) break;
         if (config.mode === "discuss" && !roundResults.some((msg) => msg?.status === "complete")) break;
+      }
+      const attempted = new Set([...alreadySpokenIds, ...(activeRun.state.failedSpeakerIds ?? [])]);
+      const skippedSpeakerIds = [...intended].filter((id) => !config.mutedIds?.includes(id) && !attempted.has(id));
+      if (!signal.aborted && skippedSpeakerIds.length) {
+        this.updateRunState(activeRun, { skippedSpeakerIds, notice: activeRun.state.notice ?? "skippedTargets" });
       }
     } finally {
       if (this.activeRuns.get(sessionId)?.runId === activeRun.runId) {
@@ -581,7 +576,6 @@ export class GroupOrchestrator {
           running: false,
           activeSpeakerIds: [],
           queuedSpeakerIds: [],
-          writeLockOwnerId: undefined,
         });
         this.emit(sessionId, activeRun.runId, { type: "agent_end", messageIds: producedMessageIds });
         this.deps.emitSessionsChanged?.({ sessionId, reason: "group-turn-complete" });
@@ -602,6 +596,8 @@ export class GroupOrchestrator {
     round: number;
     maxRounds: number;
     instruction?: string;
+    input: GroupInput;
+    allowHandoff: boolean;
     activeRun: ActiveGroupRun;
     signal: AbortSignal;
   }): Promise<UiMessage | null> {
@@ -643,28 +639,24 @@ export class GroupOrchestrator {
 
     let resolvedLaunch: ResolvedGroupLaunch | undefined;
     let builtCitations = routeMeta.citations;
+    const warnings = new Set(params.input.warnings);
 
     try {
       const pinned = parseEmployeeModelPin(profile.model);
+      const overrideThinking = profile.thinkingLevel && profile.thinkingLevel !== "omit" ? profile.thinkingLevel : undefined;
+      const launch = { sessionId, session, employee: profile, overrideThinking };
       try {
-        resolvedLaunch = await this.deps.resolveEmployeeLaunch({
-          sessionId,
-          session,
-          employee: profile,
-          overridePin: pinned,
-          overrideThinking:
-            profile.thinkingLevel && profile.thinkingLevel !== "omit"
-              ? (profile.thinkingLevel as ThinkingLevel)
-              : undefined,
-        });
-      } catch {
-        // Fallback cleanly to session/default StarAI provider if employee's pinned model isn't configured.
-        resolvedLaunch = await this.deps.resolveEmployeeLaunch({
-          sessionId,
-          session,
-          employee: profile,
-        });
+        resolvedLaunch = await this.deps.resolveEmployeeLaunch({ ...launch, overridePin: pinned });
+      } catch (error) {
+        if (!pinned || signal.aborted || isAbortError(error)) throw error;
+        resolvedLaunch = await this.deps.resolveEmployeeLaunch(launch);
+        warnings.add("modelFallback");
       }
+      if (pinned && (resolvedLaunch.providerId !== pinned.providerId || resolvedLaunch.modelId !== pinned.modelId)) {
+        warnings.add("modelFallback");
+      }
+      if (params.input.hasImages && !visionFromModelConfig(resolvedLaunch.provider.modelConfig)) warnings.add("noVision");
+      signal.throwIfAborted();
 
       const senderSnapshot = makeSenderSnapshot(profile, resolvedLaunch);
       const ctx = await buildEmployeeSystemContext({
@@ -680,6 +672,7 @@ export class GroupOrchestrator {
           round,
           maxRounds,
           instruction,
+          allowHandoff: params.allowHandoff,
         },
         host,
         memoryBaseDir: this.deps.memoryBaseDir,
@@ -689,6 +682,7 @@ export class GroupOrchestrator {
       builtCitations = ctx.citations.length > 0 ? ctx.citations : undefined;
       const finalRouteMeta: GroupRouteMeta = {
         ...routeMeta,
+        ...(warnings.size ? { warnings: [...warnings] } : {}),
         ...(builtCitations ? { citations: builtCitations } : {}),
       };
 
@@ -705,7 +699,7 @@ export class GroupOrchestrator {
       };
       this.emit(sessionId, activeRun.runId, { type: "message_start", message: streamingMsg });
 
-      const piContext = groupEmployeeContext(ctx.systemPrompt, historySnapshot, profile.id, activeRun.input, resolvedLaunch);
+      const piContext = groupEmployeeContext(ctx.systemPrompt, historySnapshot, profile.id, params.input, resolvedLaunch, instruction);
       const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
       const retryDelays = this.deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
       let completion!: { text: string; usage?: UiMessage["usage"] };
@@ -750,6 +744,7 @@ export class GroupOrchestrator {
         }
       }
 
+      if (!finalContent.trim()) throw Object.assign(new Error("Empty group reply"), { errorCode: "EMPTY_COMPLETION" });
       const finalMsg: UiMessage = {
         ...streamingMsg,
         content: finalContent,
@@ -763,6 +758,7 @@ export class GroupOrchestrator {
       const senderSnapshot = makeSenderSnapshot(profile, resolvedLaunch);
       const finalRouteMeta: GroupRouteMeta = {
         ...routeMeta,
+        ...(warnings.size ? { warnings: [...warnings] } : {}),
         ...(builtCitations ? { citations: builtCitations } : {}),
       };
 
@@ -782,18 +778,17 @@ export class GroupOrchestrator {
         return null;
       }
 
-      // Isolated error card: sibling employees stay completely unaffected!
-      const errText = error instanceof Error ? error.message : String(error);
+      const failure = groupTurnFailure(error);
       const errorMsg: UiMessage = {
         id: messageId,
         turnId: activeRun.runId,
         role: "assistant",
-        content: `⚠️ ${profile.displayName} 暂时无法完成回复：${errText}`,
+        content: "⚠️",
         createdAt: new Date().toISOString(),
         status: "error",
         senderEmployeeId: profile.id,
         senderSnapshot,
-        routeMeta: finalRouteMeta,
+        routeMeta: { ...finalRouteMeta, failure },
       };
       await host.call("session.appendMessage", { sessionId, message: errorMsg }).catch(() => {});
       this.emit(sessionId, activeRun.runId, { type: "message_end", message: errorMsg });

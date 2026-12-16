@@ -34,14 +34,16 @@ export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) 
         ) : null}
         {shortModel ? <span className="group-msg-meta-pill">{shortModel}</span> : null}
         {routeMeta?.kind ? (
-          <span className="group-msg-meta-pill" title={routeMeta.kind === "broadcast"
-            ? t("groupChat.routeKinds.broadcast") : routeMeta.reason}>
+          <span className="group-msg-meta-pill">
             {t(`groupChat.routeKinds.${routeMeta.kind}`, { defaultValue: routeMeta.kind })}
             {routeMeta.round && routeMeta.maxRounds
               ? ` · ${t("groupChat.header.roundProgress", { round: routeMeta.round, max: routeMeta.maxRounds })}`
               : ""}
           </span>
         ) : null}
+        {routeMeta?.warnings?.map((warning) => (
+          <span className="group-msg-warning" key={warning}>{t(`groupChat.warnings.${warning}`)}</span>
+        ))}
       </div>
 
       {activeSessionId ? (

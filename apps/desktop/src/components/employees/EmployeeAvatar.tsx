@@ -3,6 +3,7 @@ import {
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
   employeeAvatarUrl,
+  normalizeEmployeeAvatarImage,
   type EmployeeAvatarTone,
   type EmployeeProfile,
   type SessionSummary,
@@ -101,8 +102,24 @@ export function EmployeeAvatarCluster({
   );
 }
 
+export function GroupAvatar({ title, image, size = "sm" }: {
+  title: string;
+  image?: string;
+  size?: "xs" | "sm" | "md" | "lg" | "xl";
+}) {
+  return (
+    <EmployeeAvatar
+      className="group-avatar"
+      image={normalizeEmployeeAvatarImage(image)}
+      glyph={defaultEmployeeAvatarGlyph(title, "group")}
+      tone={defaultEmployeeAvatarTone(title || "group")}
+      size={size}
+    />
+  );
+}
+
 export function SessionIdentityBadge({ session }: { session: SessionSummary }) {
-  const isSpecial = session.sessionKind === "group" || session.sessionKind === "employee";
+  const isSpecial = session.sessionKind === "employee";
   const employees = useEmployeesStore((s) => s.employees);
   const loaded = useEmployeesStore((s) => s.loaded);
 
@@ -131,26 +148,9 @@ export function SessionIdentityBadge({ session }: { session: SessionSummary }) {
   }
 
   if (session.sessionKind === "group" && session.groupConfig?.memberIds?.length) {
-    const members: AvatarMemberLike[] = session.groupConfig.memberIds.map((id) => {
-      const emp = byId.get(id);
-      return emp
-        ? {
-            id: emp.id,
-            displayName: emp.displayName,
-            avatarTone: emp.avatarTone,
-            avatarGlyph: emp.avatarGlyph,
-            avatarImage: emp.avatarImage,
-          }
-        : {
-            id,
-            displayName: id,
-            avatarTone: defaultEmployeeAvatarTone(id),
-            avatarGlyph: defaultEmployeeAvatarGlyph(id, id),
-          };
-    });
     return (
       <span className="sidebar-session-identity" data-session-kind="group">
-        <EmployeeAvatarCluster members={members} size="xs" max={3} />
+        <GroupAvatar title={session.title} image={session.groupConfig.avatarImage} size="xs" />
       </span>
     );
   }

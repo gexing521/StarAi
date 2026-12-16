@@ -12,7 +12,6 @@ import {
 } from "@pi-desktop/shared";
 import {
   BookOpen,
-  Lock,
   PanelRight,
   Plus,
   Search,
@@ -25,7 +24,7 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   EmployeeAvatar,
-  EmployeeAvatarCluster,
+  GroupAvatar,
   type AvatarMemberLike,
 } from "../../../components/employees/EmployeeAvatar";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
@@ -141,9 +140,6 @@ export function GroupChatHeader({
   const mutedSet = new Set(config.mutedIds ?? []);
   const activeSpeakers = new Set(runState?.activeSpeakerIds ?? []);
   const leaderId = config.leaderId ?? config.memberIds[0];
-  const lockOwner = runState?.writeLockOwnerId
-    ? byId.get(runState.writeLockOwnerId)?.displayName ?? runState.writeLockOwnerId
-    : undefined;
 
   const members: Array<AvatarMemberLike & { role?: string; description?: string; muted: boolean }> =
     config.memberIds.map((id) => {
@@ -228,7 +224,7 @@ export function GroupChatHeader({
     <header className="group-chat-header" data-testid="group-chat-header">
       <div className="group-chat-header-top">
         <div className="group-chat-title-block">
-          <EmployeeAvatarCluster members={members} size="sm" max={4} />
+          <GroupAvatar title={session.title} image={config.avatarImage} />
           <div className="group-chat-title-meta">
             <h2 className="group-chat-title">{session.title}</h2>
             <span className="group-chat-count">
@@ -244,12 +240,6 @@ export function GroupChatHeader({
                   max: runState.maxRounds,
                 })}
               </span>
-            </span>
-          ) : null}
-          {lockOwner ? (
-            <span className="group-status-pill group-status-pill--lock">
-              <Lock size={11} />
-              <span>{t("groupChat.header.writeLockBadge", { name: lockOwner })}</span>
             </span>
           ) : null}
         </div>

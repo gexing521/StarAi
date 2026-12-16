@@ -13,6 +13,14 @@ import {
 } from "./group-chat.js";
 
 describe("group chat contracts and perspective projection", () => {
+  it("keeps a local group avatar filename and ignores external, malformed and legacy values", () => {
+    const group = { memberIds: ["a", "b"] };
+    expect(normalizeGroupChatConfig({ ...group, avatarImage: " group-1.webp " }).avatarImage).toBe("group-1.webp");
+    for (const avatarImage of [undefined, "", "../outside.png", "https://example.org/x.jpg", "data:image/png;base64,AAAA", "x.svg"]) {
+      expect(normalizeGroupChatConfig({ ...group, avatarImage })).not.toHaveProperty("avatarImage");
+    }
+  });
+
   it("normalizes group config with deduplicated members, bounded rounds, and valid leader/mutes", () => {
     const config = normalizeGroupChatConfig({
       memberIds: ["suhe", "luming", "suhe", "  "],

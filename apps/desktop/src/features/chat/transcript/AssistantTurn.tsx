@@ -328,12 +328,16 @@ export const AssistantTurn = memo(function AssistantTurn({
             <span>{t("groupChat.header.runningStatus")}</span>
           </div>
         ) : null}
-        <AssistantTurnBody
-          entry={entry}
-          isActive={isActive}
-          delegationsLive={delegationsLive}
-          runtimeActivity={runtimeActivity}
-        />
+        {groupSenderMessage?.routeMeta?.failure ? (
+          <div className="group-msg-failure" role="alert">{t(`groupChat.failures.${groupSenderMessage.routeMeta.failure}`)}</div>
+        ) : (
+          <AssistantTurnBody
+            entry={entry}
+            isActive={isActive}
+            delegationsLive={delegationsLive}
+            runtimeActivity={runtimeActivity}
+          />
+        )}
         {groupSenderMessage?.routeMeta?.citations?.length ? (
           <GroupMessageCitations citations={groupSenderMessage.routeMeta.citations} />
         ) : null}

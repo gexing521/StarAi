@@ -7,8 +7,11 @@ import {
 } from "./helpers/source-contracts.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { register } from "node:module";
 import test from "node:test";
 
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { promptAttachmentsFromDraft } = await import("../src/stores/helpers/store-helpers.ts");
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 const [
@@ -23,7 +26,6 @@ const [
   eventsSlice,
   queueSlice,
   transcriptSlice,
-  storeHelpers,
   toolbar,
   submitHook,
   draftHook,
@@ -39,7 +41,6 @@ const [
   readStoreModule("slices/events-slice.ts"),
   readStoreModule("slices/queue-slice.ts"),
   readStoreModule("slices/transcript-slice.ts"),
-  readStoreModule("helpers/store-helpers.ts"),
   readComposerModule("ComposerToolbar.tsx"),
   readComposerModule("hooks/useComposerSubmit.ts"),
   readComposerModule("hooks/useComposerDraft.ts"),
@@ -330,21 +331,8 @@ test("builtin and extension slash commands clear the composer before awaiting ex
   );
 });
 
-test("draft attachment routing keeps image chips structured and file chips textual", () => {
-  const helperSource = storeHelpers.match(
-    /(?:export\s+)?function promptAttachmentsFromDraft\([\s\S]*?\n\}\n\n(?:export\s+)?function promptAttachmentsFromMessage/,
-  )?.[0]
-    ?.replace(/\n\n(?:export\s+)?function promptAttachmentsFromMessage[\s\S]*$/, "")
-    .replace(/^export\s+/, "");
-  assert.ok(helperSource, "prompt attachment mapper not found");
-  const executable = helperSource.replace(
-    /function promptAttachmentsFromDraft\(\s*references: ComposerDraftSnapshot\["fileReferences"\],\s*\): AgentPromptAttachment\[\] \{/,
-    "function promptAttachmentsFromDraft(references) {",
-  );
-  const promptAttachmentsFromDraft = new Function(
-    `${executable}; return promptAttachmentsFromDraft;`,
-  )();
-  const attachments = promptAttachmentsFromDraft([
+test("draft routing keeps images structured and transports inline project files only for groups", () => {
+  const references = [
     {
       path: "/tmp/photo.png",
       name: "photo.png",
@@ -364,7 +352,8 @@ test("draft attachment routing keeps image chips structured and file chips textu
       token: "\uE003",
     },
     { path: "src/index.ts", name: "index.ts", kind: "file" },
-  ]);
+  ];
+  const attachments = promptAttachmentsFromDraft(references);
   assert.deepEqual(attachments, [
     {
       path: "/tmp/photo.png",
@@ -378,6 +367,11 @@ test("draft attachment routing keeps image chips structured and file chips textu
       kind: "image",
     },
     { path: "src/index.ts", name: "index.ts", kind: "file" },
+  ]);
+  assert.deepEqual(promptAttachmentsFromDraft(references, true), [
+    attachments[0],
+    { path: "/tmp/notes.txt", name: "notes.txt", kind: "file" },
+    ...attachments.slice(1),
   ]);
 });
 

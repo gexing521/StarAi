@@ -32,6 +32,7 @@ type EmployeesStoreState = {
   createGroupChat: (params: {
     title: string;
     memberIds: string[];
+    avatarImage?: string;
     leaderId?: string;
     mode?: GroupCollaborationMode;
     maxRounds?: number;
@@ -189,6 +190,7 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
     const projectPath = app.activeProjectPath ?? undefined;
     const groupConfig = normalizeGroupChatConfig({
       memberIds: params.memberIds,
+      avatarImage: params.avatarImage,
       leaderId: params.leaderId ?? params.memberIds[0],
       mode: params.mode ?? "discuss",
       maxRounds: params.maxRounds ?? 4,
@@ -196,7 +198,7 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
       sharedKnowledgePaths: params.sharedKnowledgePaths,
     });
     const res = await api.createSession({
-      title: params.title.trim() || "AI 员工群聊",
+      title: params.title.trim() || params.memberIds.slice(0, 3).join(" · "),
       projectPath,
       mode: "agent",
       sessionKind: "group",

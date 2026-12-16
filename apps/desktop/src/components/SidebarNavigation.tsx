@@ -6,10 +6,11 @@ import { api } from "../lib/api";
 import { unreadAutomationNotificationCount } from "../lib/session-origin";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
 import { useAppStore } from "../stores/app-store";
-import { Users } from "lucide-react";
+import { MessageSquarePlus, Users } from "lucide-react";
+import { GroupCreateDialog } from "../features/chat/group/GroupCreateDialog";
 import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
 import { StarAiBalanceControl } from "./StarAiBalanceControl";
-import { cx, TooltipButton } from "./ui";
+import { Button, cx, TooltipButton } from "./ui";
 
 /**
  * The sidebar's primary destinations, above the session lists: start a new
@@ -26,6 +27,7 @@ export function SidebarPrimaryNav({
 }) {
   const { t } = useTranslation();
   const page = useAppStore((s) => s.page);
+  const [creatingGroup, setCreatingGroup] = useState(false);
   const setPage = useAppStore((s) => s.setPage);
   const navBack = useAppStore((s) => s.navBack);
   const canNavBack = useAppStore((s) => s.canNavBack);
@@ -82,6 +84,14 @@ export function SidebarPrimaryNav({
           <span className="sidebar-primary-label">{t("nav.employees")}</span>
         </button>
       )}
+      {showEmployees && (
+        <Button type="button" variant="ghost" className="sidebar-primary-item" data-nav="new-group"
+          aria-haspopup="dialog" onClick={() => { onBeforeNavigate?.(); setCreatingGroup(true); }}>
+          <MessageSquarePlus size={15} aria-hidden />
+          <span className="sidebar-primary-label">{t("groupChat.create.title")}</span>
+        </Button>
+      )}
+      {creatingGroup && <GroupCreateDialog onClose={() => setCreatingGroup(false)} />}
       {showScheduled && (
         <button
           type="button"

@@ -133,7 +133,7 @@ window.groupProbe = async () => {
   await click(avatar("m0"));
   useAppStore.setState({ runningSessions: {} });
   state({ running: true, activeSpeakerIds: ["m0"], queuedSpeakerIds: ["m2"],
-    routingReason: "@all", turnsStarted: 1, maxTurns: 3 });
+    routeKind: "broadcast", turnsStarted: 1, maxTurns: 3 });
   await nextPaint();
   check(status().includes("全员回应") && status().includes("1/3"), "speaker progress");
   check(all(".group-member-status").map(s => s.textContent).join() === "正在回复,已静音,等待发言", "in-flight status");
@@ -164,7 +164,8 @@ window.groupProbe = async () => {
   await nextPaint();
   check(status().includes("@所有人") && find('[data-status="idle"]'), "missing no-reply explanation");
   await click(all('[role="radio"]')[1]);
-  check(all(".group-policy-field select").length === 2, "reply policy leaked into handoff");
+  const limits = all(".group-policy-field select");
+  check(limits.length === 1 && limits[0].value === "5", "handoff uses only the turn limit");
   await click(all('[role="radio"]')[0]);
   check(all(".group-policy-field select")[0].value === "mentions", "policy lost after mode change");
   checkDraft(expected);

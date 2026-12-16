@@ -33,6 +33,11 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
   const policy = config.mode === "discuss"
     ? t(`groupChat.participation.policies.${config.replyPolicy ?? "smart"}`)
     : t(`groupChat.modes.${config.mode}`);
+  const skipped = runState?.skippedSpeakerIds?.length ? t("groupChat.skipped", {
+    names: runState.skippedSpeakerIds.map((id) => byId.get(id)?.displayName ?? id).join(", "),
+  }) : undefined;
+  const notice = runState?.notice ? t(`groupChat.participation.notices.${runState.notice}`) : undefined;
+  const detail = skipped ? [skipped, runState?.notice === "turnLimit" ? notice : ""].filter(Boolean).join(" · ") : notice;
 
   return (
     <div className="group-composer-bar" data-testid="group-composer-bar">
@@ -70,20 +75,16 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
       </div>
 
       <div className="group-composer-routing">
-        <span role="status">
+        <span role="status" title={detail}>
           {runState?.running
             ? t("groupChat.participation.progress", {
                 used: runState.turnsStarted ?? 0,
                 max: runState.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
-                reason: runState.routingReason === "@all"
-                  ? t("groupChat.routeKinds.broadcast")
-                  : runState.routingReason || t("groupChat.header.runningStatus"),
+                reason: runState.routeKind ? t(`groupChat.routeKinds.${runState.routeKind}`) : t("groupChat.header.runningStatus"),
               })
-            : runState?.notice
-              ? t(`groupChat.participation.notices.${runState.notice}`)
-              : t("groupChat.composer.routingAutoHint", {
+            : detail || t("groupChat.composer.routingAutoHint", {
                   mode: policy,
-                  max: config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,
+                  max: config.mode === "handoff" ? config.memberIds.filter((id) => !mutedSet.has(id)).length : config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,
                   turns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
                 })}
         </span>

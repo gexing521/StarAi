@@ -20,7 +20,7 @@ import { headAsk } from "../lib/pending-asks";
 import { isRemoteSession } from "../lib/remote-session-safety";
 import { GroupChatHeader } from "../features/chat/group/GroupChatHeader";
 import { GroupInspectorDrawer } from "../features/chat/group/GroupInspectorDrawer";
-import { GroupComposerBar } from "../features/chat/group/GroupComposerBar";
+import { GroupAvatar } from "./employees/EmployeeAvatar";
 const StableComposer = memo(Composer);
 
 function i18nHasError(t: (key: string) => string, code: string) {
@@ -70,7 +70,8 @@ export const ChatSurface = memo(function ChatSurface({
   const [hiddenVendorModelKey, setHiddenVendorModelKey] = useState<string | null>(
     null,
   );
-  const [groupInspectorOpen, setGroupInspectorOpen] = useState(false);
+  const [inspectorSession, setInspectorSession] = useState<string | null>(null);
+  const groupInspectorOpen = Boolean(activeSessionId && inspectorSession === activeSessionId);
   const providers = useAppStore((state) => state.providers);
   const activeSession = useAppStore((state) =>
     state.activeSessionId
@@ -201,16 +202,17 @@ export const ChatSurface = memo(function ChatSurface({
           <span />
         </div>
       ) : null}
-      <ConversationWidthHandles />
       {(isGroupSession || isEmployeeSession) && activeSession ? (
         <GroupChatHeader
+          key={activeSession.id}
           session={activeSession}
           inspectorOpen={groupInspectorOpen}
-          onToggleInspector={() => setGroupInspectorOpen((v) => !v)}
+          onToggleInspector={() => setInspectorSession(groupInspectorOpen ? null : activeSession.id)}
         />
       ) : null}
       <div className="group-workbench-body">
-        <div className="group-workbench-main">
+        <div className="group-workbench-main" inert={sessionSwitching}>
+          <ConversationWidthHandles />
       {showEmptyState ? (
         <div
           className="home-main-content"
@@ -227,7 +229,9 @@ export const ChatSurface = memo(function ChatSurface({
                   data-testid="home-icon"
                   aria-hidden
                 >
-                  <HomeMascotLogo />
+                  {isGroupSession && activeSession ? (
+                    <GroupAvatar title={activeSession.title} image={activeSession.groupConfig?.avatarImage} size="xl" />
+                  ) : <HomeMascotLogo />}
                 </div>
                 <h1>
                   {isGroupSession && activeSession ? (
@@ -254,9 +258,6 @@ export const ChatSurface = memo(function ChatSurface({
             </div>
           </div>
           <div className="home-composer-wrap">
-            {isGroupSession && activeSession ? (
-              <GroupComposerBar session={activeSession} />
-            ) : null}
             <StableComposer variant="home" dropZoneRef={surfaceRef} />
           </div>
         </div>
@@ -271,17 +272,15 @@ export const ChatSurface = memo(function ChatSurface({
               />
             ))}
           </div>
-          {isGroupSession && activeSession ? (
-            <GroupComposerBar session={activeSession} />
-          ) : null}
           <StableComposer variant="docked" dropZoneRef={surfaceRef} />
         </>
       )}
         </div>
         {isGroupSession && activeSession && groupInspectorOpen ? (
           <GroupInspectorDrawer
+            key={activeSession.id}
             session={activeSession}
-            onClose={() => setGroupInspectorOpen(false)}
+            onClose={() => setInspectorSession(null)}
           />
         ) : null}
       </div>

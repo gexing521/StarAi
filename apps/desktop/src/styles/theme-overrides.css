@@ -464,6 +464,14 @@
   display: none;
 }
 
+/* Continue the shell gradient across both columns, including the native
+ * control recess in maximized preview. Only the body gets the dock tone. */
+:root[data-platform="darwin"]:not([data-plugin-theme]) .work-panel {
+  background: linear-gradient(transparent var(--ds-toolbar-height), var(--ds-bg-dock) var(--ds-toolbar-height));
+}
+
+:root[data-platform="darwin"]:not([data-plugin-theme]) .app-shell.work-panel-maximized .work-panel-main,
+:root[data-platform="darwin"]:not([data-plugin-theme]) .work-panel-header,
 :root[data-platform="darwin"]:not([data-plugin-theme]) .main-titlebar,
 :root[data-platform="darwin"]:not([data-plugin-theme]) .conversation-topbar {
   background: transparent;

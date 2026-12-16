@@ -16,7 +16,7 @@ import {
   Crown,
   Download,
   FilePlus2,
-  Lock,
+  Info,
   Plus,
   Search,
   Trash2,
@@ -30,6 +30,7 @@ import { Select, cx } from "../../../components/ui";
 import { employeesApi } from "../../../lib/employees-api";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
+import { GroupAvatarPicker } from "./GroupAvatarPicker";
 
 export function GroupInspectorDrawer({
   session,
@@ -42,7 +43,6 @@ export function GroupInspectorDrawer({
   const employees = useEmployeesStore((s) => s.employees);
   const loaded = useEmployeesStore((s) => s.loaded);
   const updateGroupConfig = useEmployeesStore((s) => s.updateGroupConfig);
-  const runState = useEmployeesStore((s) => s.groupRunStates[session.id]);
   const setPage = useAppStore((s) => s.setPage);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -74,13 +74,12 @@ export function GroupInspectorDrawer({
     if (!q) return true;
     return `${e.displayName} ${e.role} ${e.id} ${e.description}`.toLowerCase().includes(q);
   });
-  const lockOwnerName = runState?.writeLockOwnerId
-    ? byId.get(runState.writeLockOwnerId)?.displayName ?? runState.writeLockOwnerId
-    : undefined;
 
   const commitConfig = async (patch: Partial<typeof config>) => {
     try {
-      await updateGroupConfig(session.id, { ...config, ...patch });
+      const latest = useAppStore.getState().sessions.find((s) => s.id === session.id)?.groupConfig;
+      if (!latest) return false;
+      await updateGroupConfig(session.id, { ...latest, ...patch });
       return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), { variant: "error" });
@@ -198,6 +197,8 @@ export function GroupInspectorDrawer({
       </div>
 
       <div className="group-inspector-body">
+        <GroupAvatarPicker title={session.title} image={config.avatarImage}
+          onChange={(avatarImage) => commitConfig({ avatarImage })} />
         <section className="group-inspector-section">
           <span className="emp-label">{t("groupChat.inspector.topicLabel")}</span>
           <textarea
@@ -367,13 +368,15 @@ export function GroupInspectorDrawer({
               <span className="emp-hint">{t(`groupChat.participation.hints.${config.replyPolicy ?? "smart"}`)}</span>
             </>
           ) : null}
-          <label className="group-policy-field">
-            <span className="emp-label">{t("groupChat.inspector.maxRounds")}</span>
-            <Select value={config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS}
-              onChange={(event) => void commitConfig({ maxRounds: Number(event.target.value) })}>
-              {Array.from({ length: MAX_GROUP_MAX_ROUNDS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-            </Select>
-          </label>
+          {config.mode !== "handoff" ? (
+            <label className="group-policy-field">
+              <span className="emp-label">{t("groupChat.inspector.maxRounds")}</span>
+              <Select value={config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS}
+                onChange={(event) => void commitConfig({ maxRounds: Number(event.target.value) })}>
+                {Array.from({ length: MAX_GROUP_MAX_ROUNDS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+              </Select>
+            </label>
+          ) : null}
           <label className="group-policy-field">
             <span className="emp-label">{t("groupChat.participation.maxTurns")}</span>
             <Select value={config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS}
@@ -382,19 +385,7 @@ export function GroupInspectorDrawer({
             </Select>
           </label>
           <span className="emp-hint">{t("groupChat.participation.budgetHint")}</span>
-          <div
-            className={cx(
-              "group-status-pill",
-              lockOwnerName && "group-status-pill--lock",
-            )}
-          >
-            <Lock size={11} />
-            <span>
-              {lockOwnerName
-                ? t("groupChat.inspector.writeLockActive", { name: lockOwnerName })
-                : t("groupChat.inspector.writeLockIdle")}
-            </span>
-          </div>
+          <span className="emp-hint"><Info size={12} /> {t("groupChat.toolLimit")}</span>
         </section>
 
         <section className="group-inspector-section">

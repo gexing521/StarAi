@@ -14,7 +14,6 @@ import {
   groupAffinitySessionId,
   isRetriableGroupTurnError,
 } from "../electron/main/services/group-orchestrator.ts";
-import { GroupWriteLock } from "../electron/main/services/group-write-lock.ts";
 
 function makeSubagent(overrides) {
   return {
@@ -29,6 +28,7 @@ function makeSubagent(overrides) {
     tools: overrides.tools ?? ["Read", "Grep", "Glob"],
     permissionPreset: overrides.permissionPreset ?? "readonly",
     model: overrides.model,
+    thinkingLevel: overrides.thinkingLevel,
     knowledgeSources: overrides.knowledgeSources ?? [],
     memoryEnabled: overrides.memoryEnabled ?? false,
     enabled: true,
@@ -48,6 +48,7 @@ function makeMockHarness({
   memoryBaseDir,
   dataDir,
   modelFor = () => undefined,
+  projectPath, read, referenced, resolveLaunch,
   retryDelaysMs = [],
 }) {
   const persisted = [];
@@ -57,6 +58,7 @@ function makeMockHarness({
   const subagentsById = new Map(members.map((m) => [m.record.id, m]));
 
   const session = {
+    projectPath,
     id: "sess-group-1",
     title: "产品研发铁三角",
     mode: "agent",
@@ -77,6 +79,8 @@ function makeMockHarness({
 
   const host = {
     async call(method, params) {
+      if (method === "tools.execute") return read?.(params);
+      if (method === "session.get" && params.id !== session.id) return { session: referenced?.[params.id] };
       if (method === "session.get") return { session: { ...session, messages: [...persisted] } };
       if (method === "session.appendMessage") {
         persisted.push(params.message);
@@ -110,13 +114,13 @@ function makeMockHarness({
     getHost: () => host,
     emitAgentEvent: (env) => events.push(env),
     emitGroupState: (st) => states.push(st),
-    resolveEmployeeLaunch: async ({ overridePin, employee }) => ({
+    resolveEmployeeLaunch: resolveLaunch ?? (async ({ overridePin, employee }) => ({
       provider: { id: overridePin?.providerId ?? "starai", name: "StarAI", modelId: overridePin?.modelId ?? "claude-sonnet-4-6", apiKey: "test",
         modelConfig: modelFor(employee?.id) },
       providerId: overridePin?.providerId ?? "starai",
       modelId: overridePin?.modelId ?? "claude-sonnet-4-6",
       thinkingLevel: "off",
-    }),
+    })),
     completeTurn,
     retryDelaysMs,
     ...(memoryBaseDir ? { memoryBaseDir } : {}),
@@ -154,7 +158,7 @@ test("explicit @mention bypasses router and only dispatches targeted employee", 
   assert.equal(persisted[1].routeMeta.kind, "mention");
 });
 
-test("handoff mode runs sequentially, projects peer turns as user, and respects maxRounds", async () => {
+test("handoff mode runs sequentially, projects peer turns as user, and respects the turn budget", async () => {
   const calls = [];
   const members = [
     { record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", role: "产品总监" }), body: "拆解需求。" },
@@ -164,7 +168,7 @@ test("handoff mode runs sequentially, projects peer turns as user, and respects 
 
   const { orchestrator, persisted } = makeMockHarness({
     mode: "handoff",
-    maxRounds: 2,
+    preferences: { maxTurns: 2 },
     members,
     completeTurn: async (_provider, context) => {
       calls.push({ system: context.systemPrompt, messages: context.messages });
@@ -180,7 +184,7 @@ test("handoff mode runs sequentially, projects peer turns as user, and respects 
     text: "请规划员工功能第一期",
   });
 
-  // maxRounds = 2 -> only Suhe and Luming speak, Chenmo is capped out.
+  // A two-start budget admits only the first two stages.
   assert.equal(calls.length, 2);
   assert.equal(persisted.length, 3);
   assert.equal(persisted[1].senderEmployeeId, "suhe-pm");
@@ -224,35 +228,20 @@ test("parallel mode isolates sibling errors and lets leader synthesize in round 
   assert.equal(assistantMsgs.length, 3);
   const errMsg = assistantMsgs.find((m) => m.senderEmployeeId === "luming-arch");
   assert.equal(errMsg.status, "error");
-  assert.ok(errMsg.content.includes("Simulated provider 429"));
+  assert.equal(errMsg.routeMeta.failure, "failed");
+  assert.doesNotMatch(JSON.stringify(errMsg), /Simulated provider/);
   const summaryMsg = assistantMsgs.find((m) => m.routeMeta?.kind === "summary");
   assert.ok(summaryMsg);
   assert.equal(summaryMsg.senderEmployeeId, "suhe-pm");
 });
 
-test("mutating employees serialize cleanly under GroupWriteLock without overlapping", async () => {
-  const lock = new GroupWriteLock();
-  const timeline = [];
-  let inCriticalSection = 0;
-  let maxOverlap = 0;
-
-  const task = async (ownerId) => {
-    const release = await lock.acquire("ws-1", ownerId);
-    try {
-      inCriticalSection += 1;
-      maxOverlap = Math.max(maxOverlap, inCriticalSection);
-      timeline.push(`start:${ownerId}`);
-      await new Promise((r) => setTimeout(r, 20));
-      timeline.push(`end:${ownerId}`);
-    } finally {
-      inCriticalSection -= 1;
-      release();
-    }
-  };
-
-  await Promise.all([task("eng-1"), task("eng-2")]);
-  assert.equal(maxOverlap, 1);
-  assert.deepEqual(timeline, ["start:eng-1", "end:eng-1", "start:eng-2", "end:eng-2"]);
+test("employee permissions do not serialize independent tool-free proposals", async () => {
+  const members = Array.from({ length: 5 }, (_, i) => ({ record: makeSubagent({
+    id: `m${i}`, displayName: `M${i}`, permissionPreset: "full", tools: ["Read", "Write"],
+  }), body: "" }));
+  const h = discussion({ members });
+  assert.equal((await h.send("@everyone hello")).length, 5);
+  assert.equal(Math.max(...h.states.map((state) => state.activeSpeakerIds.length)), 3);
 });
 
 test("stop() aborts an in-flight group run immediately", async () => {
@@ -552,6 +541,17 @@ test("mention-only and everyone policies respect explicit targeting and a hard t
   assert.deepEqual(await all.send("@陆鸣 你好"), ["member-2"]);
 });
 
+test("a short budget lists only the unserved targets, not uninvolved peers", async () => {
+  for (const mode of ["discuss", "parallel"]) {
+    const run = discussion({ mode, preferences: { maxTurns: 1 } });
+    assert.deepEqual(await run.send("@林澈 @陆鸣 你们好"), ["member-1"]);
+    assert.deepEqual(run.states.at(-1).skippedSpeakerIds, ["member-2"]);
+    assert.equal(run.states.at(-1).notice, "turnLimit");
+    assert.equal((await run.send("@all hi")).length, 1);
+    assert.equal(run.states.at(-1).skippedSpeakerIds.length, 2);
+  }
+});
+
 test("supervisor deduplicates valid speakers, sees previous rounds and stops within budget", async () => {
   const decisions = [];
   const { send, states } = discussion({
@@ -712,7 +712,7 @@ test("a mentioned designer receives real image bytes at the chip and retries fro
   assert.equal(h.calls[1].messages[0].content[1].type, "image");
   assert.equal(h.persisted[0].revisionRootId, first.userMessageId);
   await h.send("@陆鸣 另一个问题");
-  assert.deepEqual(imageBlocks(h.calls.at(-1)), []);
+  assert.deepEqual(imageBlocks(h.calls.at(-1)), [block]);
 });
 
 test("an image-only broadcast uses each employee's resolved capabilities and no router images", async (t) => {
@@ -819,4 +819,99 @@ test("the one-shot provider stream sees a selected image, while a handle in its 
   assert.deepEqual(imageBlocks(seen[0].normalized), [{ type: "image", mimeType: "image/png", data: pixel.toString("base64") }]);
   assert.ok(!JSON.stringify(seen[0].normalized).includes(selected.path));
   assert.equal(h.persisted[0].attachments[0].localReference, undefined);
+});
+
+test("image-only routing has a safe summary; history replays only bounded stored images", async (t) => {
+  const { dataDir, image } = screenshot(t, "@everyone.png");
+  const h = discussion({ dataDir, modelFor: () => vision });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "", attachments: [image] });
+  assert.match(h.calls[0].messages[0].content, /image/i);
+  assert.doesNotMatch(h.calls[0].messages[0].content, /@everyone/);
+  assert.equal(h.persisted[1].senderEmployeeId, "member-1");
+  rmSync(image.path);
+  await h.send("@林澈 继续分析");
+  assert.deepEqual(h.calls.at(-1).messages.map((m) => m.role), ["user", "assistant", "user"]);
+  assert.equal(imageBlocks(h.calls.at(-1)).length, 1);
+  h.persisted[0].attachments = Array(9).fill(h.persisted[0].attachments[0]);
+  await h.send("@陈默 看图");
+  assert.equal(imageBlocks(h.calls.at(-1)).length, 4);
+  rmSync(join(dataDir, h.persisted[0].attachments[0].ref));
+  await h.send("@陆鸣 再看看");
+  assert.equal(imageBlocks(h.calls.at(-1)).length, 0);
+  assert.ok(h.persisted.at(-1).routeMeta.warnings.includes("imageUnavailable"));
+  assert.equal(JSON.stringify([h.persisted, h.events, h.states]).includes(pixel.toString("base64")), false);
+});
+
+test("workspace excerpts require explicit chips and successful scoped host reads; linked sessions stay in project", async (t) => {
+  const { dataDir } = screenshot(t);
+  const path = join(dataDir, "note.md");
+  writeFileSync(path, "MUST_NOT_READ_DISK_DIRECTLY");
+  const reads = [];
+  const h = discussion({ dataDir, projectPath: dataDir, read: (req) => {
+    reads.push(req);
+    if (req.args.offset === 0) return { ok: false, isError: true, content: { content: "DENIED_DETAIL" } };
+    return { ok: true, content: { content: "selected code only" } };
+  }, referenced: {
+    local: { id: "local", projectPath: dataDir, messages: [{ role: "user", content: "linked goal" }] },
+    foreign: { id: "foreign", projectPath: "/other", messages: [{ role: "user", content: "OUT_OF_SCOPE" }] },
+  } });
+  await h.send(`@陈默 ${path}`);
+  assert.equal(reads.length, 0);
+  const file = { kind: "file", name: "note.md", path };
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@所有人 pi-desktop://session/local pi-desktop://session/foreign",
+    attachments: [file, { ...file, lineRange: { start: 3, end: 5 } }] });
+  assert.equal(reads.length, 2);
+  assert.ok(reads.every((r) => r.sessionId === groupId && r.toolName === "Read" && r.workspaceOnly === true));
+  assert.deepEqual(reads[1].args, { path, offset: 2, limit: 3 });
+  for (const ctx of h.calls.slice(-3)) {
+    assert.match(ctx.systemPrompt, /no tools/i);
+    assert.match(JSON.stringify(ctx.messages), /selected code only/);
+    assert.match(JSON.stringify(ctx.messages), /linked goal/);
+    assert.doesNotMatch(JSON.stringify(ctx), /DENIED_DETAIL|OUT_OF_SCOPE|MUST_NOT_READ_DISK_DIRECTLY|normal tool permissions/);
+  }
+  assert.doesNotMatch(JSON.stringify([h.persisted, h.events]), /selected code only/);
+  assert.ok(h.persisted.at(-1).routeMeta.warnings.includes("fileUnavailable"));
+});
+
+test("a final explicit handoff can extend a simple task once but cannot loop or override user targeting", async () => {
+  const completeTurn = async (_p, ctx, _level, opts) => ({ text: opts.maxOutputTokens
+    ? '{"nextSpeakers":["member-0"],"done":true}'
+    : ctx.systemPrompt.includes("姓名：陈默") ? `${"x".repeat(300)}\n@陆鸣 接棒` : "@陈默 接棒" });
+  const h = discussion({ completeTurn });
+  assert.deepEqual(await h.send("检查下设计"), ["member-0", "member-2"]);
+  assert.equal(h.persisted.at(-1).routeMeta.kind, "handoff");
+  assert.deepEqual(await h.send("@陈默 检查"), ["member-0"]);
+  assert.deepEqual(await discussion({ completeTurn, mutedIds: ["member-2"] }).send("检查"), ["member-0"]);
+  assert.deepEqual(await discussion({ completeTurn, preferences: { maxTurns: 1 } }).send("检查"), ["member-0"]);
+});
+
+test("structured modes cover large rosters, rotate short budgets and keep provider roles valid", async () => {
+  const names = ["A", "B", "C", "D", "E", "F"];
+  for (const mode of ["parallel", "debate", "handoff"]) {
+    const h = discussion({ mode, names });
+    const ids = await h.send("plan");
+    assert.equal(new Set(ids).size, 6, mode);
+    assert.ok(h.calls.every((ctx) => ctx.messages[0].role === "user" && ctx.messages.at(-1).role === "user"));
+    const limited = discussion({ mode, names, preferences: { maxTurns: 2 } });
+    const first = await limited.send("plan");
+    assert.equal(limited.states.at(-1).notice, "turnLimit");
+    const second = await limited.send("plan again");
+    assert.equal(new Set([...first, ...second]).size, 4, mode);
+  }
+  assert.deepEqual(await discussion({ mode: "debate", names: names.slice(0, 2) }).send("plan"), ["member-1", "member-0"]);
+});
+
+test("fallback preserves thinking, reports the change and handles empty completions without leaking raw provider text", async () => {
+  const h = discussion({ members: [{ record: makeSubagent({ id: "a", displayName: "Amy", model: "vendor/model", thinkingLevel: "high" }), body: "" }],
+    resolveLaunch: async ({ overridePin, overrideThinking }) => {
+      if (overridePin) throw new Error("not available");
+      return { provider: {}, providerId: "default", modelId: "other", thinkingLevel: overrideThinking };
+    }, completeTurn: async (_p, _c, level) => {
+      assert.equal(level, "high");
+      throw Object.assign(new Error("Private provider text"), { errorCode: "EMPTY_COMPLETION" });
+    } });
+  await h.send("@Amy hello");
+  assert.equal(h.persisted.at(-1).routeMeta.failure, "empty");
+  assert.ok(h.persisted.at(-1).routeMeta.warnings.includes("modelFallback"));
+  assert.doesNotMatch(JSON.stringify([h.persisted, h.events]), /Private provider text/);
 });

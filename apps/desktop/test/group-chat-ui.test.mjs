@@ -68,7 +68,9 @@ test("buildTranscriptEntries splits consecutive assistant replies by senderEmplo
 test("ChatSurface mounts GroupChatHeader, GroupComposerBar, and collapsible GroupInspectorDrawer", () => {
   const surface = read("../src/components/ChatSurface.tsx");
   assert.ok(surface.includes("<GroupChatHeader"));
-  assert.ok(surface.includes("<GroupComposerBar"));
+  const composer = read("../src/components/Composer.tsx");
+  assert.ok(!surface.includes("<GroupComposerBar"));
+  assert.match(composer, /className="composer-stack"[\s\S]*<GroupComposerBar[\s\S]*ref=\{composerShellRef\}/);
   assert.ok(surface.includes("<GroupInspectorDrawer"));
   assert.ok(surface.includes('activeSession?.sessionKind === "group"'));
   assert.ok(surface.includes('activeSession?.sessionKind === "employee"'));

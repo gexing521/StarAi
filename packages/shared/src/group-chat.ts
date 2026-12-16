@@ -1,4 +1,4 @@
-import type { EmployeeAvatarTone } from "./employee-profile.js";
+import { normalizeEmployeeAvatarImage, type EmployeeAvatarTone } from "./employee-profile.js";
 
 export const SESSION_KINDS = ["direct", "employee", "group"] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
@@ -25,6 +25,8 @@ export const GROUP_REPLY_POLICIES = ["smart", "everyone", "mentions"] as const;
 export type GroupReplyPolicy = (typeof GROUP_REPLY_POLICIES)[number];
 
 export type GroupChatConfig = {
+  /** Local avatar asset filename, never a URL, absolute path or image payload. */
+  avatarImage?: string;
   /** Ordered employee IDs in the group. */
   memberIds: string[];
   /** Optional designated leader/host employee ID (defaults to first member). */
@@ -72,11 +74,16 @@ export type GroupRouteKind =
   | "summary"
   | "direct";
 
+export type GroupDeliveryWarning = "imageUnavailable" | "noVision" | "fileUnavailable" | "sessionUnavailable" | "excerptLimited" | "modelFallback";
+export type GroupTurnFailure = "empty" | "unavailable" | "rateLimit" | "context" | "failed";
+
 export type GroupRouteMeta = {
   kind: GroupRouteKind;
   round?: number;
   maxRounds?: number;
   reason?: string;
+  warnings?: GroupDeliveryWarning[];
+  failure?: GroupTurnFailure;
   citations?: GroupKnowledgeCitation[];
 };
 
@@ -90,10 +97,10 @@ export type GroupRunState = {
   turnsStarted?: number;
   maxTurns?: number;
   notice?: "noTargets" | "mentionRequired" | "turnLimit" | "allSpoken" | "stopped" | "skippedTargets";
-  writeLockOwnerId?: string;
+  routeKind?: GroupRouteKind;
+  skippedSpeakerIds?: string[];
   round: number;
   maxRounds: number;
-  routingReason?: string;
 };
 
 export type ProjectedHistoryMessage = {
@@ -101,11 +108,14 @@ export type ProjectedHistoryMessage = {
   content: string;
   /** Current user body only, excluding labels and neighboring peer turns. */
   inputRange?: { start: number; end: number };
+  /** User bodies carrying attachments; offsets exclude neighboring peer quotes. */
+  attachmentRanges?: Array<{ start: number; end: number; index: number }>;
 };
 
 export type GroupHistoryInputMessage = {
   role: "user" | "assistant" | "system" | "tool";
   content: string;
+  attachments?: readonly unknown[];
   senderEmployeeId?: string;
   senderSnapshot?: Pick<GroupSenderSnapshot, "displayName" | "role">;
   status?: "streaming" | "complete" | "error" | "aborted";
@@ -170,6 +180,7 @@ export function normalizeGroupChatConfig(
   ).slice(0, 32);
 
   const mode = isGroupCollaborationMode(raw?.mode) ? raw.mode : "discuss";
+  const avatarImage = normalizeEmployeeAvatarImage(raw?.avatarImage);
   const topic =
     typeof raw?.topic === "string" && raw.topic.trim()
       ? raw.topic.trim().slice(0, 500)
@@ -177,6 +188,7 @@ export function normalizeGroupChatConfig(
 
   return {
     memberIds,
+    ...(avatarImage ? { avatarImage } : {}),
     ...(leaderId ? { leaderId } : {}),
     mode,
     ...(mutedIds.length ? { mutedIds } : {}),
@@ -217,11 +229,11 @@ export function projectGroupHistoryForEmployee(
     return turn;
   };
 
-  for (const msg of messages) {
+  for (const [index, msg] of messages.entries()) {
     if (msg.role === "system" || msg.role === "tool") continue;
-    if (msg.status === "error") continue;
+    if (msg.status && msg.status !== "complete") continue;
     const body = (msg.content ?? "").trim();
-    if (!body && !(msg === currentInput && msg.role === "user")) continue;
+    if (!body && !(msg.role === "user" && (msg === currentInput || msg.attachments?.length))) continue;
 
     if (msg.role === "assistant" && msg.senderEmployeeId === targetEmployeeId) {
       pushMessage("assistant", body);
@@ -241,6 +253,10 @@ export function projectGroupHistoryForEmployee(
     }
 
     const turn = pushMessage("user", `[用户]:\n${body}`);
+    if (msg.attachments?.length) {
+      const end = turn.content.length;
+      (turn.attachmentRanges ??= []).push({ start: end - body.length, end, index });
+    }
     if (msg === currentInput) {
       const end = turn.content.length;
       turn.inputRange = { start: end - body.length, end };
