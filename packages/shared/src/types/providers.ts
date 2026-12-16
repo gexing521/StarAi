@@ -73,6 +73,8 @@ export type StarAiCatalog = {
   groups: StarAiGroup[];
   selection: StarAiSelection | null;
   studioDefaults?: StarAiStudioDefaults;
+  videoModels?: import("../studio-video-models.js").StudioVideoModel[];
+  videoPreference?: string;
 };
 export type StarAiCurrencyDisplayType = "USD" | "CNY" | "TOKENS" | "CUSTOM";
 export type StarAiCurrencyConfig = {

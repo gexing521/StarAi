@@ -26,3 +26,9 @@
 - Replayed bounded, verified historical image blobs in their original turns. Supplied current structured file and line references through project-only Host Read checks, and resolved same-project session links. Employees remain tool-free. Missing content, fallback models and failures have localized notices instead of raw provider errors.
 - Replaced writer serialization with batches of up to three employees using a shared round history. Fixed explicit handoffs, short-budget rotation, large rosters, two-person debates and the unserved-target list. Preserved thinking preferences when resolving a fallback model. Updated the component, design and conversation acceptance specs.
 - Verified on macOS arm64 with an isolated Electron window, simulated providers and an in-memory host: 641 desktop tests across 80 files, 1,528 shared tests, 31 i18n tests, desktop typecheck, builds, lint, style tokens and diff checks passed. The architecture guard still flags the three unchanged Rust computer modules; unrelated local runtime edits were excluded. No live provider calls, user group messages, packaging or release.
+
+## Account-scoped Studio video capabilities
+
+- Added relay-driven model discovery and pricing, an independent video preference in Settings → Models, and preference validation on account refresh. An explicit empty directory disables generation; older relays keep four legacy models.
+- Updated GenerateVideo, Studio multipart uploads and the bundled skill for local MP4/MOV references, mixed inputs and a free listModels query. No automatic paid retries.
+- Verified 23 Node/Electron tests, 7 Rust provider tests, desktop typecheck and builds, and exact decoding of a Go catalog. No live generation, packaging or deployment.

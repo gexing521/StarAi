@@ -3,6 +3,8 @@ import type { StarAiRequestObserver } from "./star-ai-request-capture.ts";
 import { readRelayFailure, type StarAiChatRoute } from "./star-ai-transport.ts";
 import {
   DEFAULT_STARAI_CURRENCY_CONFIG,
+  parseStudioVideoModels,
+  type StudioVideoModel,
   isSessionThinkingLevel,
   isStarAiChatModel,
   isStarAiService,
@@ -221,6 +223,7 @@ export type StarAiDirectorySnapshot = {
   groups: StarAiGroup[];
   defaultSelection?: StarAiDefaultSelection;
   studioDefaults?: StarAiStudioDefaults;
+  videoModels?: StudioVideoModel[];
 };
 
 async function observeChatResponse(
@@ -370,6 +373,7 @@ export class StarAiSession {
     const { data } = groupsEnvelope;
     if (!data || Array.isArray(data) || typeof data !== "object") throw invalid();
     const desktopConfig = parseStarAiDesktopConfig(groupsEnvelope.starai_config);
+    const videoModels = parseStudioVideoModels(groupsEnvelope.studio_video_models);
     const items = Object.entries(data).map(([id, value]): Omit<StarAiGroup, "models"> => {
       const { desc, ratio } = record(value);
       const description = typeof desc === "string" ? desc.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
@@ -457,6 +461,7 @@ export class StarAiSession {
       groups,
       ...(desktopConfig.defaultSelection ? { defaultSelection: desktopConfig.defaultSelection } : {}),
       ...(desktopConfig.studioDefaults ? { studioDefaults: desktopConfig.studioDefaults } : {}),
+      ...(videoModels !== undefined ? { videoModels } : {}),
     };
   }
 

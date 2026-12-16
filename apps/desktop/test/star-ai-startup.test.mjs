@@ -341,6 +341,9 @@ test("a single login configures every group, routes repeated models and preserve
   const recovered = [];
   let published = ["shared", "gpt-image-2.6"];
   let outage = false;
+  let videoModels = [{ model: "future", min_seconds: 2, max_seconds: 45, default_seconds: 5,
+    min_images: 0, max_images: 50, max_videos: 10, max_audio: 10, resolutions: ["720p"],
+    ratios: ["16:9"], billing_mode: "per-second", prices: { "720p": 0.3 } }];
   const profile = {
     signedIn: false, prompts: 0, cookies: { flushStore: async () => {} },
     async fetch(url, init) {
@@ -349,7 +352,8 @@ test("a single login configures every group, routes repeated models and preserve
         access_token: "fixture", access_expires_at: Date.now() / 1000 + 900,
         user: { id: 1, username: "Example" }, session: { sid: "fixture" },
       } });
-      if (path === "/api/user/self/groups") return Response.json({ success: true, data: Object.fromEntries(groups.map(g => [g, {desc:"Chat"}])) });
+      if (path === "/api/user/self/groups") return Response.json({ success: true, studio_video_models: videoModels,
+        data: Object.fromEntries(groups.map(g => [g, {desc:"Chat"}])) });
       if (path === "/api/pricing") return outage ? new Response(null, { status: 503 }) : Response.json({
         success: true, vendors: [], data: published.map(model_name => ({ model_name, enable_groups: groups })),
       });
@@ -372,7 +376,8 @@ test("a single login configures every group, routes repeated models and preserve
     }
     assert.equal(method, "providers.starAiConfigure");
     bindings = args.groups;
-    snapshot = { accountId: args.accountId, groups: bindings.map(({baseUrl,secretValue,...row}) => row), selection: args.selection };
+    snapshot = { accountId: args.accountId, videoPreference: args.videoPreference,
+      groups: bindings.map(({baseUrl,secretValue,...row}) => row), selection: args.selection };
   } }), () => null, { onDirectoryRecovered: catalog => recovered.push(catalog) });
   try {
     const opened = Promise.withResolvers();
@@ -385,6 +390,15 @@ test("a single login configures every group, routes repeated models and preserve
     assert.equal(await startup, null);
     const { selection } = await manual;
     assert.deepEqual([selection.group, selection.model], ["default", "shared"]);
+    await assert.rejects(account.setVideoModel({ accountId: 2, model: "future" }), { errorCode: "STARAI_MODEL_UNAVAILABLE" });
+    assert.deepEqual((await account.setVideoModel({ accountId: 1, model: "future" })).selection, selection);
+    assert.equal((await account.catalog()).videoPreference, "future");
+    assert.equal(account.studioDefaults().videoModel, "future");
+    videoModels = [];
+    assert.equal((await account.catalog()).videoPreference, undefined);
+    assert.deepEqual(account.videoModels(), []);
+    assert.equal(snapshot.videoPreference, undefined);
+    await assert.rejects(account.setVideoModel({ accountId: 1, model: "future" }), { errorCode: "STARAI_MODEL_UNAVAILABLE" });
     const initial = [...bindings];
     assert.equal(initial.length, 2);
     assert.deepEqual(initial[0].models, ["gpt-image-2.6", "shared"]);

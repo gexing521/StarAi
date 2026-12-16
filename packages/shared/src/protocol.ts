@@ -315,6 +315,7 @@ export const IPC = {
     starAiLogin: "pi-desktop/starai/login",
     starAiCatalog: "pi-desktop/starai/catalog",
     starAiActivate: "pi-desktop/starai/activate",
+    starAiSetVideoModel: "pi-desktop/starai/set-video-model",
     starAiLogout: "pi-desktop/starai/logout",
     starAiBalance: "pi-desktop/starai/balance",
     starAiTopUp: "pi-desktop/starai/topUp",

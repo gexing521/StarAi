@@ -945,3 +945,9 @@ exact origins and paths, never display names or model substrings.
 The resolved adapter remains authoritative for search extraction and replay.
 Unknown connection formats are described as not integrated by this app rather
 than unsupported by the vendor. See the provider configuration specification.
+
+## StarAI Studio video directory
+
+`/api/user/self/groups` can return an independent `studio_video_models` array. Each entry supplies an exact model ID, description, USD prices by resolution, billing mode, default and range of seconds, ordered resolutions and ratios (default first), image bounds and audio/video maxima. Zero minimum images permits text-only generation. Never advertise Studio models as chat models on this basis. An absent array enables the four legacy tools' models; an empty array enables none. Refreshing the account replaces the catalog.
+
+Settings → Models → Video generation persists an optional account preference, separately from the chat selection. Revalidate it on every account sync. An explicit model beats the preference, then the server default, then MiniMax H3 768p. `GenerateVideo({listModels:true})` is a read-only capability query, never a generation. For generation, submit local files as repeated `image[]`, `audio[]` and `video[]` entries; reject unsupported inputs before submission. Pricing and reference duration validation belong to the relay. Do not retry a failed paid request automatically.

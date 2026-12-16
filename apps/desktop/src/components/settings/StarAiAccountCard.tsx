@@ -20,7 +20,7 @@ import { SubagentModelPicker } from "./SubagentModelPicker";
 import { StarAiServiceCards } from "./StarAiServiceCards";
 import { emptyStarAiDraft, starAiDraft, type StarAiDraft } from "./star-ai-selection";
 
-type Action = "refresh" | "login" | "activate" | "logout";
+type Action = "refresh" | "login" | "activate" | "logout" | "video";
 const signedOut: StarAiCatalog = { account: null, groups: [], selection: null };
 
 export function StarAiAccountCard() {
@@ -107,7 +107,7 @@ export function StarAiAccountCard() {
     pending.current = true;
     setBusy(action);
     setError(null);
-    let errorKey = { refresh: "loadError", login: "loginError", activate: "activateError", logout: "logoutError" }[action];
+    let errorKey = { refresh: "loadError", login: "loginError", activate: "activateError", logout: "logoutError", video: "updateError" }[action];
     try {
       let next: StarAiCatalog;
       if (action === "login") {
@@ -122,10 +122,12 @@ export function StarAiAccountCard() {
         const result = await api.starAiActivate({ group: group.id, model: chosenModel });
         next = result.catalog;
       } else {
-        next = await api.starAiCatalog();
+        if (action === "video" && catalog?.account && chosenModel !== undefined) {
+          next = await api.starAiSetVideoModel(catalog.account.id, chosenModel);
+        } else next = await api.starAiCatalog();
       }
       if (mounted.current) {
-        const sameAccount = action === "refresh" && next.account?.id === catalog?.account?.id;
+        const sameAccount = (action === "refresh" || action === "video") && next.account?.id === catalog?.account?.id;
         setCatalog(next);
         setDraft(starAiDraft(next, sameAccount && (draft.service || draft.group) ? draft : null));
       }
@@ -209,6 +211,25 @@ export function StarAiAccountCard() {
               <SubagentModelPicker key={group.id} label={t("model")} value={draft.model} emptyLabel={t("chooseModel")}
                 groups={modelChoices} orphanPin={null} allowInherit={false} disabled={!!busy}
                 onChange={(model) => void run("activate", model)} />
+            </SettingsRow>
+          )}
+          {catalog.videoModels && (
+            <SettingsRow title={t("videoModel")} description={catalog.videoModels.length ? t("videoBilling") : t("noVideoModels")}>
+              <SettingsMenuSelect label={t("videoModel")} value={catalog.videoPreference ?? ""}
+                disabled={!!busy || !catalog.videoModels.length}
+                placeholder={t("videoAutomatic")}
+                options={[
+                  { id: "", label: t("videoAutomatic") },
+                  ...catalog.videoModels.map((entry) => ({
+                    id: entry.model, label: entry.model,
+                    description: [
+                      `${entry.min_seconds}–${entry.max_seconds}s`,
+                      ...entry.resolutions.map((res) => `${res} $${Number(entry.prices[res].toFixed(6))}/${t(entry.billing_mode === "per-second" ? "videoSecond" : "videoRequest")}`),
+                      entry.description,
+                    ].filter(Boolean).join(" · "),
+                  })),
+                ]}
+                onChange={(model) => void run("video", model)} />
             </SettingsRow>
           )}
         </>

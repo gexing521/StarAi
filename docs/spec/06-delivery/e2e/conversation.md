@@ -5135,3 +5135,7 @@ Build two actual runtimes with identical configuration and different scratch dir
 - With a side-question plugin, verify the quote preview can be removed
   atomically and the first explicitly sent prompt contains only the excerpt
   and the new question. The main conversation and its input remain intact.
+
+## StarAI dynamic Studio video
+
+In an isolated account fixture, select a relay-provided video model, verify the chat default is unchanged, refresh and sign out. Discover a future model with `listModels` without submitting anything. Reject retired IDs and invalid files, then send a 45-second request with mixed local media to a mock Studio endpoint. Check ordered multipart references, one submission, result download and native playback URL. On an older relay, verify MiniMax keyframe guidance and Grok's explicit ratio and resolution.

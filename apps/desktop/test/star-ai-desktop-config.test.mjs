@@ -45,6 +45,11 @@ test("StarAiSession.directory resolves relay capability overrides with exact pre
           "企业高速": { desc: "Enterprise Gemini", ratio: 1 },
           "claude-custom": { desc: "Claude custom", ratio: 1.5 },
         },
+        studio_video_models: [{
+          model: "future-video", min_seconds: 2, max_seconds: 45, default_seconds: 5,
+          min_images: 0, max_images: 50, max_videos: 10, max_audio: 10,
+          resolutions: ["720p"], ratios: ["16:9"], billing_mode: "per-second", prices: { "720p": 0.3 },
+        }],
         starai_config: {
           service_overrides: {
             gemini: { context_window: 1_000_000, max_tokens: 32_000, default_thinking_level: "high" },
@@ -114,6 +119,8 @@ test("StarAiSession.directory resolves relay capability overrides with exact pre
   assert.ok(auth);
 
   const dir = await sessionApi.directory(auth);
+  assert.equal(dir.videoModels[0].model, "future-video");
+  assert.equal(dir.videoModels[0].prices["720p"], 0.3);
   assert.deepEqual(dir.defaultSelection, { group: "企业高速", model: "gemini-4-neon" });
   assert.deepEqual(dir.studioDefaults, { imageModel: "gpt-image-2.6-flare", videoModel: "minimax_h3_480p" });
 

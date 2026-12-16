@@ -91,6 +91,8 @@ pub struct Configure {
     force_default: bool,
     #[serde(default)]
     studio_defaults: Option<StudioDefaults>,
+    #[serde(default)]
+    video_preference: Option<String>,
 }
 
 pub(crate) fn is_managed(id: &str) -> bool {
@@ -323,6 +325,13 @@ fn validate(input: &Configure, previous: Option<&Value>) -> Result<()> {
             bail!("Invalid StarAI group configuration");
         }
     }
+    if input
+        .video_preference
+        .as_deref()
+        .is_some_and(|m| !safe_name(m))
+    {
+        bail!("Invalid StarAI video preference");
+    }
     if input.studio_defaults.as_ref().is_some_and(|sd| {
         sd.image_model.as_deref().is_some_and(|m| !safe_name(m))
             || sd.video_model.as_deref().is_some_and(|m| !safe_name(m))
@@ -481,6 +490,9 @@ fn apply(
             if let Some(studio) = &data.studio_defaults {
                 directory_payload["studioDefaults"] = serde_json::to_value(studio)?;
             }
+            if let Some(model) = &data.video_preference {
+                directory_payload["videoPreference"] = json!(model);
+            }
             db.set_setting(DIRECTORY, &directory_payload)?;
         } else if keep_preference {
             if let Some(snapshot) = previous {
@@ -500,7 +512,11 @@ fn apply(
                     .unwrap_or_else(|| if snapshot["group"].is_string() {
                         json!({"providerId":ID,"group":snapshot["group"],"model":snapshot["model"]})
                     } else {snapshot["selection"].clone()});
-                db.set_setting(DIRECTORY, &json!({"accountId":snapshot["accountId"],"groups":routes,"selection":preference}))?;
+                let mut suspended = json!({"accountId":snapshot["accountId"],"groups":routes,"selection":preference});
+                if let Some(model) = snapshot["videoPreference"].as_str() {
+                    suspended["videoPreference"] = json!(model);
+                }
+                db.set_setting(DIRECTORY, &suspended)?;
             }
         } else {
             db.set_setting(DIRECTORY, &Value::Null)?;
@@ -742,6 +758,7 @@ mod tests {
             "selection": {"group": "企业高速", "providerId": id, "model": "shared"},
             "accountId": "42",
             "forceDefault": false,
+            "videoPreference": "happywan-1",
             "studioDefaults": {
                 "imageModel": "gpt-image-2.6-flare",
                 "videoModel": "minimax_h3_768p"
@@ -784,6 +801,7 @@ mod tests {
             "gpt-image-2.6-flare"
         );
         assert_eq!(snapshot["studioDefaults"]["videoModel"], "minimax_h3_768p");
+        assert_eq!(snapshot["videoPreference"], "happywan-1");
 
         // Out-of-bounds context window override is rejected.
         payload["groups"][0]["modelOverrides"]["shared"]["contextWindow"] = json!(512);

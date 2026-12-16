@@ -1,26 +1,21 @@
 import { Type } from "typebox";
 
 export const videoGenerationDescription =
-  "Generate videos directly through the signed-in StarAI account. Defaults to `minimax_h3_768p` (requires 1–9 local reference `images`, optional up to 3 `audio` files, `aspectRatio` in `16:9` | `9:16` | `1:1`, `seconds` 1–15). For MiniMax without an image, first call `GenerateImages` to create a keyframe and pass its local path in `images`. " +
-  "For explicit Grok requests, use `model: \"grok-imagine-video-1.5（按次）\"` directly with 0–7 local images, no audio, 4–15 seconds (default 6), `resolution: \"720p\"` and `aspectRatio` set to `16:9` (default), `9:16` or `1:1`. " +
-  "Also supports `minimax_h3_480p` and `gk-video-3.5-lk` (1 first-frame image). Video generation incurs a charge and may take 1–5 minutes; do not retry failed or timed-out calls automatically. The desktop renders the generated video player directly from the tool result.";
+  "Generate a paid video with the signed-in StarAI account. First use {listModels:true} (free, no prompt) to discover the current default, models, local reference limits, ratios and USD prices. For generation provide prompt and optionally model, images, videos (MP4/MOV), audio, seconds, resolution and aspectRatio. " +
+  "MiniMax H3 requires images; use GenerateImages for a missing keyframe. Grok supports text-only at 720p. seedance2.0-fast and happywan-1 bill output plus combined reference seconds (references must not exceed output); vidu-q4 is per request. Never retry failed or timed-out generation automatically.";
+
+const paths = (maxItems: number) => Type.Optional(Type.Union([
+  Type.Array(Type.String({ minLength: 1, maxLength: 4096 }), { maxItems }), Type.Null(),
+]));
 
 export const videoGenerationParameters = {
-  prompt: Type.String({ minLength: 1, maxLength: 20000 }),
-  images: Type.Optional(
-    Type.Union([
-      Type.Array(Type.String({ minLength: 1, maxLength: 4096 }), { maxItems: 9 }),
-      Type.Null(),
-    ]),
-  ),
-  audio: Type.Optional(
-    Type.Union([
-      Type.Array(Type.String({ minLength: 1, maxLength: 4096 }), { maxItems: 3 }),
-      Type.Null(),
-    ]),
-  ),
+  listModels: Type.Optional(Type.Boolean()),
+  prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 20000 })),
+  images: paths(50),
+  videos: paths(10),
+  audio: paths(10),
   model: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
   aspectRatio: Type.Optional(Type.String({ minLength: 1, maxLength: 16 })),
   resolution: Type.Optional(Type.String({ minLength: 1, maxLength: 16 })),
-  seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 15 })),
+  seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 45 })),
 };

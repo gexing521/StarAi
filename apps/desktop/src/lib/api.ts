@@ -991,6 +991,8 @@ export const api = {
     invoke<{ providers: ProviderPublic[] }>(IPC.invoke.providersList),
   starAiLogin: () => invoke<StarAiCatalog>(IPC.invoke.starAiLogin),
   starAiCatalog: () => invoke<StarAiCatalog>(IPC.invoke.starAiCatalog),
+  starAiSetVideoModel: (accountId: number, model: string) =>
+    invoke<StarAiCatalog>(IPC.invoke.starAiSetVideoModel, { accountId, model }),
   starAiActivate: (input: { group: string; model: string }) =>
     invoke<{ providerId: string; model: string; catalog: StarAiCatalog }>(IPC.invoke.starAiActivate, input),
   starAiLogout: () => invoke<{ ok: boolean }>(IPC.invoke.starAiLogout),

@@ -4,6 +4,7 @@ import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   parseVideoGenerationInput,
   STARAI_DEFAULT_VIDEO_MODEL,
+  STARAI_STUDIO_VIDEO_MODELS,
   STARAI_PROVIDER_ID,
 } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
@@ -32,8 +33,9 @@ function failure(errorCode: string, message: string) {
   };
 }
 
-function audioInputLoader(options: { projectPath?: string; scratchPath: string; dataDir: string }) {
-  return async (refs: string[]): Promise<StudioMediaFile[]> => {
+function mediaInputLoader(options: { projectPath?: string; scratchPath: string; dataDir: string; imageBytes: number; signal: AbortSignal }) {
+  let remaining = 340 * 1024 * 1024 - options.imageBytes;
+  return async (refs: string[], video: boolean): Promise<StudioMediaFile[]> => {
     const roots = await Promise.all(
       [options.projectPath, options.scratchPath, resolve(options.dataDir, "attachments")]
         .filter((root): root is string => !!root)
@@ -41,6 +43,7 @@ function audioInputLoader(options: { projectPath?: string; scratchPath: string; 
     );
     const results: StudioMediaFile[] = [];
     for (const ref of refs) {
+      options.signal.throwIfAborted();
       const candidate = /^attachments[\\/][a-f0-9]{64}$/.test(ref)
         ? resolve(options.dataDir, ref)
         : isAbsolute(ref)
@@ -56,19 +59,23 @@ function audioInputLoader(options: { projectPath?: string; scratchPath: string; 
           return !!rel && !rel.startsWith("..") && !isAbsolute(rel);
         })
       ) {
-        throw Object.assign(new Error("Audio input is outside the session and project roots"), {
+        throw Object.assign(new Error("Media input is outside the session and project roots"), {
           errorCode: "MEDIA_INPUT_OUTSIDE_ROOT",
         });
       }
-      const type = AUDIO_MIME[extname(path).toLowerCase()] ?? { mimeType: "audio/mpeg", extension: "mp3" };
+      const ext = extname(path).toLowerCase();
+      const type = video ? { mimeType: "video/mp4", extension: ext === ".mov" ? "mov" : "mp4" }
+        : AUDIO_MIME[ext] ?? { mimeType: "audio/mpeg", extension: "mp3" };
       const file = await open(path, "r");
       try {
         const stats = await file.stat();
-        if (!stats.isFile() || stats.size <= 0 || stats.size > MAX_AUDIO_BYTES) {
-          throw Object.assign(new Error("Audio input exceeds the 25 MB limit"), {
+        const limit = video ? 128 * 1024 * 1024 : MAX_AUDIO_BYTES;
+        if (!stats.isFile() || stats.size <= 0 || stats.size > Math.min(limit, remaining)) {
+          throw Object.assign(new Error("Invalid reference or upload too large (128 MiB/video, 25 MiB/audio, 340 MiB total)."), {
             errorCode: "MEDIA_INPUT_INVALID",
           });
         }
+        remaining -= stats.size;
         const bytes = Buffer.alloc(stats.size);
         let offset = 0;
         while (offset < bytes.length) {
@@ -76,7 +83,10 @@ function audioInputLoader(options: { projectPath?: string; scratchPath: string; 
           if (!chunk.bytesRead) break;
           offset += chunk.bytesRead;
         }
-        results.push({ bytes: bytes.subarray(0, offset), ...type });
+        if (offset !== stats.size || (video && (bytes.length < 12 || bytes.toString("ascii", 4, 8) !== "ftyp"))) {
+          throw Object.assign(new Error("Incomplete reference or invalid MP4/MOV video."), { errorCode: "MEDIA_INPUT_INVALID" });
+        }
+        results.push({ bytes, ...type });
       } finally {
         await file.close();
       }
@@ -88,15 +98,30 @@ function audioInputLoader(options: { projectPath?: string; scratchPath: string; 
 export function createVideoGenerationTool(options: {
   dataDir: string;
   getHost: () => Pick<HostProcess, "call"> | null;
-  getStarAi: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> & Partial<Pick<StarAiAccount, "studioDefaults">> | undefined;
+  getStarAi: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> & Partial<Pick<StarAiAccount, "studioDefaults" | "videoModels">> | undefined;
 }): LocalToolHandler {
   return async ({ sessionId, args, signal }) => {
-    const hasExplicitModel =
-      Boolean(args && typeof args === "object" && !Array.isArray(args)) &&
-      (args as Record<string, unknown>).model != null;
-    const preflightStarAi = hasExplicitModel ? undefined : options.getStarAi();
-    const defaultVideoModel = preflightStarAi?.studioDefaults?.()?.videoModel || STARAI_DEFAULT_VIDEO_MODEL;
-    const input = parseVideoGenerationInput(args, defaultVideoModel);
+    const request = args as { listModels?: unknown; model?: unknown } | null;
+    const preflight = request?.listModels === true || request?.model == null ? options.getStarAi() : undefined;
+    const catalog = preflight?.videoModels?.();
+    const preferred = preflight?.studioDefaults?.()?.videoModel;
+    const available = (model: string) => catalog === undefined
+      ? STARAI_STUDIO_VIDEO_MODELS.some((id) => id === model)
+      : catalog.some((entry) => entry.model === model);
+    const defaultVideoModel = preferred && available(preferred) ? preferred
+      : available(STARAI_DEFAULT_VIDEO_MODEL) ? STARAI_DEFAULT_VIDEO_MODEL : null;
+    if (request?.listModels === true) {
+      const starAi = preflight;
+      if (!await starAi?.isSignedIn()) return failure("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
+      return { ok: true, isError: false, content: { kind: "video-models", defaultModel: defaultVideoModel,
+        models: catalog ?? STARAI_STUDIO_VIDEO_MODELS.map((model) => ({ model })), legacy: catalog === undefined } };
+    }
+    if (request?.model == null && !defaultVideoModel) {
+      return failure("INVALID_ARGUMENT", "No available default video model. Check listModels and select a model.");
+    }
+    let input;
+    try { input = parseVideoGenerationInput(args, defaultVideoModel ?? STARAI_DEFAULT_VIDEO_MODEL); }
+    catch (error) { return failure("INVALID_ARGUMENT", error instanceof Error ? error.message : "Invalid video request."); }
     if (
       (input.model === "minimax_h3_768p" || input.model === "minimax_h3_480p") &&
       (!input.images || input.images.length === 0)
@@ -119,10 +144,10 @@ export function createVideoGenerationTool(options: {
       if (input.aspectRatio && !["16:9", "9:16", "1:1"].includes(input.aspectRatio)) {
         return failure("INVALID_ARGUMENT", "Use 16:9, 9:16 or 1:1 for Grok aspectRatio.");
       }
-      if ((input.images?.length ?? 0) > 7 || input.audio?.length) {
+      if ((input.images?.length ?? 0) > 7 || input.audio?.length || input.videos?.length) {
         return failure("INVALID_ARGUMENT", "Grok accepts up to 7 reference images and no audio.");
       }
-      if (input.seconds !== undefined && input.seconds < 4) {
+      if (input.seconds !== undefined && (input.seconds < 4 || input.seconds > 15)) {
         return failure("INVALID_ARGUMENT", "Grok requires 4–15 seconds.");
       }
       input.model = "grok-imagine-video-1.5（按次）";
@@ -130,9 +155,27 @@ export function createVideoGenerationTool(options: {
       input.aspectRatio ??= "16:9";
       input.seconds ??= 6;
     }
+    const starAi = preflight ?? options.getStarAi();
+    const models = starAi?.videoModels?.();
+    const profile = models?.find((item) => item.model === input.model);
+    if (profile) {
+      input.seconds ??= profile.default_seconds;
+      input.resolution ??= profile.resolutions[0];
+      input.aspectRatio ??= profile.ratios[0];
+      const count = input.images?.length ?? 0;
+      if (count < profile.min_images) return failure("INVALID_ARGUMENT", `${input.model} requires ${profile.min_images} or more images.`);
+      if (count > profile.max_images || (input.audio?.length ?? 0) > profile.max_audio || (input.videos?.length ?? 0) > profile.max_videos ||
+          input.seconds < profile.min_seconds || input.seconds > profile.max_seconds || !input.resolution || !profile.resolutions.includes(input.resolution) ||
+          !input.aspectRatio || !profile.ratios.includes(input.aspectRatio)) {
+        return failure("INVALID_ARGUMENT", `Unsupported parameters for ${input.model}. Check listModels for current limits.`);
+      }
+    } else if (models || !STARAI_STUDIO_VIDEO_MODELS.some((model) => model === input.model)) {
+      return failure("INVALID_ARGUMENT", "Video model unavailable. Refresh StarAI settings and check listModels.");
+    } else if (input.videos?.length || (input.images?.length ?? 0) > 9 || (input.audio?.length ?? 0) > 3 || (input.seconds ?? 0) > 15) {
+      return failure("INVALID_ARGUMENT", "Unsupported references or duration on a legacy relay.");
+    }
     const host = options.getHost();
     if (!host) return failure("HOST_UNAVAILABLE", "Host unavailable.");
-    const starAi = preflightStarAi ?? options.getStarAi();
     if (!starAi || !(await starAi.isSignedIn())) {
       return failure(
         "STARAI_LOGIN_REQUIRED",
@@ -168,13 +211,17 @@ export function createVideoGenerationTool(options: {
         scratchPath: realDir,
         projectPath: session.projectPath,
       });
-      const loadAudio = audioInputLoader({
-        dataDir: options.dataDir,
-        scratchPath: realDir,
-        projectPath: session.projectPath,
-      });
-      const images = input.images?.length ? await loadImages(input.images) : undefined;
-      const audio = input.audio?.length ? await loadAudio(input.audio) : undefined;
+      const images: StudioMediaFile[] = [];
+      let imageBytes = 0;
+      for (const ref of input.images ?? []) {
+        signal.throwIfAborted();
+        const [image] = await loadImages([ref]);
+        if (!image || (imageBytes += image.bytes.length) > 64 * 1024 * 1024) return failure("MEDIA_INPUT_INVALID", "Images exceed 64 MiB.");
+        images.push(image);
+      }
+      const load = mediaInputLoader({ dataDir: options.dataDir, scratchPath: realDir, projectPath: session.projectPath, imageBytes, signal });
+      const audio = input.audio?.length ? await load(input.audio, false) : undefined;
+      const videos = input.videos?.length ? await load(input.videos, true) : undefined;
       signal.throwIfAborted();
 
       const outcome = await runStarAiStudioGeneration(
@@ -188,6 +235,7 @@ export function createVideoGenerationTool(options: {
           seconds: input.seconds,
           images,
           audio,
+          videos,
         },
         signal,
       );
