@@ -172,8 +172,10 @@ test("only macOS sidebar and splash surfaces receive the translucent glass treat
   const mainPaneBlock = styleBlock("\\.main-pane");
   const mainTitlebarBlock = styleBlock("\\.main-titlebar");
   const conversationTopbarBlock = styleBlock("\\.conversation-topbar");
-  for (const block of [mainPaneBlock, mainTitlebarBlock, conversationTopbarBlock]) {
-    assert.match(block, /background:\s*var\(--ds-bg-primary\)/);
+  assert.match(mainPaneBlock, /background:\s*var\(--ds-bg-primary\)/);
+  assert.doesNotMatch(mainPaneBlock, /transparent/);
+  for (const block of [mainTitlebarBlock, conversationTopbarBlock]) {
+    assert.match(block, /background:\s*var\(--ds-bg-topbar\)/);
     assert.doesNotMatch(block, /transparent/);
   }
 });

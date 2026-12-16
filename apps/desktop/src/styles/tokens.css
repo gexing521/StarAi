@@ -38,6 +38,8 @@
   --ds-bg-primary: var(--gray-900);
   --ds-settings-rail-bg: var(--ds-bg-under);
   --ds-bg-sidebar: var(--ds-settings-rail-bg, var(--ds-bg-under));
+  --ds-bg-topbar: color-mix(in oklab, var(--ds-bg-primary) 72%, var(--ds-bg-under));
+  --ds-chrome-border: color-mix(in oklab, var(--gray-0) 8%, transparent);
   --ds-sidebar-card-bg: var(--gray-900);
   --ds-sidebar-card-border: color-mix(in oklab, var(--gray-0) 8%, transparent);
   --ds-sidebar-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
@@ -323,18 +325,20 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  /* Codex electron-light */
+  /* Light theme chrome: cool slate-gray L-shaped sidebar + topbar framing the crisp white canvas. */
   --ds-bg-primary: #ffffff;
-  --ds-settings-rail-bg: #f3f3f3;
-  --ds-bg-sidebar: var(--ds-settings-rail-bg, #f3f3f3);
+  --ds-settings-rail-bg: #e8ebf0;
+  --ds-bg-sidebar: var(--ds-settings-rail-bg, #e8ebf0);
+  --ds-bg-topbar: color-mix(in oklab, var(--ds-bg-sidebar) 78%, var(--ds-bg-primary));
+  --ds-chrome-border: color-mix(in oklab, #1a1c1f 10%, transparent);
   --ds-sidebar-card-bg: #ffffff;
   --ds-sidebar-card-border: color-mix(in oklab, #1a1c1f 6%, transparent);
   --ds-sidebar-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
-  --ds-sidebar-active-bg: #ededee;
+  --ds-sidebar-active-bg: color-mix(in oklab, #1a1c1f 9.5%, transparent);
   --ds-sidebar-active-fg: #111111;
   --ds-sidebar-active-muted: #5d5d5d;
   --ds-sidebar-active-hover-bg: color-mix(in oklab, #111111 8%, transparent);
-  --ds-win-shell-bg: #f2f3f6;
+  --ds-win-shell-bg: #eaedf2;
   --ds-win-shell-sheen: radial-gradient(
     120% 90% at 0% 0%,
     color-mix(in oklab, #ffffff 78%, transparent),
@@ -403,9 +407,9 @@
   --ds-bg-hover: color-mix(in oklab, #1a1c1f 5%, transparent);
   --ds-bg-active: color-mix(in oklab, #1a1c1f 8%, transparent);
   --ds-bg-composer: #ffffff;
-  --ds-sidebar-glass-tint: color-mix(in oklab, var(--ds-bg-sidebar) 55%, transparent);
-  --ds-sidebar-glass-sheen-top: color-mix(in oklab, #ffffff 45%, transparent);
-  --ds-sidebar-glass-sheen-bottom: color-mix(in oklab, #ffffff 30%, transparent);
+  --ds-sidebar-glass-tint: color-mix(in oklab, var(--ds-bg-sidebar) 60%, transparent);
+  --ds-sidebar-glass-sheen-top: color-mix(in oklab, #ffffff 8%, transparent);
+  --ds-sidebar-glass-sheen-bottom: color-mix(in oklab, #ffffff 5%, transparent);
   --ds-bg-chip: color-mix(in oklab, #1a1c1f 4%, transparent);
   --ds-text-primary: #1a1c1f;
   --ds-text-secondary: color-mix(in oklab, #1a1c1f 74%, transparent);

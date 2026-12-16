@@ -54,6 +54,21 @@
   --chat-width-transition: var(--motion-duration-normal) var(--motion-ease-out);
 }
 
+/* Full-width topbar chrome backing across the main pane, seamlessly continuing
+ * behind the viewport-fixed work-panel toggle when the work panel is closed
+ * without expanding the titlebar's native drag region over that button. */
+.main-pane::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--ds-toolbar-height);
+  background: var(--ds-bg-topbar);
+  border-bottom: 1px solid var(--ds-chrome-border);
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 9;
+}
+
 /*
  * Collapsing the sidebar frees pane width; the centered band keeps the user's
  * preferred max (D439) and only compresses when the pane itself is narrower.

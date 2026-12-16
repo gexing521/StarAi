@@ -8,15 +8,15 @@ function styleBlock(selector) {
   return stylesSource.match(new RegExp(`(?:^|\\n)${selector} \\{[^}]*\\}`))?.[0] ?? "";
 }
 
-test("shell titlebar surfaces share the toolbar metric and borderless surface", () => {
+test("shell titlebar surfaces share the toolbar metric and chrome surface", () => {
   for (const selector of [
     "\\.main-titlebar",
     "\\.conversation-topbar",
   ]) {
     const block = styleBlock(selector);
     assert.match(block, /height:\s*var\(--ds-toolbar-height\);/);
-    assert.match(block, /background:\s*var\(--ds-bg-primary\);/);
-    assert.match(block, /border-bottom:\s*0;/);
+    assert.match(block, /background:\s*var\(--ds-bg-topbar\);/);
+    assert.match(block, /border-bottom:\s*1px solid var\(--ds-chrome-border\);/);
   }
 });
 
@@ -33,7 +33,7 @@ test("window control band draws no boundary of its own", () => {
   const controls = styleBlock("\\.window-controls");
   assert.doesNotMatch(controls, /border-bottom:/);
   assert.doesNotMatch(controls, /border-left/);
-  assert.match(controls, /background:\s*var\(--ds-bg-primary\);/);
+  assert.match(controls, /background:\s*var\(--ds-bg-topbar\);/);
 });
 
 test("sidebar and work-panel headers use the shared toolbar metric", () => {

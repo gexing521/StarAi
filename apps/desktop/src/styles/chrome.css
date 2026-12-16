@@ -419,6 +419,8 @@
   background-image: var(--ds-bg-sidebar-image, none);
   background-repeat: no-repeat;
   background-size: cover;
+  border-right: 1px solid var(--ds-chrome-border);
+  box-sizing: border-box;
 }
 
 .sidebar {
@@ -635,10 +637,9 @@
   align-items: center;
   justify-content: flex-end;
   padding: 0 12px;
-  background: var(--ds-bg-primary);
-  /* Keep the shell continuous; titlebar hierarchy comes from spacing and
-   * surface color instead of a hard lower rule. */
-  border-bottom: 0;
+  background: var(--ds-bg-topbar);
+  border-bottom: 1px solid var(--ds-chrome-border);
+  box-sizing: border-box;
   --window-drag-region: drag;
   -webkit-app-region: drag;
 }
@@ -671,9 +672,9 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--ct-inline-padding);
-  background: var(--ds-bg-primary);
-  /* Keep the conversation surface visually continuous with the titlebar. */
-  border-bottom: 0;
+  background: var(--ds-bg-topbar);
+  border-bottom: 1px solid var(--ds-chrome-border);
+  box-sizing: border-box;
   /* Where the returning dock toggle sits; platform rules below override it. */
   --ct-lead-inset: 12px;
   /*
@@ -1390,10 +1391,9 @@
   height: var(--ds-toolbar-height);
   box-sizing: border-box;
   padding-left: 8px;
-  /* Paint a separate full hit band so page content cannot show through the
-   * controls and panel actions cannot read as part of the same button group. */
-  background: var(--ds-bg-primary);
-  /* Continuous with the adjacent titlebar: no side seam (D297). */
+  /* Paint a separate full hit band matching the topbar chrome so page content
+   * cannot show through the controls. */
+  background: var(--ds-bg-topbar);
 }
 
 /* Electron resolves app-region hit testing across siblings. The controls must
