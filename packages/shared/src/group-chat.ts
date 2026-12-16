@@ -19,6 +19,10 @@ export const MIN_GROUP_MEMBERS = 2;
 export const MIN_ACTIVE_GROUP_MEMBERS = 1;
 export const MAX_GROUP_MEMBERS = 12;
 export const MAX_GROUP_PARALLEL_SPEAKERS = 3;
+export const DEFAULT_GROUP_MAX_TURNS = 12;
+export const MAX_GROUP_MAX_TURNS = 32;
+export const GROUP_REPLY_POLICIES = ["smart", "everyone", "mentions"] as const;
+export type GroupReplyPolicy = (typeof GROUP_REPLY_POLICIES)[number];
 
 export type GroupChatConfig = {
   /** Ordered employee IDs in the group. */
@@ -29,8 +33,12 @@ export type GroupChatConfig = {
   mode: GroupCollaborationMode;
   /** Employees temporarily muted from auto-routing (explicit @mention still warns/skips). */
   mutedIds?: string[];
-  /** Hard cap on autonomous follow-up turns per user message (1..6, default 4). */
+  /** Round count includes the initial responses. */
   maxRounds?: number;
+  /** Total speaker starts per user message, independent of concurrency. */
+  maxTurns?: number;
+  /** Applies only to unaddressed messages in free discussion. */
+  replyPolicy?: GroupReplyPolicy;
   /** Local files/directories shared across every employee in this group. */
   sharedKnowledgePaths?: string[];
   /** Optional pinned group brief / announcement. */
@@ -56,6 +64,7 @@ export type GroupKnowledgeCitation = {
 
 export type GroupRouteKind =
   | "mention"
+  | "broadcast"
   | "router"
   | "handoff"
   | "parallel"
@@ -76,6 +85,11 @@ export type GroupRunState = {
   running: boolean;
   activeSpeakerIds: string[];
   queuedSpeakerIds: string[];
+  completedSpeakerIds?: string[];
+  failedSpeakerIds?: string[];
+  turnsStarted?: number;
+  maxTurns?: number;
+  notice?: "noTargets" | "mentionRequired" | "turnLimit" | "allSpoken" | "stopped" | "skippedTargets";
   writeLockOwnerId?: string;
   round: number;
   maxRounds: number;
@@ -165,6 +179,11 @@ export function normalizeGroupChatConfig(
     mode,
     ...(mutedIds.length ? { mutedIds } : {}),
     maxRounds: clampGroupMaxRounds(raw?.maxRounds),
+    maxTurns: typeof raw?.maxTurns === "number" && Number.isFinite(raw.maxTurns)
+      ? Math.max(1, Math.min(MAX_GROUP_MAX_TURNS, Math.round(raw.maxTurns)))
+      : DEFAULT_GROUP_MAX_TURNS,
+    replyPolicy: raw?.replyPolicy === "everyone" || raw?.replyPolicy === "mentions"
+      ? raw.replyPolicy : "smart",
     ...(sharedKnowledgePaths.length ? { sharedKnowledgePaths } : {}),
     ...(topic ? { topic } : {}),
   };
@@ -223,48 +242,59 @@ export function projectGroupHistoryForEmployee(
   return projected;
 }
 
-/**
- * Extract explicit `@member` mentions from a user message without false
- * positives on email addresses (`a@b.com`). Matches displayName or id.
- */
-export function extractGroupMentions(
-  text: string,
-  members: readonly { id: string; displayName: string; name?: string }[],
-): string[] {
-  if (!text || !members.length) return [];
-  const matches: Array<{ index: number; id: string }> = [];
-  const seen = new Set<string>();
+type GroupMentionMember = { id: string; displayName: string; name?: string };
 
-  // Sort longest tokens first so "@苏禾PM" matches before "@苏禾".
-  const candidates = members
-    .flatMap((member) => {
-      const aliases = new Set<string>();
-      if (member.displayName.trim()) aliases.add(member.displayName.trim());
-      if (member.name?.trim()) aliases.add(member.name.trim());
-      if (member.id.trim()) aliases.add(member.id.trim());
-      return [...aliases].map((alias) => ({ id: member.id, alias }));
-    })
-    .sort((a, b) => b.alias.length - a.alias.length);
+/** Keep names readable unless they would select another member or the whole group. */
+export function groupMentionHandle(member: GroupMentionMember, roster: readonly GroupMentionMember[]): string {
+  const name = member.displayName.trim();
+  const ambiguous = roster.some((other) => other.id !== member.id &&
+    [other.id, other.name, other.displayName].some((alias) => alias?.trim().toLowerCase() === name.toLowerCase()));
+  if (name && !ambiguous && !/[@{}]/.test(name) && !hasGroupBroadcastMention(`@${name}`)) return name;
+  return hasGroupBroadcastMention(`@${member.id}`) ? `{${member.id}}` : member.id;
+}
 
-  for (let i = 0; i < text.length; i += 1) {
-    if (text[i] !== "@") continue;
-    // Reject email-like prefixes (word char immediately preceding @).
-    if (i > 0 && /[A-Za-z0-9._%+-]/.test(text[i - 1]!)) continue;
-    const rest = text.slice(i + 1);
-    for (const candidate of candidates) {
-      if (rest.toLowerCase().startsWith(candidate.alias.toLowerCase())) {
-        const after = rest[candidate.alias.length];
-        const validBoundary =
-          after === undefined ||
-          /[\s,，.。!！?？:：;；)）\]】/]/.test(after);
-        if (validBoundary && !seen.has(candidate.id)) {
-          seen.add(candidate.id);
-          matches.push({ index: i, id: candidate.id });
-        }
-        break;
-      }
+/** Track unresolved handles separately so a failed mention never becomes an open question. */
+export function resolveGroupMentions(text: string, members: readonly GroupMentionMember[]) {
+  const aliases = new Map<string, string | null>();
+  for (const member of members) {
+    for (const label of [member.displayName, member.name]) {
+      const key = label?.trim().toLowerCase();
+      if (!key) continue;
+      const existing = aliases.get(key);
+      aliases.set(key, existing === undefined || existing === member.id ? member.id : null);
     }
   }
+  // Stable identifiers always win over display aliases, including reserved broadcast names.
+  for (const { id } of members) {
+    aliases.set(id.toLowerCase(), id);
+    aliases.set(`{${id.toLowerCase()}}`, id);
+  }
+  const candidates = [...aliases.keys()].sort((a, b) => b.length - a.length);
+  const ids = new Set<string>();
+  let unresolved = false;
+  for (let i = text.indexOf("@"); i !== -1; i = text.indexOf("@", i + 1)) {
+    if (i > 0 && /[A-Za-z0-9._%+@-]/.test(text[i - 1]!)) continue;
+    const rest = text.slice(i + 1);
+    const key = candidates.find((alias) => rest.slice(0, alias.length).toLowerCase() === alias &&
+      /^(?:$|[\s,，、。!！?？:：;；)）\]】]|\.(?![\w-]))/u.test(rest.slice(alias.length)));
+    if (key) {
+      const id = aliases.get(key);
+      if (id) ids.add(id);
+      else unresolved = true;
+      i += key.length;
+    } else if (/^[\p{L}\p{N}_-]+(?:$|[\s,，、。!！?？:：;；)）\]】]|\.(?![\w-]))/u.test(rest)) {
+      // Ignore paths, scoped packages and file references, e.g. @docs/guide.md.
+      unresolved = true;
+    }
+  }
+  return { ids: [...ids], unresolved };
+}
 
-  return matches.sort((a, b) => a.index - b.index).map((item) => item.id);
+export function extractGroupMentions(text: string, members: readonly GroupMentionMember[]): string[] {
+  return resolveGroupMentions(text, members).ids;
+}
+
+/** Only an explicit, standalone handle can override targeted routing. */
+export function hasGroupBroadcastMention(text: string): boolean {
+  return /(?:^|[\s,，、。!！?？:：;；(（])@(?:所有人|全[体體](?:成[员員])?|all|everyone)(?=$|[\s,，、。!！?？:：;；)）]|\.(?![\w-]))/iu.test(text);
 }

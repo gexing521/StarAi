@@ -1,5 +1,22 @@
 # E2E Scenarios: Conversation and Sessions
 
+## E2E-GROUP-participation
+
+In a three-member free discussion send a collective greeting. Expect three
+distinct first-round cards and no supervisor call. Mention two members, then
+ask for other opinions: only the third should answer. Mute that member and
+mention them alone; check that the message remains visible with an explanation
+and nobody else replies. In Mentions only mode, send unaddressed text and
+then use the collective mention. Verify the token preserves the existing draft.
+
+Use a member avatar to request a reply or summary. Check that invitations are
+disabled during a run, statuses settle independently and the draft is preserved.
+Set one round with more than three readers. Verify queued members still run
+unless stopped or capped by the separate speaker limit; check the limit notice.
+Switch back to Smart selection. With a simulated supervisor verify the second
+speaker sees the first reply and the host can end early or request a summary.
+Coverage: `group-orchestrator.test.mjs`, `group-participation-user-path.test.mjs`.
+
 ## E2E-SUBAGENT-composer-presence
 
 Start delegates in a local session with the default **In transcript** style.

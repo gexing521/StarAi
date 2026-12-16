@@ -1,10 +1,14 @@
 import {
+  DEFAULT_GROUP_MAX_TURNS,
   MAX_GROUP_PARALLEL_SPEAKERS,
-  extractGroupMentions,
+  resolveGroupMentions,
+  hasGroupBroadcastMention,
   type EmployeeProfile,
   type GroupChatConfig,
   type GroupRouteKind,
+  type GroupRunState,
 } from "@pi-desktop/shared";
+import { discussionIntent, type GroupParticipationHistory } from "./group-discussion.ts";
 
 export type GroupRoundPlan = {
   speakers: EmployeeProfile[];
@@ -14,6 +18,7 @@ export type GroupRoundPlan = {
   doneAfterRound: boolean;
   instruction?: string;
   warnings: string[];
+  notice?: GroupRunState["notice"];
 };
 
 export type LightweightRouterInput = {
@@ -21,6 +26,8 @@ export type LightweightRouterInput = {
   recentTranscript: string;
   activeMembers: readonly EmployeeProfile[];
   alreadySpokenIds: readonly string[];
+  recentSpeakerIds: readonly string[];
+  remainingTurns: number;
   round: number;
   maxRounds: number;
   topic?: string;
@@ -30,6 +37,7 @@ export type LightweightRouterOutput = {
   nextSpeakers: string[];
   reason?: string;
   done?: boolean;
+  summarize?: boolean;
 };
 
 export type LightweightRouterFn = (
@@ -50,14 +58,10 @@ function pickLeader(
 function heuristicPickSpeakers(
   userText: string,
   activeMembers: readonly EmployeeProfile[],
-  alreadySpokenIds: readonly string[],
+  recent: readonly string[],
 ): EmployeeProfile[] {
   const lowered = userText.toLowerCase();
-  const spoken = new Set(alreadySpokenIds);
-  const candidates = activeMembers.filter((m) => !spoken.has(m.id));
-  const pool = candidates.length > 0 ? candidates : [...activeMembers];
-
-  const scored = pool.map((member, index) => {
+  const scored = activeMembers.map((member) => {
     let score = 0;
     const hay = `${member.displayName} ${member.role} ${member.category} ${member.description}`.toLowerCase();
     for (const token of lowered.split(/[\s,，。！？、;；:：/]+/).filter((t) => t.length >= 2)) {
@@ -69,11 +73,12 @@ function heuristicPickSpeakers(
     if (/(代码|实现|重构|测试|bug|修复|写个)/i.test(lowered) && /(engineer|工程|开发)/i.test(hay)) score += 6;
     if (/(文案|宣传|海报|公告|润色|公众号|营销)/i.test(lowered) && /(writing|文案|增长|内容)/i.test(hay)) score += 6;
     if (/(调研|竞品|对比|github|方案|报告)/i.test(lowered) && /(research|调研|分析)/i.test(hay)) score += 6;
-    return { member, score, index };
+    return { member, score, last: recent.lastIndexOf(member.id) };
   });
 
-  scored.sort((a, b) => b.score - a.score || a.index - b.index);
-  return scored.slice(0, Math.min(2, scored.length)).map((s) => s.member);
+  scored.sort((a, b) => b.score - a.score || a.last - b.last);
+  const relevant = scored.filter((entry) => entry.score > 0);
+  return (relevant.length ? relevant : scored.slice(0, 1)).map((entry) => entry.member);
 }
 
 /**
@@ -88,6 +93,8 @@ export async function planGroupRound(params: {
   round: number;
   maxRounds: number;
   alreadySpokenIds: readonly string[];
+  participation?: GroupParticipationHistory;
+  remainingTurns?: number;
   llmRouter?: LightweightRouterFn;
 }): Promise<GroupRoundPlan> {
   const {
@@ -99,6 +106,8 @@ export async function planGroupRound(params: {
     round,
     maxRounds,
     alreadySpokenIds,
+    participation = { recent: [], previous: [] },
+    remainingTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
     llmRouter,
   } = params;
 
@@ -107,42 +116,52 @@ export async function planGroupRound(params: {
   const byId = new Map(members.map((m) => [m.id, m]));
   const activeMembers = members.filter((m) => !mutedSet.has(m.id));
 
-  if (activeMembers.length === 0) {
-    return {
-      speakers: [],
-      parallel: false,
-      routeKind: "router",
-      reason: "群内所有成员均已被静音",
-      doneAfterRound: true,
-      warnings: ["群内所有成员当前均已静音，请先取消至少一位成员的静音状态。"],
-    };
-  }
+  const finish = (
+    speakers: EmployeeProfile[], routeKind: GroupRouteKind, reason: string,
+    instruction?: string, notice?: GroupRunState["notice"],
+  ): GroupRoundPlan => ({
+    speakers, routeKind, reason, instruction, notice, warnings,
+    parallel: speakers.length > 1, doneAfterRound: true,
+  });
+  if (!activeMembers.length) return finish([], "router", "No active members", undefined, "noTargets");
 
-  // Round 1: Explicit @mentions always bypass the router!
   if (round === 1) {
-    const parsedIds = extractGroupMentions(userText, members);
-    const mergedMentionIds = Array.from(new Set([...mentionedEmployeeIds, ...parsedIds]));
-    if (mergedMentionIds.length > 0) {
+    // Explicit addressing is independent of collaboration mode and never falls through.
+    if (hasGroupBroadcastMention(userText)) {
+      return finish(activeMembers, "broadcast", "@all", "请从你的角度独立、简短地回应，不代替其他成员发言。");
+    }
+    const { ids: parsedIds, unresolved } = resolveGroupMentions(userText, members);
+    const ids = new Set([...mentionedEmployeeIds, ...parsedIds]);
+    if (ids.size || unresolved) {
       const targeted: EmployeeProfile[] = [];
-      for (const id of mergedMentionIds) {
-        const emp = byId.get(id);
-        if (!emp) continue;
-        if (mutedSet.has(emp.id)) {
-          warnings.push(`${emp.displayName} 当前已静音，本次未安排发言。`);
-          continue;
-        }
-        targeted.push(emp);
+      for (const id of ids) {
+        const member = byId.get(id);
+        if (member && !mutedSet.has(id)) targeted.push(member);
       }
-      if (targeted.length > 0) {
-        const capped = targeted.slice(0, MAX_GROUP_PARALLEL_SPEAKERS);
-        return {
-          speakers: capped,
-          parallel: capped.length > 1,
-          routeKind: "mention",
-          reason: `直接 @点名 ${capped.map((m) => m.displayName).join("、")}`,
-          doneAfterRound: true,
-          warnings,
-        };
+      const notice = !targeted.length ? "noTargets"
+        : unresolved || targeted.length < ids.size ? "skippedTargets" : undefined;
+      return finish(targeted, "mention", targeted.map((m) => `@${m.displayName}`).join(" "), undefined, notice);
+    }
+    if (config.mode === "discuss") {
+      if (config.replyPolicy === "mentions") {
+        return finish([], "mention", "Mention required", undefined, "mentionRequired");
+      }
+      const intent = discussionIntent(userText);
+      if (intent === "others") {
+        const others = activeMembers.filter((m) => !participation.previous.includes(m.id));
+        return finish(others, "router", others.map((m) => `@${m.displayName}`).join(" "), "请结合上次讨论补充新的视角，避免复述。",
+          others.length ? undefined : "allSpoken");
+      }
+      if (intent === "greeting" || intent === "poll" || config.replyPolicy === "everyone") {
+        const instruction = intent === "greeting"
+          ? "用一句话以自己的身份自然问候，别替其他成员回答，无需总结。"
+          : "只从自己的专业视角独立回应，不要替其他成员发言。";
+        return finish(activeMembers, "broadcast", "@all", instruction);
+      }
+      if (intent === "thanks") {
+        const last = participation.previous.at(-1);
+        const speaker = activeMembers.find((m) => m.id === last) ?? activeMembers[0];
+        return finish([speaker], "router", speaker.displayName, "一句话简短回应，不展开新话题。");
       }
     }
   }
@@ -243,69 +262,53 @@ export async function planGroupRound(params: {
     return { speakers: [], parallel: false, routeKind: "summary", reason: "辩论评审已完成", doneAfterRound: true, warnings };
   }
 
-  // Mode: discuss (lightweight LLM router with deterministic heuristic fallback)
+  const intent = discussionIntent(userText);
+  const last = alreadySpokenIds.at(-1);
+  const available = activeMembers.filter((m) => m.id !== last);
+  const fresh = available.filter((m) => !alreadySpokenIds.includes(m.id));
+  const followUp = "承接已有讨论，提出有依据的新观点或补充，避免重复。";
+  if (round > 1 && !available.length) return finish([], "router", "Discussion complete");
+
   if (llmRouter) {
-    try {
-      const routed = await llmRouter({
-        userText,
-        recentTranscript,
-        activeMembers,
-        alreadySpokenIds,
-        round,
-        maxRounds,
-        topic: config.topic,
-      });
-      if (routed) {
-        if (routed.done && round > 1 && (!routed.nextSpeakers || routed.nextSpeakers.length === 0)) {
-          return {
-            speakers: [],
-            parallel: false,
-            routeKind: "router",
-            reason: routed.reason || "讨论已收敛",
-            doneAfterRound: true,
-            warnings,
-          };
-        }
-        const picked = (routed.nextSpeakers ?? [])
-          .map((id) => activeMembers.find((m) => m.id === id))
-          .filter((m): m is EmployeeProfile => Boolean(m))
-          .slice(0, MAX_GROUP_PARALLEL_SPEAKERS);
-        if (picked.length > 0) {
-          return {
-            speakers: picked,
-            parallel: picked.length > 1,
-            routeKind: "router",
-            reason: routed.reason || `智能路由分配给 ${picked.map((m) => m.displayName).join("、")}`,
-            doneAfterRound: routed.done === true || round >= maxRounds,
-            warnings,
-          };
-        }
+    const routed = await llmRouter({
+      userText, recentTranscript, activeMembers: available, alreadySpokenIds,
+      recentSpeakerIds: participation.recent, remainingTurns, round, maxRounds, topic: config.topic,
+    }).catch(() => null);
+    if (routed) {
+      if (routed.summarize && new Set(alreadySpokenIds).size >= 2) {
+        const leader = pickLeader(config, activeMembers);
+        if (leader) return finish([leader], "summary", leader.displayName, "请简洁总结共识、分歧和下一步，不再引入新话题。");
       }
-    } catch {
-      // Fall through to deterministic heuristic below.
+      if (round > 1 && routed.done && !routed.nextSpeakers.length) {
+        return finish([], "router", "Discussion complete");
+      }
+      const picked = Array.from(new Set(routed.nextSpeakers))
+        .map((id) => available.find((m) => m.id === id))
+        .filter((m): m is EmployeeProfile => Boolean(m))
+        .sort((a, b) => Number(alreadySpokenIds.includes(a.id)) - Number(alreadySpokenIds.includes(b.id)));
+      if (picked.length) {
+        return {
+          speakers: picked, parallel: picked.length > 1, routeKind: "router",
+          reason: routed.reason || picked.map((m) => m.displayName).join("、"),
+          doneAfterRound: routed.done === true || round >= maxRounds || activeMembers.length === 1,
+          instruction: round > 1 ? followUp : undefined, warnings,
+        };
+      }
     }
   }
 
-  // Fallback for discuss mode: Round 1 picks up to 2 most relevant members; stop cleanly if done.
-  if (round === 1) {
-    const picked = heuristicPickSpeakers(userText, activeMembers, alreadySpokenIds);
+  // A failed supervisor must not create an unbounded loop or starve later members.
+  if (intent === "discussion" && fresh.length) {
+    const ordered = heuristicPickSpeakers(userText, fresh, participation.recent);
+    const speakers = round === maxRounds ? fresh : ordered.slice(0, 1);
     return {
-      speakers: picked,
-      parallel: picked.length > 1,
-      routeKind: "router",
-      reason: `智能匹配 ${picked.map((m) => m.displayName).join("、")} 参与回复`,
-      doneAfterRound: true,
-      warnings,
+      ...finish(speakers, "router", speakers.map((m) => m.displayName).join("、"), followUp),
+      doneAfterRound: speakers.length === fresh.length,
     };
   }
-  return {
-    speakers: [],
-    parallel: false,
-    routeKind: "router",
-    reason: "自由讨论已完成",
-    doneAfterRound: true,
-    warnings,
-  };
+  if (round > 1) return finish([], "router", "Discussion complete");
+  const picked = heuristicPickSpeakers(userText, activeMembers, participation.recent);
+  return finish(picked, "router", picked.map((m) => m.displayName).join("、"));
 }
 
 export function parseRouterJsonResponse(rawText: string): LightweightRouterOutput | null {
@@ -317,9 +320,9 @@ export function parseRouterJsonResponse(rawText: string): LightweightRouterOutpu
     const nextSpeakers = Array.isArray(parsed.nextSpeakers)
       ? parsed.nextSpeakers.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
       : [];
-    const reason = typeof parsed.reason === "string" ? parsed.reason.trim() : undefined;
-    const done = parsed.done === true;
-    return { nextSpeakers, reason, done };
+    const reason = typeof parsed.reason === "string" ? parsed.reason.trim().slice(0, 160) : undefined;
+    return { nextSpeakers: nextSpeakers.map((id) => id.trim()), reason,
+      done: parsed.done === true, summarize: parsed.summarize === true };
   } catch {
     return null;
   }

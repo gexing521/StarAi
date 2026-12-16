@@ -1,0 +1,213 @@
+/** Isolated renderer with the real stores, composer draft, menus and inspector. */
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { promisify } from "node:util";
+import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
+
+const root = repositoryRoot();
+const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
+
+const fixture = String.raw`
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
+import { useAppStore } from "./stores/app-store";
+import { useEmployeesStore } from "./stores/employees-store";
+import { employeesApi } from "./lib/employees-api";
+import { useComposerDraft } from "./features/chat/composer/hooks/useComposerDraft";
+import { GroupChatHeader } from "./features/chat/group/GroupChatHeader";
+import { GroupComposerBar } from "./features/chat/group/GroupComposerBar";
+import { GroupInspectorDrawer } from "./features/chat/group/GroupInspectorDrawer";
+import { GroupMessageIdentityHeader } from "./features/chat/group/GroupMessageChrome";
+import "./styles/tokens.css";
+import "./styles/ui-kit.css";
+import "./styles/employees.css";
+import "./styles/group-chat.css";
+
+await i18n.use(initReactI18next).init({
+  lng: "zh-CN", keySeparator: false, interpolation: { escapeValue: false },
+  resources: { "zh-CN": { translation: flattenCatalog(catalogs["zh-CN"]) } },
+});
+const sent = [], configs = [], stopped = [];
+const sessionId = "test-group";
+const employees = ["陈默", "林澈", "陆鸣"].map((displayName, i) => ({
+  id: "m" + i, name: "m" + i, displayName, role: "Expert", description: "",
+  avatarTone: "indigo", avatarGlyph: displayName[0], knowledgeSources: [],
+}));
+const session = { id: sessionId, title: "Team", sessionKind: "group", mode: "agent",
+  groupConfig: { mode: "discuss", memberIds: ["m0", "m1", "m2"], mutedIds: ["m1"] } };
+employeesApi.sendGroupMessage = async payload => { sent.push(payload); return { ok: true }; };
+employeesApi.updateSessionGroupConfig = async (id, config) => { configs.push({ id, config }); return { ok: true }; };
+employeesApi.stopGroupRun = async id => { stopped.push(id); return true; };
+useEmployeesStore.setState({ loaded: true, employees });
+useAppStore.setState({ activeSessionId: sessionId, sessions: [session], refreshSessions: async () => {},
+  workspace: { path: "/repo", name: "repo" },
+  composerPrefill: { sessionId, text: "保留草稿", fileReferences: [{ path: "/repo/notes.md", name: "notes.md", kind: "file" }] },
+});
+const noop = () => {};
+let draft;
+function Fixture() {
+  const sessions = useAppStore(s => s.sessions);
+  const current = sessions[0];
+  draft = useComposerDraft({
+    variant: "docked", activeSessionId: sessionId, workspacePath: "/repo", sessions,
+    composerPrefill: useAppStore(s => s.composerPrefill), clearComposerPrefill: useAppStore(s => s.clearComposerPrefill),
+    t: i18n.t, invalidateComposerTransforms: noop, inputBlocked: false,
+  });
+  return <>
+    <GroupChatHeader session={current} inspectorOpen onToggleInspector={noop} />
+    <GroupComposerBar session={current} />
+    <div ref={draft.ref} contentEditable />
+    <GroupMessageIdentityHeader message={{senderSnapshot: { ...employees[2], employeeId: "m2" },
+      routeMeta: { kind: "broadcast", round: 1, maxRounds: 4 } }} />
+    <GroupInspectorDrawer session={current} onClose={noop} />
+  </>;
+}
+const find = selector => document.querySelector(selector);
+const all = selector => Array.from(document.querySelectorAll(selector));
+const status = () => find('.group-composer-routing [role="status"]').textContent;
+const menu = () => all(".group-member-actions.is-open button");
+const avatar = id => find('[data-testid="group-actions-' + id + '"]');
+const nextPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+function check(ok, message) {
+  if (!ok) throw new Error(message + " | " + document.body.innerText.slice(0, 850));
+}
+async function click(button) {
+  check(button, "missing button");
+  button.click();
+  await nextPaint();
+}
+async function select(index, value) {
+  const control = all(".group-policy-field select")[index];
+  control.value = value;
+  control.dispatchEvent(new Event("change", { bubbles: true }));
+  await nextPaint();
+  check(control.value === value, "failed to persist " + value);
+}
+function state(patch) {
+  useEmployeesStore.getState().setGroupRunState({ sessionId, running: false,
+    round: 1, maxRounds: 4, activeSpeakerIds: [], queuedSpeakerIds: [], ...patch });
+}
+function checkDraft(expected) {
+  check(draft.readLiveDraft() === expected, "unexpected draft: " + JSON.stringify(draft.readLiveDraft()));
+  check(draft.activeFileReferences.length === 1 && draft.activeFileReferences[0].name === "notes.md", "attachment lost");
+}
+window.groupProbe = async () => {
+  const app = createRoot(find("#root"));
+  flushSync(() => app.render(<Fixture />));
+  await nextPaint();
+  checkDraft("保留草稿");
+  check(all('[role="radio"]').length === 4, "collaboration modes missing");
+  check(find(".group-msg-header").textContent.includes("第 1/4 轮"), "message round label");
+  check(status().includes("智能参与") && status().includes("12 次发言"), "legacy defaults");
+  await click(avatar("m1"));
+  check(menu().length === 3 && menu()[1].disabled && menu()[2].disabled, "muted actions must be disabled");
+  await click(avatar("m1"));
+  await click(all(".group-member-pill-main")[0]);
+  await click(all(".group-member-pill-main")[0]);
+  checkDraft("保留草稿 @陈默 ");
+  await click(avatar("m2"));
+  check(getComputedStyle(find(".group-member-actions")).visibility === "visible", "hidden popover");
+  await click(menu()[0]);
+  await click(find(".group-mention-all"));
+  const expected = "保留草稿 @陈默 @陆鸣 @所有人 ";
+  checkDraft(expected);
+  check(sent.length === 0, "draft actions must not send");
+  await click(avatar("m2"));
+  await click(menu().find(b => b.textContent === "邀请发言"));
+  check(sent.length === 1 && sent[0].sessionId === sessionId && sent[0].text === "@陆鸣 请结合刚才的讨论，补充你的看法。", "invite target or content");
+  checkDraft(expected);
+  await click(avatar("m0"));
+  check(menu()[1].disabled, "pending send must disable a second invitation");
+  await click(avatar("m0"));
+  useAppStore.setState({ runningSessions: {} });
+  state({ running: true, activeSpeakerIds: ["m0"], queuedSpeakerIds: ["m2"],
+    routingReason: "@all", turnsStarted: 1, maxTurns: 3 });
+  await nextPaint();
+  check(status().includes("全员回应") && status().includes("1/3"), "speaker progress");
+  check(all(".group-member-status").map(s => s.textContent).join() === "正在回复,已静音,等待发言", "in-flight status");
+  await click(avatar("m0"));
+  check(menu()[1].disabled && menu()[2].disabled, "running actions must be disabled");
+  await click(avatar("m0"));
+  await click(find(".group-composer-routing button"));
+  check(stopped.length === 1 && stopped[0] === sessionId, "wrong stop target");
+  state({ completedSpeakerIds: ["m0"], failedSpeakerIds: ["m2"], notice: "turnLimit" });
+  await nextPaint();
+  check(status().includes("发言次数上限"), "limit notice");
+  check(all(".group-member-status").map(s => s.textContent).join() === "已回复,已静音,回复失败", "settled status");
+  useEmployeesStore.setState({ employees: employees.map(e => e.id === "m0" ? { ...e, displayName: "陆鸣" } : e) });
+  await nextPaint();
+  await click(avatar("m2"));
+  await click(menu().find(b => b.textContent === "请对方总结讨论"));
+  check(sent.length === 2 && sent[1].text.startsWith("@m2 请总结"), "ambiguous summary target");
+  checkDraft(expected);
+  useAppStore.setState({ runningSessions: {} });
+  await select(0, "everyone");
+  await select(0, "mentions");
+  await select(1, "1");
+  await select(2, "5");
+  const saved = configs.at(-1);
+  check(saved.id === sessionId && saved.config.replyPolicy === "mentions" && saved.config.maxRounds === 1 &&
+    saved.config.maxTurns === 5 && saved.config.mutedIds[0] === "m1", "limits or mute not saved together");
+  state({ notice: "mentionRequired" });
+  await nextPaint();
+  check(status().includes("@所有人") && find('[data-status="idle"]'), "missing no-reply explanation");
+  await click(all('[role="radio"]')[1]);
+  check(all(".group-policy-field select").length === 2, "reply policy leaked into handoff");
+  await click(all('[role="radio"]')[0]);
+  check(all(".group-policy-field select")[0].value === "mentions", "policy lost after mode change");
+  checkDraft(expected);
+  flushSync(() => app.unmount());
+  return "passed";
+};
+`;
+
+test("group member actions preserve the draft, respect availability and expose per-message limits", {
+  skip: process.platform === "linux" && !process.env.DISPLAY ? "Electron requires a display" : false,
+}, async () => {
+  const temp = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-participation-"));
+  try {
+    await build({
+      stdin: { contents: fixture, resolveDir: join(root, "apps/desktop/src"), loader: "tsx" },
+      outfile: join(temp, "renderer.js"), bundle: true, platform: "browser", format: "esm", jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+      alias: {
+        "@pi-desktop/i18n": join(root, "packages/i18n/src"),
+        "@pi-desktop/shared": join(root, "packages/shared/src"),
+      },
+      nodePaths: [join(root, "apps/desktop/node_modules")],
+    });
+    await writeFile(join(temp, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="renderer.css"><div id="root"></div><script type="module" src="renderer.js"></script>');
+    await writeFile(join(temp, "main.cjs"), `
+const { app, BrowserWindow } = require("electron");
+const path = require("node:path");
+app.setPath("userData", path.join(__dirname, "profile"));
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ show: false, width: 1100, height: 800,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
+      backgroundThrottling: false, offscreen: process.platform === "win32" } });
+  win.webContents.on("console-message", (event) => console.error(event.message));
+  try {
+    await win.loadFile(path.join(__dirname, "index.html"));
+    const result = await win.webContents.executeJavaScript("window.groupProbe()");
+    console.log("GROUP_PROBE " + result);
+    app.exit(0);
+  } catch (error) { console.error(error.stack || error); app.exit(1); }
+});`);
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const { stdout } = await promisify(execFile)(resolveElectronBinary(root).electronBinary, [join(temp, "main.cjs")], {
+      env, timeout: 60_000, killSignal: "SIGKILL",
+    });
+    assert.match(stdout, /GROUP_PROBE passed/);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});

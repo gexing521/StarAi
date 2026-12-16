@@ -105,7 +105,8 @@ test("@ autocomplete renders employee avatar, displayName, and role in group and
   assert.ok(hook.includes("filterGroupEmployees"));
   assert.ok(hook.includes('kind: "employee"'));
   assert.ok(hook.includes("employeesBySlug"));
-  assert.ok(hook.includes("applyCompletion(value, trigger, `@${item.employee.displayName} `)"));
+  assert.ok(hook.includes("groupMentionHandle(item.employee, groupMembers)"));
+  assert.ok(hook.includes("applyCompletion(value, trigger, `@${handle} `)"));
   assert.ok(menu.includes("EmployeeAvatar"));
   assert.ok(menu.includes("composer-ac-employee-name"));
   assert.ok(menu.includes("composer-ac-role"));

@@ -1,5 +1,25 @@
 # 08. Component Spec
 
+**Group participation.** In free discussion, Smart selection handles collective
+greetings, introductions and polls locally: each available member replies once.
+An explicit mention targets only those named, even if all are muted. Unknown
+or ambiguous names never fall back to automatic selection. Choosing a member
+in the UI uses their ID when necessary. A standalone `@all`, `@everyone` or
+Chinese equivalent overrides individual targets and addresses all unmuted
+members across modes. Asking for other opinions prioritizes
+members absent from the preceding answer. For tasks the supervisor may request
+complementary opinions, conclude early or ask the leader to synthesize. On
+router failure, use expertise and least-recent participation to break ties.
+
+Group settings also offer Everyone and Mentions only for free discussion.
+Messages without recipients are retained with an explanation. Round limits
+(1–6, default 4) and speaker starts (1–32 per user message, default 12,
+including failed attempts but not retries or routing calls) are independent.
+Broadcasts exceeding three concurrent readers are batched within one round;
+writers still serialize. Member names append mentions to the draft. Avatar
+actions can invite a reply or summary when idle; the strip distinguishes queued,
+replying, replied, failed, muted and absent members. A stop cancels later batches.
+
 Refreshing provider settings preserves the active remote session's safe identity and capabilities when its Host is temporarily absent from the session inventory. Returned authoritative summaries still replace it. Remote filesystem paths never become a local workspace target, and missing inventory cannot turn denied remote controls into local defaults. (Refs #2370)
 
 The renderer commits a project-filtered plugin view refresh only when it is the latest request and its project is still active. Older success or failure responses cannot replace or clear the current project's view catalog. This protects UI response ownership; it does not change service lifetime or desktop.control permissions. (Refs #2377)

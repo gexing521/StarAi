@@ -5,6 +5,7 @@ import {
   MIN_ACTIVE_GROUP_MEMBERS,
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
+  groupMentionHandle,
   type EmployeeProfile,
   type GroupCollaborationMode,
   type SessionSummary,
@@ -31,24 +32,18 @@ import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { cx } from "../../../components/ui";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
+import { GroupMemberActions, groupMemberStatus } from "./GroupMemberActions";
 
-export function insertGroupMention(sessionId: string, displayName: string): void {
-  const token = `@${displayName} `;
-  const current = useAppStore.getState().composerPrefill;
-  const baseText =
-    current && current.sessionId === sessionId ? current.text : "";
-  const nextText = baseText.includes(`@${displayName}`)
-    ? baseText
-    : baseText
-      ? `${baseText.trimEnd()} ${token}`
-      : token;
+export function insertGroupMention(sessionId: string, displayName: string, memberId?: string): void {
+  const config = useAppStore.getState().sessions.find((s) => s.id === sessionId)?.groupConfig;
+  let handle = displayName;
+  if (config && memberId) {
+    const roster = useEmployeesStore.getState().employees.filter((e) => config.memberIds.includes(e.id));
+    const member = roster.find((e) => e.id === memberId);
+    handle = groupMentionHandle(member ?? { id: memberId, displayName: "" }, roster);
+  }
   useAppStore.setState({
-    composerPrefill: {
-      sessionId,
-      text: nextText,
-      fileReferences:
-        current && current.sessionId === sessionId ? current.fileReferences : [],
-    },
+    composerPrefill: { sessionId, text: `@${handle} `, fileReferences: [], appendMention: true },
   });
 }
 
@@ -296,6 +291,7 @@ export function GroupChatHeader({
       <div className="group-member-strip" aria-label={t("groupChat.inspector.members")}>
         {members.map((m) => {
           const speaking = activeSpeakers.has(m.id);
+          const status = groupMemberStatus(m.id, m.muted, runState);
           return (
             <span
               key={m.id}
@@ -306,6 +302,13 @@ export function GroupChatHeader({
                 m.muted && "is-muted",
               )}
             >
+              <GroupMemberActions
+                key={`${session.id}:${m.id}`}
+                member={m}
+                sessionId={session.id}
+                busy={Boolean(runState?.running)}
+                onMention={() => insertGroupMention(session.id, m.displayName, m.id)}
+              />
               <button
                 type="button"
                 className="group-member-pill-main"
@@ -314,16 +317,14 @@ export function GroupChatHeader({
                     ? `${t("groupChat.header.clickToMention", { name: m.displayName })} · ${m.role}`
                     : t("groupChat.header.clickToMention", { name: m.displayName })
                 }
-                onClick={() => insertGroupMention(session.id, m.displayName)}
+                onClick={() => insertGroupMention(session.id, m.displayName, m.id)}
               >
-                <EmployeeAvatar
-                  tone={m.avatarTone!}
-                  glyph={m.avatarGlyph!}
-                  image={m.avatarImage}
-                  size="xs"
-                />
                 <span className="group-member-pill-name">@{m.displayName}</span>
-                {m.role ? <span className="group-member-pill-role">{m.role}</span> : null}
+                {status ? (
+                  <span className="group-member-status" data-status={status}>
+                    {t(`groupChat.participation.status.${status}`)}
+                  </span>
+                ) : m.role ? <span className="group-member-pill-role">{m.role}</span> : null}
                 {speaking ? <span className="group-speaking-dot" /> : null}
               </button>
               {canRemoveMember ? (

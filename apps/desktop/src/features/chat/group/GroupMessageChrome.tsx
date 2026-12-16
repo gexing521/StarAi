@@ -34,10 +34,11 @@ export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) 
         ) : null}
         {shortModel ? <span className="group-msg-meta-pill">{shortModel}</span> : null}
         {routeMeta?.kind ? (
-          <span className="group-msg-meta-pill" title={routeMeta.reason}>
+          <span className="group-msg-meta-pill" title={routeMeta.kind === "broadcast"
+            ? t("groupChat.routeKinds.broadcast") : routeMeta.reason}>
             {t(`groupChat.routeKinds.${routeMeta.kind}`, { defaultValue: routeMeta.kind })}
             {routeMeta.round && routeMeta.maxRounds
-              ? ` · ${routeMeta.round}/${routeMeta.maxRounds}`
+              ? ` · ${t("groupChat.header.roundProgress", { round: routeMeta.round, max: routeMeta.maxRounds })}`
               : ""}
           </span>
         ) : null}
@@ -47,7 +48,7 @@ export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) 
         <button
           type="button"
           className="group-msg-followup"
-          onClick={() => insertGroupMention(activeSessionId, snap.displayName)}
+          onClick={() => insertGroupMention(activeSessionId, snap.displayName, snap.employeeId)}
         >
           {t("groupChat.message.mentionFollowUp")}
         </button>

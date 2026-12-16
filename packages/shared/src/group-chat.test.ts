@@ -5,6 +5,9 @@ import {
   MIN_GROUP_MAX_ROUNDS,
   clampGroupMaxRounds,
   extractGroupMentions,
+  hasGroupBroadcastMention,
+  groupMentionHandle,
+  resolveGroupMentions,
   normalizeGroupChatConfig,
   projectGroupHistoryForEmployee,
 } from "./group-chat.js";
@@ -26,6 +29,41 @@ describe("group chat contracts and perspective projection", () => {
     expect(config.sharedKnowledgePaths).toEqual(["/docs/a.md"]);
     expect(clampGroupMaxRounds(undefined)).toBe(DEFAULT_GROUP_MAX_ROUNDS);
     expect(clampGroupMaxRounds(0)).toBe(MIN_GROUP_MAX_ROUNDS);
+  });
+
+  it("preserves old groups and bounds per-message participation preferences", () => {
+    const legacy = normalizeGroupChatConfig({ memberIds: ["a", "b"] });
+    expect(legacy).toMatchObject({ replyPolicy: "smart", maxTurns: 12 });
+    expect(normalizeGroupChatConfig({ ...legacy, replyPolicy: "mentions", maxTurns: 0 }))
+      .toMatchObject({ replyPolicy: "mentions", maxTurns: 1 });
+    expect(normalizeGroupChatConfig({ ...legacy, maxTurns: 100 }).maxTurns).toBe(32);
+    expect(normalizeGroupChatConfig({ ...legacy, maxTurns: Number.NaN }).maxTurns).toBe(12);
+    expect(normalizeGroupChatConfig(JSON.parse('{"replyPolicy":"unexpected"}')).replyPolicy).toBe("smart");
+  });
+
+  it("recognizes standalone collective mentions without broadcasting addresses or longer handles", () => {
+    for (const text of ["@所有人", "请 @全体成员，看看", "@全體成員", "@全體", "@ALL!", "@everyone hello"]) {
+      expect(hasGroupBroadcastMention(text)).toBe(true);
+    }
+    for (const text of ["hello@all.com", "@allison", "@所有人的朋友", "@everyone_else", "@all.example"]) {
+      expect(hasGroupBroadcastMention(text)).toBe(false);
+    }
+  });
+
+  it("distinguishes duplicate names and reserved handles from file references and email", () => {
+    const roster = [
+      { id: "a", displayName: "Sam" }, { id: "b", displayName: "Sam" },
+      { id: "c", displayName: "Everyone" }, { id: "d", displayName: "Alex Lee" },
+    ];
+    expect(roster.map((member) => groupMentionHandle(member, roster))).toEqual(["a", "b", "c", "Alex Lee"]);
+    expect(resolveGroupMentions("@Sam @Alex Lee、@b @unknown", roster))
+      .toEqual({ ids: ["d", "b"], unresolved: true });
+    expect(resolveGroupMentions("See @docs/file.md and sam@example.com", roster))
+      .toEqual({ ids: [], unresolved: false });
+    const reserved = { id: "all", displayName: "All" };
+    const handle = `@${groupMentionHandle(reserved, [reserved])}`;
+    expect(hasGroupBroadcastMention(handle)).toBe(false);
+    expect(extractGroupMentions(handle, [reserved])).toEqual(["all"]);
   });
 
   it("projects group history so only the target employee's replies stay assistant and consecutive user turns merge", () => {

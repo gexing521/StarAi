@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Context, Message as PiMessage } from "@earendil-works/pi-ai";
 import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import {
+  DEFAULT_GROUP_MAX_TURNS,
+  MAX_GROUP_PARALLEL_SPEAKERS,
   clampGroupMaxRounds,
   employeeCanMutate,
   employeeProfileFromSubagentRecord,
@@ -32,6 +34,7 @@ import {
   planGroupRound,
   type LightweightRouterFn,
 } from "./group-router.ts";
+import { buildSupervisorPrompt, groupParticipationHistory } from "./group-discussion.ts";
 import { GroupWriteLock } from "./group-write-lock.ts";
 
 export type GroupCompletionFn = (
@@ -211,7 +214,8 @@ function toPiContext(
 
 function formatRecentTranscriptForRouter(messages: readonly UiMessage[]): string {
   return messages
-    .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim())
+    .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim()
+      && (!m.status || m.status === "complete"))
     .slice(-8)
     .map((m) => {
       if (m.role === "user") return `[用户]: ${m.content.slice(0, 260)}`;
@@ -247,6 +251,7 @@ export class GroupOrchestrator {
     active.state = {
       ...active.state,
       running: false,
+      notice: "stopped",
       activeSpeakerIds: [],
       queuedSpeakerIds: [],
       writeLockOwnerId: undefined,
@@ -353,6 +358,10 @@ export class GroupOrchestrator {
       running: true,
       activeSpeakerIds: [],
       queuedSpeakerIds: [],
+      completedSpeakerIds: [],
+      failedSpeakerIds: [],
+      turnsStarted: 0,
+      maxTurns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
       round: 1,
       maxRounds,
     };
@@ -431,7 +440,7 @@ export class GroupOrchestrator {
   }
 
   private updateRunState(activeRun: ActiveGroupRun, patch: Partial<GroupRunState>): void {
-    if (this.activeRuns.get(activeRun.state.sessionId)?.runId !== activeRun.runId) return;
+    if (activeRun.controller.signal.aborted || this.activeRuns.get(activeRun.state.sessionId) !== activeRun) return;
     activeRun.state = { ...activeRun.state, ...patch };
     this.deps.emitGroupState(activeRun.state);
   }
@@ -468,23 +477,14 @@ export class GroupOrchestrator {
       .join("、");
     const alreadySpokenIds: string[] = [];
     const producedMessageIds: string[] = [];
+    const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
+    const participation = groupParticipationHistory(session.messages ?? []);
 
     const llmRouter: LightweightRouterFn = async (routerInput) => {
       if (signal.aborted) return null;
       const launch = await this.deps.resolveEmployeeLaunch({ sessionId, session });
-      const rosterLines = routerInput.activeMembers
-        .map((m) => `- ${m.id}: ${m.displayName}（${m.role}）- ${m.description}`)
-        .join("\n");
-      const routerPrompt = [
-        "你是 StarAI 多员工群聊路由器。请根据用户消息和近期讨论，决定下一轮最适合发言的 1~2 位员工。",
-        "严格只输出一行 JSON，格式：{\"nextSpeakers\":[\"id\"],\"reason\":\"简短中文理由\",\"done\":true|false}",
-        "规则：若当前已充分回答用户问题或无需继续补充，请返回 nextSpeakers:[] 且 done:true；否则选择最相关的 1~2 位员工 id。",
-        routerInput.topic ? `群议题：${routerInput.topic}` : "",
-        `当前第 ${routerInput.round}/${routerInput.maxRounds} 轮，已发言：${routerInput.alreadySpokenIds.join(",") || "无"}`,
-        `可选成员：\n${rosterLines}`,
-      ]
-        .filter(Boolean)
-        .join("\n");
+      if (signal.aborted) return null;
+      const routerPrompt = buildSupervisorPrompt(routerInput);
       const res = await this.deps.completeTurn(
         launch.provider,
         toPiContext(
@@ -510,6 +510,8 @@ export class GroupOrchestrator {
     try {
       for (let round = 1; round <= maxRounds; round += 1) {
         if (signal.aborted) break;
+        const remainingTurns = maxTurns - (activeRun.state.turnsStarted ?? 0);
+        if (remainingTurns <= 0) break;
 
         const plan = await planGroupRound({
           config,
@@ -520,20 +522,28 @@ export class GroupOrchestrator {
           round,
           maxRounds,
           alreadySpokenIds,
+          participation,
+          remainingTurns,
           llmRouter: config.mode === "discuss" ? llmRouter : undefined,
         });
 
-        if (signal.aborted || plan.speakers.length === 0) break;
-
+        if (signal.aborted) break;
+        if (!plan.speakers.length) {
+          if (plan.notice) this.updateRunState(activeRun, { notice: plan.notice });
+          break;
+        }
+        const admitted = plan.speakers.slice(0, remainingTurns);
+        const limited = admitted.length < plan.speakers.length ||
+          (admitted.length === remainingTurns && !plan.doneAfterRound && round < maxRounds);
         this.updateRunState(activeRun, {
           round,
           routingReason: plan.reason,
-          queuedSpeakerIds: plan.speakers.map((s) => s.id),
+          queuedSpeakerIds: admitted.map((s) => s.id),
+          notice: limited ? "turnLimit" : plan.notice,
         });
 
-        // Partition into concurrent read-only vs serial mutating speakers.
-        const readonlySpeakers = plan.speakers.filter((s) => !employeeCanMutate(s));
-        const mutatingSpeakers = plan.speakers.filter((s) => employeeCanMutate(s));
+        const readonlySpeakers = admitted.filter((s) => !employeeCanMutate(s));
+        const mutatingSpeakers = admitted.filter((s) => employeeCanMutate(s));
 
         const runOne = async (emp: EmployeeProfile): Promise<UiMessage | null> => {
           if (signal.aborted) return null;
@@ -546,63 +556,45 @@ export class GroupOrchestrator {
             reason: plan.reason,
           };
 
-          if (employeeCanMutate(emp)) {
-            const lockKey = session.projectPath || sessionId;
-            const release = await this.writeLock.acquire(lockKey, emp.id, signal);
-            this.updateRunState(activeRun, { writeLockOwnerId: emp.id });
-            try {
-              return await this.executeEmployeeTurn({
-                host,
-                sessionId,
-                session,
-                config,
-                loaded,
-                historySnapshot: [...history],
-                peerRoster,
-                queryHint: userText,
-                routeMeta,
-                round,
-                maxRounds,
-                instruction: plan.instruction,
-                activeRun,
-                signal,
-              });
-            } finally {
+          const lockKey = session.projectPath || sessionId;
+          let release: (() => void) | undefined;
+          try {
+            if (employeeCanMutate(emp)) {
+              release = await this.writeLock.acquire(lockKey, emp.id, signal);
+              this.updateRunState(activeRun, { writeLockOwnerId: emp.id });
+            }
+            if (signal.aborted) return null;
+            const msg = await this.executeEmployeeTurn({
+              host, sessionId, session, config, loaded, historySnapshot: [...history],
+              peerRoster, queryHint: userText, routeMeta, round, maxRounds,
+              instruction: plan.instruction, activeRun, signal,
+            });
+            if (msg) {
+              const completed = new Set(activeRun.state.completedSpeakerIds);
+              const failed = new Set(activeRun.state.failedSpeakerIds);
+              completed.delete(emp.id);
+              failed.delete(emp.id);
+              (msg.status === "error" ? failed : completed).add(emp.id);
+              this.updateRunState(activeRun, { completedSpeakerIds: [...completed], failedSpeakerIds: [...failed] });
+            }
+            return msg;
+          } catch (error) {
+            if (signal.aborted && isAbortError(error)) return null;
+            throw error;
+          } finally {
+            if (release) {
               release();
-              this.updateRunState(activeRun, {
-                writeLockOwnerId: this.writeLock.ownerOf(lockKey),
-              });
+              this.updateRunState(activeRun, { writeLockOwnerId: this.writeLock.ownerOf(lockKey) });
             }
           }
-
-          return this.executeEmployeeTurn({
-            host,
-            sessionId,
-            session,
-            config,
-            loaded,
-            historySnapshot: [...history],
-            peerRoster,
-            queryHint: userText,
-            routeMeta,
-            round,
-            maxRounds,
-            instruction: plan.instruction,
-            activeRun,
-            signal,
-          });
         };
 
-        // Read-only speakers run in parallel (when plan.parallel is true); mutating speakers serialize.
+        // Keep one history snapshot for the entire round, including later batches.
         const roundResults: Array<UiMessage | null> = [];
-        if (plan.parallel && readonlySpeakers.length > 1) {
-          const settled = await Promise.all(readonlySpeakers.map((emp) => runOne(emp)));
-          roundResults.push(...settled);
-        } else {
-          for (const emp of readonlySpeakers) {
-            if (signal.aborted) break;
-            roundResults.push(await runOne(emp));
-          }
+        const width = plan.parallel ? MAX_GROUP_PARALLEL_SPEAKERS : 1;
+        for (let i = 0; i < readonlySpeakers.length && !signal.aborted; i += width) {
+          const batch = readonlySpeakers.slice(i, i + width);
+          roundResults.push(...await Promise.all(batch.map(runOne)));
         }
         for (const emp of mutatingSpeakers) {
           if (signal.aborted) break;
@@ -613,24 +605,22 @@ export class GroupOrchestrator {
           if (msg) {
             history.push(msg);
             producedMessageIds.push(msg.id);
-            if (msg.senderEmployeeId) alreadySpokenIds.push(msg.senderEmployeeId);
+            if (msg.status === "complete" && msg.senderEmployeeId) alreadySpokenIds.push(msg.senderEmployeeId);
           }
         }
 
-        if (plan.doneAfterRound || signal.aborted) break;
+        if (plan.doneAfterRound || signal.aborted || limited) break;
+        if (config.mode === "discuss" && !roundResults.some((msg) => msg?.status === "complete")) break;
       }
     } finally {
       if (this.activeRuns.get(sessionId)?.runId === activeRun.runId) {
         this.activeRuns.delete(sessionId);
         this.deps.emitGroupState({
-          sessionId,
+          ...activeRun.state,
           running: false,
           activeSpeakerIds: [],
           queuedSpeakerIds: [],
           writeLockOwnerId: undefined,
-          round: activeRun.state.round,
-          maxRounds,
-          routingReason: activeRun.state.routingReason,
         });
         this.emit(sessionId, activeRun.runId, { type: "agent_end", messageIds: producedMessageIds });
         this.deps.emitSessionsChanged?.({ sessionId, reason: "group-turn-complete" });
@@ -679,6 +669,7 @@ export class GroupOrchestrator {
       this.updateRunState(activeRun, {
         activeSpeakerIds: nextActive,
         queuedSpeakerIds: nextQueued,
+        turnsStarted: (activeRun.state.turnsStarted ?? 0) + 1,
       });
     };
     const removeActiveSpeaker = () => {
@@ -733,6 +724,7 @@ export class GroupOrchestrator {
         memoryBaseDir: this.deps.memoryBaseDir,
       });
 
+      signal.throwIfAborted();
       builtCitations = ctx.citations.length > 0 ? ctx.citations : undefined;
       const finalRouteMeta: GroupRouteMeta = {
         ...routeMeta,
@@ -780,6 +772,7 @@ export class GroupOrchestrator {
         }
       }
 
+      signal.throwIfAborted();
       let finalContent = completion.text;
       if (profile.memoryEnabled && typeof finalContent === "string") {
         const extracted = extractEmployeeMemoryDirectives(finalContent);

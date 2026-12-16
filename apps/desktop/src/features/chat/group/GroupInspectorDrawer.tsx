@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  DEFAULT_GROUP_MAX_ROUNDS,
+  DEFAULT_GROUP_MAX_TURNS,
+  GROUP_REPLY_POLICIES,
+  MAX_GROUP_MAX_ROUNDS,
+  MAX_GROUP_MAX_TURNS,
   MAX_GROUP_MEMBERS,
   MIN_ACTIVE_GROUP_MEMBERS,
   defaultEmployeeAvatarGlyph,
@@ -21,12 +26,10 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
-import { cx } from "../../../components/ui";
+import { Select, cx } from "../../../components/ui";
 import { employeesApi } from "../../../lib/employees-api";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
-
-const ROUND_PRESETS = [2, 4, 6] as const;
 
 export function GroupInspectorDrawer({
   session,
@@ -345,22 +348,40 @@ export function GroupInspectorDrawer({
         </section>
 
         <section className="group-inspector-section">
-          <span className="emp-label">{t("groupChat.inspector.maxRounds")}</span>
-          <div className="group-rounds-row">
-            {ROUND_PRESETS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                className={cx(
-                  "group-rounds-btn",
-                  (config.maxRounds ?? 4) === n && "is-active",
-                )}
-                onClick={() => void commitConfig({ maxRounds: n })}
-              >
-                {t("groupChat.inspector.roundsOption", { count: n })}
-              </button>
-            ))}
-          </div>
+          {config.mode === "discuss" ? (
+            <>
+              <label className="group-policy-field">
+                <span className="emp-label">{t("groupChat.participation.policy")}</span>
+                <Select
+                  value={config.replyPolicy ?? "smart"}
+                  onChange={(event) => {
+                    const replyPolicy = GROUP_REPLY_POLICIES.find((p) => p === event.target.value);
+                    if (replyPolicy) void commitConfig({ replyPolicy });
+                  }}
+                >
+                  {GROUP_REPLY_POLICIES.map((p) => (
+                    <option key={p} value={p}>{t(`groupChat.participation.policies.${p}`)}</option>
+                  ))}
+                </Select>
+              </label>
+              <span className="emp-hint">{t(`groupChat.participation.hints.${config.replyPolicy ?? "smart"}`)}</span>
+            </>
+          ) : null}
+          <label className="group-policy-field">
+            <span className="emp-label">{t("groupChat.inspector.maxRounds")}</span>
+            <Select value={config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS}
+              onChange={(event) => void commitConfig({ maxRounds: Number(event.target.value) })}>
+              {Array.from({ length: MAX_GROUP_MAX_ROUNDS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+            </Select>
+          </label>
+          <label className="group-policy-field">
+            <span className="emp-label">{t("groupChat.participation.maxTurns")}</span>
+            <Select value={config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS}
+              onChange={(event) => void commitConfig({ maxTurns: Number(event.target.value) })}>
+              {Array.from({ length: MAX_GROUP_MAX_TURNS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+            </Select>
+          </label>
+          <span className="emp-hint">{t("groupChat.participation.budgetHint")}</span>
           <div
             className={cx(
               "group-status-pill",

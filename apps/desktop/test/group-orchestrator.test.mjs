@@ -37,6 +37,7 @@ function makeSubagent(overrides) {
 function makeMockHarness({
   mode = "discuss",
   maxRounds = 4,
+  preferences = {},
   members,
   mutedIds = [],
   completeTurn,
@@ -61,6 +62,7 @@ function makeMockHarness({
       maxRounds,
       mutedIds,
       topic: "评审 AI 员工与群聊上线方案",
+      ...preferences,
     },
     messages: persisted,
     createdAt: new Date().toISOString(),
@@ -455,4 +457,209 @@ test("group send with truncateFromMessageId truncates previous turn and attaches
   assert.equal(persisted[0].revisionCount, 2);
   assert.equal(persisted[0].activeRevision, 2);
   assert.equal(persisted[1].senderEmployeeId, "chenmo-engineer");
+});
+
+const groupId = "sess-group-1";
+function discussion({ names = ["陈默", "林澈", "陆鸣"], ...options } = {}) {
+  const calls = [];
+  const harness = makeMockHarness({
+    members: names.map((displayName, index) => ({
+      record: makeSubagent({ id: `member-${index}`, displayName, role: ["工程师", "体验设计师", "系统架构师"][index] }),
+      body: "",
+    })),
+    completeTurn: async (_provider, context, _thinking, opts) => {
+      calls.push(context);
+      return { text: opts.maxOutputTokens ? "invalid router output" : "Hello" };
+    },
+    ...options,
+  });
+  return {
+    ...harness, calls,
+    send: async (text) => {
+      const start = harness.persisted.length;
+      await harness.orchestrator.sendAndWait({ sessionId: groupId, text });
+      return harness.persisted.slice(start + 1).map((msg) => msg.senderEmployeeId);
+    },
+  };
+}
+
+test("collective greetings, introductions and polls reach the whole group once without a routing call", async () => {
+  const { send, calls, persisted, states } = discussion();
+  const prompts = [
+    "你们好", "大家在吗？", "你们分别介绍一下自己", "大家怎么看？", "每个人都说说自己的观点",
+    "Hello everyone!", "你們好", "請大家自我介紹一下", "大家有什麼建議？",
+  ];
+  for (const text of prompts) {
+    assert.deepEqual(await send(text), ["member-0", "member-1", "member-2"], text);
+    assert.equal(persisted.at(-1).routeMeta.kind, "broadcast");
+    assert.equal(persisted.at(-1).routeMeta.round, 1);
+  }
+  assert.equal(calls.length, 3 * prompts.length);
+  assert.equal(states.at(-1).running, false);
+  assert.equal(states.at(-1).completedSpeakerIds.length, 3);
+});
+
+test("precise mentions and muted-only targets never leak to other employees", async () => {
+  const { send, calls, states } = discussion({ mutedIds: ["member-2"] });
+  assert.deepEqual(await send("@陆鸣 你们好"), []);
+  assert.equal(states.at(-1).notice, "noTargets");
+  assert.deepEqual(await send("@林澈 @林澈 @陆鸣 大家怎么看？"), ["member-1"]);
+  assert.deepEqual(await send("@所有人 大家好"), ["member-0", "member-1"]);
+  assert.equal(calls.length, 3);
+});
+
+test("broadcast and explicit mentions are not truncated to the concurrency limit", async () => {
+  const names = ["甲", "乙", "丙", "丁", "戊", "己", "庚"];
+  const { send, states } = discussion({ names, maxRounds: 1 });
+  for (const text of ["@all check", names.map((name) => `@${name}`).join(" ")]) {
+    assert.deepEqual(await send(text), names.map((_, i) => `member-${i}`));
+  }
+  assert.equal(Math.max(...states.map((s) => s.activeSpeakerIds.length)), 3);
+  assert.ok(states.some((s) => s.queuedSpeakerIds.includes("member-6")));
+});
+
+test("other opinions only solicit missing speakers; inconclusive fallback rotates across user messages", async () => {
+  const { send } = discussion();
+  assert.deepEqual(await send("@陈默 @林澈 请回答"), ["member-0", "member-1"]);
+  assert.deepEqual(await send("其他人还有意见吗？"), ["member-2"]);
+  const ids = new Set();
+  for (let i = 0; i < 3; i++) {
+    const replies = await send("聊聊近况");
+    assert.equal(replies.length, 1);
+    ids.add(replies[0]);
+  }
+  assert.equal(ids.size, 3);
+  assert.deepEqual(await send("帮我设计一个首页"), ["member-1"]);
+});
+
+test("mention-only and everyone policies respect explicit targeting and a hard turn budget", async () => {
+  const only = discussion({ preferences: { replyPolicy: "mentions" } });
+  assert.deepEqual(await only.send("大家好"), []);
+  assert.equal(only.states.at(-1).notice, "mentionRequired");
+  assert.deepEqual(await only.send("@陆鸣 补充一下"), ["member-2"]);
+  assert.deepEqual(await only.send("@所有人 hi"), ["member-0", "member-1", "member-2"]);
+  const all = discussion({ preferences: { replyPolicy: "everyone", maxTurns: 2 } });
+  assert.deepEqual(await all.send("修改文案"), ["member-0", "member-1"]);
+  assert.equal(all.states.at(-1).notice, "turnLimit");
+  assert.deepEqual(await all.send("@陆鸣 你好"), ["member-2"]);
+});
+
+test("supervisor deduplicates valid speakers, sees previous rounds and stops within budget", async () => {
+  const decisions = [];
+  const { send, states } = discussion({
+    preferences: { maxTurns: 2 },
+    completeTurn: async (_provider, context, _thinking, opts) => {
+      if (!opts.maxOutputTokens) return { text: "peer opinion" };
+      decisions.push(context);
+      return { text: JSON.stringify({ nextSpeakers: decisions.length === 1
+        ? ["ghost", "member-1", "member-1"] : ["member-1", "member-2", "member-0"], done: false }) };
+    },
+  });
+  assert.deepEqual(await send("请讨论一下交付风险"), ["member-1", "member-2"]);
+  assert.equal(decisions.length, 2);
+  assert.match(JSON.stringify(decisions[1].messages), /peer opinion/);
+  assert.equal(states.at(-1).round, 2);
+  assert.equal(states.at(-1).notice, "turnLimit");
+});
+
+test("a greeting before a task is not a collective request", async () => {
+  const { send, calls } = discussion();
+  assert.deepEqual(await send("大家好，帮我设计首页"), ["member-1"]);
+  assert.match(JSON.stringify(calls[0].messages), /大家好，帮我设计首页/);
+});
+
+test("unknown and ambiguous handles never choose an unrelated employee", async () => {
+  const { send, states, calls } = discussion({ names: ["小林", "小林", "陆鸣"] });
+  for (const text of ["@小林 请发言", "@不存在 你们好"]) {
+    assert.deepEqual(await send(text), [], text);
+    assert.equal(states.at(-1).notice, "noTargets");
+  }
+  assert.deepEqual(await send("@member-1、@陆鸣 请说说"), ["member-1", "member-2"]);
+  assert.deepEqual(await send("@小林 @陆鸣 请说说"), ["member-2"]);
+  assert.equal(states.at(-1).notice, "skippedTargets");
+  assert.deepEqual(await send("@member-1 @所有人 注意"), ["member-0", "member-1", "member-2"]);
+  assert.equal(calls.length, 6);
+});
+
+test("stopping a batch ignores late provider replies and does not start queued speakers", { timeout: 5000 }, async () => {
+  const started = Promise.withResolvers();
+  const provider = Promise.withResolvers();
+  let count = 0;
+  const { send, orchestrator, states, persisted, events } = discussion({
+    names: ["A", "B", "C", "D"],
+    completeTurn: async () => {
+      if (++count === 3) started.resolve();
+      return provider.promise;
+    },
+  });
+  const pending = send("你们好");
+  await started.promise;
+  assert.deepEqual(states.at(-1).queuedSpeakerIds, ["member-3"]);
+  assert.equal(orchestrator.stop(groupId), true);
+  provider.resolve({ text: "too late" });
+  assert.deepEqual(await pending, []);
+  assert.equal(count, 3);
+  assert.equal(persisted.length, 1);
+  assert.equal(states.at(-1).notice, "stopped");
+  assert.equal(states.at(-1).running, false);
+  assert.deepEqual(states.at(-1).queuedSpeakerIds, []);
+  assert.equal(events.filter(({ event }) => event.type === "agent_end").length, 1);
+});
+
+test("the supervisor can close early or ask the leader to synthesize actual replies", async () => {
+  for (const summarize of [false, true]) {
+    let routes = 0;
+    const contexts = [];
+    const { send, persisted } = discussion({
+      completeTurn: async (_provider, context, _thinking, opts) => {
+        if (opts.maxOutputTokens) {
+          const decision = [
+            { nextSpeakers: ["member-1"], done: false },
+            { nextSpeakers: ["member-2"], done: false },
+            { nextSpeakers: [], done: true, summarize },
+          ][routes++];
+          return { text: JSON.stringify(decision) };
+        }
+        contexts.push(JSON.stringify(context.messages));
+        return { text: "point-" + contexts.length };
+      },
+    });
+    const ids = await send("讨论一下项目风险");
+    assert.deepEqual(ids, summarize ? ["member-1", "member-2", "member-0"] : ["member-1", "member-2"]);
+    assert.equal(routes, 3);
+    assert.match(contexts[1], /point-1/);
+    if (summarize) {
+      assert.match(contexts[2], /point-1.*point-2/);
+      assert.equal(persisted.at(-1).routeMeta.kind, "summary");
+    }
+  }
+});
+
+test("later batches stay independent and only successful responders count for follow-ups", async () => {
+  const contexts = [];
+  const { send, states } = discussion({
+    names: ["A", "B", "C", "D"],
+    completeTurn: async (_provider, context) => {
+      contexts.push(JSON.stringify(context.messages));
+      if (contexts.length === 2) throw new Error("unavailable");
+      return { text: "batch response" };
+    },
+  });
+  await send("大家好");
+  assert.deepEqual(states.at(-1).failedSpeakerIds, ["member-1"]);
+  assert.equal(states.at(-1).completedSpeakerIds.length, 3);
+  assert.equal(states.at(-1).turnsStarted, 4);
+  assert.doesNotMatch(contexts[3], /batch response/);
+  assert.deepEqual(await send("其他人呢？"), ["member-1"]);
+  assert.match(contexts[4], /batch response/);
+  assert.doesNotMatch(contexts[4], /unavailable/);
+});
+
+test("traditional Chinese follow-ups invite only missing members", async () => {
+  const { send, states } = discussion();
+  assert.deepEqual(await send("@陈默 @林澈 請發言"), ["member-0", "member-1"]);
+  assert.deepEqual(await send("其他人還有意見嗎？"), ["member-2"]);
+  await send("@全體成員，請回答");
+  assert.deepEqual(await send("其他人呢？"), []);
+  assert.equal(states.at(-1).notice, "allSpoken");
 });

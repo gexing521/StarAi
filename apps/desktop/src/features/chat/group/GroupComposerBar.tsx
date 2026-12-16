@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 import {
+  DEFAULT_GROUP_MAX_ROUNDS,
+  DEFAULT_GROUP_MAX_TURNS,
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
   type EmployeeProfile,
@@ -8,7 +10,7 @@ import {
 import { Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
-import { cx } from "../../../components/ui";
+import { Button, cx } from "../../../components/ui";
 import { employeesApi } from "../../../lib/employees-api";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { insertGroupMention } from "./GroupChatHeader";
@@ -27,11 +29,21 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
   if (session.sessionKind !== "group" || !session.groupConfig) return null;
   const config = session.groupConfig;
   const mutedSet = new Set(config.mutedIds ?? []);
+  const everyone = t("groupChat.participation.everyone");
+  const policy = config.mode === "discuss"
+    ? t(`groupChat.participation.policies.${config.replyPolicy ?? "smart"}`)
+    : t(`groupChat.modes.${config.mode}`);
 
   return (
     <div className="group-composer-bar" data-testid="group-composer-bar">
       <div className="group-composer-mentions">
         <span className="emp-hint">{t("groupChat.composer.mentionHint")}:</span>
+        <Button
+          type="button" variant="ghost" size="sm" className="group-member-chip group-mention-all"
+          onClick={() => insertGroupMention(session.id, everyone)}
+        >
+          @{everyone}
+        </Button>
         {config.memberIds.map((id) => {
           const emp = byId.get(id);
           const name = emp?.displayName ?? id;
@@ -47,7 +59,7 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
                 mutedSet.has(id) && "is-muted",
               )}
               title={emp?.role ? `${name} · ${emp.role}` : name}
-              onClick={() => insertGroupMention(session.id, name)}
+              onClick={() => insertGroupMention(session.id, name, id)}
             >
               <EmployeeAvatar tone={tone} glyph={glyph} image={emp?.avatarImage} size="xs" />
               <span>@{name}</span>
@@ -58,13 +70,22 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
       </div>
 
       <div className="group-composer-routing">
-        <span>
-          {runState?.running && runState.routingReason
-            ? runState.routingReason
-            : t("groupChat.composer.routingAutoHint", {
-                mode: t(`groupChat.modes.${config.mode}`),
-                max: config.maxRounds ?? 4,
-              })}
+        <span role="status">
+          {runState?.running
+            ? t("groupChat.participation.progress", {
+                used: runState.turnsStarted ?? 0,
+                max: runState.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
+                reason: runState.routingReason === "@all"
+                  ? t("groupChat.routeKinds.broadcast")
+                  : runState.routingReason || t("groupChat.header.runningStatus"),
+              })
+            : runState?.notice
+              ? t(`groupChat.participation.notices.${runState.notice}`)
+              : t("groupChat.composer.routingAutoHint", {
+                  mode: policy,
+                  max: config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,
+                  turns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
+                })}
         </span>
         {runState?.running ? (
           <button

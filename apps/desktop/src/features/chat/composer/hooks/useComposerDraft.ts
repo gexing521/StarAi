@@ -15,7 +15,7 @@ import {
 import { useAppStore } from "../../../../stores/app-store";
 import { sessionAllows } from "../../../../lib/remote-session-safety";
 import { api } from "../../../../lib/api";
-import type { ComposerDraftSnapshot } from "../../../../lib/composer-smart-stop";
+import type { ComposerDraftSnapshot, ComposerPrefill as SessionPrefill } from "../../../../lib/composer-smart-stop";
 import {
   HOME_DRAFT_KEY,
   captureComposerDraft,
@@ -113,11 +113,7 @@ type UseComposerDraftOptions = {
   activeSessionId: string | null | undefined;
   workspacePath: string;
   sessions: readonly ComposerSession[];
-  composerPrefill: {
-    sessionId: string;
-    text: string;
-    fileReferences: ComposerDraftSnapshot["fileReferences"];
-  } | null;
+  composerPrefill: SessionPrefill | null;
   clearComposerPrefill: () => void;
   prefill?: ComposerPrefill | null;
   t: TFunction;
@@ -560,17 +556,20 @@ export function useComposerDraft({
     if (!composerPrefill || composerPrefill.sessionId !== activeSessionId) return;
     compositionRef.current = null;
     markComposerDraftEdited(draftKeyForSession(composerPrefill.sessionId));
-    const prefilledReferences = composerPrefill.fileReferences.map((fileReference) =>
-      createFileReferenceFromSnapshot(fileReference, composerPrefill.sessionId),
-    );
-    const prefilled = restoreDraftAttachments(composerPrefill.text, prefilledReferences);
-    setValue(prefilled.text);
-    setFileReferences((current) => [
-      ...current.filter(
-        (fileReference) => fileReference.sessionId !== composerPrefill.sessionId,
-      ),
-      ...prefilled.references,
-    ]);
+    if (composerPrefill.appendMention) {
+      const draft = readLiveDraft();
+      const token = composerPrefill.text;
+      invalidateComposerTransforms();
+      if (!` ${draft} `.includes(` ${token}`)) setDraftValue(`${draft}${draft && !/\s$/.test(draft) ? " " : ""}${token}`);
+    } else {
+      const refs = composerPrefill.fileReferences.map((item) => createFileReferenceFromSnapshot(item, composerPrefill.sessionId));
+      const prefilled = restoreDraftAttachments(composerPrefill.text, refs);
+      setValue(prefilled.text);
+      setFileReferences((current) => [
+        ...current.filter((item) => item.sessionId !== composerPrefill.sessionId),
+        ...prefilled.references,
+      ]);
+    }
     clearComposerPrefill();
     requestAnimationFrame(() => {
       const element = ref.current;

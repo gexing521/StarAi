@@ -9,6 +9,7 @@ import {
   fileReferenceLabel,
   formatCommandInsert,
   formatFileInsert,
+  groupMentionHandle,
   fuzzyMatchCommand,
   fuzzyMatchPath,
   selectBestMatches,
@@ -54,6 +55,7 @@ export type AutocompleteAgent = {
 
 export type AutocompleteEmployee = {
   id: string;
+  name?: string;
   displayName: string;
   role: string;
   description: string;
@@ -543,6 +545,7 @@ export function useComposerAutocomplete({
       const displayName = emp?.displayName ?? id;
       return {
         id,
+        name: emp?.name,
         displayName,
         role: emp?.role ?? "",
         description: emp?.description ?? "",
@@ -683,7 +686,8 @@ export function useComposerAutocomplete({
       const item = items[index];
       if (!item) return null;
       if (item.kind === "employee") {
-        return applyCompletion(value, trigger, `@${item.employee.displayName} `);
+        const handle = groupMentionHandle(item.employee, groupMembers);
+        return applyCompletion(value, trigger, `@${handle} `);
       }
       if (item.kind === "agent") {
         return {
@@ -716,7 +720,7 @@ export function useComposerAutocomplete({
           : formatFileInsert(item.entry.path, item.entry.kind);
       return applyCompletion(value, trigger, insert);
     },
-    [trigger, items, value],
+    [trigger, items, value, groupMembers],
   );
 
   return {
