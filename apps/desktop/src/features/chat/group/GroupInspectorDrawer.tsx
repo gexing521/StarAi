@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  MIN_GROUP_MEMBERS,
+  MAX_GROUP_MEMBERS,
+  MIN_ACTIVE_GROUP_MEMBERS,
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
   type EmployeeProfile,
@@ -11,6 +12,8 @@ import {
   Download,
   FilePlus2,
   Lock,
+  Plus,
+  Search,
   Trash2,
   Volume2,
   VolumeX,
@@ -34,13 +37,24 @@ export function GroupInspectorDrawer({
 }) {
   const { t } = useTranslation();
   const employees = useEmployeesStore((s) => s.employees);
+  const loaded = useEmployeesStore((s) => s.loaded);
   const updateGroupConfig = useEmployeesStore((s) => s.updateGroupConfig);
   const runState = useEmployeesStore((s) => s.groupRunStates[session.id]);
+  const setPage = useAppStore((s) => s.setPage);
   const showToast = useAppStore((s) => s.showToast);
 
   const config = session.groupConfig;
   const [topicDraft, setTopicDraft] = useState(config?.topic ?? "");
+  const [addSearch, setAddSearch] = useState("");
   const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    if (!loaded) void useEmployeesStore.getState().ensureLoaded();
+  }, [loaded]);
+
+  useEffect(() => {
+    setTopicDraft(config?.topic ?? "");
+  }, [session.id, config?.topic]);
 
   const byId = useMemo(() => {
     const map = new Map<string, EmployeeProfile>();
@@ -52,6 +66,11 @@ export function GroupInspectorDrawer({
 
   const mutedSet = new Set(config.mutedIds ?? []);
   const availableToAdd = employees.filter((e) => !config.memberIds.includes(e.id));
+  const filteredAvailable = availableToAdd.filter((e) => {
+    const q = addSearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${e.displayName} ${e.role} ${e.id} ${e.description}`.toLowerCase().includes(q);
+  });
   const lockOwnerName = runState?.writeLockOwnerId
     ? byId.get(runState.writeLockOwnerId)?.displayName ?? runState.writeLockOwnerId
     : undefined;
@@ -59,8 +78,10 @@ export function GroupInspectorDrawer({
   const commitConfig = async (patch: Partial<typeof config>) => {
     try {
       await updateGroupConfig(session.id, { ...config, ...patch });
+      return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), { variant: "error" });
+      return false;
     }
   };
 
@@ -71,20 +92,39 @@ export function GroupInspectorDrawer({
     void commitConfig({ mutedIds: next });
   };
 
-  const removeMember = (id: string) => {
-    if (config.memberIds.length <= MIN_GROUP_MEMBERS) {
+  const removeMember = async (id: string) => {
+    if (config.memberIds.length <= MIN_ACTIVE_GROUP_MEMBERS) {
       showToast(t("groupChat.inspector.minMembersHint"), { variant: "info" });
       return;
     }
+    const name = byId.get(id)?.displayName ?? id;
     const nextMembers = config.memberIds.filter((m) => m !== id);
     const nextLeader = config.leaderId === id ? nextMembers[0] : config.leaderId;
     const nextMuted = (config.mutedIds ?? []).filter((m) => m !== id);
-    void commitConfig({ memberIds: nextMembers, leaderId: nextLeader, mutedIds: nextMuted });
+    const ok = await commitConfig({
+      memberIds: nextMembers,
+      leaderId: nextLeader,
+      mutedIds: nextMuted,
+    });
+    if (ok) {
+      showToast(t("groupChat.inspector.memberRemovedToast", { name }), { variant: "info" });
+    }
   };
 
-  const addMember = (id: string) => {
-    if (!id || config.memberIds.includes(id)) return;
-    void commitConfig({ memberIds: [...config.memberIds, id] });
+  const addMember = async (emp: EmployeeProfile) => {
+    if (config.memberIds.includes(emp.id)) return;
+    if (config.memberIds.length >= MAX_GROUP_MEMBERS) {
+      showToast(t("groupChat.inspector.maxMembersHint", { max: MAX_GROUP_MEMBERS }), {
+        variant: "info",
+      });
+      return;
+    }
+    const ok = await commitConfig({ memberIds: [...config.memberIds, emp.id] });
+    if (ok) {
+      showToast(t("groupChat.inspector.memberAddedToast", { name: emp.displayName }), {
+        variant: "info",
+      });
+    }
   };
 
   const handleAddSharedKnowledge = async () => {
@@ -221,9 +261,13 @@ export function GroupInspectorDrawer({
                   <button
                     type="button"
                     className="emp-btn emp-btn--ghost emp-btn--sm"
-                    title={t("groupChat.inspector.removeMember")}
-                    disabled={config.memberIds.length <= MIN_GROUP_MEMBERS}
-                    onClick={() => removeMember(id)}
+                    title={
+                      config.memberIds.length <= MIN_ACTIVE_GROUP_MEMBERS
+                        ? t("groupChat.inspector.minMembersHint")
+                        : t("groupChat.inspector.removeMember")
+                    }
+                    disabled={config.memberIds.length <= MIN_ACTIVE_GROUP_MEMBERS}
+                    onClick={() => void removeMember(id)}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -232,25 +276,72 @@ export function GroupInspectorDrawer({
             );
           })}
 
-          {availableToAdd.length > 0 ? (
-            <select
-              className="emp-select"
-              defaultValue=""
-              onChange={(e) => {
-                if (e.target.value) {
-                  addMember(e.target.value);
-                  e.target.value = "";
-                }
-              }}
-            >
-              <option value="">{t("groupChat.inspector.addMember")}</option>
-              {availableToAdd.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.displayName} · {e.role || e.category}
-                </option>
-              ))}
-            </select>
-          ) : null}
+          <div className="group-inspector-adder">
+            <div className="employees-section-head">
+              <span className="emp-label">
+                {t("groupChat.inspector.availableToAdd")} ({availableToAdd.length})
+              </span>
+              <button
+                type="button"
+                className="emp-btn emp-btn--ghost emp-btn--sm"
+                onClick={() => setPage("employees")}
+              >
+                <Plus size={12} />
+                <span>{t("groupChat.inspector.createEmployeeLink")}</span>
+              </button>
+            </div>
+            {availableToAdd.length > 0 ? (
+              <>
+                <div className="group-member-picker-search">
+                  <Search size={12} />
+                  <input
+                    type="text"
+                    value={addSearch}
+                    onChange={(e) => setAddSearch(e.target.value)}
+                    placeholder={t("groupChat.inspector.searchMemberPlaceholder")}
+                    aria-label={t("groupChat.inspector.searchMemberPlaceholder")}
+                  />
+                </div>
+                <div className="group-inspector-adder-list">
+                  {filteredAvailable.length === 0 ? (
+                    <div className="group-member-picker-empty">
+                      {t("groupChat.inspector.noMatchingEmployees")}
+                    </div>
+                  ) : (
+                    filteredAvailable.map((emp) => (
+                      <div key={emp.id} className="group-inspector-member-row">
+                        <div className="group-inspector-member-info">
+                          <EmployeeAvatar
+                            tone={emp.avatarTone}
+                            glyph={emp.avatarGlyph}
+                            image={emp.avatarImage}
+                            size="xs"
+                          />
+                          <div className="group-inspector-member-text">
+                            <span className="group-inspector-member-name">{emp.displayName}</span>
+                            <span className="emp-hint">{emp.role || emp.category}</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="emp-btn emp-btn--primary emp-btn--sm"
+                          disabled={config.memberIds.length >= MAX_GROUP_MEMBERS}
+                          onClick={() => void addMember(emp)}
+                        >
+                          <Plus size={12} />
+                          <span>{t("groupChat.inspector.addAction")}</span>
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="group-member-picker-empty">
+                {t("groupChat.inspector.allAddedHint")}
+              </div>
+            )}
+          </div>
         </section>
 
         <section className="group-inspector-section">

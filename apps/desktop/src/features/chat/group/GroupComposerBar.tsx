@@ -46,10 +46,12 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
                 `emp-tone-${tone}`,
                 mutedSet.has(id) && "is-muted",
               )}
+              title={emp?.role ? `${name} · ${emp.role}` : name}
               onClick={() => insertGroupMention(session.id, name)}
             >
               <EmployeeAvatar tone={tone} glyph={glyph} image={emp?.avatarImage} size="xs" />
               <span>@{name}</span>
+              {emp?.role ? <span className="group-member-pill-role">{emp.role}</span> : null}
             </button>
           );
         })}

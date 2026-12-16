@@ -216,6 +216,11 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
   updateGroupConfig: async (sessionId, config) => {
     const normalized = normalizeGroupChatConfig(config);
     await employeesApi.updateSessionGroupConfig(sessionId, normalized);
+    useAppStore.setState((state) => ({
+      sessions: state.sessions.map((s) =>
+        s.id === sessionId ? { ...s, groupConfig: normalized } : s,
+      ),
+    }));
     await useAppStore.getState().refreshSessions();
     return normalized;
   },

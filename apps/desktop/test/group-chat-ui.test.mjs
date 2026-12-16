@@ -89,3 +89,31 @@ test("Store slices route group chat sendPrompt and stop/abort cleanly through em
   assert.ok(session.includes("employeesApi.stopGroupRun"));
   assert.ok(transcript.includes("employeesApi.stopGroupRun"));
 });
+
+test("@ autocomplete renders employee avatar, displayName, and role in group and direct chats", () => {
+  const hook = read("../src/hooks/use-composer-autocomplete.ts");
+  const menu = read("../src/components/ComposerAutocomplete.tsx");
+  assert.ok(hook.includes("filterGroupEmployees"));
+  assert.ok(hook.includes('kind: "employee"'));
+  assert.ok(hook.includes("employeesBySlug"));
+  assert.ok(hook.includes("applyCompletion(value, trigger, `@${item.employee.displayName} `)"));
+  assert.ok(menu.includes("EmployeeAvatar"));
+  assert.ok(menu.includes("composer-ac-employee-name"));
+  assert.ok(menu.includes("composer-ac-role"));
+  assert.ok(menu.includes("groupChat.composer.mentionGroupMembers"));
+});
+
+test("GroupChatHeader and GroupInspectorDrawer support adding and removing members dynamically", () => {
+  const header = read("../src/features/chat/group/GroupChatHeader.tsx");
+  const inspector = read("../src/features/chat/group/GroupInspectorDrawer.tsx");
+  const store = read("../src/stores/employees-store.ts");
+  assert.ok(header.includes("MIN_ACTIVE_GROUP_MEMBERS"));
+  assert.ok(header.includes('data-testid="group-add-member-btn"'));
+  assert.ok(header.includes("handleAddMember"));
+  assert.ok(header.includes("handleRemoveMember"));
+  assert.ok(header.includes("group-member-pill-remove"));
+  assert.ok(inspector.includes("MIN_ACTIVE_GROUP_MEMBERS"));
+  assert.ok(inspector.includes("group-inspector-adder"));
+  assert.ok(inspector.includes("ensureLoaded"));
+  assert.ok(store.includes("groupConfig: normalized"));
+});

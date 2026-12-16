@@ -15,6 +15,8 @@ export const DEFAULT_GROUP_MAX_ROUNDS = 4;
 export const MIN_GROUP_MAX_ROUNDS = 1;
 export const MAX_GROUP_MAX_ROUNDS = 6;
 export const MIN_GROUP_MEMBERS = 2;
+/** Existing groups may remove members down to 1 so users can freely swap members. */
+export const MIN_ACTIVE_GROUP_MEMBERS = 1;
 export const MAX_GROUP_MEMBERS = 12;
 export const MAX_GROUP_PARALLEL_SPEAKERS = 3;
 
