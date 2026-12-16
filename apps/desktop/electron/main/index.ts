@@ -48,6 +48,7 @@ import {
 } from "./models-dev-catalog";
 import { VendorOAuth } from "./oauth";
 import { AppUpdaterController } from "./updater";
+import { bindRequiredUpdater } from "./windows-required-update.ts";
 import {
   WINDOW_MIN_HEIGHT,
   WINDOW_MIN_WIDTH,
@@ -257,8 +258,7 @@ const inflightCheckpointer = new InflightCheckpointer(async (checkpoint) => {
 const updater = new AppUpdaterController({
   logger,
   send: sendToRenderer,
-  currentVersion: APP_VERSION,
-  isPackaged: !isDevelopmentBuild,
+  currentVersion: APP_VERSION, isPackaged: !isDevelopmentBuild,
   getLocale: () => mainState.updaterLocale,
   readUpdateSettings: async () => {
     const host = getHost();
@@ -279,7 +279,7 @@ const updater = new AppUpdaterController({
     await host.call("settings.set", { updateDismissedVersion: version });
   },
 });
-
+bindRequiredUpdater(updater);
 /**
  * Vendor-account logins. Holds the pi-ai credential plumbing so tokens stay in
  * this process; the renderer sees progress events and the sidecar sees only
@@ -996,7 +996,7 @@ let starAi: StarAiAccount | undefined;
 function registerIpc() {
   const publishCatalog = (catalog: StarAiCatalog | null) => sendToRenderer(IPC.event.starAiSetupRequired, catalog);
   const account = createStarAiAccount(getHost, getMainWindow, {
-    onDirectoryRecovered: publishCatalog,
+    onDirectoryRecovered: publishCatalog, clientVersion: app.getVersion(),
     observeRequest: createStarAiRequestCapture(dataDir),
     ensureCatalogLoaded: () => modelsDevCatalog.ensureLoaded(),
     resolveModelReleaseDate: (modelId) => {

@@ -17,7 +17,8 @@ test("packaged boot cannot reach the composition root via download, activation o
   const dialogs = [], pages = [];
   const app = Object.assign(new EventEmitter(), { isPackaged: true, getLocale: () => "zh-CN", getName: () => "StarAI",
     getPath: () => dir, getVersion: () => version, whenReady: async () => {}, quit: () => { quits++; } });
-  const fixture = { app, BrowserWindow: { getAllWindows: () => [] }, dialog: { async showMessageBox(box) {
+  const powerMonitor = new EventEmitter();
+  const fixture = { app, powerMonitor, BrowserWindow: { getAllWindows: () => [] }, dialog: { async showMessageBox(box) {
     dialogs.push(box);
     app.emit("activate"); app.emit("second-instance");
     return { response: dialogs.length === 1 ? 0 : box.cancelId };
@@ -30,7 +31,7 @@ test("packaged boot cannot reach the composition root via download, activation o
   });
   t.mock.method(console, "warn", () => {});
   const stubs = {
-    electron: "export const {app,BrowserWindow,dialog,shell} = globalThis.starAiGateFixture;",
+    electron: "export const {app,BrowserWindow,dialog,shell,powerMonitor} = globalThis.starAiGateFixture;",
     "./storage/bootstrap": "export async function prepareStorage() {}",
     "./installation": "export const defaultDataDir = '', hasSingleInstanceLock = true, singleInstanceRequired = true;",
     "./plugin-schemes": "export function registerPluginSchemes() {}",
@@ -57,7 +58,44 @@ test("packaged boot cannot reach the composition root via download, activation o
   assert.equal(boots, 0);
   assert.equal(quits, 2);
   version = "0.0.10";
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
   await start(3);
   assert.equal(boots, 1);
   assert.equal(quits, 2);
+  let floor = "0.0.11";
+  globalThis.fetch.mock.mockImplementation(async () => {
+    checks++;
+    if (floor === "offline") throw Error("offline");
+    return Response.json({ success: true, data: { minimum_version: floor, update_required: !!floor } });
+  });
+  const before = checks;
+  t.mock.timers.tick(300_000);
+  app.emit("browser-window-focus");
+  powerMonitor.emit("resume");
+  await setImmediate();
+  assert.equal(checks, before + 1);
+  const { assertTaskAdmission } = await import("../electron/main/star-ai-task-admission.ts");
+  const { IPC } = await import("@pi-desktop/shared");
+  for (const channel of [IPC.invoke.agentPrompt, IPC.invoke.groupSend, IPC.invoke.scheduledExecute, IPC.invoke.agentQueuePush]) {
+    assert.throws(() => assertTaskAdmission(channel), /0\.0\.11/);
+  }
+  for (const channel of [IPC.invoke.agentAbort, IPC.invoke.askToolResolve, IPC.invoke.toolResolvePermission]) {
+    assert.doesNotThrow(() => assertTaskAdmission(channel));
+  }
+  assert.equal(quits, 2);
+  floor = "offline";
+  t.mock.timers.tick(60_000);
+  powerMonitor.emit("resume");
+  await setImmediate();
+  assert.throws(() => assertTaskAdmission(IPC.invoke.agentPrompt), /0\.0\.11/);
+  floor = "";
+  t.mock.timers.tick(60_000);
+  app.emit("browser-window-focus");
+  await setImmediate();
+  assert.doesNotThrow(() => assertTaskAdmission(IPC.invoke.agentPrompt));
+  app.emit("will-quit");
+  assert.equal(powerMonitor.listenerCount("resume"), 0);
+  const stopped = checks;
+  t.mock.timers.tick(300_000);
+  assert.equal(checks, stopped);
 });

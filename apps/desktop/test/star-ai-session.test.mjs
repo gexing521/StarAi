@@ -44,6 +44,19 @@ test("a new profile does not contact the relay, and simultaneous requests rotate
   assert.equal(requests, 1);
 });
 
+test("first-party requests carry the installed version even on a reused login", async () => {
+  const seen = [];
+  const account = new StarAiSession(async (url, init) => {
+    seen.push(init.headers.get("X-StarAI-Version"));
+    return url.endsWith(STARAI_REFRESH) ? sessionReply() : Response.json({ choices: [] });
+  }, async () => true, undefined, undefined, "0.0.21");
+  const route = { accountId: 42, model: "test", group: "default" };
+  for (const group of ["default", "claude"]) {
+    await account.submitChat({ ...route, group }, { messages: [] }, new AbortController().signal);
+  }
+  assert.deepEqual(seen, ["0.0.21", "0.0.21", "0.0.21"]);
+});
+
 test("directory binds each group to its own models, including Unicode and reserved URL characters", async () => {
   const group = "group / 中文&+";
   const account = new StarAiSession(async (url, init) => {

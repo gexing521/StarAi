@@ -17,9 +17,7 @@
  * beside the installation; `PI_DESKTOP_UPDATE_CACHE_DIR` relocates it, and
  * `./update-cache` owns what may be reclaimed from it (#1098).
  */
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { app, net, shell } from "electron";
 import electronUpdaterPkg from "electron-updater";
 import type { AppUpdater, UpdateInfo, ProgressInfo } from "electron-updater";
@@ -43,6 +41,9 @@ import {
   raceWithTimeout,
   UPDATE_CHECK_TIMEOUT_CODE,
 } from "./update-timeout";
+import { downloadRequired, meetsFloor, type RequiredResult } from "./windows-required-update.ts";
+import { compareReleaseVersions } from "./release-version.ts";
+import { packagedUpdateProvider, readPackagedMetadata } from "./update-metadata.ts";
 import {
   resolveDefaultUpdatePreference,
   resolveEffectiveUpdatePreference,
@@ -53,6 +54,7 @@ import {
 } from "./update-policy";
 import { ManualUpdateReminderTracker } from "./manual-update-reminder";
 
+export { compareReleaseVersions };
 export { resolveUpdateMode } from "./update-policy";
 export type { WindowsDistribution } from "./update-policy";
 
@@ -74,58 +76,6 @@ function createRelocatedUpdater(
 }
 
 export const RELEASES_URL = "https://starlinkaisite.com/download";
-
-function packagedUpdateProvider(resourcesPath: string | undefined): string | undefined {
-  if (!resourcesPath) return undefined;
-  try {
-    const config = readFileSync(join(resourcesPath, "app-update.yml"), "utf8");
-    return /^provider:[ \t]*(["']?)(github|generic)\1[ \t]*\r?$/m.exec(config)?.[2];
-  } catch {
-    return undefined;
-  }
-}
-
-function parseSemverParts(raw: string): { core: number[]; pre: Array<number | string> } | null {
-  const cleaned = raw.trim().replace(/^v/i, "").split("+")[0] ?? "";
-  if (!cleaned) return null;
-  const dash = cleaned.indexOf("-");
-  const corePart = dash >= 0 ? cleaned.slice(0, dash) : cleaned;
-  const prePart = dash >= 0 ? cleaned.slice(dash + 1) : "";
-  const core = corePart.split(".").map((part) => Number.parseInt(part, 10));
-  if (core.length === 0 || core.some((n) => !Number.isFinite(n))) return null;
-  const pre = prePart
-    ? prePart.split(".").map((part) => (/^\d+$/.test(part) ? Number.parseInt(part, 10) : part))
-    : [];
-  return { core, pre };
-}
-
-/** Compare two semver strings; returns >0 when `left` is newer than `right`. */
-export function compareReleaseVersions(left: string, right: string): number {
-  const a = parseSemverParts(left);
-  const b = parseSemverParts(right);
-  if (!a || !b) return left.localeCompare(right);
-  const len = Math.max(a.core.length, b.core.length);
-  for (let i = 0; i < len; i += 1) {
-    const diff = (a.core[i] ?? 0) - (b.core[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  if (a.pre.length === 0 && b.pre.length === 0) return 0;
-  if (a.pre.length === 0) return 1;
-  if (b.pre.length === 0) return -1;
-  const preLen = Math.max(a.pre.length, b.pre.length);
-  for (let i = 0; i < preLen; i += 1) {
-    const x = a.pre[i];
-    const y = b.pre[i];
-    if (x === undefined) return -1;
-    if (y === undefined) return 1;
-    if (x === y) continue;
-    if (typeof x === "number" && typeof y === "number") return x - y;
-    if (typeof x === "number") return -1;
-    if (typeof y === "number") return 1;
-    return x.localeCompare(y);
-  }
-  return 0;
-}
 
 function isRecoverableFeedMissingError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
@@ -219,25 +169,11 @@ export class AppUpdaterController {
    * is about to see is the update restart.
    */
   private installRequested = false;
+  private requiredFloor = "";
+  private ignoreStaleDownload = false;
   private readonly autoUpdater: AppUpdater;
   private readonly fetchImpl: typeof fetch;
   private readonly cacheMaintenance: UpdateCacheMaintenance;
-
-  private readPackagedMetadata(appPath: string): { distribution?: WindowsDistribution; developerId: boolean } {
-    try {
-      const metadata = JSON.parse(readFileSync(join(appPath, "package.json"), "utf8"));
-      const dist = metadata.piDistribution;
-      return {
-        distribution: dist === "installed" || dist === "zip" || dist === "portable" ? dist : undefined,
-        developerId: metadata.piMacUpdateSigning === "developer-id",
-      };
-    } catch (error) {
-      this.logger.app("updater", "warn", "packaged update metadata unavailable", {
-        data: { detail: String(error) },
-      });
-      return { developerId: false };
-    }
-  }
 
   constructor(options: UpdaterOptions) {
     this.logger = options.logger;
@@ -246,7 +182,7 @@ export class AppUpdaterController {
     const platform = options.platform ?? process.platform;
     const isPackaged = options.isPackaged ?? app.isPackaged;
     const metadata = isPackaged && (platform === "win32" || platform === "darwin")
-      ? this.readPackagedMetadata(options.appPath ?? app.getAppPath())
+      ? readPackagedMetadata(options.appPath ?? app.getAppPath(), this.logger)
       : undefined;
     const distribution = options.distribution ?? metadata?.distribution;
     const resourcesPath = options.resourcesPath ?? process.resourcesPath;
@@ -420,8 +356,9 @@ export class AppUpdaterController {
     const dismissed =
       this.state.availableVersion !== undefined &&
       this.dismissedVersion === this.state.availableVersion;
+    if (this.requiredFloor) return;
     this.autoUpdater.autoDownload = mode === "in-app" && !dismissed;
-    this.autoUpdater.autoInstallOnAppQuit = mode === "in-app" && !dismissed;
+    this.autoUpdater.autoInstallOnAppQuit = mode === "in-app" && !dismissed && !this.ignoreStaleDownload;
     if (!preferenceChanged) return;
 
     const patch: Partial<UpdateState> = {
@@ -454,6 +391,7 @@ export class AppUpdaterController {
   }
 
   setPreference(preference: UpdatePreference): void {
+    if (this.requiredFloor) return;
     if (preference !== "automatic" && preference !== "manual") return;
     this.preferenceRevision += 1;
     this.applyPreference(preference, true);
@@ -465,6 +403,7 @@ export class AppUpdaterController {
    * the pushed `dismissed` flag, so the decision survives restarts.
    */
   async dismiss(): Promise<void> {
+    if (this.requiredFloor) return;
     const version = this.state.availableVersion;
     if (!version) return;
     this.dismissedVersion = version;
@@ -513,7 +452,7 @@ export class AppUpdaterController {
     // electron-updater emits `error` or `update-cancelled` before rejecting
     // this promise. The event handlers own diagnostics and state transitions.
     void downloadPromise.catch(() => undefined);
-    if (this.dismissedVersion === result.updateInfo.version) {
+    if (!this.requiredFloor && this.dismissedVersion === result.updateInfo.version) {
       cancellationToken.cancel();
     }
   }
@@ -556,6 +495,19 @@ export class AppUpdaterController {
       this.setState({ status: "checking", error: undefined });
     });
     this.autoUpdater.on("update-available", (info: UpdateInfo) => {
+      if (this.ignoreStaleDownload) {
+        this.autoUpdater.autoDownload = false;
+        return;
+      }
+      if (this.requiredFloor) {
+        this.autoUpdater.autoDownload = false;
+        this.autoUpdater.autoInstallOnAppQuit = false;
+        if (meetsFloor(info.version, this.requiredFloor)) {
+          this.setState({ status: "downloading", availableVersion: info.version, progressPercent: 0,
+            releaseNotes: this.notesFor(info.version), dismissed: false, manualReminder: false });
+        }
+        return;
+      }
       // A newly discovered version supersedes any earlier dismissal.
       if (this.dismissedVersion && this.dismissedVersion !== info.version) {
         this.dismissedVersion = undefined;
@@ -577,6 +529,7 @@ export class AppUpdaterController {
       });
     });
     this.autoUpdater.on("update-not-available", () => {
+      if (this.requiredFloor) return;
       this.setState({
         status: "up-to-date",
         availableVersion: undefined,
@@ -593,7 +546,7 @@ export class AppUpdaterController {
     });
     this.autoUpdater.on("download-progress", (progress: ProgressInfo) => {
       if (this.state.mode !== "in-app") return;
-      if (this.dismissedVersion === this.state.availableVersion) return;
+      if (this.ignoreStaleDownload || (!this.requiredFloor && this.dismissedVersion === this.state.availableVersion)) return;
       this.setState({
         status: "downloading",
         // Preserve notes already attached when discovery advanced to download.
@@ -603,8 +556,12 @@ export class AppUpdaterController {
       });
     });
     this.autoUpdater.on("update-downloaded", (info: UpdateInfo) => {
-      const dismissed = this.dismissedVersion === info.version;
-      const automatic = this.state.mode === "in-app" && !dismissed;
+      if (this.ignoreStaleDownload || (this.requiredFloor && !meetsFloor(info.version, this.requiredFloor))) {
+        this.autoUpdater.autoInstallOnAppQuit = false;
+        return;
+      }
+      const dismissed = !this.requiredFloor && this.dismissedVersion === info.version;
+      const automatic = Boolean(this.requiredFloor) || (this.state.mode === "in-app" && !dismissed);
       this.activeDownloadCancellation = undefined;
       this.autoUpdater.autoInstallOnAppQuit = automatic;
       this.setState({
@@ -747,6 +704,11 @@ export class AppUpdaterController {
   /** User- or schedule-triggered check. Resolves with the settled state. */
   async check(options: { manual?: boolean } = {}): Promise<UpdateState> {
     await this.ensureSettingsLoaded();
+    if (this.requiredFloor) {
+      if (options.manual && this.state.status === "error") await this.stageRequiredUpdate(this.requiredFloor);
+      return this.state;
+    }
+    this.ignoreStaleDownload = false;
     if (this.state.mode === "disabled") {
       throw new Error("updates are disabled in development builds");
     }
@@ -774,6 +736,7 @@ export class AppUpdaterController {
       await raceWithTimeout(checkPromise, timeoutMs, "update check");
     } catch (error) {
       this.suppressRecoverableAutoError = false;
+      if (this.requiredFloor) return this.state;
       if (this.legacyGitHubFeed && isRecoverableFeedMissingError(error)) {
         try {
           return await this.checkGitHubReleaseFallback(timeoutMs);
@@ -816,6 +779,7 @@ export class AppUpdaterController {
 
   /** Explicit download for in-app installs when a check was manual-only. */
   async download(): Promise<UpdateState> {
+    if (this.requiredFloor) return this.state;
     if (this.state.mode !== "in-app") {
       throw new Error("in-app download is not supported on this install");
     }
@@ -837,16 +801,46 @@ export class AppUpdaterController {
     return this.installRequested;
   }
 
+  async stageRequiredUpdate(floor: string): Promise<RequiredResult> {
+    if (this.platform !== "win32" || !this.isPackaged || this.distribution !== "installed" || this.env.PORTABLE_EXECUTABLE_FILE) return "unsupported";
+    const ready = () => this.state.status === "downloaded" && meetsFloor(this.state.availableVersion, floor);
+    this.requiredFloor = floor;
+    this.ignoreStaleDownload = false;
+    this.autoUpdater.autoDownload = false;
+    this.autoUpdater.autoInstallOnAppQuit = ready();
+    const current = () => !this.disposed && this.requiredFloor === floor;
+    await this.ensureSettingsLoaded();
+    if (!current()) return "failed";
+    if (ready()) return "staged";
+    this.setState({ mode: "in-app", status: "checking", manualReminder: false, dismissed: false, error: undefined });
+    try {
+      if (await downloadRequired(this.autoUpdater, floor, current) && ready()) return "staged";
+      return "failed";
+    } finally {
+      if (current() && !ready()) this.setState({ status: "error" });
+    }
+  }
+
+  clearRequiredUpdate(): void {
+    if (!this.requiredFloor) return;
+    this.requiredFloor = "";
+    this.ignoreStaleDownload = true;
+    this.autoUpdater.autoInstallOnAppQuit = false;
+    this.setState({ status: "idle", availableVersion: undefined, progressPercent: undefined, error: undefined });
+    this.applyPreference(this.preference, false);
+  }
+
   /** Quit and install a downloaded update (in-app mode). */
   install(): void {
-    if (this.state.mode !== "in-app" || this.state.status !== "downloaded") {
+    if ((this.state.mode !== "in-app" && !this.requiredFloor) || this.state.status !== "downloaded" ||
+        (this.requiredFloor && !meetsFloor(this.state.availableVersion, this.requiredFloor))) {
       throw new Error("no downloaded update to install");
     }
     // Marked before the call: quitAndInstall spawns the installer itself, so
     // the shutdown handler must already know this quit is the update restart.
     this.installRequested = true;
     // Fires 'before-quit' first, so host/sidecar shutdown still runs.
-    this.autoUpdater.quitAndInstall(false, true);
+    this.autoUpdater.quitAndInstall(Boolean(this.requiredFloor), true);
   }
   /** Adopt legacy NSIS cache files before the first update check. */
   reclaimRelocatedUpdateCache(): Promise<void> {
@@ -855,6 +849,7 @@ export class AppUpdaterController {
   }
 
   async openReleases(): Promise<void> {
+    if (this.requiredFloor) return;
     const url = parseAllowedExternalUrl(RELEASES_URL);
     if (!url) throw new Error("DISALLOWED_EXTERNAL_URL");
     await shell.openExternal(url);

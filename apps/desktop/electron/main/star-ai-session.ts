@@ -242,6 +242,7 @@ export class StarAiSession {
   private readonly hasCookie: () => Promise<boolean>;
   private readonly getInstallationId: () => Promise<string>;
   private readonly observeRequest?: StarAiRequestObserver;
+  private readonly clientVersion?: string;
   private unscopedSessionId = randomUUID();
 
   constructor(
@@ -249,12 +250,14 @@ export class StarAiSession {
     hasCookie: () => Promise<boolean>,
     getInstallationId?: () => Promise<string>,
     observeRequest?: StarAiRequestObserver,
+    clientVersion?: string,
   ) {
     this.fetch = fetch;
     this.hasCookie = hasCookie;
     const installationId = randomUUID();
     this.getInstallationId = getInstallationId ?? (() => Promise.resolve(installationId));
     this.observeRequest = observeRequest;
+    this.clientVersion = clientVersion;
   }
 
   forget() {
@@ -274,6 +277,7 @@ export class StarAiSession {
       if (!headers.has("User-Agent")) headers.set("User-Agent", STARAI_CLIENT_NAME);
       headers.set("X-StarAI-Client", STARAI_CLIENT_ID);
     }
+    if (this.clientVersion) headers.set("X-StarAI-Version", this.clientVersion);
     if (token) headers.set("Authorization", `Bearer ${token}`);
     return this.fetch(STARAI_ORIGIN + path, {
       ...init, headers, redirect: "error", cache: "no-store", credentials: "include",

@@ -53,6 +53,7 @@ export function createStarAiAccount(
     ensureCatalogLoaded?: () => Promise<unknown>;
     resolveModelReleaseDate?: (modelId: string) => string | undefined;
     observeRequest?: StarAiRequestObserver;
+    clientVersion?: string;
     onDirectoryRecovered?: (catalog: StarAiCatalog) => void;
   },
 ) {
@@ -60,7 +61,7 @@ export function createStarAiAccount(
   const getInstallationId = createInstallationIdentity((method, params) => host().call(method, params));
   const account = new StarAiSession(
     (url, init) => partition.fetch(url, init), () => hasStarAiCookie(partition),
-    getInstallationId, options?.observeRequest,
+    getInstallationId, options?.observeRequest, options?.clientVersion,
   );
   const makeTransport = () => createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));
   type Bound = { accountId: string; route: Route; transport: ReturnType<typeof makeTransport>; baseUrl: string; secretValue: string };
