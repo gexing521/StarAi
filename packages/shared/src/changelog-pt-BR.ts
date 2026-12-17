@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.22",
+    highlights: [
+      "Nas conversas em grupo, cada integrante aproveita a janela de contexto do próprio modelo. As mensagens antigas só são condensadas quando necessário.",
+      "Tarefas longas podem passar de 16 rodadas ou 32 chamadas de ferramentas. Você ainda pode pará-las a qualquer momento.",
+      "Se uma resposta for cortada, o StarAI pode tentar de novo sem executar chamadas incompletas. A equipe sabe quem não conseguiu responder.",
+    ],
+  },
+  {
     version: "0.0.21",
     highlights: [
       "Crie colegas de IA com conhecimento e memória próprios ou comece com uma equipe pronta para produzir videoclipes em pixel art ou minisséries.",

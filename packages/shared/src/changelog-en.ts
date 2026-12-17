@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.22",
+    highlights: [
+      "In group chats, each teammate now keeps the conversation history that fits their model. Older messages are condensed only when needed.",
+      "Long tasks can continue beyond 16 tool rounds or 32 calls. You can still stop work at any time.",
+      "If a reply is cut off, StarAI can try again without running incomplete tool calls. Teammates can see whose reply is missing.",
+    ],
+  },
+  {
     version: "0.0.21",
     highlights: [
       "Create AI teammates with their own knowledge and memory, or start with a team for pixel art music videos or short dramas.",

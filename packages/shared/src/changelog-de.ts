@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.22",
+    highlights: [
+      "Im Gruppenchat nutzt jedes Teammitglied das Kontextfenster seines Modells. Ältere Nachrichten werden nur bei Bedarf gekürzt.",
+      "Lange Aufgaben können über 16 Werkzeugrunden oder 32 Aufrufe hinaus fortgesetzt werden. Du kannst sie jederzeit stoppen.",
+      "Wird eine Antwort abgeschnitten, kann StarAI einen neuen Versuch starten, ohne unvollständige Werkzeugaufrufe auszuführen. Das Team sieht, wessen Antwort fehlt.",
+    ],
+  },
+  {
     version: "0.0.21",
     highlights: [
       "Erstelle KI-Teammitglieder mit eigenem Wissen und Gedächtnis oder starte mit einem fertigen Team für Pixelart-Musikvideos oder Kurzserien.",
