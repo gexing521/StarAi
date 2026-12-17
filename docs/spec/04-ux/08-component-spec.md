@@ -7,7 +7,10 @@ never open a partial team on installation failure. Desktop startup installs
 all sixteen presets locally without a click. Seed each ID once, preserving
 customizations and disabled state, retrying failed creations on next boot.
 Only canonical unmodified starters matching the previous preset, including
-its prior effort, migrate once to `xhigh`. Never reset subsequent changes.
+its prior effort, migrate once to `xhigh`. New employees and presets default
+to the highest tool preset (`auto`); a separate one-time migration upgrades
+unchanged previous starter permissions. Keep manual pins, custom tools,
+import downgrades and user edits. Never reset subsequent changes.
 Later deletion sticks. Offer manual restore only for missing staff after the
 roster loads. Staff prefer `xhigh` within supported capabilities. Resolve
 automatic model labels and runtime routes from the same authorized chat
@@ -84,7 +87,7 @@ after all peers. A failed brief stops dispatch; a failed specialist does not
 block the rest. Stop and user interruption cancel pending work. This path
 does not invoke the routing model, change group settings or grant tools.
 The review must distinguish actual contributions from missing inputs and
-unexecuted steps, not claim files were read, rendered or saved.
+unexecuted steps, and verify actual files before claiming success.
 
 Group settings also offer Everyone and Mentions only for free discussion.
 Messages without recipients are retained with an explanation. Round limits
@@ -119,7 +122,13 @@ Follow-ups can replay at most four saved historical images within a shared
 over-limit and non-vision cases get an explicit fallback and visible warning.
 The supervisor never receives pixels; attachment names cannot address a member.
 
-**Group references.** Employees cannot call tools. Keep `@` members and
+**Group tools.** Identify the employee on active tools and approval requests.
+Group tools execute in sequence under the session's approvals, even when
+speakers reply concurrently. Display status and relevant output paths, not
+raw command output or provider diagnostics. Without tool support, use only
+supplied content and report missing inputs.
+
+**Group references.** Keep `@` members and
 authorized project files available without slash commands, plugin triggers or
 steering. For explicit current file references, main requests a normal Host
 `Read` restricted to the session project (up to six files; selected lines or

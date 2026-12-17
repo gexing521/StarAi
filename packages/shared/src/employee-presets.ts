@@ -45,7 +45,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     avatarGlyph: "苏",
     description: "擅长需求拆解、用户路径设计与边界把控，给出清晰的优先级取舍。",
     descriptionEn: "Breaks down product goals, user flows, and scope trade-offs with crisp recommendations.",
-    permissionPreset: "readonly",
+    permissionPreset: "auto",
     recommendedModelHint: "claude-opus-5-5",
     thinkingLevel: "xhigh",
     body: [
@@ -68,7 +68,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     avatarGlyph: "陆",
     description: "负责数据模型、状态机、安全边界与性能评估，能直接读取和修改代码。",
     descriptionEn: "Designs schemas, state machines, security boundaries, and performance trade-offs.",
-    permissionPreset: "edit",
+    permissionPreset: "auto",
     recommendedModelHint: "gpt-6.3-astra",
     thinkingLevel: "xhigh",
     body: [
@@ -91,7 +91,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     avatarGlyph: "林",
     description: "专注桌面端信息层级、视觉克制与微交互，确保复杂能力用起来顺手好看。",
     descriptionEn: "Focuses on visual hierarchy, desktop craft, and low-friction interactions.",
-    permissionPreset: "readonly",
+    permissionPreset: "auto",
     recommendedModelHint: "claude-opus-5-5",
     thinkingLevel: "xhigh",
     body: [
@@ -137,7 +137,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     avatarGlyph: "温",
     description: "把产品升级提炼成真诚克制的用户公告、落地页与传播文案。",
     descriptionEn: "Turns product releases into clear, compelling announcements and landing copy.",
-    permissionPreset: "readonly",
+    permissionPreset: "auto",
     recommendedModelHint: "gemini-4-neon",
     thinkingLevel: "xhigh",
     body: [
@@ -159,7 +159,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     avatarGlyph: "周",
     description: "检索开源生态、竞品方案与市场定价，输出有据可查的结构化对比。",
     descriptionEn: "Investigates competitors, open-source patterns, and pricing with structured tables.",
-    permissionPreset: "readonly",
+    permissionPreset: "auto",
     recommendedModelHint: "deepseek-v4.1-flash",
     thinkingLevel: "xhigh",
     body: [

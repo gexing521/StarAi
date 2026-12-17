@@ -939,7 +939,14 @@ function pathInstructionScope(path: string): string {
 }
 
 /**
- * Appended for one automatic re-run after a turn that produced nothing the
+ * Consecutive automatic re-runs allowed for empty replies before the failure
+ * becomes visible. Shares the provider retry budget so every automatic
+ * recovery path stops at the same bound; a non-silent reply refills it.
+ */
+const SILENT_TURN_MAX_RERUNS = PROVIDER_TRANSIENT_MAX_RETRIES;
+
+/**
+ * Appended for each automatic re-run after a turn that produced nothing the
  * user can see. Two shapes were observed: a wholly empty response, and a
  * finished conclusion written into reasoning while the visible text stayed
  * empty. The same nudge covers both, because both need the same next move.
@@ -2156,9 +2163,13 @@ export class DesktopAgentRuntime {
   /* Silent-turn recovery: a turn that ends with no tool call and no visible
    * text is invisible to the user. 15 of 255 recorded sessions ended a turn
    * that way, and every one of them was followed by the user typing "继续".
-   * One automatic re-run per prompt, then the failure becomes visible. */
+   * Each empty reply is re-run automatically. `silentTurnRerunStreak` counts
+   * consecutive re-runs and refills after any completed non-silent reply;
+   * only an unbroken streak past the budget becomes a visible failure.
+   * `silentTurnRerunAttempted` records that any re-run happened this run. */
   private pendingSilentTurnRerun = false;
   private silentTurnRerunAttempted = false;
+  private silentTurnRerunStreak = 0;
   /**
    * The first settled reply to a current Host-ledger completion notice may
    * need no acknowledgement (D446). Spent by that reply, and revoked as soon
@@ -7287,6 +7298,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.suppressProviderRetryRunEnd = false;
     this.pendingSilentTurnRerun = false;
     this.silentTurnRerunAttempted = false;
+    this.silentTurnRerunStreak = 0;
     this.allowSilentCompletion = false;
     this.silentTurnRerunInProgress = false;
     this.suppressSilentTurnRunEnd = false;
@@ -7366,12 +7378,33 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   /**
-   * Re-run the request that came back silent, once, with SILENT_TURN_NUDGE
-   * appended. The nudge goes on `agent.state.systemPrompt` rather than through
-   * `prepareNextTurn`, because that hook only shapes turns inside a live run
-   * and this run has already ended; `continue()` rebuilds its context from
-   * state. It is restored afterwards unless a path-scoped instruction reload
-   * rewrote the prompt in the meantime — that rebuild is newer, so it wins.
+   * Spend one consecutive silent-turn re-run. Any completed non-silent reply
+   * refills the streak, so a long Agent run recovers every isolated empty
+   * reply instead of only the first one. Consecutive empty replies stay
+   * bounded by the shared provider retry budget unless infinite retry is on.
+   */
+  private claimSilentTurnRerun(): boolean {
+    if (
+      !this.infiniteProviderRetry &&
+      this.silentTurnRerunStreak >= SILENT_TURN_MAX_RERUNS
+    ) {
+      return false;
+    }
+    this.silentTurnRerunStreak++;
+    this.silentTurnRerunAttempted = true;
+    return true;
+  }
+
+  /**
+   * Re-run the request that came back silent, with SILENT_TURN_NUDGE
+   * appended. The first re-run starts immediately; consecutive ones back off
+   * on the provider setup schedule (1s, 2s, 4s, then 8s) and stop at once when
+   * the user stops the turn. The nudge goes on `agent.state.systemPrompt`
+   * rather than through `prepareNextTurn`, because that hook only shapes turns
+   * inside a live run and this run has already ended; `continue()` rebuilds its
+   * context from state. It is restored afterwards unless a path-scoped
+   * instruction reload rewrote the prompt in the meantime — that rebuild is
+   * newer, so it wins.
    */
   private async rerunSilentTurn(): Promise<void> {
     if (!this.pendingSilentTurnRerun) return;
@@ -7385,15 +7418,29 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
     const promptBefore = this.agentSystemPromptContent();
     const promptWithNudge = `${promptBefore}\n\n${SILENT_TURN_NUDGE}`;
-    this.setAgentSystemPrompt(promptWithNudge);
     this.silentTurnRerunInProgress = true;
-    this.requestStartedAt = Date.now();
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
+    const delayMs =
+      this.silentTurnRerunStreak > 1
+        ? providerSetupRetryDelayMs(this.silentTurnRerunStreak - 1)
+        : 0;
+    const abort = delayMs > 0 ? new AbortController() : undefined;
+    if (abort) {
+      this.providerRetryAbort = abort;
+      // A stop that landed before this controller existed still wins.
+      if (this.runCancelled) abort.abort();
+    }
     try {
+      if (abort) await delayWithAbort(delayMs, abort.signal);
       if (this.disposed) throw new Error("runtime disposed");
+      this.setAgentSystemPrompt(promptWithNudge);
+      this.requestStartedAt = Date.now();
       await this.agent.continue();
       await this.waitForIdleAndSteering();
     } finally {
+      if (abort && this.providerRetryAbort === abort) {
+        this.providerRetryAbort = undefined;
+      }
       if (this.agentSystemPromptContent() === promptWithNudge) {
         this.setAgentSystemPrompt(promptBefore);
       }
@@ -9210,15 +9257,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           const exemptSilence = silence && this.allowSilentCompletion;
           if (!failed && !aborted) this.allowSilentCompletion = false;
           const silentTurn = silence && !exemptSilence;
-          // Only a completed non-silent response replenishes both budgets.
+          // Only a completed non-silent response replenishes the budgets.
           // Headers, partial output, and empty turns must not let a broken
           // stream retry forever.
           if (!failed && !aborted && !silentTurn) {
             this.providerTransientRetryAttempt = 0;
             this.providerRateLimitRetryAttempt = 0;
+            this.silentTurnRerunStreak = 0;
           }
-          if (silentTurn && !this.silentTurnRerunAttempted && stopReason !== "length") {
-            this.silentTurnRerunAttempted = true;
+          // An empty reply at the length limit is excluded: the same output
+          // budget would end the same way, and it surfaces as truncated output.
+          if (silentTurn && stopReason !== "length" && this.claimSilentTurnRerun()) {
             this.pendingSilentTurnRerun = true;
             this.suppressSilentTurnRunEnd = true;
             // Hold the bubble open. The re-run streams into this same one, so
@@ -9243,9 +9292,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             break;
           }
           if (silentTurn) {
-            // The re-run came back silent too. Stop guessing and say so: an
-            // error row with a retriable code gives the UI its "continue"
-            // affordance instead of leaving the user to invent one.
+            // Every consecutive re-run came back silent (or the reply hit the
+            // length limit). Stop and say so: an error row with a retriable
+            // code gives the UI its "continue" affordance.
             classifiedError = this.providerErrorWithDiagnostics(
               {
                 code: "EMPTY_MODEL_RESPONSE",

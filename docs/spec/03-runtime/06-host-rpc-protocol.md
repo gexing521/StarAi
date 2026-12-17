@@ -880,7 +880,9 @@ against a live host, and replaying one after the final row would be wrong.
   `agents.setScope` — user subagent documents (`SUBAGENT_INVALID`)
   Creation never replaces a same-name file, including unreadable drafts.
   Desktop startup may pass `subagent.ifUnchangedStarter` (the `updatedAt`
-  returned by `agents.read`) to `agents.update` for a default effort migration.
+  returned by `agents.read`) to `agents.update` for a default effort or
+  employee tool preset migration, passing the matching `tools` alongside
+  `permissionPreset`. Neither update changes session approval modes.
   A changed revision, non-canonical document or symlink skips the update.
   Ordinary editor updates do not pass this optional guard.
 - `mcp.list` / `mcp.active` / `mcp.upsert` / `mcp.remove` /

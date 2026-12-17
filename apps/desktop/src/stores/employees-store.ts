@@ -3,6 +3,7 @@ import { create } from "zustand";
 import {
   EMPLOYEE_STARTER_PRESETS,
   employeeProfileFromSubagentRecord,
+  toolsForEmployeePermissionPreset,
   normalizeGroupChatConfig,
   type EmployeeProfile,
   type GroupChatConfig,
@@ -105,7 +106,10 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
   },
 
   createEmployee: async (input) => {
-    const res = await api.createUserSubagent(input);
+    const permissionPreset = input.permissionPreset || "auto";
+    const res = await api.createUserSubagent(input.tools == null
+      ? { ...input, permissionPreset, tools: toolsForEmployeePermissionPreset(permissionPreset) }
+      : input);
     const created = employeeProfileFromSubagentRecord(res.subagent);
     await get().refreshEmployees();
     return created;

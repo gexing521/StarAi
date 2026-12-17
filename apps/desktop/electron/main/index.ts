@@ -1011,8 +1011,8 @@ function registerIpc() {
     (window) => !mainState.quitting && getMainWindow() === window && mainState.menuRendererReadyGate?.ready === true,
     publishCatalog, () => logger.app("provider", "warn", "StarAI startup setup unavailable"));
   return registerIpcHandlers({
-    starAi,
-    modeServices,
+    starAi, modeServices,
+    activeToolCalls, activeToolCallKey,
     restartForStorage: () => {
       shutdownState.quitConfirmed = true;
       app.relaunch({ args: [...process.argv.slice(1).filter((arg) => arg !== "--pi-managed-storage"), "--pi-managed-storage"] });

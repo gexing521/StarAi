@@ -4,6 +4,7 @@ import type { AgentEventEnvelope } from "@pi-desktop/shared";
 import { DesktopAgentRuntime } from "./runtime.js";
 import { SubagentRun } from "./subagent.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
+import { PROVIDER_TRANSIENT_MAX_RETRIES } from "./provider-retry.js";
 
 const provider: RuntimeProviderConfig = {
   id: "fixture",
@@ -392,18 +393,17 @@ describe("provider recovery through real agent loops (#699)", () => {
     }
   });
 
-  it("caps empty responses to the single silent-turn rerun instead of looping transient retries", async () => {
+  it("keeps re-running consecutive empty responses until the model answers", async () => {
     vi.useFakeTimers();
     const f = fixture(["empty", "empty", "empty", "success"]);
     try {
       await settle(f.runtime.prompt("Report."));
-      expect(f.requests()).toBe(2);
-      const errors = f.events.filter((e) => e.event.type === "error");
-      expect(errors).toHaveLength(1);
-      expect(errors[0]?.event).toMatchObject({
-        type: "error",
-        error: { code: "EMPTY_MODEL_RESPONSE", retriable: true },
-      });
+      expect(f.requests()).toBe(4);
+      expect(f.events.filter((e) => e.event.type === "error")).toHaveLength(0);
+      expect(f.events.some(({ event }) => event.type === "message_end" &&
+        event.message.content === "Recovered" && event.message.status === "complete")).toBe(true);
+      // Empty replies recover through the silent-turn path, never the
+      // transient provider retry budget.
       expect(
         f.events.some(
           (e) =>
@@ -412,6 +412,62 @@ describe("provider recovery through real agent loops (#699)", () => {
             e.event.status.activity.error?.code === "EMPTY_MODEL_RESPONSE",
         ),
       ).toBe(false);
+    } finally {
+      await f.runtime.dispose();
+    }
+  });
+
+  it("recovers every isolated empty response in one Agent run", async () => {
+    vi.useFakeTimers();
+    const f = fixture(["empty", "tool", "empty", "success"]);
+    try {
+      await settle(f.runtime.prompt("Read the fixture and report."));
+      expect(f.requests()).toBe(4);
+      expect(f.reads()).toBe(1);
+      expect(f.events.filter((e) => e.event.type === "error")).toHaveLength(0);
+      expect(f.events.some(({ event }) => event.type === "message_end" &&
+        event.message.content === "Recovered" && event.message.status === "complete")).toBe(true);
+    } finally {
+      await f.runtime.dispose();
+    }
+  });
+
+  it("bounds an unbroken streak of empty responses with a visible error", async () => {
+    vi.useFakeTimers();
+    const f = fixture(Array<Step>(PROVIDER_TRANSIENT_MAX_RETRIES + 1).fill("empty"));
+    try {
+      await settle(f.runtime.prompt("Report."));
+      expect(f.requests()).toBe(PROVIDER_TRANSIENT_MAX_RETRIES + 1);
+      const errors = f.events.filter((e) => e.event.type === "error");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.event).toMatchObject({
+        type: "error",
+        error: { code: "EMPTY_MODEL_RESPONSE", retriable: true },
+      });
+    } finally {
+      await f.runtime.dispose();
+    }
+  });
+
+  it("stops an empty-response backoff at once when the user stops the turn", async () => {
+    vi.useFakeTimers();
+    const f = fixture(["empty", "empty", "success"]);
+    try {
+      const prompting = f.runtime.prompt("Report.").then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      // The first re-run is immediate; the second waits one second.
+      for (let tick = 0; tick < 50 && f.requests() < 2; tick++)
+        await vi.advanceTimersByTimeAsync(10);
+      expect(f.requests()).toBe(2);
+      await vi.advanceTimersByTimeAsync(10);
+      await f.runtime.abort();
+      await settle(prompting);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(f.requests()).toBe(2);
+      expect(f.events.some(({ event }) => event.type === "error" &&
+        event.error.code === "EMPTY_MODEL_RESPONSE")).toBe(false);
     } finally {
       await f.runtime.dispose();
     }

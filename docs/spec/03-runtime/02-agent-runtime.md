@@ -1,5 +1,20 @@
 # 02. Agent Runtime
 
+**Group employee execution.** One-shot completions, including the group router,
+never advertise tools. A local Agent group speaker with a tool-capable model
+can instead run a bounded provider loop with per-employee affinity. Responses
+must pass the offered tool schema before dispatch. Allow at most eight tool
+rounds and sixteen calls per speaker start, then one text-only response;
+cap each output at 4096 tokens. Include declarations, handoffs, assistant calls
+and tool results in the existing group/model input limit. Drop older complete
+exchanges first, then shorten results, never silently truncate the user request.
+Accumulate request usage. Do not replay a speaker turn after dispatch.
+
+Only the calling speaker receives bounded, credential-filtered tool results.
+Other speakers can see a transient summary of recent statuses and successful
+output paths, not raw payloads. The coordinator must verify artifacts with
+available tools and report blockers. Model affinity IDs never authorize tools.
+
 Trusted-extension `setThinkingLevel` updates both the runtime's public value and
 the Pi Agent state used by subsequent provider requests. Capability clamping
 remains authoritative; a reported change must not leave request effort stale.

@@ -81,16 +81,13 @@ function completeError(
   });
 }
 
-/**
- * Run one independent completion with the caller's context and no tools.
- * Provider setup retries follow the same controller as the agent runtime.
- */
-export async function completeOneShot(
+/** Single provider exchange. Only the bounded employee loop may dispatch its calls. */
+export async function requestCompletion(
   provider: RuntimeProviderConfig,
   context: Context,
   thinkingLevel: ThinkingLevel,
   options: OneShotCompleteOptions = {},
-): Promise<OneShotCompleteResult> {
+) {
   const model = buildProviderModel(provider);
   const models = createProviderModels(provider, model);
   const streamSimple =
@@ -198,6 +195,17 @@ export async function completeOneShot(
     );
   }
 
+  return { result, usage: usage ?? usageFromPi(result.usage) };
+}
+
+export async function completeOneShot(
+  provider: RuntimeProviderConfig,
+  context: Context,
+  thinkingLevel: ThinkingLevel,
+  options: OneShotCompleteOptions = {},
+): Promise<OneShotCompleteResult> {
+  const { result, usage } = await requestCompletion(provider,
+    context.tools?.length ? { ...context, tools: [] } : context, thinkingLevel, options);
   const text = assistantContent(result.content).text.trim();
   if (!text) {
     throw completeError(
@@ -205,5 +213,5 @@ export async function completeOneShot(
       options.emptyErrorMessage ?? "The model returned no text.",
     );
   }
-  return { text, usage: usage ?? usageFromPi(result.usage) };
+  return { text, usage };
 }

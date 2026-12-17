@@ -96,7 +96,8 @@ test("Store slices route group chat sendPrompt, regenerate, retry, and stop clea
   assert.ok(transcript.includes("employeesApi.sendGroupMessage"));
   assert.ok(transcript.includes("truncateFromMessageId"));
   // GroupOrchestrator forwards agent_end directly to renderer (never dropped by sidecar activeTurns filter)
-  assert.ok(register.includes("emitAgentEvent: (envelope) => sendToRenderer(IPC.event.agentMessage, envelope)"));
+  assert.match(register, /emitAgentEvent: \(envelope\) => \{[\s\S]*?activeToolCalls\.set[\s\S]*?activeToolCalls\.delete[\s\S]*?sendToRenderer\(IPC\.event\.agentMessage, envelope\)/);
+  assert.ok(register.includes("sidecar.executeGroupTool(params, signal)"));
   // Group state running=false clears app-store running state as belt-and-suspenders defense
   assert.ok(employeesStore.includes("if (!runState.running)"));
 });

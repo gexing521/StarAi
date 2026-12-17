@@ -38,7 +38,7 @@ test("both crews can run in order with a shared shot vocabulary", () => {
       assert.match(preset.body, /S01/);
       assert.match(preset.body, /交接/);
       assert.match(preset.body, /付费/);
-      assert.equal(preset.permissionPreset, "readonly");
+      assert.equal(preset.permissionPreset, "auto");
     }
   }
 });

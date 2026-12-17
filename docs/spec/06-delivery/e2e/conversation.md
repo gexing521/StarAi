@@ -19,6 +19,20 @@ Verify a missing personal photo falls back to the starter portrait on the
 employee card. Preserve a custom prompt; upgrade only untouched old text.
 Test a shared team import with a renamed starter and verify the bundled image.
 
+## E2E-GROUP-employee-tools
+
+Check all starters and the New employee editor default to `auto`. Lower a
+permission, restart, and verify the choice survives; verify original defaults
+upgrade once without restoring deleted employees or replacing pinned models.
+With an isolated Host, scripted provider and local workspace, have the lead
+read and write a draft, a peer edit and run a command, and the lead read back
+the actual file. Probe a synthetic MP3, mux an MP4 beside it and verify audio
+and video streams when FFmpeg is available. Deny and allow individual actions;
+interrupt a pending approval, a running command and a simulated media job.
+Check cancellation, duplicate suppression, privacy and failed-response replay.
+No live generation. Coverage: `group-tools.test.mjs`, `group-employee.test.ts`,
+`employee-session-launch.test.mjs`, `creative-crew-user-path.test.mjs`.
+
 ## E2E-GROUP-workspace
 
 Open New group chat next to AI Employees. Check the member guidance, minimum
@@ -85,7 +99,7 @@ in the seven-member MV crew. With eight or more speaker starts expect the
 director, six specialists in roster order, then the director's review. In
 five-round discussion verify widths 1/2/2/2/1. Check the brief and earlier
 contributions reach later rounds, the lyrics and file warning remain visible,
-and no router, tools, paid media generation or export are implied. With two
+and no routing request or unverified export is implied. With two
 starts verify only the director and first peer run. Fail the director, fail
 one peer, stop mid-batch and send a new targeted question during a run.
 Verify no queued or stale work leaks into the new response. Repeat with

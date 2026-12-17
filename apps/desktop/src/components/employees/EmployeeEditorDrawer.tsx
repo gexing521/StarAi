@@ -112,7 +112,7 @@ export function EmployeeEditorDrawer({
   const [modelPin, setModelPin] = useState(employee?.model ?? "");
   const [thinkingLevel, setThinkingLevel] = useState<string>(employee ? employee.thinkingLevel ?? "" : "xhigh");
   const [permissionPreset, setPermissionPreset] = useState<EmployeePermissionPreset>(
-    employee?.permissionPreset ?? "readonly",
+    employee?.permissionPreset ?? "auto",
   );
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -261,7 +261,9 @@ export function EmployeeEditorDrawer({
         description: trimmedDesc,
         body: body.trim() || `你是 ${trimmedName}（${role.trim() || "专业顾问"}）。${trimmedDesc}`,
         permissionPreset,
-        tools: [...toolsForEmployeePermissionPreset(permissionPreset)],
+        tools: employee?.permissionPreset === permissionPreset
+          ? [...employee.tools]
+          : toolsForEmployeePermissionPreset(permissionPreset),
         ...(modelPin.trim() ? { model: modelPin.trim() } : { model: "" }),
         thinkingLevel: thinkingLevel as UserSubagentInput["thinkingLevel"],
         knowledgeSources,

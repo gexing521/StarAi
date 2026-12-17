@@ -74,6 +74,7 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
   await seed();
   const roster = (await host.call("agents.list")).subagents;
   assert.equal(roster.length, 16);
+  assert.ok(roster.every(row => row.permissionPreset === "auto" && row.tools.includes("Bash")));
   assert.ok(roster.every(row => row.thinkingLevel === "xhigh"));
   const publish = (accountId, groups) => host.call("providers.starAiConfigure", { accountId, groups, forceDefault: true,
     selection: { group: groups[0].id, providerId: groups[0].providerId, model: gpt } });
@@ -98,6 +99,7 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
     const providerId = groups[expected.get(modelId)].providerId;
     assert.deepEqual(role?.model, { providerId, modelId }, preset.id);
     assert.equal(role.thinkingLevel, "xhigh");
+    assert.deepEqual(role.tools, ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "BrowserPreview"]);
     assert.equal(parent.subagentProviders[`${providerId}/${modelId}`]?.id, providerId);
   }
   const sessions = [];
@@ -134,4 +136,36 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
   assert.equal((await launch(sessions[0])).provider.id, next[0].providerId);
   await host.call("providers.starAiSuspend");
   await assert.rejects(launch(sessions[0]), { errorCode: "MODEL_NOT_CONFIGURED" });
+});
+
+test("v1 receipts migrate original permissions once, never resurrect deleted staff or overwrite custom tools", options, async t => {
+  const { mkdir } = await import("node:fs/promises");
+  const { toolsForEmployeePermissionPreset } = await import("@pi-desktop/shared");
+  const { host, seed, dataDir } = await isolated(t);
+  for (const [i, preset] of presets.entries()) {
+    await mkdir(join(dataDir, "agent-capabilities", "starter-employees-v1", preset.id), { recursive: true });
+    if (i === 5) continue;
+    const input = starterEmployeeInput(preset, i % 2 ? "en" : "zh-CN");
+    input.permissionPreset = i === 1 ? "edit" : i === 3 ? "auto" : "readonly";
+    input.tools = toolsForEmployeePermissionPreset(input.permissionPreset);
+    if (i === 6) input.tools = ["Read"];
+    if (i === 7) input.body = "custom";
+    if (i === 8) input.model = "manual/mine";
+    if (i === 9) input.enabled = false;
+    await host.call("agents.create", { subagent: input });
+  }
+  await seed();
+  const roster = (await host.call("agents.list")).subagents;
+  assert.equal(roster.length, 15);
+  for (const [i, preset] of presets.entries()) {
+    const emp = roster.find(r => r.id === preset.id);
+    if (i === 5) { assert.equal(emp, undefined); continue; }
+    assert.equal(emp.permissionPreset, i >= 6 && i <= 9 ? "readonly" : "auto", preset.id);
+    if (i === 8) assert.equal(emp.model, "manual/mine");
+    if (i === 6) assert.deepEqual(emp.tools, ["Read"]);
+    else assert.deepEqual(emp.tools, toolsForEmployeePermissionPreset(emp.permissionPreset));
+  }
+  await host.call("agents.update", { id: presets[0].id, subagent: { permissionPreset: "readonly", tools: toolsForEmployeePermissionPreset("readonly") } });
+  await seed();
+  assert.equal((await host.call("agents.read", { id: presets[0].id })).subagent.permissionPreset, "readonly");
 });

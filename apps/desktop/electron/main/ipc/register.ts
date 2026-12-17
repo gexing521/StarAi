@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
+import { app, dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
 import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import { groupEmployeeOverrides } from "../runtime/session-employee";
@@ -73,6 +73,8 @@ export type RegisterIpcDependencies = {
   traySessions: ReturnType<typeof createTraySessions>;
   taskbarUnreadBadge: ReturnType<typeof createTaskbarUnreadBadge>;
   getSidecar: () => AgentSidecar | null;
+  activeToolCalls: Map<string, { toolName: string; args: unknown; agentName?: string; createdAt: string; turnId?: string }>;
+  activeToolCallKey: (sessionId: string, toolCallId: string) => string;
   getAgentHostBridge: () => AgentHostBridge | null;
   /**
    * Resolves the remote backend router once it exists. Renderer IPC calls whose
@@ -559,10 +561,25 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     // Group runs are owned by GroupOrchestrator (turnId = group-run:*), not by
     // sidecar's activeTurns map; forward directly so agent_end is never dropped
     // by sidecar's isStaleTerminalEvent guard.
-    emitAgentEvent: (envelope) => sendToRenderer(IPC.event.agentMessage, envelope),
+    emitAgentEvent: (envelope) => {
+      const { event, sessionId, turnId, agentName, ts } = envelope;
+      if (event.type === "tool_start") {
+        dependencies.activeToolCalls.set(dependencies.activeToolCallKey(sessionId, event.toolCallId), {
+          toolName: event.toolName, args: event.args, createdAt: new Date(ts).toISOString(), turnId, agentName,
+        });
+      } else if (event.type === "tool_end") {
+        dependencies.activeToolCalls.delete(dependencies.activeToolCallKey(sessionId, event.toolCallId));
+      }
+      sendToRenderer(IPC.event.agentMessage, envelope);
+    },
     emitGroupState: (state) => sendToRenderer(IPC.event.groupStateChanged, state),
     emitSessionsChanged: (payload) => sendToRenderer(IPC.event.sessionsChanged, payload),
     completeTurn: completeOneShot,
+    executeTool: async (params, signal) => {
+      const sidecar = getSidecar();
+      if (!sidecar) throw new Error("Group tools unavailable");
+      return sidecar.executeGroupTool(params, signal);
+    },
     resolveEmployeeLaunch: async (input) => {
       const host = getHost();
       if (!host) throw new Error("Host process is unavailable");
@@ -579,10 +596,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
         providerId: launch.providerId,
         modelId: launch.modelId,
         thinkingLevel: launch.sidecarParams.thinkingLevel ?? "off",
+        commandShell: launch.sidecarParams.commandShell,
       };
     },
   });
 
+  app.on("before-quit", () => groupOrchestrator.stopAll());
   registerEmployeesIpc({
     registrar,
     getHost,

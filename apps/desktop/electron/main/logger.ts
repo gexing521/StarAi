@@ -145,12 +145,18 @@ function truncateText(value: string, maxChars: number): string {
   return `${value.slice(0, maxChars)}…[truncated ${omitted} chars]`;
 }
 
-function redactString(value: string, options: RedactionOptions): string {
+/** For tool results that need local paths intact, unlike diagnostic logs. */
+export function redactCredentials(value: string): string {
   let safe = stripAnsi(value);
   safe = safe.replace(URL_CREDENTIAL_RE, "$1***:***@");
   safe = safe.replace(BEARER_RE, (match) => `${match.split(/\s+/, 1)[0]} ***REDACTED***`);
   safe = safe.replace(SECRET_ASSIGNMENT_RE, "$1***REDACTED***");
   safe = safe.replace(SECRET_VALUE_RE, "***REDACTED***");
+  return safe;
+}
+
+function redactString(value: string, options: RedactionOptions): string {
+  let safe = redactCredentials(value);
   const roots = [...(options.roots ?? [])].sort(
     (left, right) => right.path.length - left.path.length,
   );

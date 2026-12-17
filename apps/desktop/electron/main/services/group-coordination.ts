@@ -76,7 +76,7 @@ export function planCoordination({ config, members, userText, mentionedEmployeeI
   }
   if (review) rounds.push({
     speakers: [lead], routeKind: "summary", parallel: false, doneAfterRound: true,
-    instruction: "As coordinator, reconcile the actual contributions against the requested deliverable. Separate completed work from missing inputs and execution still required. Never claim a file was created or saved in this tool-free group.",
+    instruction: "As coordinator, reconcile actual contributions against the requested deliverable. Separate completed work from blockers. Never claim a file was created or saved without evidence. Use available tools to verify it before declaring completion.",
   });
   return { roster: [lead, ...peers], rounds };
 }

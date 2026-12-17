@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { register } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
+import { AgentSidecar, HostProcess } from "@pi-desktop/host-runtime";
+import { completeOneShot, genericModelConfig } from "@pi-desktop/agent-runtime";
+import { EMPLOYEE_STARTER_PRESETS as presets, toolsForEmployeePermissionPreset } from "@pi-desktop/shared";
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { starterEmployeeInput } = await import("../common/starter-employee-input.ts");
+const { GroupOrchestrator, groupAffinitySessionId } = await import("../electron/main/services/group-orchestrator.ts");
+const binaryPath = fileURLToPath(new URL("../../../target/debug/pi-desktop-host-core" + (process.platform === "win32" ? ".exe" : ""), import.meta.url));
+const options = { skip: existsSync(binaryPath) ? false : "Requires a local debug build of host-core", timeout: 45000 };
+const text = value => fauxAssistantMessage([{ type: "text", text: value }]);
+const tool = (id, name, args) => ({ type: "toolCall", id, name, arguments: args });
+const tools = (...calls) => fauxAssistantMessage(calls, { stopReason: "toolUse" });
+const baseUrl = "https://example.invalid/v1";
+const provider = { id: "fixture", name: "Fixture", modelId: "fixture", apiStyle: "responses", baseUrl, authKind: "none",
+  supportsReasoning: false, supportedThinkingLevels: ["off"], modelConfig: genericModelConfig("fixture", baseUrl) };
+
+async function fixture(t, responses, permissionMode = "auto") {
+  const dataDir = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-tools-"));
+  const projectPath = join(dataDir, "test workspace");
+  await mkdir(projectPath);
+  const host = new HostProcess({ binaryPath, dataDir, onStderr() {},
+    env: { HOME: dataDir, USERPROFILE: dataDir, PI_DESKTOP_AGENTS_DIR: join(dataDir, ".agents") } });
+  const sidecar = new AgentSidecar({ launch: { command: process.execPath, args: [] }, onStderr() {} });
+  t.after(async () => { await sidecar.dispose(); await host.dispose(); await rm(dataDir, { recursive: true, force: true }); });
+  await host.handshake();
+  assert.deepEqual((await host.call("agents.list")).subagents, []);
+  sidecar.setHost(host);
+  const roster = [presets[0], presets[1]];
+  for (const p of roster) {
+    const subagent = { ...starterEmployeeInput(p, "zh-CN"), permissionPreset: "auto", tools: toolsForEmployeePermissionPreset("auto") };
+    await host.call("agents.create", { subagent });
+  }
+  await host.call("projects.create", { path: projectPath });
+  const groupConfig = { memberIds: roster.map(p => p.id), leaderId: roster[0].id, mode: "handoff", maxTurns: 4, contextBudget: 12000 };
+  const { session } = await host.call("session.create", { mode: "agent", sessionKind: "group", projectPath, groupConfig });
+  const sessionId = session.id;
+  await host.call("session.configure", { id: sessionId, mode: "agent", permissionMode });
+  const commandShell = (await host.call("commandShells.list")).effective;
+  const events = [], seen = [], executed = [];
+  const faux = createFauxCore({ api: "openai-responses", provider: "fixture" });
+  faux.setResponses(responses);
+  const stream = (model, context, opts) => {
+    seen.push(structuredClone(context));
+    return faux.streamSimple(model, normalizeContext(context), opts);
+  };
+  const orchestrator = new GroupOrchestrator({ dataDir, getHost: () => host, memoryBaseDir: dataDir,
+    emitAgentEvent: event => events.push(event), emitGroupState() {}, retryDelaysMs: [0],
+    resolveEmployeeLaunch: async () => ({ provider, providerId: provider.id, modelId: provider.modelId, thinkingLevel: "off", commandShell }),
+    completeTurn: (p, context, thinking, opts) => completeOneShot(p, context, thinking, { ...opts, stream }),
+    employeeStream: stream,
+    executeTool: async (params, signal) => { executed.push(params); return sidecar.executeGroupTool(params, signal); },
+  });
+  const send = async (content = "@苏禾 你来统筹调度，完成并验证成果") => {
+    await orchestrator.sendAndWait({ sessionId, text: content });
+    return (await host.call("session.get", { id: sessionId })).session.messages;
+  };
+  return { host, sidecar, projectPath, sessionId, send, events, seen, executed, orchestrator, faux };
+}
+
+test("group lead writes, peer edits and runs a command, lead verifies the actual file through the same Host", options, async t => {
+  const f = await fixture(t, [tools(tool("a", "Read", { path: "seed.txt" })), tools(tool("b", "Write", { path: "draft.txt", content: "draft" })),
+    text("Please finish the draft."), tools(tool("a", "Edit", { path: "draft.txt", old_string: "draft", new_string: "ready" })),
+    tools(tool("b", "Bash", { command: "cat draft.txt > result.txt" })), text("Check result.txt"),
+    tools(tool("c", "Read", { path: "result.txt" })), text("verified")]);
+  await writeFile(join(f.projectPath, "seed.txt"), "private-fixture-input");
+  const history = await f.send();
+  assert.deepEqual(f.executed.map(e => e.toolName), ["Read", "Write", "Edit", "Bash", "Read"]);
+  assert.equal(await readFile(join(f.projectPath, "result.txt"), "utf8"), "ready");
+  assert.equal(new Set(f.executed.map(e => e.toolCallId)).size, 5);
+  assert.ok(f.executed.every(e => e.sessionId === f.sessionId && !e.permissionScope && e.turnId.startsWith("group-run:")));
+  assert.notEqual(groupAffinitySessionId(f.sessionId, presets[0].id), f.sessionId);
+  assert.deepEqual(history.slice(1).map(m => m.senderEmployeeId), [presets[0].id, presets[1].id, presets[0].id]);
+  assert.equal(history.at(-1).content, "verified");
+  assert.match(JSON.stringify(f.seen[1].messages.at(-1)), /private-fixture-input/);
+  assert.match(JSON.stringify(f.seen[3].messages), /draft.txt/);
+  assert.match(JSON.stringify(f.seen.at(-1).messages.at(-1)), /ready/);
+  assert.doesNotMatch(JSON.stringify([history, f.events, ...f.seen.slice(3)]), /private-fixture-input/);
+  assert.ok(f.seen.every(c => c.tools.some(tool => tool.name === "Bash") && !/no tools|tool-free/.test(c.systemPrompt)));
+});
+
+const write = (id, path) => tool(id, "Write", { path, content: "fixture" });
+const image = id => tool(id, "GenerateImages", { items: [{ prompt: "fixture" }] });
+const video = id => tool(id, "GenerateVideo", { prompt: "fixture" });
+const ask = f => new Promise(resolve => {
+  const off = f.host.onNotification((method, params) => {
+    if (method === "permissions.request") { off(); resolve(params); }
+  });
+});
+const pending = f => f.host.call("permissions.pending", { sessionId: f.sessionId }).then(r => r.requests);
+
+test("Host denials block writes and local media; interrupting an outstanding approval clears the real request", options, async t => {
+  const f = await fixture(t, [tools(write("a", "blocked.txt")), text("denied"), tools(image("img")), text("no media"),
+    tools(write("b", "cancelled.txt")), text("replacement")], "ask");
+  let started = 0;
+  f.sidecar.setLocalTool("GenerateImages", async () => { started++; return { ok: true, content: {} }; });
+  for (const name of ["Write", "GenerateImages"]) {
+    const request = ask(f);
+    const job = f.send(`@苏禾 ${name}`);
+    const approval = await request;
+    assert.equal(approval.sessionId, f.sessionId);
+    assert.equal(approval.toolName, name);
+    const start = f.events.find(e => e.event.type === "tool_start" && e.event.toolCallId === approval.toolCallId);
+    assert.equal(start.agentName, "苏禾");
+    await f.host.call("permissions.resolve", { requestId: approval.requestId, decision: "deny" });
+    await job;
+    assert.equal(f.seen.at(-1).messages.at(-1).isError, true);
+  }
+  assert.equal(started, 0);
+  assert.equal(existsSync(join(f.projectPath, "blocked.txt")), false);
+  const request = ask(f);
+  const old = f.send("@苏禾 write");
+  await request;
+  assert.equal((await pending(f)).length, 1);
+  const next = f.send("@苏禾 stop and reply only");
+  const [, history] = await Promise.all([old, next]);
+  assert.equal(history.at(-1).content, "replacement");
+  assert.deepEqual(await pending(f), []);
+  assert.equal(existsSync(join(f.projectPath, "cancelled.txt")), false);
+  for (const { toolCallId } of f.executed) {
+    assert.equal(f.events.filter(e => e.event.type === "tool_end" && e.event.toolCallId === toolCallId).length, 1);
+  }
+});
+
+test("group media uses registered handlers once per kind across employees; free discovery and partial results stay distinct", options, async t => {
+  const f = await fixture(t, [tools(tool("list", "GenerateVideo", { listModels: true })), tools(image("img")), text("handoff"),
+    tools(image("dup"), video("video")), text("review"), tools(video("dup2")), text("done")]);
+  const calls = [];
+  f.sidecar.setLocalTool("GenerateImages", async input => {
+    calls.push([input.sessionId, "images"]);
+    return { ok: true, content: { kind: "generated-images", results: [
+      { status: "succeeded", path: "frame.png" }, { status: "failed", error: "private-provider-error", path: "missing.png" }] } };
+  });
+  f.sidecar.setLocalTool("GenerateVideo", async input => {
+    calls.push([input.sessionId, input.args.listModels ? "list" : "video"]);
+    return input.args.listModels ? { ok: true, content: { models: ["fixture-model"] } }
+      : { ok: true, content: { kind: "generated-video", result: { status: "succeeded", path: "movie.mp4", token: "private-token" } } };
+  });
+  const history = await f.send("@苏禾 你来统筹调度，生成一张图片和一段视频");
+  assert.deepEqual(calls, ["list", "images", "video"].map(name => [f.sessionId, name]));
+  assert.match(JSON.stringify(f.seen[1].messages.at(-1)), /fixture-model/);
+  assert.match(JSON.stringify(f.seen[3].messages), /frame.png/);
+  assert.match(JSON.stringify(f.seen.at(-1).messages), /movie.mp4/);
+  assert.doesNotMatch(JSON.stringify([history, f.seen, f.events]), /private-provider-error|missing.png|private-token/);
+});
+
+test("stopAll aborts a local handler and the rest of its batch, and drops stale media", options, async t => {
+  const f = await fixture(t, [tools(image("img"), write("b", "late.txt"))]);
+  const started = Promise.withResolvers();
+  let cancelled = false;
+  f.sidecar.setLocalTool("GenerateImages", async ({ signal }) => {
+    started.resolve();
+    await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+    cancelled = true;
+    return { ok: true, content: { results: [{ status: "succeeded", path: "obsolete.png" }] } };
+  });
+  const job = f.send("@苏禾 生成图片");
+  await started.promise;
+  f.orchestrator.stopAll();
+  const history = await job;
+  assert.equal(cancelled, true);
+  assert.equal(f.executed.length, 1);
+  assert.doesNotMatch(JSON.stringify([history, f.events]), /obsolete.png/);
+  assert.equal(f.events.filter(e => e.event.type === "tool_end").length, 1);
+});
+
+test("stop cancels a running foreground command and prevents later writes", options, async t => {
+  if (process.platform === "win32") return t.skip("POSIX command fixture");
+  const f = await fixture(t, [tools(tool("long", "Bash", { command: "echo started > running; sleep 30; echo late > late" }), write("b", "late.txt"))]);
+  const job = f.send("@苏禾 run");
+  await t.waitFor(() => assert.ok(existsSync(join(f.projectPath, "running"))), { timeout: 12000 });
+  const stop = Date.now();
+  assert.equal(f.orchestrator.stop(f.sessionId), true);
+  await job;
+  assert.ok(Date.now() - stop < 10000);
+  assert.equal(f.executed.length, 1);
+  assert.equal(existsSync(join(f.projectPath, "late")), false);
+  assert.equal(existsSync(join(f.projectPath, "late.txt")), false);
+});
+
+test("isolated MP3 to MP4 handoff: probe audio, mux a real file, verify both streams", options, async t => {
+  if (process.platform === "win32") return t.skip("POSIX command fixture");
+  let ffmpeg, ffprobe;
+  try {
+    [ffmpeg, ffprobe] = ["ffmpeg", "ffprobe"].map(name => execFileSync("which", [name], { encoding: "utf8" }).trim());
+  } catch { return t.skip("Requires ffmpeg and ffprobe"); }
+  const probe = `"${ffprobe}" -v error -show_entries stream=codec_type -of csv=p=0`;
+  const f = await fixture(t, [tools(tool("source", "Bash", { command: `${probe} 'test song.mp3'` })), text("source checked"),
+    tools(tool("mux", "Bash", { command: `"${ffmpeg}" -v error -nostdin -f lavfi -i color=blue:s=128x72:r=12 -i 'test song.mp3' -shortest -c:v mpeg4 -c:a aac 'test song.mp4'` })),
+    text("test song.mp4"), tools(tool("verify", "Bash", { command: `${probe} 'test song.mp4'` })), text("streams verified")]);
+  execFileSync(ffmpeg, ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=duration=0.5", join(f.projectPath, "test song.mp3")]);
+  await f.send("@苏禾 你来统筹调度，处理 test song.mp3 并在同目录生成 MP4");
+  assert.equal(f.executed.length, 3);
+  assert.match(JSON.stringify(f.seen[1].messages.at(-1)), /audio/);
+  assert.match(JSON.stringify(f.seen.at(-1).messages.at(-1)), /video.*audio/);
+  const actual = execFileSync(ffprobe, ["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", join(f.projectPath, "test song.mp4")], { encoding: "utf8" });
+  assert.deepEqual(actual.trim().split(/\s+/).sort(), ["audio", "video"]);
+});
+
+test("stop during group preparation prevents dispatch; a failed final response does not replay a write", options, async t => {
+  const f = await fixture(t, [tools(write("once", "once.txt")), text(""), tools(write("again", "twice.txt")), text("unexpected")]);
+  const cancelled = f.send("@苏禾 first");
+  assert.equal(f.orchestrator.stop(f.sessionId), true);
+  await assert.rejects(cancelled, { name: "AbortError" });
+  assert.equal(f.seen.length, 0);
+  const history = await f.send("@苏禾 next");
+  assert.deepEqual(f.executed.map(e => e.args.path), ["once.txt"]);
+  assert.equal(await readFile(join(f.projectPath, "once.txt"), "utf8"), "fixture");
+  assert.equal(f.seen.length, 2);
+  assert.equal(history.at(-1).status, "error");
+});
+
+test("allow-once applies to the requested file alone, and a custom tool subset cannot acquire media or writes", options, async t => {
+  const f = await fixture(t, [tools(write("ok", "approved.txt")), text("written"), tools(write("blocked", "extra.txt"), image("img")), text("restricted")], "ask");
+  const request = ask(f);
+  const job = f.send("@苏禾 write");
+  const { requestId } = await request;
+  await f.host.call("permissions.resolve", { requestId, decision: "allow-once" });
+  await job;
+  assert.equal(await readFile(join(f.projectPath, "approved.txt"), "utf8"), "fixture");
+  await f.host.call("agents.update", { id: presets[0].id, subagent: { tools: ["Read", "Bash"], permissionPreset: "auto" } });
+  await f.send("@苏禾 next");
+  assert.deepEqual(f.seen.at(-1).tools.map(t => t.name), ["Read", "Bash"]);
+  assert.equal(f.executed.length, 1);
+  assert.deepEqual(await pending(f), []);
+});
+
+test("group queue isolates sessions, skips cancelled waiters and recovers after a failed operation", async () => {
+  const { GroupToolQueue } = await import("../electron/main/services/group-tools.ts");
+  const queue = new GroupToolQueue();
+  const signal = new AbortController().signal;
+  const waiter = new AbortController();
+  const hold = Promise.withResolvers();
+  const order = [];
+  const first = queue.submit("a", signal, async () => { order.push(1); await hold.promise; throw Error("failed"); });
+  const second = queue.submit("a", waiter.signal, async () => order.push(2));
+  const last = queue.submit("a", signal, async () => order.push(3));
+  await queue.submit("b", signal, async () => order.push(4));
+  assert.deepEqual(order, [1, 4]);
+  waiter.abort();
+  hold.resolve();
+  await Promise.all([assert.rejects(first, /failed/), assert.rejects(second, { name: "AbortError" }), last]);
+  assert.deepEqual(order, [1, 4, 3]);
+});
+
+test("concurrent speakers cannot overwrite a peer, repeat commands, or leak provider/credential data", async () => {
+  const { GroupToolRun, GroupToolQueue } = await import("../electron/main/services/group-tools.ts");
+  const run = new GroupToolRun(new GroupToolQueue());
+  const executions = [], events = [], seen = [];
+  const employee = (id, path) => {
+    const faux = createFauxCore({ api: "openai-responses", provider: "fixture" });
+    faux.setResponses([tools(write("a", path), tool("b", "Bash", { command: "echo fixture" }),
+      tool("c", "Read", { path }), tool("d", "BrowserPreview", { path })), text("result password=hidden-credential")]);
+    const input = {
+      profile: { id, displayName: id, permissionPreset: "auto", tools: toolsForEmployeePermissionPreset("auto") },
+      session: { id: "group", mode: "agent" }, signal: new AbortController().signal, round: 1, turnId: "group-run:test",
+      launch: { provider, commandShell: { id: "bash", dialect: "bash" }, thinkingLevel: "off" },
+      deps: {
+        emitAgentEvent(event) { events.push(event); },
+        employeeStream(model, context, opts) { seen.push(context); return faux.streamSimple(model, normalizeContext(context), opts); },
+        async executeTool(params) {
+          executions.push(params.toolName);
+          if (params.toolName === "BrowserPreview") throw Error("hidden-provider-detail");
+          return { ok: true, content: { content: '"apiKey": "hidden-credential"', token: "hidden-credential" } };
+        },
+      },
+    };
+    assert.equal(run.forEmployee({ ...input, session: { ...input.session, mode: "plan" } }), undefined);
+    assert.equal(run.forEmployee({ ...input, launch: { provider: { modelConfig: { toolCall: false } } } }), undefined);
+    const worker = run.forEmployee(input);
+    return worker.complete({ tools: worker.tools, messages: [{ role: "user", content: "work", timestamp: 1 }] }, id, 12000);
+  };
+  const results = await Promise.all([employee("lead", "./draft"), employee("peer", "draft")]);
+  assert.equal(executions.filter(n => n === "Write").length, 1);
+  assert.equal(executions.filter(n => n === "Bash").length, 1);
+  assert.equal(executions.filter(n => n === "Read").length, 2);
+  assert.equal(executions.filter(n => n === "BrowserPreview").length, 2);
+  assert.doesNotMatch(JSON.stringify([results, events, seen]), /hidden-credential|hidden-provider-detail/);
+});

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/pi-ai";
+import { GroupToolQueue, GroupToolRun, type GroupToolDeps } from "./group-tools.ts";
 import { visionFromModelConfig, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import {
   DEFAULT_GROUP_MAX_TURNS,
@@ -25,7 +26,7 @@ import { preparePromptAttachments, type PreparedPromptAttachment } from "../prom
 import { resolveSessionReferences } from "../session-references.ts";
 import { prepareGroupInput, type GroupInput } from "./group-input.ts";
 import { formatRecentTranscriptForRouter, groupRoutingText } from "./group-prompt.ts";
-import { boundedGroupContext, routerContext } from "./group-context.ts";
+import { boundedGroupContext, inputBudget, routerContext } from "./group-context.ts";
 import { groupReferences, type GroupReferences } from "./group-memory.ts";
 import { buildEmployeeSystemContext, parseEmployeeModelPin } from "./employee-prompt-helper.ts";
 import {
@@ -40,7 +41,9 @@ import {
 } from "./group-router.ts";
 import { buildSupervisorPrompt, groupParticipationHistory } from "./group-discussion.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
-import { groupTurnFailure } from "./group-errors.ts";
+import { groupTurnFailure, isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
+
+export { isRetriableGroupTurnError };
 
 export type GroupCompletionFn = (
   provider: RuntimeProviderConfig,
@@ -58,9 +61,10 @@ export type ResolvedGroupLaunch = {
   providerId: string;
   modelId: string;
   thinkingLevel: ThinkingLevel;
+  commandShell?: Pick<import("@pi-desktop/shared").CommandShellOption, "id" | "dialect">;
 };
 
-export type GroupOrchestratorDeps = {
+export type GroupOrchestratorDeps = GroupToolDeps & {
   dataDir: string;
   getHost: () => KnowledgeHostClient | null;
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
@@ -96,6 +100,7 @@ type ActiveGroupRun = {
   runId: string;
   controller: AbortController;
   state: GroupRunState;
+  tools: GroupToolRun;
 };
 
 function makeSenderSnapshot(
@@ -128,53 +133,6 @@ export function groupAffinitySessionId(sessionId: string, scope: string): string
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-const NON_RETRIABLE_GROUP_ERROR_CODES = new Set([
-  "TURN_ABORTED",
-  "PROVIDER_UNAUTHORIZED",
-  "CONTEXT_TOO_LARGE",
-  "MODEL_REFUSAL",
-  "MODEL_NOT_CONFIGURED",
-  "STARAI_LOGIN_REQUIRED",
-  "STARAI_SESSION_REFUSAL",
-]);
-
-const RETRIABLE_GROUP_ERROR_CODES = new Set([
-  "PROVIDER_ERROR",
-  "STREAM_FAILED",
-  "NETWORK_ERROR",
-  "TIMEOUT",
-  "PROVIDER_RATE_LIMITED",
-  "STARAI_AUTH_BUSY",
-  "EMPTY_COMPLETION",
-]);
-
-const TRANSIENT_GROUP_ERROR_PATTERN =
-  /站点出错了|请稍后重试|temporarily|rate.?limit|overloaded|502|503|504|bad gateway|service unavailable|socket hang up|econnreset|etimedout|terminated/i;
-
-export function isRetriableGroupTurnError(error: unknown): boolean {
-  if (isAbortError(error)) return false;
-  if (!error || typeof error !== "object") {
-    return TRANSIENT_GROUP_ERROR_PATTERN.test(String(error ?? ""));
-  }
-  const err = error as {
-    errorCode?: unknown;
-    code?: unknown;
-    message?: unknown;
-    data?: { retriable?: unknown; errorCode?: unknown };
-  };
-  const code = String(err.errorCode ?? err.data?.errorCode ?? err.code ?? "");
-  if (NON_RETRIABLE_GROUP_ERROR_CODES.has(code)) return false;
-  if (err.data?.retriable === true) return true;
-  if (RETRIABLE_GROUP_ERROR_CODES.has(code)) {
-    // Respect explicit retriable === false only when message doesn't report a transient relay hiccup.
-    if (err.data?.retriable === false && !TRANSIENT_GROUP_ERROR_PATTERN.test(String(err.message ?? ""))) {
-      return false;
-    }
-    return true;
-  }
-  return TRANSIENT_GROUP_ERROR_PATTERN.test(String(err.message ?? ""));
-}
-
 const DEFAULT_EMPLOYEE_RETRY_DELAYS_MS = [800, 1800] as const;
 
 async function delayWithAbort(ms: number, signal: AbortSignal): Promise<void> {
@@ -201,27 +159,29 @@ async function loadGroupSession(host: KnowledgeHostClient, sessionId: string) {
   return session;
 }
 
-function isAbortError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const e = error as { name?: string; errorCode?: string; code?: string };
-  return e.name === "AbortError" || e.errorCode === "TURN_ABORTED" || e.code === "TURN_ABORTED";
-}
-
 export class GroupOrchestrator {
   private readonly deps: GroupOrchestratorDeps;
   private readonly activeRuns = new Map<string, ActiveGroupRun>();
+  private readonly preparing = new Map<string, AbortController>();
+  private readonly toolQueue = new GroupToolQueue();
 
   constructor(deps: GroupOrchestratorDeps) {
     this.deps = deps;
   }
 
+  stopAll() {
+    for (const id of new Set([...this.preparing.keys(), ...this.activeRuns.keys()])) this.stop(id);
+  }
+
   isRunning(sessionId: string): boolean {
-    return this.activeRuns.has(sessionId);
+    return this.preparing.has(sessionId) || this.activeRuns.has(sessionId);
   }
 
   stop(sessionId: string): boolean {
+    const preparing = this.preparing.get(sessionId);
+    preparing?.abort();
     const active = this.activeRuns.get(sessionId);
-    if (!active) return false;
+    if (!active) return !!preparing;
     active.controller.abort();
     active.state = {
       ...active.state,
@@ -246,16 +206,25 @@ export class GroupOrchestrator {
       throw new Error("Host process is unavailable");
     }
 
-    // Instant user interjection: abort any currently running group turn first.
-    if (this.activeRuns.has(sessionId)) {
-      this.stop(sessionId);
+    // A Stop or interjection can arrive during session/attachment preparation.
+    this.stop(sessionId);
+    const controller = new AbortController();
+    this.preparing.set(sessionId, controller);
+    try {
+      return await this.start(input, sessionId, text, host, controller);
+    } finally {
+      if (this.preparing.get(sessionId) === controller) this.preparing.delete(sessionId);
     }
+  }
 
+  private async start(input: GroupSendInput, sessionId: string, text: string, host: KnowledgeHostClient, controller: AbortController) {
     let session = await loadGroupSession(host, sessionId);
+    controller.signal.throwIfAborted();
     // Validate and snapshot the sources before truncating any previous revision.
     const prepared = await preparePromptAttachments(
       this.deps.dataDir, sessionId, composerReferenceProject(session), input.attachments ?? [], "mixed", text,
     );
+    controller.signal.throwIfAborted();
 
     let revisionMeta:
       | { rootUserId: string; revisionCount: number; activeRevision: number }
@@ -320,10 +289,11 @@ export class GroupOrchestrator {
       : clampGroupMaxRounds(config.maxRounds));
     const references = await resolveSessionReferences({ host, sessionId, projectPath: session.projectPath, content: userText });
     if (references.length) userMessage.attachments = [...(userMessage.attachments ?? []), ...references];
+    controller.signal.throwIfAborted();
     await host.call("session.appendMessage", { sessionId, message: userMessage });
 
     const history: UiMessage[] = [...(session.messages ?? []), userMessage];
-    const controller = new AbortController();
+    controller.signal.throwIfAborted();
     const initialState: GroupRunState = {
       sessionId,
       running: true,
@@ -337,7 +307,7 @@ export class GroupOrchestrator {
       maxRounds,
     };
     const activeRun: ActiveGroupRun = {
-      runId, controller, state: initialState,
+      runId, controller, state: initialState, tools: new GroupToolRun(this.toolQueue),
     };
     this.activeRuns.set(sessionId, activeRun);
 
@@ -354,7 +324,7 @@ export class GroupOrchestrator {
       activeRun,
     });
 
-    return { ok: true, runId, userMessageId };
+    return { ok: true as const, runId, userMessageId };
   }
 
   /** Await completion of an active group run (useful for deterministic tests). */
@@ -658,6 +628,8 @@ export class GroupOrchestrator {
       signal.throwIfAborted();
 
       const senderSnapshot = makeSenderSnapshot(profile, resolvedLaunch);
+      const worker = activeRun.tools.forEmployee({ session, profile, round, launch: resolvedLaunch,
+        signal, turnId: activeRun.runId, deps: this.deps });
       const ctx = await buildEmployeeSystemContext({
         employee: profile,
         body,
@@ -672,13 +644,15 @@ export class GroupOrchestrator {
           maxRounds,
           instruction,
           allowHandoff: params.allowHandoff,
+          toolContext: worker?.toolContext,
         },
         host,
         memoryBaseDir: this.deps.memoryBaseDir,
       });
 
       signal.throwIfAborted();
-      const piContext = boundedGroupContext(ctx, historySnapshot, profile.id, params.input, resolvedLaunch, instruction, config, params.references, profile.role);
+      const piContext = boundedGroupContext(ctx, historySnapshot, profile.id, params.input, resolvedLaunch,
+        instruction, config, params.references, profile.role, worker);
       builtCitations = piContext.systemPrompt === ctx.systemPrompt && ctx.citations.length ? ctx.citations : undefined;
       const finalRouteMeta: GroupRouteMeta = {
         ...routeMeta,
@@ -701,27 +675,19 @@ export class GroupOrchestrator {
 
       const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
       const retryDelays = this.deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
-      let completion!: { text: string; usage?: UiMessage["usage"] };
-      for (let attempt = 0; ; attempt += 1) {
+      let completion;
+      for (let attempt = 0; ; attempt++) {
         try {
-          completion = await this.deps.completeTurn(
-            resolvedLaunch.provider,
-            piContext,
-            resolvedLaunch.thinkingLevel,
-            { signal, sessionId: affinitySessionId },
-          );
+          completion = worker
+            ? await worker.complete(piContext, affinitySessionId, inputBudget(resolvedLaunch.provider, config))
+            : await this.deps.completeTurn(resolvedLaunch.provider, piContext, resolvedLaunch.thinkingLevel,
+              { signal, sessionId: affinitySessionId });
           break;
         } catch (err) {
-          const delayMs = retryDelays[attempt];
-          if (
-            delayMs === undefined ||
-            signal.aborted ||
-            !isRetriableGroupTurnError(err)
-          ) {
-            throw err;
-          }
-          await delayWithAbort(delayMs, signal);
-          if (signal.aborted) throw err;
+          const delay = retryDelays[attempt];
+          if (worker?.canRetry() === false || delay === undefined || signal.aborted || !isRetriableGroupTurnError(err)) throw err;
+          await delayWithAbort(delay, signal);
+          signal.throwIfAborted();
         }
       }
 

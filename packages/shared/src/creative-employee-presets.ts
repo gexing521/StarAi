@@ -17,7 +17,7 @@ function creative({ instructions, ...role }: CreativeRole): EmployeeStarterPrese
     ...role,
     category: "content",
     avatarGlyph: role.displayName[0]!,
-    permissionPreset: "readonly",
+    permissionPreset: "auto",
     thinkingLevel: "xhigh",
     recommendedModelHint: creativeModels[role.id] ?? "claude-opus-5-5",
     body: [
