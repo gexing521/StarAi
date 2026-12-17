@@ -222,6 +222,17 @@ test("isolated MP3 to MP4 handoff: probe audio, mux a real file, verify both str
   assert.deepEqual(actual.trim().split(/\s+/).sort(), ["audio", "video"]);
 });
 
+test("a cut tool call resumes from the last real write without partial execution", options, async t => {
+  const f = await fixture(t, [tools(write("once", "once.txt")),
+    fauxAssistantMessage([write("cut", "partial.txt")], { stopReason: "length" }), text("Verified once.txt")]);
+  const history = await f.send("@苏禾 write once");
+  assert.equal(history.at(-1).status, "complete");
+  assert.deepEqual(f.executed.map(e => e.args.path), ["once.txt"]);
+  assert.equal(await readFile(join(f.projectPath, "once.txt"), "utf8"), "fixture");
+  assert.equal(existsSync(join(f.projectPath, "partial.txt")), false);
+  assert.equal(f.seen.at(-1).messages.at(-1).role, "toolResult");
+});
+
 test("stop during group preparation prevents dispatch; a failed final response does not replay a write", options, async t => {
   const f = await fixture(t, [tools(write("once", "once.txt")), text(""), tools(write("again", "twice.txt")), text("unexpected")]);
   const cancelled = f.send("@苏禾 first");

@@ -150,7 +150,7 @@ test("a request too large for this member fails before completion instead of tru
   const h = discussion({ modelFor: () => ({ input: ["text"], contextWindow: 4096 }) });
   await h.orchestrator.sendAndWait({ sessionId: groupId, text: `@林澈 ${"文".repeat(9000)}` });
   assert.equal(h.calls.length, 0);
-  assert.equal(h.persisted.at(-1).routeMeta.failure, "context");
+  assert.equal(h.persisted.at(-1).routeMeta.failure, "inputLimit");
 });
 
 test("explicit @mention bypasses router and only dispatches targeted employee", async () => {
@@ -322,6 +322,24 @@ test("stop or a new user message cancels queued specialists and the coordinator 
     assert.deepEqual(h.states.at(-1).queuedSpeakerIds, []);
     assert.equal(h.orchestrator.isRunning(groupId), false);
   }
+});
+
+test("handoff reports the missing peer without provider data; the next request starts clean", async () => {
+  const calls = [];
+  const h = discussion({ mode: "handoff", preferences: { maxTurns: 2 },
+    completeTurn: async (_provider, context) => {
+      calls.push(JSON.stringify(context.messages));
+      if (calls.length === 1) throw Object.assign(new Error("private diagnostic"), { errorCode: "GROUP_OUTPUT_LIMIT" });
+      return { text: "Checked the workspace." };
+    },
+  });
+  await h.send("Please plan the feature");
+  assert.equal(h.persisted[1].routeMeta.failure, "outputLimit");
+  assert.match(calls[1], /Missing peer replies/);
+  assert.match(calls[1], /member-0/);
+  assert.doesNotMatch(calls[1], /private diagnostic/);
+  await h.send("@林澈 new task");
+  assert.doesNotMatch(calls.at(-1), /Missing peer replies/);
 });
 
 test("handoff mode runs sequentially, projects peer turns as user, and respects the turn budget", async () => {
@@ -1111,6 +1129,9 @@ test("model windows cap the actual projected input, including images, and the ro
   const limit = inputBudget(provider, config);
   assert.equal(limit, 8192 - 2048 - 410);
   assert.equal(inputBudget({}, {}), 24000);
+  assert.equal(inputBudget({ modelConfig: { contextWindow: 128000 } }, {}), 64000);
+  assert.equal(inputBudget({ modelConfig: { contextWindow: 256000 } }, {}), 96000);
+  assert.equal(inputBudget({ modelConfig: { contextWindow: 256000 } }, { contextBudget: 24000 }), 24000);
   assert.equal(routerContext(provider, config, "sys", "", "文".repeat(4000)), null);
   assert.equal(routerContext({}, config, "sys", "", "x".repeat(18500)), null);
   const image = { kind: "image", name: "image.png", mimeType: "image/png" };

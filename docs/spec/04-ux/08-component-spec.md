@@ -41,7 +41,7 @@ apply success to the latest group configuration. Preserve the photo on
 failure, never retry automatically, and ignore late results after dismissal.
 
 **Group memory.** Expand the group inspector's memory section to choose an
-estimated input budget per speaker (12K / 24K default / 48K), edit pinned
+estimated input budget per speaker (automatic by default or 12K / 24K / 48K), edit pinned
 notes (4K estimated units), or separately disable automatic decisions and
 same-group history recall. Both switches default on. A message menu pins or
 removes the selected passage, otherwise the full message. Notes are shared
@@ -176,6 +176,11 @@ over-limit and non-vision cases get an explicit fallback and visible warning.
 The supervisor never receives pixels; attachment names cannot address a member.
 
 **Group tools.** Identify the employee on active tools and approval requests.
+Automatic input uses half the smaller configured/catalog window up to 96K,
+or 24K without a known window. Fixed settings remain upper bounds. Label
+settled tool activity separately from reply success. Distinguish input,
+tool context, output truncation, tool limits, invalid batches and transport
+errors from provider context overflow without exposing raw error messages.
 Group tools execute in sequence under the session's approvals, even when
 speakers reply concurrently. Display status and relevant output paths, not
 raw command output or provider diagnostics. Without tool support, use only

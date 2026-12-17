@@ -161,11 +161,15 @@ async function run() {
   employeesApi.groupDecisions = async () => [{ messageId: "choice", text: "Framework: React" }];
   await click(".group-memory summary");
   const budget = find(".group-memory select") as HTMLSelectElement;
-  check(budget.value === "24000", "default group budget");
+  check(budget.value === "auto", "default group budget");
   budget.value = "12000";
   budget.dispatchEvent(new Event("change", { bubbles: true }));
   await paint();
   check(current().groupConfig?.contextBudget === 12000, "budget saved");
+  budget.value = "auto";
+  budget.dispatchEvent(new Event("change", { bubbles: true }));
+  await paint();
+  check(current().groupConfig?.contextBudget === undefined, "automatic budget restored");
   find('.group-memory [role="switch"]:is([aria-label="召回本群相关消息"])').click();
   await paint();
   check(current().groupConfig?.recallHistory === false, "recall disabled");

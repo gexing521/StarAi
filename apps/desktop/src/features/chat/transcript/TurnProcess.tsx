@@ -130,7 +130,11 @@ export function TurnProcess({
     if (phase.kind === "failed") return t("chat.processFailed");
     if (phase.kind === "stopped") return t("chat.processStopped");
     if (phase.kind === "unsettled") return t("chat.processUnsettled");
-    if (phase.kind === "completed") return t("chat.processCompleted");
+    if (phase.kind === "completed") {
+      const groupTools = turnParts.some(part => part.kind === "activity" &&
+        part.items.some(item => item.kind === "tool" && item.message.toolCallId?.startsWith("group-tool:")));
+      return t(groupTools ? "groupChat.toolsEnded" : "chat.processCompleted");
+    }
     // Live: only stages with their own settled wording get their own label. The
     // rest describe an instant at the start of a request, and naming them would
     // make the row flicker instead of telling the reader anything.

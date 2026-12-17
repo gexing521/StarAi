@@ -16,6 +16,16 @@ preview root checks. Never use a profile to override a session denial, scope,
 or OS restriction. Stop, interjection and shutdown abort queued calls and signal
 active commands, outstanding permission requests and local handlers.
 
+An employee may use 16 tool rounds and 32 calls, then answer without tools.
+Target 8,192 output tokens (16,384 for high reasoning and 32,768 for xhigh
+or max), respecting lower caller, model and remaining context limits. Never
+dispatch a length-truncated or unreturnable batch. Allow one smaller model
+request per employee turn after truncation, oversized calls or a transport
+interruption after tools. Keep the in-memory checkpoint and prior call IDs;
+do not restart the employee or bypass approvals, cancellation or media guards.
+Account for every attempt. Later speakers get missing peer IDs and rounds for
+this request only, not diagnostics or interrupted responses.
+
 > Decisions applied: D003, D004, D006, D013, D015, D093, D114, D115, D181, D186, D636,
 > D189, D190, D195 (ADR 0057), D315, D384 (ADR 0211), ADR 0087
 

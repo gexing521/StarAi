@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { validateToolArguments, type Context, type Message, type Tool, type ToolCall, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { addUsage, groupTextCost, type MessageUsage, type ThinkingLevel } from "@pi-desktop/shared";
 import { Type } from "typebox";
@@ -51,8 +52,18 @@ export function groupRequestCost(context: Context): number {
   return cost;
 }
 
-const MAX_CALLS = 16;
-const MAX_ROUNDS = 8;
+export const GROUP_MAX_CALLS = 32;
+export const GROUP_MAX_ROUNDS = 16;
+
+// requestCompletion also clamps this to the configured model limit and the
+// actual window left after projecting the request, including tool schemas.
+function outputBudget(thinking: ThinkingLevel, ceiling?: number) {
+  const target = thinking === "xhigh" || thinking === "max" ? 32768 : thinking === "high" ? 16384 : 8192;
+  return Math.min(ceiling ?? target, target);
+}
+
+const RECOVERY_NOTE = "\nThe last model response was interrupted or too large. Its calls were not run. " +
+  "Keep earlier receipts. Never repeat prior actions. Return a concise answer or one smaller operation at a time.";
 export type EmployeeToolReply = { text: string; isError: boolean };
 type GroupOptions = OneShotCompleteOptions & {
   signal: AbortSignal;
@@ -69,8 +80,13 @@ function checkedArgs(tool: Tool, call: ToolCall) {
   try { return validateToolArguments(tool, call); } catch { return; }
 }
 
-function overflow(): never {
-  throw Object.assign(new Error("Employee exchange exceeds group budget"), { errorCode: "CONTEXT_TOO_LARGE" });
+function groupError(errorCode: string, message: string): never {
+  throw Object.assign(new Error(message), { errorCode });
+}
+
+function interrupted(error: unknown) {
+  if (!(error instanceof Error) || !("errorCode" in error)) return false;
+  return error.errorCode === "STREAM_FAILED" || error.errorCode === "NETWORK_ERROR" || error.errorCode === "TIMEOUT";
 }
 
 /** Keep complete call/result pairs. Only the active employee sees tool payloads.
@@ -79,14 +95,29 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
   const { signal, inputBudget } = options;
   const exchanges: Message[][] = [];
   const seen = new Set<string>();
+  const mutations = new Set<string>();
   let usage: MessageUsage | undefined;
-  let remaining = MAX_CALLS;
+  let remaining = GROUP_MAX_CALLS;
+  let recovered = false;
+  let recovering = false;
   const offered = groupEmployeeTools(base.tools?.map(t => t.name) ?? []);
-  for (let round = 0; round <= MAX_ROUNDS; round++) {
+  // Only retry a provider request, never restart this loop or replay an
+  // executor. Share one recovery across the entire employee turn.
+  const recover = (code: string) => {
     signal.throwIfAborted();
-    const final = round === MAX_ROUNDS || remaining === 0;
+    if (recovered || groupRequestCost(base) + groupTextCost(RECOVERY_NOTE) > inputBudget) {
+      groupError(code, "Group response cannot be recovered within budget");
+    }
+    recovered = recovering = true;
+    options.onText?.("");
+  };
+  for (let round = 0; round <= GROUP_MAX_ROUNDS;) {
+    signal.throwIfAborted();
+    const final = round === GROUP_MAX_ROUNDS || remaining === 0;
     const tools = final ? [] : offered;
-    const project = (): Context => ({ ...base, tools, messages: [...base.messages, ...exchanges.flat()] });
+    const project = (): Context => ({ ...base, tools, messages: [...base.messages, ...exchanges.flat()],
+      ...(recovering ? { systemPrompt: (base.systemPrompt ?? "") + RECOVERY_NOTE } : {}),
+    });
     while (exchanges.length > 1 && groupRequestCost(project()) > inputBudget) exchanges.shift();
     while (groupRequestCost(project()) > inputBudget) {
       let shortened = false;
@@ -97,38 +128,73 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
         block.text = block.text.length < 128 ? "[truncated]" : block.text.slice(0, Math.floor(block.text.length / 2)) + "…[truncated]";
         shortened = true;
       }
-      if (!shortened) overflow();
+      if (!shortened) groupError("GROUP_TOOL_CONTEXT", "Employee exchange exceeds group budget");
     }
-    const response = await requestCompletion(provider, project(), thinking, {
-      ...options, maxOutputTokens: Math.min(options.maxOutputTokens ?? 4096, 4096),
-    });
+    let response;
+    let observed: MessageUsage | undefined;
+    try {
+      response = await requestCompletion(provider, project(), thinking, {
+        ...options, maxOutputTokens: outputBudget(thinking, options.maxOutputTokens),
+        onUsage: attempt => {
+          observed = addUsage(observed, attempt);
+          options.onUsage?.(attempt);
+        },
+      });
+    } catch (error) {
+      signal.throwIfAborted();
+      // Before dispatch, the caller owns retries. Afterwards it cannot safely
+      // restart the employee, so use the last in-memory checkpoint instead.
+      if (!exchanges.length || recovered || !interrupted(error)) throw error;
+      usage = addUsage(usage, observed);
+      recover("GROUP_INTERRUPTED");
+      continue;
+    }
     signal.throwIfAborted();
     usage = addUsage(usage, response.usage);
     const assistant = response.result;
+    if (assistant.stopReason === "length") {
+      recover("GROUP_OUTPUT_LIMIT");
+      continue;
+    }
     const calls = assistant.content.filter((part): part is ToolCall => part.type === "toolCall");
     if (!calls.length) {
       const text = assistantContent(assistant.content).text.trim();
       if (!text) throw Object.assign(new Error("Empty employee response"), { errorCode: "EMPTY_COMPLETION" });
       return { text, usage };
     }
-    if (final || assistant.stopReason === "length" || calls.length > remaining ||
-        calls.some(c => typeof c.id !== "string" || !c.id.trim() || c.id.length > 512 ||
-          typeof c.name !== "string" || !c.name.trim() || c.name.length > 128)) throw new Error("Invalid group tool batch");
-    remaining -= calls.length;
+    if (final || calls.length > remaining) groupError("GROUP_TOOL_LIMIT", "Group tool budget exhausted");
+    if (calls.some(c => typeof c.id !== "string" || !c.id.trim() || c.id.length > 512 ||
+        typeof c.name !== "string" || !c.name.trim() || c.name.length > 128)) {
+      groupError("GROUP_INVALID_BATCH", "Invalid group tool batch");
+    }
     const exchange: Message[] = [assistant];
     // Do not start an operation if even its shortest receipt cannot be returned.
     const minimum = calls.map((call): ToolResultMessage => ({
       role: "toolResult", toolCallId: call.id, toolName: call.name, isError: true, timestamp: 0,
       content: [{ type: "text", text: "[truncated]" }],
     }));
-    if (groupRequestCost({ ...base, tools, messages: [...base.messages, assistant, ...minimum] }) > inputBudget) overflow();
+    if (groupRequestCost({ ...base, tools, messages: [...base.messages, assistant, ...minimum] }) > inputBudget) {
+      recover("GROUP_TOOL_CONTEXT");
+      continue;
+    }
+    recovering = false;
+    remaining -= calls.length;
+    round++;
     for (const call of calls) {
       signal.throwIfAborted();
       const tool = tools.find(t => t.name === call.name);
       const args = tool && checkedArgs(tool, call);
+      // A regenerated Write/Edit can have a fresh provider ID. Never retain
+      // its payload in a second transcript or reapply it after recovery.
+      const key = args && (call.name === "Write" || call.name === "Edit")
+        ? createHash("sha256").update(call.name).update(JSON.stringify(args, Object.keys(args).sort())).digest("hex")
+        : undefined;
       const reply = !args || seen.has(call.id)
         ? { isError: true, text: "Unavailable tool, invalid parameters or duplicate call id. No action taken." }
-        : await options.execute(call.name, args);
+        : recovered && key && mutations.has(key)
+          ? { isError: true, text: "This change was already attempted. Verify the file instead of repeating the action." }
+          : await options.execute(call.name, args);
+      if (key && !seen.has(call.id)) mutations.add(key);
       seen.add(call.id);
       signal.throwIfAborted();
       const text = reply.text.length > 8000 ? reply.text.slice(0, 8000) + "…[truncated]" : reply.text;

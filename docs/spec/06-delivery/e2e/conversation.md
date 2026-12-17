@@ -58,7 +58,12 @@ Coverage: `group-workspace.test.mjs`, `group-chat-ui.test.mjs`, `sidebar-height.
 
 ## E2E-GROUP-memory
 
-Open group settings, expand memory, switch from the default 24K to 12K,
+With a scripted provider, cut a tool call after one successful write. Confirm
+one recovery from the receipt, one write, and no partial tool dispatch. Cut
+twice and check the output-limit notice, distinct tool activity label and
+missing-peer handoff without private details. Repeat with an oversized batch.
+
+Open group settings, expand memory, switch from automatic to 12K and back,
 save a note, reject an oversized draft, ignore and restore a decision, then
 disable each automatic source. Right-click a selection and a multi-paragraph
 message to pin and remove each. Confirm existing participation settings and

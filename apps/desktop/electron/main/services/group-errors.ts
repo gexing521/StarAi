@@ -7,6 +7,15 @@ export function groupTurnFailure(error: unknown): GroupTurnFailure {
     case "EMPTY_COMPLETION": return "empty";
     case "PROVIDER_RATE_LIMITED": return "rateLimit";
     case "CONTEXT_TOO_LARGE": return "context";
+    case "GROUP_INPUT_LIMIT": return "inputLimit";
+    case "GROUP_TOOL_CONTEXT": return "toolContext";
+    case "GROUP_OUTPUT_LIMIT": return "outputLimit";
+    case "GROUP_TOOL_LIMIT": return "toolLimit";
+    case "GROUP_INVALID_BATCH": return "invalidTool";
+    case "TIMEOUT": return "timeout";
+    case "NETWORK_ERROR":
+    case "GROUP_INTERRUPTED":
+    case "STREAM_FAILED": return "interrupted";
     case "PROVIDER_UNAUTHORIZED":
     case "STARAI_LOGIN_REQUIRED":
     case "MODEL_NOT_CONFIGURED": return "unavailable";
@@ -32,6 +41,7 @@ export function groupActionError(error: unknown): unknown {
 const NON_RETRIABLE_GROUP_ERROR_CODES = new Set([
   "TURN_ABORTED", "PROVIDER_UNAUTHORIZED", "CONTEXT_TOO_LARGE", "MODEL_REFUSAL",
   "MODEL_NOT_CONFIGURED", "STARAI_LOGIN_REQUIRED", "STARAI_SESSION_REFUSAL",
+  "GROUP_INPUT_LIMIT", "GROUP_TOOL_CONTEXT", "GROUP_OUTPUT_LIMIT", "GROUP_TOOL_LIMIT", "GROUP_INVALID_BATCH", "GROUP_INTERRUPTED",
 ]);
 const RETRIABLE_GROUP_ERROR_CODES = new Set([
   "PROVIDER_ERROR", "STREAM_FAILED", "NETWORK_ERROR", "TIMEOUT",
