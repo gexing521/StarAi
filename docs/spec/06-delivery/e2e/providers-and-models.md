@@ -2639,3 +2639,9 @@ Image-model marking explains chat/default-menu exclusion and distinguishes gener
 - **Automation**: Host `star_ai_context_windows_replace_seed_and_cache_for_existing_groups`,
   shared thinking-level tests, and `star-ai-first-chat-launch.test.mjs` cover
   persistence refresh, default resolution, and launch-to-request serialization.
+
+### StarAI post-login model sync
+
+- Hold authentication on restart: show connecting without old model names. Confirm the same identity and hold bootstrap: preview rows are read-only and cannot be selected by keyboard or pointer. Switching accounts never previews the former account.
+- Return a valid snapshot with twelve groups. Expect one directory request, unchanged manual defaults and thinking overrides, and selectable providers before delayed session history. A live empty snapshot removes prior grants. Only a nonempty search shows no matches.
+- Disable pricing, return malformed data or fail the request: no legacy fallback or active cached provider. Retry from the picker; a valid session does not require another prompt. Sign out during a pending refresh and verify late results cannot restore providers. A legacy unknown-URL response still loads the original directory.

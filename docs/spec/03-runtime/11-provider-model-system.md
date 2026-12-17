@@ -946,6 +946,12 @@ The resolved adapter remains authoritative for search extraction and replay.
 Unknown connection formats are described as not integrated by this app rather
 than unsupported by the vendor. See the provider configuration specification.
 
+## StarAI account directory bootstrap
+
+After confirming identity, Main requests `GET /api/user/desktop/bootstrap` with the normal desktop session. Version 1 binds `account_id` to the current user and includes `data` (groups and effective ratios), `pricing` (published and enabled grants), `vendors`, `studio_video_models` and optional `starai_config`. Only the relay's exact 404 unknown-URL error permits legacy group, pricing and per-group requests. An empty list is authoritative. Reject invalid snapshots, mismatched identities and outages without downgrade.
+
+Host suspension still removes providers and secrets. Main keeps at most 200 unique model names from the prior directory in memory for one same-account preview after authentication. `starAiDirectoryStatus` carries connecting, syncing (names only), ready, failed or signedOut. Preview rows have no provider IDs or selection handlers. Publish live providers after successful configuration independently of history and onboarding. Clear stale managed entries on sign-out, failure or account changes. Retry uses the existing login flow, which first checks for a valid session. Timing diagnostics record phases and durations only; `providers.publish` is a renderer performance measure.
+
 ## StarAI Studio video directory
 
 `/api/user/self/groups` can return an independent `studio_video_models` array. Each entry supplies an exact model ID, description, USD prices by resolution, billing mode, default and range of seconds, ordered resolutions and ratios (default first), image bounds and audio/video maxima. Zero minimum images permits text-only generation. Never advertise Studio models as chat models on this basis. An absent array enables the four legacy tools' models; an empty array enables none. Refreshing the account replaces the catalog.

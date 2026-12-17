@@ -536,6 +536,7 @@ export const IPC = {
   event: {
     /** Main completed a foreground StarAI setup check; the shell owns the model picker. */
     starAiSetupRequired: "pi-desktop/starai/event/setupRequired",
+    starAiDirectoryStatus: "pi-desktop/starai/event/directoryStatus",
     pluginChanged: "pi-desktop/event/pluginChanged",
     /** Progress of an install or update, while it is still running. */
     pluginInstallProgress: "pi-desktop/plugin/event/installProgress",

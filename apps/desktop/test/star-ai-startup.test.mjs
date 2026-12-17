@@ -50,6 +50,7 @@ test("managed Claude account wiring reuses the persisted installation identity a
         access_token: "fixture", access_expires_at: Date.now() / 1000 + 900,
         user: { id: 1, username: "Example" }, session: { sid: "fixture" },
       } });
+      if (path === "/api/user/desktop/bootstrap") return legacyRelay();
       if (path === "/api/user/self/groups") return Response.json({ success: true, data: { "claude企业组": { ratio: 1.68 } } });
       if (path === "/api/pricing") return Response.json({ success: true, vendors: [], data: [
         { model_name: "claude-haiku-5-5", enable_groups: ["claude企业组"] },
@@ -202,6 +203,7 @@ test("first sign-in selects Astra in the exact top GPT group and respects subseq
         access_token: "fixture", access_expires_at: Date.now() / 1000 + 900,
         user: { id: 1, username: "Example" }, session: { sid: "fixture" },
       } });
+      if (pathname === "/api/user/desktop/bootstrap") return legacyRelay();
       if (pathname === "/api/user/self/groups") return Response.json({ success: true, data: { default: {}, [topGroup]: {} } });
       if (pathname === "/api/pricing") return Response.json({ success: true, vendors: [],
         data: [astra, "other"].map(model_name => ({ model_name, enable_groups: groups })),
@@ -285,6 +287,7 @@ test("default GPT group matches gpt顶级渠道 even when its suffix changes on 
           },
         });
       }
+      if (pathname === "/api/user/desktop/bootstrap") return legacyRelay();
       if (pathname === "/api/user/self/groups") {
         return Response.json({
           success: true,
@@ -352,6 +355,7 @@ test("a single login configures every group, routes repeated models and preserve
         access_token: "fixture", access_expires_at: Date.now() / 1000 + 900,
         user: { id: 1, username: "Example" }, session: { sid: "fixture" },
       } });
+      if (path === "/api/user/desktop/bootstrap") return legacyRelay();
       if (path === "/api/user/self/groups") return Response.json({ success: true, studio_video_models: videoModels,
         data: Object.fromEntries(groups.map(g => [g, {desc:"Chat"}])) });
       if (path === "/api/pricing") return outage ? new Response(null, { status: 503 }) : Response.json({
@@ -451,4 +455,53 @@ test("a single login configures every group, routes repeated models and preserve
     assert.equal(bindings.length, 0);
     assert.equal(profile.prompts, 1);
   } finally { account.close(); }
+});
+
+function legacyRelay() {
+  return Response.json({ error: { type: "invalid_request_error", message: "Invalid URL (GET /api/user/desktop/bootstrap)" } }, { status: 404 });
+}
+
+test("suspended directory previews only display names after identity confirmation; retry publishes live grants only", async () => {
+  for (const accountId of [42, 43]) {
+    const events = [], phases = [], writes = [];
+    const auth = Promise.withResolvers(), directory = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    let response = directory.promise;
+    let saved = { accountId: "42", groups: [{ id: "old", providerId: "private", models: ["old-model"], chatModels: ["old-model"] }] };
+    const host = { async call(method, params) {
+      if (method === "providers.starAiSelection") return { selection: saved };
+      if (method === "providers.starAiSuspend") { if (saved) saved = { accountId: "42", groups: [] }; return; }
+      if (method === "providers.starAiDisconnect") { saved = null; return; }
+      if (method === "settings.get") return {};
+      assert.equal(method, "providers.starAiConfigure"); writes.push(params.groups);
+    } };
+    setPartition({ signedIn: true, async fetch(url) {
+      if (url.endsWith("/auth/refresh")) return auth.promise;
+      assert.ok(url.endsWith("/desktop/bootstrap")); started.resolve(); return response;
+    } });
+    const account = createStarAiAccount(() => host, () => null, {
+      onDirectoryStatus: event => events.push(event), timing: (key, ms) => { assert.ok(ms >= 0); phases.push(key); },
+    });
+    try {
+      await account.restore();
+      const pending = account.catalog();
+      await setImmediate();
+      assert.deepEqual(events, [{ phase: "connecting" }]);
+      auth.resolve(Response.json({ success: true, data: { access_token: "private", access_expires_at: Date.now()/1000+500,
+        user: { id: accountId, username: "private" }, session: { sid: "private" } } }));
+      await started.promise;
+      assert.deepEqual(events.at(-1), { phase: "syncing", preview: accountId === 42 ? ["old-model"] : [] });
+      assert.deepEqual(writes, []);
+      directory.resolve(new Response(null, { status: 503 }));
+      await assert.rejects(pending);
+      assert.equal(events.at(-1).phase, "failed");
+      response = Response.json({ success: true, version: 1, account_id: accountId, data: {}, pricing: [], vendors: [], studio_video_models: [] },
+        { headers: { "server-timing": "bootstrap;dur=2.3" } });
+      assert.deepEqual((await account.catalog()).groups, []);
+      assert.deepEqual(writes, [[]]);
+      assert.equal(events.at(-1).phase, "ready");
+      assert.equal(JSON.stringify(events).includes("private"), false);
+      for (const key of ["auth", "preview", "bootstrap", "server", "bind", "host", "total"]) assert.ok(phases.includes(key));
+    } finally { account.close(); }
+  }
 });

@@ -997,6 +997,8 @@ function registerIpc() {
   const publishCatalog = (catalog: StarAiCatalog | null) => sendToRenderer(IPC.event.starAiSetupRequired, catalog);
   const account = createStarAiAccount(getHost, getMainWindow, {
     onDirectoryRecovered: publishCatalog, clientVersion: app.getVersion(),
+    onDirectoryStatus: status => sendToRenderer(IPC.event.starAiDirectoryStatus, status),
+    timing: (phase, ms) => logger.app("provider", "info", `StarAI directory ${phase}: ${Math.round(ms)} ms`),
     observeRequest: createStarAiRequestCapture(dataDir),
     ensureCatalogLoaded: () => modelsDevCatalog.ensureLoaded(),
     resolveModelReleaseDate: (modelId) => {
@@ -1007,9 +1009,7 @@ function registerIpc() {
   starAi = account;
   const checkStartup = createStarAiStartupCheck(account,
     (window) => !mainState.quitting && getMainWindow() === window && mainState.menuRendererReadyGate?.ready === true,
-    publishCatalog,
-    () => logger.app("provider", "warn", "StarAI startup setup unavailable"),
-  );
+    publishCatalog, () => logger.app("provider", "warn", "StarAI startup setup unavailable"));
   return registerIpcHandlers({
     starAi,
     modeServices,

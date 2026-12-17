@@ -64,6 +64,7 @@ test("directory binds each group to its own models, including Unicode and reserv
     assert.equal(target.origin, STARAI_ORIGIN);
     if (target.pathname === STARAI_REFRESH) return sessionReply();
     assert.equal(init.headers.get("Authorization"), "Bearer session-token");
+    if (target.pathname === "/api/user/desktop/bootstrap") return Response.json({ error: { type: "invalid_request_error", message: `Invalid URL (GET ${target.pathname})` } }, { status: 404 });
     if (target.pathname === "/api/user/self/groups") {
       return Response.json({ success: true, data: {
         [group]: { desc: "  Group\n \tA\u0000 ", ratio: 0.125 },
@@ -107,6 +108,7 @@ test("unavailable marketplace never falls back to raw authorized model names", a
   const account = new StarAiSession(async (url) => {
     const path = new URL(url).pathname;
     if (path === STARAI_REFRESH) return sessionReply();
+    if (path === "/api/user/desktop/bootstrap") return Response.json({ error: { type: "invalid_request_error", message: `Invalid URL (GET ${path})` } }, { status: 404 });
     if (path === "/api/pricing") return new Response(null, { status: 503 });
     assert.equal(path, "/api/user/self/groups");
     return Response.json({ success: true, data: { live: { ratio: 0 } } });

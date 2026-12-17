@@ -102,6 +102,7 @@ import type {
   ProviderUpdateInput,
   StarAiBalanceSnapshot,
   StarAiCatalog,
+  StarAiDirectoryStatus,
   StarAiTopUpResult,
   Result,
   SessionDetail,
@@ -987,8 +988,7 @@ export const api = {
     invoke<CommandShellCatalog>(IPC.invoke.commandShellList),
   reorderProviders: (input: ProviderReorderInput) =>
     invoke<{ ok: boolean }>(IPC.invoke.providersReorder, input),
-  listProviders: () =>
-    invoke<{ providers: ProviderPublic[] }>(IPC.invoke.providersList),
+  listProviders: () => invoke<{ providers: ProviderPublic[] }>(IPC.invoke.providersList),
   starAiLogin: () => invoke<StarAiCatalog>(IPC.invoke.starAiLogin),
   starAiCatalog: () => invoke<StarAiCatalog>(IPC.invoke.starAiCatalog),
   starAiSetVideoModel: (accountId: number, model: string) =>
@@ -998,10 +998,10 @@ export const api = {
   starAiLogout: () => invoke<{ ok: boolean }>(IPC.invoke.starAiLogout),
   starAiBalance: () => invoke<StarAiBalanceSnapshot | null>(IPC.invoke.starAiBalance),
   starAiTopUp: () => invoke<StarAiTopUpResult>(IPC.invoke.starAiTopUp),
-  onStarAiSetupRequired: (listener: (catalog: StarAiCatalog | null) => void) => {
-    if (!window.piDesktop?.on) return () => undefined;
-    return window.piDesktop.on(IPC.event.starAiSetupRequired, (payload) => listener(payload as StarAiCatalog | null));
-  },
+  onStarAiSetupRequired: (listener: (catalog: StarAiCatalog | null) => void) =>
+    window.piDesktop?.on?.(IPC.event.starAiSetupRequired, payload => listener(payload as StarAiCatalog | null)) ?? (() => undefined),
+  onStarAiDirectoryStatus: (listener: (status: StarAiDirectoryStatus) => void) =>
+    window.piDesktop?.on?.(IPC.event.starAiDirectoryStatus, payload => listener(payload as StarAiDirectoryStatus)) ?? (() => undefined),
   createProvider: (input: ProviderCreateInput) =>
     invoke<{ provider: ProviderPublic }>(IPC.invoke.providersCreate, input),
   updateProvider: (input: ProviderUpdateInput) =>

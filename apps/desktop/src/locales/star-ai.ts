@@ -21,6 +21,11 @@ export const starAiEn = {
   account: "Account",
   signedOut: "Signed out",
   checking: "Checking account…",
+  connecting: "Connecting to StarAI…",
+  syncing: "Syncing models…",
+  preview: "Last used catalog · View only",
+  syncRetry: "Model sync failed. Retry",
+  emptyDirectory: "No models available",
   unavailable: "Account status unavailable",
   signIn: "Sign in to StarAI",
   signingIn: "Waiting for sign-in…",
@@ -94,6 +99,11 @@ export const starAiZh: typeof starAiEn = {
   account: "账户",
   signedOut: "未登录",
   checking: "正在检查登录状态…",
+  connecting: "正在连接 StarAI…",
+  syncing: "正在同步模型配置…",
+  preview: "上次同步的模型 · 仅供预览",
+  syncRetry: "模型同步失败，点击重试",
+  emptyDirectory: "暂无可用模型",
   unavailable: "暂时无法获取登录状态",
   signIn: "登录 StarAI",
   signingIn: "等待完成登录…",
@@ -142,4 +152,13 @@ export const starAiZh: typeof starAiEn = {
   balanceTopUpOpening: "正在打开充值页…",
   balanceLoadError: "暂时无法获取余额，请稍后刷新重试。",
   balanceTopUpError: "无法打开充值页面，请检查登录状态后重试。",
+};
+
+export const starAiTw: typeof starAiEn = {
+  ...starAiZh,
+  connecting: "正在連線至 StarAI…",
+  syncing: "正在同步模型設定…",
+  preview: "上次同步的模型 · 僅供預覽",
+  syncRetry: "模型同步失敗，點擊重試",
+  emptyDirectory: "暫無可用模型",
 };

@@ -38,6 +38,7 @@ test("StarAiSession.directory resolves relay capability overrides with exact pre
         },
       });
     }
+    if (pathname === "/api/user/desktop/bootstrap") return Response.json({ error: { type: "invalid_request_error", message: `Invalid URL (GET ${pathname})` } }, { status: 404 });
     if (pathname === "/api/user/self/groups") {
       return jsonResponse({
         success: true,

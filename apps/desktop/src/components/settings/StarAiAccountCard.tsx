@@ -132,7 +132,8 @@ export function StarAiAccountCard() {
         setDraft(starAiDraft(next, sameAccount && (draft.service || draft.group) ? draft : null));
       }
       errorKey = "updateError";
-      await refreshProviders();
+      // The directory event already publishes signed-in providers before auxiliary reads finish.
+      if (!next.account || !useAppStore.getState().starAiDirectory) await refreshProviders();
       if (action === "activate" && group) showToast(t("applied", { group: group.label, model: chosenModel }), { variant: "success" });
     } catch (cause) {
       if (!mounted.current) return;

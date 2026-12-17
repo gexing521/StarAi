@@ -52,7 +52,7 @@ import { createSessionSlice } from "./slices/session-slice";
 import { createQueueSlice } from "./slices/queue-slice";
 import { createTranscriptSlice } from "./slices/transcript-slice";
 import { createProjectSlice } from "./slices/project-slice";
-import { createCatalogSlice } from "./slices/catalog-slice";
+import { createAccountCatalogSlice } from "./slices/account-catalog-slice";
 import { createEventsSlice } from "./slices/events-slice";
 import { createInteractionSlice } from "./slices/interaction-slice";
 import {
@@ -212,7 +212,7 @@ export const useAppStore = create<AppState>((set, get) => {
     persistCurrentSidebar,
   }),
 
-  ...createCatalogSlice({
+  ...createAccountCatalogSlice({
     get,
     set,
     catalogRuntime,

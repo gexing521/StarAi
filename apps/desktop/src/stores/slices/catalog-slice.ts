@@ -57,8 +57,15 @@ export function createCatalogSlice({
     },
     refreshProviders: async () => {
       const generation = catalogRuntime.beginProviderRefresh();
-      const [providers, sessions, settings, onboarding] = await Promise.all([
-        api.listProviders(),
+      // Publish authoritative providers independently of history and onboarding.
+      const started = performance.now();
+      const publish = api.listProviders().then(({ providers }) => {
+        if (generation !== catalogRuntime.providerGeneration()) return;
+        set({ providers, providerModels: {} });
+        performance.measure("providers.publish", { start: started });
+      });
+      const [, sessions, settings, onboarding] = await Promise.all([
+        publish,
         api.listSessions(),
         api.getSettings(),
         api.getOnboarding(),
@@ -71,8 +78,6 @@ export function createCatalogSlice({
           next.push(safeSessionSummary(active));
         }
         return {
-          providers: providers.providers,
-          providerModels: {},
           sessions: decorateSessions(next, state.sessionMeta),
           settings,
           onboarding,
