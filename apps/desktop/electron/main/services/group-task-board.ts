@@ -1,0 +1,285 @@
+import { stat } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import {
+  MAX_GROUP_PARALLEL_SPEAKERS, MAX_GROUP_TASKS, MAX_GROUP_TASK_OUTPUTS,
+  type EmployeeProfile, type GroupTask, type UiMessage,
+} from "@pi-desktop/shared";
+import type { GroupRoundPlan } from "./group-router.ts";
+
+/**
+ * A coordinator turns a request into a dependency-ordered task board. Its
+ * reply carries one fenced `group-tasks` JSON array; the main process, not
+ * the model, then decides who runs when: independent tasks in parallel,
+ * dependent tasks only after every input is done and its declared outputs
+ * exist, and a failed input blocks what depends on it.
+ */
+
+const PLAN_FENCE = /```group-tasks[^\n]*\n([\s\S]*?)```/u;
+const OPEN_FENCE = /```group-tasks[\s\S]*$/u;
+const TITLE_LIMIT = 160;
+const PATH_LIMIT = 512;
+
+/** Hide the plan block, including one still streaming, from visible text. */
+export function stripTaskPlan(text: string): string {
+  return text.replace(PLAN_FENCE, "").replace(OPEN_FENCE, "").replace(/\n{3,}/gu, "\n\n").trim();
+}
+
+const clean = (value: unknown, limit: number): string =>
+  typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim().slice(0, limit) : "";
+
+function assignee(value: unknown, roster: readonly EmployeeProfile[]): EmployeeProfile | undefined {
+  const handle = clean(value, 120).replace(/^@/u, "").replace(/^\{(.+)\}$/u, "$1").toLowerCase();
+  if (!handle) return undefined;
+  const matches = roster.filter((m) => [m.id, m.displayName, m.name].some((alias) => alias?.toLowerCase() === handle));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Whether the dependency graph has no cycle (Kahn's algorithm). */
+function acyclic(tasks: readonly GroupTask[]): boolean {
+  const indegree = new Map(tasks.map((t) => [t.id, t.dependsOn.length]));
+  const ready = tasks.filter((t) => !t.dependsOn.length).map((t) => t.id);
+  let seen = 0;
+  while (ready.length) {
+    const id = ready.pop() ?? "";
+    seen++;
+    for (const task of tasks) {
+      if (!task.dependsOn.includes(id)) continue;
+      const left = (indegree.get(task.id) ?? 0) - 1;
+      indegree.set(task.id, left);
+      if (left === 0) ready.push(task.id);
+    }
+  }
+  return seen === tasks.length;
+}
+
+/**
+ * Parse and validate the coordinator's plan. Anything doubtful rejects the
+ * whole plan, so the request keeps the fixed crew schedule instead of running
+ * half a board: unknown or ambiguous owners, unknown or cyclic dependencies,
+ * duplicate ids, empty titles, or too many tasks or outputs.
+ */
+export function parseTaskPlan(text: string, roster: readonly EmployeeProfile[]): GroupTask[] | null {
+  const body = PLAN_FENCE.exec(text)?.[1];
+  if (!body) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const items = Array.isArray(raw) ? raw
+    : raw && typeof raw === "object" && Array.isArray((raw as { tasks?: unknown }).tasks) ? (raw as { tasks: unknown[] }).tasks : null;
+  if (!items?.length || items.length > MAX_GROUP_TASKS) return null;
+  const tasks: GroupTask[] = [];
+  for (const [index, item] of items.entries()) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const entry = item as Record<string, unknown>;
+    const id = typeof entry.id === "string" && /^[\w-]{1,32}$/u.test(entry.id.trim()) ? entry.id.trim() : `t${index + 1}`;
+    const title = clean(entry.title, TITLE_LIMIT);
+    const owner = assignee(entry.assignee ?? entry.assigneeId, roster);
+    const deps = entry.dependsOn ?? [];
+    const outputs = entry.outputs ?? [];
+    if (tasks.some((t) => t.id === id) || !title || !owner || !Array.isArray(deps) || !Array.isArray(outputs) ||
+      outputs.length > MAX_GROUP_TASK_OUTPUTS ||
+      deps.some((d) => typeof d !== "string") ||
+      outputs.some((o) => typeof o !== "string" || !o.trim() || o.length > PATH_LIMIT || o.includes("\u0000"))) return null;
+    tasks.push({
+      id, title, assigneeId: owner.id, status: "pending",
+      dependsOn: [...new Set((deps as string[]).map((d) => d.trim()))],
+      outputs: [...new Set((outputs as string[]).map((o) => o.trim()))],
+    });
+  }
+  const ids = new Set(tasks.map((t) => t.id));
+  if (tasks.some((t) => t.dependsOn.some((d) => d === t.id || !ids.has(d))) || !acyclic(tasks)) return null;
+  return tasks;
+}
+
+/** Replace the plan block with a compact, language-neutral list everyone can read. */
+export function renderTaskPlan(text: string, tasks: readonly GroupTask[], roster: readonly EmployeeProfile[]): string {
+  const name = (id: string) => roster.find((m) => m.id === id)?.displayName ?? id;
+  const list = tasks.map((t) => [
+    `- **${t.id}** ${t.title} → @${name(t.assigneeId)}`,
+    t.dependsOn.length ? ` ⟵ ${t.dependsOn.join(", ")}` : "",
+    t.outputs.length ? ` · ${t.outputs.map((o) => `\`${o.replaceAll("`", "'")}\``).join(", ")}` : "",
+  ].join("")).join("\n");
+  return text.match(PLAN_FENCE) ? text.replace(PLAN_FENCE, list).trim() : `${text.trim()}\n\n${list}`;
+}
+
+export type OutputCheck = (path: string) => Promise<"present" | "missing" | "unverified">;
+
+/**
+ * Check a declared output inside the project only: a non-empty file or a
+ * directory is present. A path outside the project, or a request without one,
+ * is reported unverified rather than probed.
+ */
+export function projectOutputCheck(projectPath: string | undefined): OutputCheck {
+  return async (path) => {
+    if (!projectPath) return "unverified";
+    const root = resolve(projectPath);
+    const target = resolve(root, path);
+    const rel = relative(root, target);
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "unverified";
+    try {
+      const info = await stat(target);
+      return info.isDirectory() || info.size > 0 ? "present" : "missing";
+    } catch {
+      return "missing";
+    }
+  };
+}
+
+const copy = (task: GroupTask): GroupTask => ({
+  ...task, dependsOn: [...task.dependsOn], outputs: [...task.outputs],
+  ...(task.missingOutputs ? { missingOutputs: [...task.missingOutputs] } : {}),
+});
+
+export class GroupTaskBoard {
+  private readonly tasks: GroupTask[];
+  private readonly lead: EmployeeProfile;
+  private readonly roster: readonly EmployeeProfile[];
+  /** Owner → task scheduled in the batch being run. */
+  private planned = new Map<string, string>();
+  private reviewed = false;
+
+  constructor(tasks: readonly GroupTask[], lead: EmployeeProfile, roster: readonly EmployeeProfile[]) {
+    this.tasks = tasks.map(copy);
+    this.lead = lead;
+    this.roster = roster;
+  }
+
+  /** Rebuild a stopped board; null when an owner left the group or became unavailable. */
+  static restore(tasks: readonly GroupTask[], lead: EmployeeProfile, roster: readonly EmployeeProfile[]): GroupTaskBoard | null {
+    if (!tasks.length || tasks.some((t) => !roster.some((m) => m.id === t.assigneeId))) return null;
+    return new GroupTaskBoard(tasks, lead, roster);
+  }
+
+  /** Lead brief, at most one batch per task, the review and one spare round for a continuation. */
+  get maxRounds(): number {
+    return this.tasks.length + 3;
+  }
+
+  snapshot(): GroupTask[] {
+    return this.tasks.map(copy);
+  }
+
+  /** Members the plan still involves: the coordinator and owners of work not blocked upstream. */
+  involves(id: string): boolean {
+    return id === this.lead.id || this.tasks.some((t) => t.assigneeId === id && t.note !== "upstream");
+  }
+
+  private task(id: string): GroupTask | undefined {
+    return this.tasks.find((t) => t.id === id);
+  }
+
+  private name(id: string): string {
+    return this.roster.find((m) => m.id === id)?.displayName ?? id;
+  }
+
+  /** A pending task whose input failed or is blocked cannot start. */
+  private propagateBlocks(): void {
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const task of this.tasks) {
+        if (task.status !== "pending") continue;
+        if (task.dependsOn.some((d) => ["failed", "blocked"].includes(this.task(d)?.status ?? ""))) {
+          task.status = "blocked";
+          task.note = "upstream";
+          changed = true;
+        }
+      }
+    }
+  }
+
+  /**
+   * Plan the next batch: up to three ready tasks with distinct owners, in plan
+   * order. With nothing left to run, the coordinator reviews the board once;
+   * after that the request is finished.
+   */
+  plan(remainingTurns: number): GroupRoundPlan {
+    // Nothing runs between rounds: a task planned but never started is ready again.
+    for (const task of this.tasks) if (task.status === "running") task.status = "pending";
+    this.propagateBlocks();
+    const width = Math.max(0, Math.min(MAX_GROUP_PARALLEL_SPEAKERS, remainingTurns));
+    const batch: GroupTask[] = [];
+    for (const task of this.tasks) {
+      if (batch.length >= width) break;
+      if (task.status !== "pending" || batch.some((b) => b.assigneeId === task.assigneeId)) continue;
+      if (task.dependsOn.every((d) => this.task(d)?.status === "done")) batch.push(task);
+    }
+    this.planned = new Map(batch.map((t) => [t.assigneeId, t.id]));
+    if (batch.length) {
+      for (const task of batch) task.status = "running";
+      return {
+        speakers: batch.flatMap((t) => this.roster.filter((m) => m.id === t.assigneeId)),
+        routeKind: "handoff", parallel: batch.length > 1, doneAfterRound: false,
+        instruction: "Complete your assigned task from the coordinator's board.",
+        instructions: Object.fromEntries(batch.map((t) => [t.assigneeId, this.taskInstruction(t)])),
+      };
+    }
+    if (this.reviewed || !width) return { speakers: [], routeKind: "handoff", parallel: false, doneAfterRound: true };
+    this.reviewed = true;
+    return { speakers: [this.lead], routeKind: "summary", parallel: false, doneAfterRound: true, instruction: this.reviewInstruction() };
+  }
+
+  /** Settle the batch from its replies: done only when every declared output exists. */
+  async settle(results: readonly (UiMessage | null)[], awaiting: readonly string[], check: OutputCheck): Promise<void> {
+    for (const [owner, id] of this.planned) {
+      const task = this.task(id);
+      const reply = results.find((m) => m?.senderEmployeeId === owner);
+      if (!task) continue;
+      const mark = (status: GroupTask["status"], note?: GroupTask["note"], missingOutputs?: string[]) => {
+        task.status = status;
+        if (note) task.note = note;
+        else delete task.note;
+        if (missingOutputs?.length) task.missingOutputs = missingOutputs;
+        else delete task.missingOutputs;
+      };
+      if (!reply || reply.status === "aborted" || reply.status === "streaming") mark("pending");
+      else if (reply.status === "error") mark("failed", "failed");
+      else if (awaiting.includes(owner)) mark("blocked", "awaitingUser");
+      else {
+        const checks = await Promise.all(task.outputs.map((path) => check(path)));
+        const missing = task.outputs.filter((_, i) => checks[i] === "missing");
+        if (missing.length) mark("failed", "missingOutput", missing);
+        else mark("done", checks.includes("unverified") ? "unverified" : undefined);
+      }
+    }
+    this.planned.clear();
+    this.propagateBlocks();
+  }
+
+  private taskInstruction(task: GroupTask): string {
+    const inputs = task.dependsOn.map((d) => `${d} (${this.name(this.task(d)?.assigneeId ?? "")})`);
+    return [
+      `You own task ${task.id} on the coordinator's board: ${task.title}.`,
+      inputs.length ? `Its inputs are done: ${inputs.join(", ")}. Build on their actual replies and files above.` : "",
+      task.outputs.length
+        ? `Produce exactly these outputs: ${task.outputs.join(", ")}. Dependent tasks start only after they exist.`
+        : "",
+      "Do only this task now, with the available tools. Report exact paths, assumptions and blockers. If an input is missing, say so instead of pretending.",
+    ].filter(Boolean).join(" ");
+  }
+
+  private reviewInstruction(): string {
+    const lines = this.tasks.map((t) => `- ${t.id} [${t.status}${t.note ? `: ${t.note}` : ""}] ${t.title} (${this.name(t.assigneeId)})` +
+      (t.missingOutputs?.length ? ` missing: ${t.missingOutputs.join(", ")}` : ""));
+    return [
+      "As coordinator, reconcile the task board with the requested deliverable. Separate completed work from failed or blocked tasks, say what each one needs, and never claim a file exists without evidence; use tools to check.",
+      "Task board:",
+      ...lines,
+    ].join("\n");
+  }
+}
+
+/** Settle one round into the board and keep only involved members as intended recipients. */
+export async function settleTaskBoard(board: GroupTaskBoard, params: {
+  results: readonly (UiMessage | null)[];
+  awaiting: readonly string[];
+  projectPath?: string;
+  intended: Set<string>;
+  check?: OutputCheck;
+}): Promise<{ tasks: GroupTask[]; maxRounds: number }> {
+  await board.settle(params.results, params.awaiting, params.check ?? projectOutputCheck(params.projectPath));
+  for (const id of params.intended) if (!board.involves(id)) params.intended.delete(id);
+  return { tasks: board.snapshot(), maxRounds: board.maxRounds };
+}

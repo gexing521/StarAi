@@ -199,6 +199,25 @@ window.groupProbe = async () => {
   state({ notice: "allSpoken" });
   await nextPaint();
   check(!find('[data-testid="group-continue"]'), "continue offered for a finished run");
+  // The coordinator's task board renders the main process's statuses, dependencies and missing outputs.
+  check(!find('[data-testid="group-task-board"]'), "task board shown without a plan");
+  state({ running: true, tasks: [
+    { id: "api", title: "实现接口", assigneeId: "m0", dependsOn: [], outputs: ["src/api.ts"], status: "done" },
+    { id: "ui", title: "页面", assigneeId: "m2", dependsOn: ["api"], outputs: ["src/ui.tsx"], status: "failed",
+      note: "missingOutput", missingOutputs: ["src/ui.tsx"] },
+    { id: "qa", title: "验收", assigneeId: "m0", dependsOn: ["ui"], outputs: [], status: "blocked", note: "upstream" },
+  ] });
+  await nextPaint();
+  const board = find('[data-testid="group-task-board"]');
+  check(board?.open && board.textContent.includes("已完成 1/3") &&
+    all(".group-task").map(r => r.dataset.status).join() === "done,failed,blocked", "task board progress or order");
+  const page = find('[data-task-id="ui"]').textContent;
+  check(page.includes("依赖：实现接口") && page.includes("缺失：src/ui.tsx") && page.includes("声明的产出缺失"),
+    "task dependency or missing output");
+  check(find('[data-task-id="qa"]').textContent.includes("上游任务未完成"), "blocked reason");
+  state({ notice: "allSpoken" });
+  useAppStore.setState({ runningSessions: {} });
+  await nextPaint();
   // Order decides handoff stages and crew order: the ends cannot move, and each move starts from the saved order.
   const order = () => all('[data-testid^="group-move-up-"]').map(b => b.dataset.testid.slice("group-move-up-".length)).join();
   check(find('[data-testid="group-move-up-m0"]').disabled && find('[data-testid="group-move-down-m2"]').disabled, "ends must not move");

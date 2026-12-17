@@ -42,6 +42,7 @@ import {
   RUN_SETTLE_TIMEOUT_MS, groupBusyError, invalidArgument, loadGroupMembers, loadGroupSession, settleWithin,
 } from "./group-session.ts";
 import { groupRoundOutcome } from "./group-round-outcome.ts";
+import { settleTaskBoard } from "./group-task-board.ts";
 import { meteredGroupCompletion } from "./group-usage.ts";
 import {
   groupAffinitySessionId, runEmployeeTurn, type EmployeeTurnParams, type LoadedEmployee,
@@ -520,7 +521,7 @@ export class GroupOrchestrator {
       const userText = request ? groupRoutingText(request) : "";
       const profiles = loadedMembers.map((m) => m.profile);
       const coordination = profiles.length ? planCoordination({ config, members: profiles,
-        userText, mentionedEmployeeIds: resume.mentionedEmployeeIds }) : null;
+        userText, mentionedEmployeeIds: resume.mentionedEmployeeIds, tasks: resume.tasks }) : null;
       const maxRounds = plannedRounds(config, coordination, profiles);
       if (!request || !loadedMembers.length || resume.round > maxRounds) {
         // An edit, a deletion or a changed roster made the stopped plan meaningless.
@@ -538,7 +539,7 @@ export class GroupOrchestrator {
         completedSpeakerIds: [...new Set(resume.alreadySpokenIds)], failedSpeakerIds: [],
         turnsStarted: 0, maxTurns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
         ...(config.maxRunTokens ? { tokensUsed: 0, maxRunTokens: config.maxRunTokens } : {}),
-        round: resume.round, maxRounds,
+        round: resume.round, maxRounds, ...(resume.tasks ? { tasks: resume.tasks } : {}),
       };
       const activeRun: ActiveGroupRun = {
         runId, controller, state, tools: new GroupToolRun(this.toolQueue), keepPartial: true,
@@ -583,7 +584,6 @@ export class GroupOrchestrator {
       sessionId,
       session,
       config,
-      maxRounds,
       loadedMembers,
       history,
       userText,
@@ -591,6 +591,7 @@ export class GroupOrchestrator {
       activeRun,
     } = params;
     const { signal } = activeRun.controller;
+    let maxRounds = params.maxRounds;
     const membersById = new Map(loadedMembers.map((m) => [m.profile.id, m]));
     const profiles = loadedMembers.map((m) => m.profile);
     const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
@@ -657,8 +658,9 @@ export class GroupOrchestrator {
           cursor.exhausted = true;
           break;
         }
-        // A continued round asks only the members that have not completed it.
-        const speakers = cursor.plan(plan.speakers);
+        // A continued round asks only members that have not completed it; a task board tracks its own remaining work.
+        const unanswered = cursor.plan(plan.speakers);
+        const speakers = coordination?.board ? plan.speakers : unanswered;
         if (!speakers.length) {
           if (plan.doneAfterRound && !handoffIds.length) {
             cursor.exhausted = true;
@@ -700,7 +702,8 @@ export class GroupOrchestrator {
           const msg = await runEmployeeTurn(this.deps, {
             host, sessionId, session, config, loaded, historySnapshot: [...history],
             peerRoster, queryHint: userText, routeMeta, round, maxRounds, references: roundReferences,
-            instruction: plan.instruction, input: roundInput, allowHandoff, run: { ...this.speakerRun(activeRun, emp.id), spend },
+            instruction: plan.instructions?.[emp.id] ?? plan.instruction, replyText: plan.replyText, input: roundInput,
+            allowHandoff, run: { ...this.speakerRun(activeRun, emp.id), spend },
           });
           if (msg) {
             const completed = new Set(activeRun.state.completedSpeakerIds);
@@ -738,6 +741,10 @@ export class GroupOrchestrator {
           }
         }
 
+        // A task is done only once its declared outputs exist; the board then sets the remaining rounds.
+        const board = coordination?.board && await settleTaskBoard(coordination.board, { results: roundResults,
+          awaiting: outcome.awaiting, projectPath: session.projectPath, intended });
+        if (board) this.updateRunState(activeRun, { tasks: board.tasks, maxRounds: (maxRounds = board.maxRounds) });
         handoffIds = allowHandoff ? employeeHandoff(roundResults, profiles, config, alreadySpokenIds) : [];
         if (signal.aborted) break;
         if (outcome.awaiting.length) {
@@ -773,7 +780,8 @@ export class GroupOrchestrator {
       }
       const resume = resumeAfterRun({ cursor, maxRounds, stopped: activeRun.stopReason === "stop", aborted: signal.aborted,
         state: activeRun.state, request: activeRun.request, configKey: resumeConfigKey(config),
-        progress: { alreadySpokenIds: [...alreadySpokenIds], handoffIds: [...handoffIds], intended: [...intended], closing } });
+        progress: { alreadySpokenIds: [...alreadySpokenIds], handoffIds: [...handoffIds], intended: [...intended], closing,
+          ...(coordination?.board ? { tasks: coordination.board.snapshot() } : {}) } });
       if (resume) {
         activeRun.state = resume.state;
         this.resumes.set(sessionId, resume);

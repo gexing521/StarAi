@@ -54,6 +54,8 @@ export type EmployeeTurnParams = {
   round: number;
   maxRounds: number;
   instruction?: string;
+  /** Rewrite the visible reply while streaming (`settled` false) and once for the stored text. */
+  replyText?: (text: string, settled: boolean) => string;
   input: GroupInput;
   allowHandoff: boolean;
   run: EmployeeTurnRun;
@@ -222,9 +224,10 @@ export async function runEmployeeTurn(
     // never stores a raw directive.
     const visible = (text: string) => {
       const shown = worker ? safeGroupText(text) : text;
-      return profile.memoryEnabled
+      const cleaned = profile.memoryEnabled
         ? stripEmployeeMemoryTags(extractEmployeeMemoryDirectives(shown).cleanedText, { stripIncompleteTail: true })
         : shown;
+      return params.replyText ? params.replyText(cleaned, false) : cleaned;
     };
     stream = groupTextStream(emit, streamingMsg, visible);
     const onText = stream.onText;
@@ -254,6 +257,7 @@ export async function runEmployeeTurn(
     let finalContent = completion.text;
     const extracted = profile.memoryEnabled ? extractEmployeeMemoryDirectives(finalContent) : undefined;
     if (extracted?.hasDirectives) finalContent = extracted.cleanedText;
+    if (params.replyText) finalContent = params.replyText(finalContent, true);
     // A reply that is only memory directives fails like any empty reply and
     // must not change memory: the user never sees what would be remembered.
     if (!finalContent.trim()) throw Object.assign(new Error("Empty group reply"), { errorCode: "EMPTY_COMPLETION" });

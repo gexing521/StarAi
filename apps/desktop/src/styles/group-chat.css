@@ -801,6 +801,77 @@
 .group-composer-mentions > *,
 .group-composer-routing > button { flex: none; }
 
+/* The coordinator's task board spans the bar above the mention strip. */
+.group-task-board {
+  flex: 1 1 100%;
+  min-width: 0;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-secondary);
+  font-size: var(--text-xs);
+  color: var(--ds-text-secondary);
+}
+
+.group-task-board > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.group-task-board-title {
+  font-weight: var(--font-weight-medium);
+  color: var(--ds-text-primary);
+}
+
+.group-task-board-progress { color: var(--ds-text-muted); }
+
+.group-task-list {
+  display: grid;
+  gap: 2px;
+  max-height: 9.5em;
+  margin: 0;
+  padding: 0 8px 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.group-task {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.group-task-status {
+  flex: none;
+  min-width: 4.5em;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--ds-bg-tertiary);
+  color: var(--ds-text-muted);
+  text-align: center;
+}
+
+.group-task.is-running .group-task-status { color: var(--ds-accent); }
+.group-task.is-done .group-task-status { color: var(--ds-success); }
+.group-task.is-failed .group-task-status { color: var(--ds-error); }
+.group-task.is-blocked .group-task-status { color: var(--ds-warning); }
+
+.group-task-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-width: 0;
+}
+
+.group-task-title { color: var(--ds-text-primary); overflow-wrap: anywhere; }
+.group-task-meta { color: var(--ds-text-muted); overflow-wrap: anywhere; }
+.group-task-note { flex-basis: 100%; color: var(--ds-error); overflow-wrap: anywhere; }
+.group-task.is-blocked .group-task-note { color: var(--ds-warning); }
+.group-task.is-done .group-task-note { color: var(--ds-text-muted); }
+
 .group-composer-routing [role="status"] {
   max-height: 3.5em;
   overflow-y: auto;

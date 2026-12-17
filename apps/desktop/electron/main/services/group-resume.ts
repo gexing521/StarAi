@@ -1,5 +1,5 @@
 import {
-  clampGroupMaxRounds, type EmployeeProfile, type GroupChatConfig, type GroupRunState, type UiMessage,
+  clampGroupMaxRounds, type EmployeeProfile, type GroupChatConfig, type GroupRunState, type GroupTask, type UiMessage,
 } from "@pi-desktop/shared";
 import type { GroupCoordination } from "./group-coordination.ts";
 
@@ -20,6 +20,8 @@ export type GroupResume = {
   intended: string[];
   /** The discussion stalled and the next round is the leader's closing summary. */
   closing?: boolean;
+  /** The coordinator's task board as it stood, so a continuation runs only unfinished tasks. */
+  tasks?: GroupTask[];
   /** The settled state that offered the continuation, for a renderer that reloads. */
   state: GroupRunState;
 };
@@ -38,7 +40,7 @@ export function resumeConfigKey(config: GroupChatConfig): string {
 export function plannedRounds(
   config: GroupChatConfig, coordination: GroupCoordination | null, members: readonly EmployeeProfile[],
 ): number {
-  return coordination?.rounds.length ?? (config.mode === "handoff"
+  return coordination ? coordination.board?.maxRounds ?? coordination.rounds.length : (config.mode === "handoff"
     ? Math.max(1, members.filter((m) => m.enabled !== false && !config.mutedIds?.includes(m.id)).length)
     : clampGroupMaxRounds(config.maxRounds));
 }
@@ -108,7 +110,7 @@ export function resumeAfterRun(params: {
   state: GroupRunState;
   request?: { id: string; mentionedEmployeeIds: readonly string[]; configKey: string };
   configKey: string;
-  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing">;
+  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing" | "tasks">;
 }): GroupResume | null {
   const { request, state } = params;
   const next = params.cursor.next(params.maxRounds);

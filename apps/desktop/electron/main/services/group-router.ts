@@ -23,6 +23,10 @@ export type GroupRoundPlan = {
   reason?: string;
   /** Members this request still means to hear, when not the whole group or just this round's speakers. */
   intendedIds?: string[];
+  /** Per-speaker instructions that replace `instruction`, such as each owner's board task. */
+  instructions?: Record<string, string>;
+  /** Rewrite a speaker's visible reply; `settled` is true once for the stored text. */
+  replyText?: (text: string, settled: boolean) => string;
 };
 
 export type LightweightRouterInput = {
@@ -119,7 +123,7 @@ export async function planGroupRound(params: {
     alreadySpokenIds, participation = { recent: [], previous: [] }, llmRouter,
     remainingTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS } = params;
   const coordination = params.coordination === undefined ? planCoordination(params) : params.coordination;
-  if (coordination) return coordination.rounds[round - 1] ?? plan([], "handoff");
+  if (coordination) return coordination.board?.plan(remainingTurns) ?? coordination.rounds[round - 1] ?? plan([], "handoff");
   const active = members.filter((m) => m.enabled !== false && !config.mutedIds?.includes(m.id));
   if (!active.length) return plan([], "router", undefined, { notice: "noTargets" });
   const leader = active.find((m) => m.id === config.leaderId) ?? active[0];

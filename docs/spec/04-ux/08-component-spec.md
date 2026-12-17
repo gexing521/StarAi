@@ -89,6 +89,24 @@ does not invoke the routing model, change group settings or grant tools.
 The review must distinguish actual contributions from missing inputs and
 unexecuted steps, and verify actual files before claiming success.
 
+When the coordinator's brief ends with one fenced `group-tasks` JSON array,
+the main process runs that plan instead of the fixed roster schedule. Each
+task has an id, title, owner from the roster, dependencies and declared
+outputs (at most 12 tasks, 8 outputs each). The plan is accepted as a whole or
+not at all: unknown owners or dependencies, duplicates, cycles and oversize
+plans fall back to the fixed schedule. The block is replaced in the stored
+reply by a readable list. Each batch runs up to three ready tasks with
+distinct owners, in plan order; a task starts only after all its dependencies
+are done. A task is done only when its reply succeeded and each declared
+output inside the project exists as a non-empty file or a directory; outputs
+outside the project are reported as unverified, never probed. A failed reply
+or missing output fails the task, and a member asking the user blocks it;
+either way its dependents are blocked. The coordinator then reviews the board once.
+The composer bar shows a task board with progress, status, owner,
+dependencies, outputs and the reason a task failed or is blocked. Continue
+after a stop or budget cut resumes only unfinished tasks, unless an owner has
+left the group.
+
 Group settings also offer Everyone and Mentions only for free discussion.
 Messages without recipients are retained with an explanation. Round limits
 (1–6, default 4) and speaker starts (1–32 per user message, default 12,

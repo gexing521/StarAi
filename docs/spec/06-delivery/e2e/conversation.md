@@ -128,7 +128,14 @@ handoff pipeline the answer resumes at the asking stage and earlier stages are
 neither repeated nor reported as skipped. A mention still reaches the named
 member while someone waits.
 
-Coverage: `group-orchestrator.test.mjs`, `group-participation-user-path.test.mjs`.
+With a scripted coordinator plan in a project, verify independent tasks run
+together, a dependent task waits for its inputs, a missing declared output
+fails its task and blocks dependents, and the board in the composer bar shows
+progress, owners, dependencies and the missing path. Stop mid-board and
+Continue: only unfinished tasks run. An invalid plan keeps the fixed schedule.
+
+Coverage: `group-orchestrator.test.mjs`, `group-task-board.test.mjs`,
+`group-participation-user-path.test.mjs`.
 
 ## E2E-GROUP-image-input
 

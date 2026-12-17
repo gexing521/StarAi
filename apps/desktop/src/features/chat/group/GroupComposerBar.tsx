@@ -16,6 +16,7 @@ import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { insertGroupMention } from "./GroupChatHeader";
 import { continueGroupRun } from "./group-continue";
+import { GroupTaskBoard } from "./GroupTaskBoard";
 
 export function GroupComposerBar({ session }: { session: SessionSummary }) {
   const { t, i18n } = useTranslation();
@@ -56,6 +57,9 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
 
   return (
     <div className="group-composer-bar" data-testid="group-composer-bar">
+      {runState?.tasks?.length ? (
+        <GroupTaskBoard tasks={runState.tasks} byId={byId} running={Boolean(runState.running)} />
+      ) : null}
       <div className="group-composer-mentions">
         <span className="emp-hint">{t("groupChat.composer.mentionHint")}:</span>
         <Button

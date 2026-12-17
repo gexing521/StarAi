@@ -137,8 +137,36 @@ export type GroupRunState = {
    * without a new user message. Only ever set on a settled state.
    */
   resumable?: boolean;
+  /** A coordinator's dependency-ordered task board for this request, when it planned one. */
+  tasks?: GroupTask[];
   round: number;
   maxRounds: number;
+};
+
+/** Tasks one coordinator plan may hold; a longer plan falls back to the fixed crew schedule. */
+export const MAX_GROUP_TASKS = 12;
+/** Declared outputs per task the coordinator checks before dependents start. */
+export const MAX_GROUP_TASK_OUTPUTS = 8;
+
+export type GroupTaskStatus = "pending" | "running" | "done" | "failed" | "blocked";
+/**
+ * Why a task ended where it did: its reply failed, a declared output was
+ * missing, an upstream task failed, its owner asked the user, or its outputs
+ * lie outside the project and could not be checked.
+ */
+export type GroupTaskNote = "failed" | "missingOutput" | "upstream" | "awaitingUser" | "unverified";
+
+export type GroupTask = {
+  id: string;
+  title: string;
+  assigneeId: string;
+  /** Task ids that must be done before this one starts. */
+  dependsOn: string[];
+  /** Paths the owner must produce, relative to the project or absolute inside it. */
+  outputs: string[];
+  status: GroupTaskStatus;
+  note?: GroupTaskNote;
+  missingOutputs?: string[];
 };
 
 export type ProjectedHistoryMessage = {

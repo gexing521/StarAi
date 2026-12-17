@@ -1,8 +1,9 @@
 import {
-  DEFAULT_GROUP_MAX_TURNS, clampGroupMaxRounds, hasGroupBroadcastMention, resolveGroupMentions,
-  type EmployeeProfile, type GroupChatConfig,
+  DEFAULT_GROUP_MAX_TURNS, MAX_GROUP_TASKS, clampGroupMaxRounds, hasGroupBroadcastMention, resolveGroupMentions,
+  type EmployeeProfile, type GroupChatConfig, type GroupTask,
 } from "@pi-desktop/shared";
 import type { GroupRoundPlan } from "./group-router.ts";
+import { GroupTaskBoard, parseTaskPlan, renderTaskPlan, stripTaskPlan } from "./group-task-board.ts";
 
 // Fold only the instruction, never names or the actual user message.
 const variants: Record<string, string> = {
@@ -41,12 +42,27 @@ type CoordinationInput = {
   members: readonly EmployeeProfile[];
   userText: string;
   mentionedEmployeeIds?: readonly string[];
+  /** A stopped board of this request, so a continuation resumes its tasks. */
+  tasks?: readonly GroupTask[];
 };
 
-export type GroupCoordination = { roster: EmployeeProfile[]; rounds: GroupRoundPlan[] };
+export type GroupCoordination = {
+  roster: EmployeeProfile[];
+  rounds: GroupRoundPlan[];
+  /** Set once the coordinator's reply carries a valid task plan; it then schedules every later round. */
+  board?: GroupTaskBoard | null;
+};
+
+const TASK_PLAN_INSTRUCTION = [
+  "Then add one task plan as a fenced ```group-tasks block holding a JSON array, for example",
+  '[{"id":"t1","title":"Storyboard","assignee":"<member id>","dependsOn":[],"outputs":["shots.md"]}].',
+  `Use only member ids from the roster, at most ${MAX_GROUP_TASKS} tasks. Declare dependsOn only where a task needs another task's result,`,
+  "and outputs only for files that must exist, relative to the project. Independent tasks run in parallel; a task waits until its inputs are done",
+  "and their outputs exist, and a failed input blocks it. Omit the block when the request needs no task breakdown.",
+].join(" ");
 
 /** Snapshot a bounded schedule for this send only. Keep the original peer order. */
-export function planCoordination({ config, members, userText, mentionedEmployeeIds = [] }: CoordinationInput): GroupCoordination | null {
+export function planCoordination({ config, members, userText, mentionedEmployeeIds = [], tasks }: CoordinationInput): GroupCoordination | null {
   if (config.replyPolicy === "mentions" || !userText.includes("@") || hasGroupBroadcastMention(userText)) return null;
   const { ids, unresolved } = resolveGroupMentions(userText, members);
   if (unresolved || ids.length !== 1 || mentionedEmployeeIds.some(id => id !== ids[0])) return null;
@@ -60,23 +76,34 @@ export function planCoordination({ config, members, userText, mentionedEmployeeI
   const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
   const review = limit >= 3 && maxTurns > active.length;
   const stages = Math.min(peers.length, limit - 1 - Number(review));
-  const rounds: GroupRoundPlan[] = [{
+  const coordination: GroupCoordination = { roster: [lead, ...peers], rounds: [],
+    board: tasks?.length ? GroupTaskBoard.restore(tasks, lead, active) : null };
+  // The coordinator's stored brief shows its plan as a readable list; a valid plan takes over scheduling.
+  const adoptPlan = (text: string, settled: boolean): string => {
+    if (!settled) return stripTaskPlan(text);
+    const planned = parseTaskPlan(text, active);
+    if (!planned) return stripTaskPlan(text) || text;
+    coordination.board = new GroupTaskBoard(planned, lead, active);
+    return renderTaskPlan(text, planned, active);
+  };
+  coordination.rounds.push({
     speakers: [lead], routeKind: "handoff", parallel: false, doneAfterRound: false,
     instruction: maxTurns === 1
       ? "Only your turn fits the speaker budget. Provide a brief without promising that peers will respond."
-      : "You are the requested coordinator. Define the goal and assign concrete contributions to the listed peers in order. They are scheduled automatically. Identify missing inputs without pretending to have accessed them.",
-  }];
+      : `You are the requested coordinator. Define the goal and assign concrete contributions to the listed peers. They are scheduled automatically. Identify missing inputs without pretending to have accessed them. ${TASK_PLAN_INSTRUCTION}`,
+    ...(maxTurns > 1 ? { replyText: adoptPlan } : {}),
+  });
   // In a round-limited discussion, adjacent peers work from the same snapshot.
   for (let i = 0; i < stages; i++) {
     const speakers = peers.slice(Math.floor(i * peers.length / stages), Math.floor((i + 1) * peers.length / stages));
-    rounds.push({
+    coordination.rounds.push({
       speakers, routeKind: "handoff", parallel: speakers.length > 1, doneAfterRound: !review && i === stages - 1,
       instruction: "Follow the coordinator's brief and build on actual earlier replies. Deliver your own concrete part now, with assumptions, blockers and what the next specialist needs.",
     });
   }
-  if (review) rounds.push({
+  if (review) coordination.rounds.push({
     speakers: [lead], routeKind: "summary", parallel: false, doneAfterRound: true,
     instruction: "As coordinator, reconcile actual contributions against the requested deliverable. Separate completed work from blockers. Never claim a file was created or saved without evidence. Use available tools to verify it before declaring completion.",
   });
-  return { roster: [lead, ...peers], rounds };
+  return coordination;
 }
