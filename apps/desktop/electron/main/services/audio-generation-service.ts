@@ -64,21 +64,46 @@ function generationInput(args: Args) {
   return { model, prompt: prompt.trim(), params, image, video, audio };
 }
 
-// Some providers fill every optional field. Discard inert defaults only on
-// discovery requests; never normalize a request into a paid submission.
-function discoveryArgs(args: Args): Args {
+function placeholder(value: unknown): boolean {
+  return typeof value === "string" && /^[\s\u200b]*$/u.test(value);
+}
+
+// An empty search is a legitimate free operation. Only disambiguate it for
+// explicit, approved generation with the provider's filled selector fields.
+function normalizeArgs(args: Args): Args {
+  const filledSelectors = args.listModels === false && args.searchVoices === "" &&
+    placeholder(args.previewVoice) && placeholder(args.taskId) && args.offset === 0 &&
+    (args.limit === 1 || args.limit === 10);
+  if (filledSelectors && args.confirm === true && typeof args.prompt === "string" && !placeholder(args.prompt) &&
+      typeof args.model === "string" && models.includes(args.model)) {
+    const clean = { ...args };
+    for (const key of ["searchVoices", "previewVoice", "taskId", "offset", "limit"]) delete clean[key];
+    for (const key of ["image", "video", "lyrics"]) if (placeholder(clean[key])) delete clean[key];
+    if (args.model !== sync && args.returnVideo === false) delete clean.returnVideo;
+    if (args.model === music) {
+      if (args.outputFormat === "mp3") delete clean.outputFormat;
+    } else {
+      if (args.version === "standard") delete clean.version;
+      if (args.instrumental === false) delete clean.instrumental;
+      if (args.vocalGender === "auto") delete clean.vocalGender;
+    }
+    return clean;
+  }
+
   const listing = args.listModels === true;
+  const lookup = (args.previewVoice !== undefined && !placeholder(args.previewVoice)) ||
+    (args.taskId !== undefined && !placeholder(args.taskId));
   if (!listing && args.searchVoices === undefined) return args;
   return Object.fromEntries(Object.entries(args).filter(([key, value]) => {
     switch (key) {
       case "listModels": case "confirm": case "returnVideo": case "instrumental":
         return value !== false;
       case "searchVoices":
-        return !listing || value !== "";
-      case "offset": case "limit":
-        return !listing || !Number.isSafeInteger(value);
+        return !(listing || lookup) || value !== "";
+      case "offset": return listing ? !Number.isSafeInteger(value) : !lookup || value !== 0;
+      case "limit": return listing ? !Number.isSafeInteger(value) : !lookup || (value !== 1 && value !== 10);
       case "prompt": case "lyrics": case "image": case "video": case "previewVoice": case "taskId":
-        return typeof value !== "string" || !/^[\s\u200b]*$/u.test(value);
+        return !placeholder(value);
       case "voiceIds": case "audio":
         return !Array.isArray(value) || value.length !== 0;
       case "model": return typeof value !== "string" || !models.includes(value);
@@ -92,7 +117,7 @@ function discoveryArgs(args: Args): Args {
 
 function parse(raw: unknown) {
   validate(record(raw));
-  const value = discoveryArgs(raw);
+  const value = normalizeArgs(raw);
   const only = (...keys: string[]) => validate(Object.keys(value).every(key => keys.includes(key)),
     "Use one audio operation at a time. For model discovery send only {listModels:true}. Omit unrelated fields; do not repeat invalid calls.");
   if (value.listModels === true) {

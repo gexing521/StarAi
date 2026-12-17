@@ -58,15 +58,64 @@ test("sign in, list prices, search and play a free official preview in the chat"
   assert.deepEqual(requests, ["audio/models", `audio/voices?query=${encodeURIComponent("团子")}&offset=0&limit=1`, `audio/voices/${voice}`]);
 });
 
+const defaults = {
+  audio: [], confirm: false, image: " ", instrumental: false, limit: 1, listModels: false,
+  lyrics: "", model, offset: 0, outputFormat: "mp3", previewVoice: " ", prompt: " ",
+  returnVideo: false, searchVoices: "", taskId: " ", version: "standard", video: " ",
+  vocalGender: "auto", voiceIds: [],
+};
+const approved = { ...defaults, confirm: true, prompt: "five seconds", outputFormat: "wav" };
+
+for (const [name, input, params] of [
+  ["text", {}, { output_format: "wav" }],
+  ["reference", { model: `${model}-reference`, voiceIds: [voice] }, { output_format: "wav", voice_id: [voice] }],
+  ["sync", { model: `${model}-sync`, video: "ball.mp4", returnVideo: true }, { output_format: "wav", return_video: true }],
+  ["music", { model: "starai-music", outputFormat: "mp3", lyrics: "verse", version: "creative", vocalGender: "f" },
+    { lyrics: "verse", version: "creative", make_instrumental: "song", vocal_gender: "f" }],
+]) {
+  test(`schema-filled ${name} sends one approved generation with only model parameters`, async t => {
+    const args = { ...approved, ...input };
+    const forms = [];
+    const { invoke, projectPath } = await fixture(t, (route, init) => {
+      if (route !== "generations") return media();
+      forms.push(init.body);
+      return ok({ ...done, model: args.model, client_request_id: init.body.get("client_request_id") });
+    });
+    if (name === "sync") await writeFile(join(projectPath, "ball.mp4"), Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isommp42"));
+    const result = await invoke(args);
+    assert.equal(result.ok, true, JSON.stringify(result.content));
+    assert.equal(forms.length, 1);
+    assert.equal(forms[0].get("model"), args.model);
+    assert.equal(forms[0].get("confirm"), "true");
+    assert.equal(forms[0].has("video[]"), name === "sync");
+    assert.deepEqual(JSON.parse(forms[0].get("params")), params);
+  });
+}
+
+test("filled preview, recovery and empty voice search remain read-only", async t => {
+  const { invoke, requests } = await fixture(t, route => route.startsWith("audio/voices?")
+    ? ok({ voices: [], total: 0, offset: 0 }) : route === `generations/${id}` ? ok(done) : media());
+  assert.equal((await invoke(defaults)).content.kind, "audio-voices");
+  assert.equal((await invoke({ ...defaults, previewVoice: voice })).content.kind, "audio-preview");
+  assert.equal((await invoke({ ...defaults, taskId: id })).content.kind, "generated-audio");
+  assert.ok(!requests.includes("generations"));
+});
+
+test("filled generation rejects mixed actions and unsafe defaults before any request", async t => {
+  const { invoke, requests } = await fixture(t, () => media());
+  for (const extra of [{ confirm: false }, { confirm: "true" }, { listModels: true }, { prompt: "\u200b" },
+    { searchVoices: "alto" }, { previewVoice: voice }, { taskId: id }, { offset: 2 }, { limit: 31 },
+    { image: "x.png" }, { model: "unknown" }, { voiceIds: [voice] }, { returnVideo: true }, { unknown: 1 },
+    { version: "fast" }, { vocalGender: "m" }, { instrumental: true }, { lyrics: "lyrics" }]) {
+    assert.equal((await invoke({ ...approved, ...extra })).errorCode, "INVALID_ARGUMENT", JSON.stringify(extra));
+  }
+  assert.deepEqual(requests, []);
+});
+
 test("schema-filled discovery stays read-only and rejects real conflicting inputs", async t => {
   const { invoke, requests } = await fixture(t, route => route === "audio/models"
     ? ok({ models: [{ model }] }) : ok({ voices: [{ id: voice }], total: 1, offset: 0 }));
-  const filled = {
-    audio: [], confirm: false, image: " ", instrumental: false, limit: 1, listModels: true,
-    lyrics: "", model, offset: 0, outputFormat: "mp3", previewVoice: " ", prompt: " ",
-    returnVideo: false, searchVoices: "", taskId: " ", version: "standard", video: " ",
-    vocalGender: "auto", voiceIds: [],
-  };
+  const filled = { ...defaults, listModels: true };
   for (const args of [filled, { ...filled, image: "\u200b", model: "starai-music", limit: 5 }]) {
     assert.equal((await invoke(args)).content.kind, "audio-models");
   }

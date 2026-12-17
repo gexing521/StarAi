@@ -1,5 +1,9 @@
 # E2E Scenarios: Providers and Models
 
+## E2E-StarAI-Studio-audio-filled-arguments
+
+With a schema-filling provider, list prices, search all voices and preview one. Verify no generation POST. Approve one generation at a time: text, reference with a preset voice, sync with local MP4 and video return, and music. Verify one submission per approved request, correct model-specific fields and playable local results. Resume a task with blank search fields and verify no additional submission. Reject real mixed operations and unconfirmed prompts before upload. Use fixtures unless live spending is explicitly approved.
+
 ## E2E-StarAI-Studio-video-timeout
 
 With a controlled clock and a local Studio transport, keep a video request

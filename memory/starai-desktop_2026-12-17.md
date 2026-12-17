@@ -55,3 +55,8 @@
 - Built in `GenerateAudio` alongside video, removed the bundled market entry and preserved saved MCP records. Added account binding, Host authorization, explicit cost confirmation, reference checks, free voice search and previews, polling, read-only recovery, private file downloads and inline playback and saving for audio and MP4. Group chat requires full Agent permissions and allows one paid audio attempt per request.
 - Passed: runtime 471, Host bridge 8, shared MCP 82, desktop Node 231, group tools 11, Rust 1.95 permissions and dispatch 2, market E2E 5/5 (macOS, base `f4e156e98`). Desktop typecheck, configured Biome checks, style tokens, Electron build and Host debug build passed. The architecture check still fails on three pre-existing oversized Rust files under computer.
 - No live desktop UI, paid request, packaging or release. Deploy the enterprise server `14da4f1` before releasing the desktop client.
+
+## Schema-filled Studio audio calls
+
+- Fixed the Electron audio handler misclassifying approved generation as a voice search. Keep empty searches free, recognize filled preview and recovery selectors, and retain model-specific controls, confirmation and conflicting-input checks.
+- Five regression cases failed before the fix. On macOS (base `16762fdab`), 51 focused tests and the native group audio Host test passed. Desktop typecheck, build and configured Biome checks passed. Local form replay verified all three Seed requests and the exact MP4 bytes. An isolated Electron run confirmed that only approved requests reached the sign-in gate. These checks do not assert paid generation or release.
