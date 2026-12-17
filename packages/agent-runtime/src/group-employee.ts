@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { validateToolArguments, type Context, type Message, type Tool, type ToolCall, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { addUsage, groupTextCost, type MessageUsage, type ThinkingLevel } from "@pi-desktop/shared";
 import { Type } from "typebox";
@@ -7,6 +8,8 @@ import { videoGenerationParameters, videoGenerationDescription } from "./video-g
 import { audioGenerationParameters, audioGenerationDescription } from "./audio-generation/tool.js";
 import { requestCompletion, type OneShotCompleteOptions } from "./one-shot-complete.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
+import { automaticCompactionThresholdFor, contextBudgetLimitsFor } from "./context-budget.js";
+import { effectiveModelContextWindow } from "./output-cap.js";
 
 const path = Type.String({ minLength: 1, maxLength: 4096 });
 const limit = Type.Optional(Type.Integer({ minimum: 1 }));
@@ -51,12 +54,33 @@ export function groupRequestCost(context: Context): number {
   return cost;
 }
 
-const MAX_CALLS = 16;
-const MAX_ROUNDS = 8;
+/** Use the same headroom and trigger as a session on this resolved model. */
+export function groupContextLimits(provider: RuntimeProviderConfig, ceiling?: number) {
+  const model = provider.modelConfig;
+  const limits = contextBudgetLimitsFor({
+    contextWindow: model ? effectiveModelContextWindow({ contextWindow: model.contextWindow,
+      catalogContextWindow: model.catalogContextWindow, maxTokens: model.maxTokens }) : undefined,
+    maxTokens: model?.maxTokens,
+  });
+  const inputBudget = Math.min(ceiling ?? Infinity, limits.hardLimit - 1);
+  const compactAt = automaticCompactionThresholdFor({ hardLimit: inputBudget + 1 });
+  return { inputBudget, compactAt, keepRecent: Math.min(limits.keepRecentTokens, Math.floor(inputBudget / 2)) };
+}
+
+// requestCompletion also clamps this to the configured model limit and the
+// actual window left after projecting the request, including tool schemas.
+function outputBudget(thinking: ThinkingLevel, ceiling?: number) {
+  const target = thinking === "xhigh" || thinking === "max" ? 32768 : thinking === "high" ? 16384 : 8192;
+  return Math.min(ceiling ?? target, target);
+}
+
+const RECOVERY_NOTE = "\nThe last model response was interrupted or too large. Its calls were not run. " +
+  "Keep earlier receipts. Never repeat prior actions. Return a concise answer or one smaller operation at a time.";
 export type EmployeeToolReply = { text: string; isError: boolean };
 type GroupOptions = OneShotCompleteOptions & {
   signal: AbortSignal;
   inputBudget: number;
+  compactHistory?: () => Context;
   execute: (name: string, args: Record<string, unknown>) => Promise<EmployeeToolReply>;
 };
 
@@ -69,25 +93,71 @@ function checkedArgs(tool: Tool, call: ToolCall) {
   try { return validateToolArguments(tool, call); } catch { return; }
 }
 
-function overflow(): never {
-  throw Object.assign(new Error("Employee exchange exceeds group budget"), { errorCode: "CONTEXT_TOO_LARGE" });
+function groupError(errorCode: string, message: string): never {
+  throw Object.assign(new Error(message), { errorCode });
 }
 
-/** Keep complete call/result pairs. Only the active employee sees tool payloads.
- * Drop older exchanges before shortening the newest result, never the user input. */
+function interrupted(error: unknown) {
+  if (!(error instanceof Error) || !("errorCode" in error)) return false;
+  return error.errorCode === "STREAM_FAILED" || error.errorCode === "NETWORK_ERROR" || error.errorCode === "TIMEOUT";
+}
+
+/** Only the active employee sees tool payloads. Compact whole exchanges into
+ * local status counts, retaining recent pairs, the task and replay guards. */
 export async function completeGroupEmployee(provider: RuntimeProviderConfig, base: Context, thinking: ThinkingLevel, options: GroupOptions) {
-  const { signal, inputBudget } = options;
+  const { signal } = options;
+  const { inputBudget, compactAt, keepRecent } = groupContextLimits(provider, options.inputBudget);
+  let compactHistory = options.compactHistory;
+  const shrinkHistory = () => {
+    if (!compactHistory) return;
+    const compact = compactHistory();
+    compactHistory = undefined;
+    if (groupRequestCost(compact) < groupRequestCost(base)) base = compact;
+  };
   const exchanges: Message[][] = [];
   const seen = new Set<string>();
+  const mutations = new Set<string>();
   let usage: MessageUsage | undefined;
-  let remaining = MAX_CALLS;
-  const offered = groupEmployeeTools(base.tools?.map(t => t.name) ?? []);
-  for (let round = 0; round <= MAX_ROUNDS; round++) {
+  const earlier = new Map<string, number>();
+  let recovered = false;
+  let recovering = false;
+  const tools = groupEmployeeTools(base.tools?.map(t => t.name) ?? []);
+  // Only retry a provider request, never restart this loop or replay an
+  // executor. Share one recovery across the entire employee turn.
+  const recover = (code: string) => {
     signal.throwIfAborted();
-    const final = round === MAX_ROUNDS || remaining === 0;
-    const tools = final ? [] : offered;
-    const project = (): Context => ({ ...base, tools, messages: [...base.messages, ...exchanges.flat()] });
-    while (exchanges.length > 1 && groupRequestCost(project()) > inputBudget) exchanges.shift();
+    if (groupRequestCost(base) + groupTextCost(RECOVERY_NOTE) > inputBudget) shrinkHistory();
+    if (recovered || groupRequestCost(base) + groupTextCost(RECOVERY_NOTE) > inputBudget) {
+      groupError(code, "Group response cannot be recovered within budget");
+    }
+    recovered = recovering = true;
+    options.onText?.("");
+  };
+  for (;;) {
+    signal.throwIfAborted();
+    let checkpoint = "";
+    const project = (): Context => ({ ...base, tools, messages: [...base.messages, ...exchanges.flat()],
+      systemPrompt: (base.systemPrompt ?? "") + (recovering ? RECOVERY_NOTE : "") + checkpoint,
+    });
+    if (exchanges.length && groupRequestCost(project()) >= compactAt) {
+      shrinkHistory();
+      if (exchanges.length > 1 && groupRequestCost(project()) >= compactAt) {
+        let start = exchanges.length - 1;
+        let tailCost = groupRequestCost({ messages: exchanges[start] });
+        while (start > 0) {
+          const cost = groupRequestCost({ messages: exchanges[start - 1] });
+          if (tailCost + cost > keepRecent) break;
+          tailCost += cost;
+          start--;
+        }
+        for (const exchange of exchanges.splice(0, start)) remember(exchange);
+      }
+    }
+    while (exchanges.length > 1 && groupRequestCost(project()) > inputBudget) remember(exchanges.shift()!);
+    if (earlier.size) {
+      checkpoint = `\n[Earlier tool activity; verify results, do not replay] ${JSON.stringify(Object.fromEntries(earlier))}`;
+      if (groupRequestCost(project()) > inputBudget) checkpoint = "";
+    }
     while (groupRequestCost(project()) > inputBudget) {
       let shortened = false;
       for (const message of exchanges[0] ?? []) {
@@ -97,38 +167,72 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
         block.text = block.text.length < 128 ? "[truncated]" : block.text.slice(0, Math.floor(block.text.length / 2)) + "…[truncated]";
         shortened = true;
       }
-      if (!shortened) overflow();
+      if (!shortened) groupError("GROUP_TOOL_CONTEXT", "Employee exchange exceeds group budget");
     }
-    const response = await requestCompletion(provider, project(), thinking, {
-      ...options, maxOutputTokens: Math.min(options.maxOutputTokens ?? 4096, 4096),
-    });
+    let response;
+    let observed: MessageUsage | undefined;
+    try {
+      response = await requestCompletion(provider, project(), thinking, {
+        ...options, maxOutputTokens: outputBudget(thinking, options.maxOutputTokens),
+        onUsage: attempt => {
+          observed = addUsage(observed, attempt);
+          options.onUsage?.(attempt);
+        },
+      });
+    } catch (error) {
+      signal.throwIfAborted();
+      // Before dispatch, the caller owns retries. Afterwards it cannot safely
+      // restart the employee, so use the last in-memory checkpoint instead.
+      if (!exchanges.length || recovered || !interrupted(error)) throw error;
+      usage = addUsage(usage, observed);
+      recover("GROUP_INTERRUPTED");
+      continue;
+    }
     signal.throwIfAborted();
     usage = addUsage(usage, response.usage);
     const assistant = response.result;
+    if (assistant.stopReason === "length") {
+      recover("GROUP_OUTPUT_LIMIT");
+      continue;
+    }
     const calls = assistant.content.filter((part): part is ToolCall => part.type === "toolCall");
     if (!calls.length) {
       const text = assistantContent(assistant.content).text.trim();
       if (!text) throw Object.assign(new Error("Empty employee response"), { errorCode: "EMPTY_COMPLETION" });
       return { text, usage };
     }
-    if (final || assistant.stopReason === "length" || calls.length > remaining ||
-        calls.some(c => typeof c.id !== "string" || !c.id.trim() || c.id.length > 512 ||
-          typeof c.name !== "string" || !c.name.trim() || c.name.length > 128)) throw new Error("Invalid group tool batch");
-    remaining -= calls.length;
+    if (calls.some(c => typeof c.id !== "string" || !c.id.trim() || c.id.length > 512 ||
+        typeof c.name !== "string" || !c.name.trim() || c.name.length > 128)) {
+      groupError("GROUP_INVALID_BATCH", "Invalid group tool batch");
+    }
     const exchange: Message[] = [assistant];
     // Do not start an operation if even its shortest receipt cannot be returned.
     const minimum = calls.map((call): ToolResultMessage => ({
       role: "toolResult", toolCallId: call.id, toolName: call.name, isError: true, timestamp: 0,
       content: [{ type: "text", text: "[truncated]" }],
     }));
-    if (groupRequestCost({ ...base, tools, messages: [...base.messages, assistant, ...minimum] }) > inputBudget) overflow();
+    const minimumCost = () => groupRequestCost({ ...base, tools, messages: [...base.messages, assistant, ...minimum] });
+    if (compactHistory && minimumCost() >= compactAt) shrinkHistory();
+    if (minimumCost() > inputBudget) {
+      recover("GROUP_TOOL_CONTEXT");
+      continue;
+    }
+    recovering = false;
     for (const call of calls) {
       signal.throwIfAborted();
       const tool = tools.find(t => t.name === call.name);
       const args = tool && checkedArgs(tool, call);
+      // A regenerated Write/Edit can have a fresh provider ID. Never retain
+      // its payload in a second transcript or reapply it after recovery.
+      const key = args && (call.name === "Write" || call.name === "Edit")
+        ? createHash("sha256").update(call.name).update(JSON.stringify(args, Object.keys(args).sort())).digest("hex")
+        : undefined;
       const reply = !args || seen.has(call.id)
         ? { isError: true, text: "Unavailable tool, invalid parameters or duplicate call id. No action taken." }
-        : await options.execute(call.name, args);
+        : (recovered || earlier.size > 0) && key && mutations.has(key)
+          ? { isError: true, text: "This change was already attempted. Verify the file instead of repeating the action." }
+          : await options.execute(call.name, args);
+      if (key && !seen.has(call.id)) mutations.add(key);
       seen.add(call.id);
       signal.throwIfAborted();
       const text = reply.text.length > 8000 ? reply.text.slice(0, 8000) + "…[truncated]" : reply.text;
@@ -138,5 +242,13 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
     }
     exchanges.push(exchange);
   }
-  throw new Error("Employee tool round limit reached");
+
+  function remember(exchange: Message[]) {
+    for (const message of exchange) {
+      if (message.role !== "toolResult") continue;
+      const name = tools.some(tool => tool.name === message.toolName) ? message.toolName : "unavailable";
+      const key = `${name}:${message.isError ? "error" : "ok"}`;
+      earlier.set(key, (earlier.get(key) ?? 0) + 1);
+    }
+  }
 }

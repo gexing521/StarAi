@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.22",
+    highlights: [
+      "Grup sohbetlerinde her ekip üyesi kendi modelinin bağlam penceresini kullanır. Eski mesajlar yalnızca gerektiğinde kısaltılır.",
+      "Uzun görevler artık 16 turdan veya 32 araç çağrısından sonra da devam edebilir. Çalışmayı istediğiniz an durdurabilirsiniz.",
+      "Yanıt yarıda kesilirse StarAI eksik araç çağrılarını çalıştırmadan yeniden deneyebilir. Ekip hangi üyenin yanıt veremediğini görebilir.",
+    ],
+  },
+  {
     version: "0.0.21",
     highlights: [
       "Kendi bilgisi ve belleği olan yapay zekâ ekip arkadaşları oluşturun veya piksel sanatı tarzında müzik klipleri ya da kısa diziler için hazır bir ekiple başlayın.",

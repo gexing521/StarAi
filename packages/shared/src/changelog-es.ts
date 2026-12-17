@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.22",
+    highlights: [
+      "En los chats de grupo, cada integrante aprovecha la ventana de contexto de su modelo. Los mensajes antiguos solo se condensan cuando hace falta.",
+      "Las tareas largas pueden superar las 16 rondas o 32 llamadas a herramientas. Puedes detenerlas en cualquier momento.",
+      "Si se corta una respuesta, StarAI puede volver a intentarlo sin ejecutar llamadas incompletas. El equipo sabe quién no ha podido responder.",
+    ],
+  },
+  {
     version: "0.0.21",
     highlights: [
       "Crea compañeros de IA con conocimientos y memoria propios o elige un equipo listo para producir videoclips en pixel art o miniseries.",

@@ -102,7 +102,8 @@ export type GroupRouteKind =
   | "direct";
 
 export type GroupDeliveryWarning = "imageUnavailable" | "noVision" | "fileUnavailable" | "sessionUnavailable" | "excerptLimited" | "modelFallback";
-export type GroupTurnFailure = "empty" | "unavailable" | "rateLimit" | "context" | "failed";
+export type GroupTurnFailure = "empty" | "unavailable" | "rateLimit" | "context" | "failed"
+  | "inputLimit" | "toolContext" | "outputLimit" | "toolLimit" | "invalidTool" | "timeout" | "interrupted";
 
 export type GroupRouteMeta = {
   kind: GroupRouteKind;

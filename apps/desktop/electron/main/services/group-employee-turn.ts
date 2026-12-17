@@ -211,8 +211,10 @@ export async function runEmployeeTurn(
     });
 
     signal.throwIfAborted();
-    const piContext = boundedGroupContext(ctx, historySnapshot, profile.id, params.input, resolvedLaunch,
-      instruction, config, params.references, profile.role, worker);
+    const launched = resolvedLaunch;
+    const project = (compact = false) => boundedGroupContext(ctx, historySnapshot, profile.id, params.input, launched,
+      instruction, config, params.references, profile.role, worker, compact);
+    const piContext = project();
     builtCitations = piContext.systemPrompt === ctx.systemPrompt && ctx.citations.length ? ctx.citations : undefined;
 
     const streamingMsg = settled("", "streaming");
@@ -234,13 +236,14 @@ export async function runEmployeeTurn(
 
     const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
     const retryDelays = deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
-    const launched = resolvedLaunch;
     let completion;
     for (let attempt = 0; ; attempt++) {
       try {
         // Every attempt spends the run's token budget, including one that fails or is stopped.
         completion = await meteredGroupCompletion(run.spend, (onUsage) => worker
-          ? worker.complete(piContext, affinitySessionId, inputBudget(launched.provider, config), { onText, onUsage })
+          ? worker.complete(piContext, affinitySessionId, inputBudget(launched.provider, config), {
+            onText, onUsage, compactHistory: () => project(true),
+          })
           : deps.completeTurn(launched.provider, piContext, launched.thinkingLevel,
             { signal, sessionId: affinitySessionId, onText, onUsage }));
         break;

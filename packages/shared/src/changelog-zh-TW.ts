@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.22",
+    highlights: [
+      "群組聊天中，每位員工會依各自模型的上下文視窗保留對話，達到壓縮門檻後才精簡較早的訊息。",
+      "長時間任務不再受 16 輪或 32 次工具呼叫的限制，你仍可隨時停止。",
+      "回覆遭截斷時，StarAI 會嘗試恢復，不執行不完整的工具呼叫。後續員工也能知道誰還沒交付結果。",
+    ],
+  },
+  {
     version: "0.0.21",
     highlights: [
       "建立擁有專屬知識與記憶的 AI 員工，或直接啟用預設的像素風 MV 或短劇創作團隊。",

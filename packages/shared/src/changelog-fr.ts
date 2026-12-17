@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.22",
+    highlights: [
+      "Dans les discussions de groupe, chaque membre utilise la fenêtre de contexte de son modèle. Les anciens messages ne sont condensés qu’en cas de besoin.",
+      "Les tâches longues peuvent dépasser 16 cycles ou 32 appels d’outils. Vous pouvez toujours les arrêter à tout moment.",
+      "Si une réponse est tronquée, StarAI peut réessayer sans exécuter les appels d’outils incomplets. L’équipe sait qui n’a pas pu répondre.",
+    ],
+  },
+  {
     version: "0.0.21",
     highlights: [
       "Créez des coéquipiers IA avec leurs propres connaissances et leur propre mémoire, ou choisissez une équipe prête à réaliser des clips en pixel art ou des mini-séries.",

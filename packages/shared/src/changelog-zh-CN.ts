@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.22",
+    highlights: [
+      "群聊中，每位员工按各自模型的上下文窗口保留对话，到达压缩阈值后才精简较早的消息。",
+      "长任务不再受 16 轮或 32 次工具调用的限制，你仍可随时停止。",
+      "回复被截断时，StarAI 会尝试恢复，不执行残缺的工具调用。后续员工也能知道谁还没有交付结果。",
+    ],
+  },
+  {
     version: "0.0.21",
     highlights: [
       "创建有专属知识和记忆的 AI 员工，或直接启用预设的像素 MV、短剧创作团队。",

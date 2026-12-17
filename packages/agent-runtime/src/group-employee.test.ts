@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createFauxCore, fauxAssistantMessage, normalizeContext, type Context, type ToolCall } from "@earendil-works/pi-ai";
+import { genericModelConfig } from "./model-capabilities.js";
 import { completeGroupEmployee, groupEmployeeTools, groupRequestCost } from "./group-employee.js";
 import { completeOneShot, type OneShotCompleteStream } from "./one-shot-complete.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
@@ -19,14 +20,16 @@ function script(responses: ReturnType<typeof fauxAssistantMessage>[], inputBudge
   const faux = createFauxCore({ api: "openai-responses", provider: provider.id });
   faux.setResponses(responses);
   const seen: Context[] = [];
+  const limits: Array<number | undefined> = [];
   const stream: OneShotCompleteStream = (model, context, options) => {
     seen.push(structuredClone(context));
+    limits.push(options?.maxTokens);
     return faux.streamSimple(model, normalizeContext(context), options);
   };
   const execute = vi.fn(async () => ({ text, isError: false }));
   const controller = new AbortController();
   const run = () => completeGroupEmployee(provider, base, "off", { stream, signal: controller.signal, execute, inputBudget });
-  return { execute, controller, seen, run, stream };
+  return { execute, controller, seen, limits, run, stream };
 }
 
 describe("bounded group employee requests", () => {
@@ -58,28 +61,129 @@ describe("bounded group employee requests", () => {
   });
 
   it("rejects an unreturnable exchange before invoking the executor", async () => {
-    const f = script([batch(read("x".repeat(500)))], groupRequestCost(base) + 320);
-    await expect(f.run()).rejects.toMatchObject({ errorCode: "CONTEXT_TOO_LARGE" });
+    const tooLarge = batch(read("x".repeat(500)));
+    const f = script([tooLarge, tooLarge], groupRequestCost(base) + 320);
+    await expect(f.run()).rejects.toMatchObject({ errorCode: "GROUP_TOOL_CONTEXT" });
     expect(f.execute).not.toHaveBeenCalled();
   });
 
-  it("rejects truncated or overlarge batches without partial execution", async () => {
-    for (const result of [fauxAssistantMessage([read("x")], { stopReason: "length" }),
-      batch(...Array.from({ length: 17 }, (_, i) => read(String(i))))]) {
-      const f = script([result]);
-      await expect(f.run()).rejects.toThrow(/batch/);
+  it("raises the reasoning budget but respects smaller model and caller limits", async () => {
+    for (const [level, modelLimit, callerLimit, expected] of [
+      ["high", 65536, undefined, 16384], ["xhigh", 65536, undefined, 32768],
+      ["max", 6000, undefined, 6000], ["high", 65536, 1024, 1024],
+    ] as const) {
+      const f = script([answer()]);
+      const modelConfig = { ...genericModelConfig(provider.modelId, provider.baseUrl), maxTokens: modelLimit };
+      await completeGroupEmployee({ ...provider, modelConfig }, base, level, { stream: f.stream,
+        signal: f.controller.signal, inputBudget: 12000, execute: f.execute, maxOutputTokens: callerLimit });
+      expect(f.limits).toEqual([expected]);
+    }
+  });
+
+  it("recovers a broken stream after a write and rejects its replay under a fresh call id", async () => {
+    const write = { ...read("w"), name: "Write", arguments: { path: "a", content: "ok" } };
+    const f = script([batch(write), fauxAssistantMessage([], { stopReason: "error", errorMessage: "stream interrupted" }),
+      batch({ ...write, id: "new" }), answer()]);
+    expect((await f.run()).text).toBe("done");
+    expect(f.seen[2]?.messages.at(-1)?.role).toBe("toolResult");
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(f.seen[3]?.messages.at(-1)).toMatchObject({ role: "toolResult", isError: true });
+  });
+
+  it("counts reported usage exactly once across a failed stream and recovery", async () => {
+    const broken = fauxAssistantMessage([], { stopReason: "error", errorMessage: "stream interrupted" });
+    const f = script([batch(read("first")), broken, answer()]);
+    const totals: number[] = [];
+    const result = await completeGroupEmployee(provider, base, "off", {
+      stream: f.stream, signal: f.controller.signal, inputBudget: 12000, execute: f.execute,
+      onUsage: usage => totals.push(usage.totalTokens ?? 0),
+    });
+    expect(totals).toHaveLength(3);
+    expect(totals[1]).toBeGreaterThan(0);
+    expect(result.usage?.totalTokens).toBe(totals.reduce((sum, value) => sum + value, 0));
+  });
+
+  it("honors cancellation at the recovery boundary without a new request", async () => {
+    const f = script([batch(read("first")), fauxAssistantMessage([read("cut")], { stopReason: "length" }), answer()]);
+    await expect(completeGroupEmployee(provider, base, "off", {
+      stream: f.stream, signal: f.controller.signal, inputBudget: 12000, execute: f.execute,
+      onText: text => { if (!text) f.controller.abort(); },
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(f.seen).toHaveLength(2);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes a cut request from its receipt without replaying a write or running partial arguments", async () => {
+    const write = { ...read("w"), name: "Write", arguments: { path: "a", content: "ok" } };
+    const f = script([batch(write), fauxAssistantMessage([read("cut")], { stopReason: "length" }), answer()]);
+    expect((await f.run()).text).toBe("done");
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(f.limits[0]).toBeGreaterThan(4096);
+    expect(f.seen[2]?.messages).toEqual(f.seen[1]?.messages);
+    expect(f.seen[2]?.systemPrompt).toMatch(/smaller/);
+    expect(JSON.stringify(f.seen[2])).not.toContain('"id":"cut"');
+  });
+
+  it("never accepts a cut answer and bounds recovery even with no text", async () => {
+    for (const parts of [[], [read("partial")], [{ type: "text" as const, text: "unfinished" }]]) {
+      const cut = fauxAssistantMessage(parts, { stopReason: "length" });
+      const f = script([cut, cut]);
+      await expect(f.run()).rejects.toMatchObject({ errorCode: "GROUP_OUTPUT_LIMIT" });
+      expect(f.seen).toHaveLength(2);
       expect(f.execute).not.toHaveBeenCalled();
     }
   });
 
-  it("caps rounds and calls separately and allows only a text answer afterward", async () => {
-    for (const [rounds, count] of [[8, 1], [2, 8]]) {
-      const f = script([...Array.from({ length: rounds }, (_, n) =>
-        batch(...Array.from({ length: count }, (_, i) => read(`${n}-${i}`)))), answer()]);
-      await f.run();
-      expect(f.execute).toHaveBeenCalledTimes(rounds * count);
-      expect(f.seen.at(-1)?.tools).toEqual([]);
+  it("replans an oversized batch before any execution, retaining only the smaller replacement", async () => {
+    const oversized = batch(read("first"), { ...read("big"), name: "Write", arguments: { path: "a", content: "文".repeat(30000) } });
+    const f = script([oversized, batch(read("small")), answer()]);
+    await f.run();
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(f.seen.every(ctx => groupRequestCost(ctx) <= 12000)).toBe(true);
+    expect(JSON.stringify(f.seen)).not.toContain("文");
+  });
+
+  it("compacts the employee's history on tool growth without restarting the task", async () => {
+    const long = { ...base, messages: [{ role: "user" as const, content: "x".repeat(12500) + " inspect", timestamp: 1 }] };
+    const f = script([batch(read("latest")), answer()], 6000, "result".repeat(900));
+    const compactHistory = vi.fn(() => base);
+    await completeGroupEmployee(provider, long, "off", { inputBudget: 6000, execute: f.execute,
+      stream: f.stream, signal: f.controller.signal, compactHistory });
+    expect(compactHistory).toHaveBeenCalledTimes(1);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(f.seen[1]?.messages[0]?.content).toBe("inspect");
+    expect(f.seen[1]?.messages.at(-1)).toMatchObject({ role: "toolResult", toolCallId: "latest" });
+    expect(f.seen.every(ctx => groupRequestCost(ctx) <= 6000)).toBe(true);
+  });
+
+  it("executes a complete batch larger than 32 calls when its receipts fit", async () => {
+    const f = script([batch(...Array.from({ length: 40 }, (_, i) => read(String(i)))), answer()]);
+    expect((await f.run()).text).toBe("done");
+    expect(f.execute).toHaveBeenCalledTimes(40);
+    expect(f.seen.at(-1)?.messages.filter(m => m.role === "toolResult")).toHaveLength(40);
+  });
+
+  it("continues beyond 16 rounds and compacts prior receipts without orphaning calls", async () => {
+    const f = script([...Array.from({ length: 36 }, (_, n) => batch(read(String(n)))), answer()], 6000, "x".repeat(1200));
+    expect((await f.run()).text).toBe("done");
+    expect(f.execute).toHaveBeenCalledTimes(36);
+    expect(f.seen.every(ctx => ctx.tools?.length && groupRequestCost(ctx) <= 6000)).toBe(true);
+    expect(f.seen.some(ctx => ctx.systemPrompt?.includes("Earlier tool activity"))).toBe(true);
+    for (const ctx of f.seen.slice(1)) {
+      const ids = ctx.messages.flatMap(m => m.role === "assistant" ? m.content.flatMap(c => c.type === "toolCall" ? [c.id] : []) : []);
+      expect(ctx.messages.flatMap(m => m.role === "toolResult" ? [m.toolCallId] : [])).toEqual(ids);
     }
+  });
+
+  it("keeps the mutation guard after the original write receipt leaves the recent window", async () => {
+    const write = { ...read("first"), name: "Write", arguments: { path: "a", content: "once" } };
+    const f = script([batch(write), ...Array.from({ length: 8 }, (_, n) => batch(read(`check-${n}`))),
+      batch({ ...write, id: "replay" }), answer()], 3000, "x".repeat(1800));
+    await f.run();
+    expect(f.seen.at(-2)?.systemPrompt).toContain("Write:ok");
+    expect(f.seen.at(-2)?.messages.some(m => m.role === "toolResult" && m.toolCallId === "first")).toBe(false);
+    expect(f.execute).toHaveBeenCalledTimes(9);
+    expect(f.seen.at(-1)?.messages.at(-1)).toMatchObject({ role: "toolResult", toolCallId: "replay", isError: true });
   });
 
   it("does not dispatch the rest of an aborted batch", async () => {

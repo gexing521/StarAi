@@ -73,6 +73,10 @@ test("the top-level header keeps only status, duration, tool count and an inline
     });
 
     assert.match(html, /class="tool-activity-label">Finished</);
+    const groupParts = [{ kind: "activity", items: [tool("group", 0, { toolCallId: "group-tool:abc" })] }];
+    const groupHtml = render({ turnId: "group", processParts: groupParts, turnParts: groupParts,
+      visibleSteps: 1, isActive: false, failed: false });
+    assert.match(groupHtml, />Tool calls ended</);
     assert.match(html, />8s</);
     assert.match(html, />12 tools</);
     assert.doesNotMatch(html, /issue|turn-process-error|activityFailures/i);

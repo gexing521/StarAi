@@ -18,7 +18,7 @@ export function GroupMemoryPanel({ sessionId, config, commit }: {
   const notes = draft ?? config.groupMemory ?? "";
   const cost = groupTextCost(notes);
   const ignored = config.ignoredDecisions ?? [];
-  const budget = config.contextBudget ?? 24000;
+  const budget = config.contextBudget ?? "auto";
   useEffect(() => {
     if (!open || config.autoMemory === false) return;
     let active = true;
@@ -40,14 +40,15 @@ export function GroupMemoryPanel({ sessionId, config, commit }: {
   }
 
   return <details className="group-memory" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="emp-label">{t("groupChat.memory.title")} · {budget / 1000}K</summary>
+    <summary className="emp-label">{t("groupChat.memory.title")} · {budget === "auto" ? t("groupChat.memory.automatic") : `${budget / 1000}K`}</summary>
     <section className="group-inspector-section">
       <label className="group-policy-field">
         <span className="emp-label">{t("groupChat.memory.budget")}</span>
         <Select disabled={busy} value={budget} onChange={(event) => {
           const contextBudget = GROUP_CONTEXT_BUDGETS.find((n) => n === Number(event.target.value));
-          if (contextBudget) void save({ contextBudget });
+          if (contextBudget || event.target.value === "auto") void save({ contextBudget });
         }}>
+          <option value="auto">{t("groupChat.memory.automatic")}</option>
           <option value={12000}>{t("groupChat.memory.small")}</option>
           <option value={24000}>{t("groupChat.memory.medium")}</option>
           <option value={48000}>{t("groupChat.memory.large")}</option>
