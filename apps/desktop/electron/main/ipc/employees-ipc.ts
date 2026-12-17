@@ -38,6 +38,7 @@ import {
   type ExportableEmployee,
 } from "../services/employee-bundle-service";
 import type { GroupOrchestrator } from "../services/group-orchestrator";
+import { groupActionError } from "../services/group-errors.ts";
 
 export type RegisterEmployeesIpcDeps = {
   registrar: IpcRegistrar;
@@ -297,7 +298,7 @@ export function registerEmployeesIpc({
           ? payload.mentionedEmployeeIds.map((id) => String(id).trim()).filter(Boolean)
           : undefined,
         ...(truncateFromMessageId ? { truncateFromMessageId } : {}),
-      });
+      }).catch((error: unknown) => { throw groupActionError(error); });
     },
   );
 
@@ -307,6 +308,19 @@ export function registerEmployeesIpc({
       throw Object.assign(new Error("Invalid group id"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     }
     return groupDecisions(requireHost(getHost), id);
+  });
+
+  handle(IPC.invoke.groupRegenerate, async (payload: { sessionId?: string; messageId?: string } = {}) => {
+    if (!groupOrchestrator) {
+      throw Object.assign(new Error("Group orchestrator is unavailable"), { errorCode: ErrorCodes.INTERNAL });
+    }
+    const sessionId = typeof payload.sessionId === "string" ? payload.sessionId.trim() : "";
+    const messageId = typeof payload.messageId === "string" ? payload.messageId.trim() : "";
+    if (!sessionId || !messageId || sessionId.length > 128 || messageId.length > 256) {
+      throw Object.assign(new Error("Invalid group reply"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    return groupOrchestrator.regenerate({ sessionId, messageId })
+      .catch((error: unknown) => { throw groupActionError(error); });
   });
 
   handle(IPC.invoke.groupStop, async (payload: { sessionId?: string } = {}) => {

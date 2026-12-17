@@ -19,6 +19,8 @@ export type GroupRoundPlan = {
   instruction?: string;
   allowHandoff?: boolean;
   notice?: GroupRunState["notice"];
+  /** The supervisor's own short explanation, shown as data only. */
+  reason?: string;
 };
 
 export type LightweightRouterInput = {
@@ -37,6 +39,7 @@ export type LightweightRouterOutput = {
   nextSpeakers: string[];
   done?: boolean;
   summarize?: boolean;
+  reason?: string;
 };
 
 export type LightweightRouterFn = (input: LightweightRouterInput) => Promise<LightweightRouterOutput | null>;
@@ -87,10 +90,10 @@ function heuristicPickSpeakers(userText: string, activeMembers: readonly Employe
 
 function plan(
   speakers: EmployeeProfile[], routeKind: GroupRouteKind, instruction?: string,
-  options?: Pick<GroupRoundPlan, "allowHandoff" | "notice"> & { more?: boolean },
+  options?: Pick<GroupRoundPlan, "allowHandoff" | "notice" | "reason"> & { more?: boolean },
 ): GroupRoundPlan {
   return { speakers, routeKind, instruction, parallel: speakers.length > 1, doneAfterRound: !options?.more,
-    allowHandoff: options?.allowHandoff, notice: options?.notice };
+    allowHandoff: options?.allowHandoff, notice: options?.notice, ...(options?.reason ? { reason: options.reason } : {}) };
 }
 
 export async function planGroupRound(params: {
@@ -186,13 +189,14 @@ export async function planGroupRound(params: {
     if (routed) {
       if (routed.summarize && new Set(alreadySpokenIds).size >= 2) {
         const summarizer = available.includes(leader) ? leader : available[0];
-        return plan([summarizer], "summary", "Summarize consensus, differences and next steps. Do not introduce new topics.");
+        return plan([summarizer], "summary", "Summarize consensus, differences and next steps. Do not introduce new topics.",
+          { reason: routed.reason });
       }
       if (round > 1 && routed.done && !routed.nextSpeakers.length) return plan([], "router");
       const picked = [...new Set(routed.nextSpeakers)].flatMap((id) => available.filter((m) => m.id === id))
         .sort((a, b) => Number(alreadySpokenIds.includes(a.id)) - Number(alreadySpokenIds.includes(b.id)));
       if (picked.length) return plan(picked, "router", round > 1 ? followUp : undefined,
-        { more: !routed.done && round < maxRounds && active.length > 1, allowHandoff: true });
+        { more: !routed.done && round < maxRounds && active.length > 1, allowHandoff: true, reason: routed.reason });
     }
   }
   if (intent === "discussion" && fresh.length) {
@@ -203,6 +207,8 @@ export async function planGroupRound(params: {
   return plan(heuristicPickSpeakers(userText, active, participation.recent), "router", undefined, { allowHandoff: true });
 }
 
+export const GROUP_ROUTE_REASON_LIMIT = 120;
+
 export function parseRouterJsonResponse(rawText: string): LightweightRouterOutput | null {
   const match = rawText.trim().match(/\{[\s\S]*\}/);
   if (!match) return null;
@@ -211,7 +217,13 @@ export function parseRouterJsonResponse(rawText: string): LightweightRouterOutpu
     const nextSpeakers = Array.isArray(parsed.nextSpeakers)
       ? parsed.nextSpeakers.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
       : [];
-    return { nextSpeakers: nextSpeakers.map((id) => id.trim()), done: parsed.done === true, summarize: parsed.summarize === true };
+    const reason = typeof parsed.reason === "string"
+      ? parsed.reason.replace(/[\u0000-\u001f\u007f\s]+/gu, " ").trim().slice(0, GROUP_ROUTE_REASON_LIMIT)
+      : "";
+    return {
+      nextSpeakers: nextSpeakers.map((id) => id.trim()), done: parsed.done === true, summarize: parsed.summarize === true,
+      ...(reason ? { reason } : {}),
+    };
   } catch {
     return null;
   }

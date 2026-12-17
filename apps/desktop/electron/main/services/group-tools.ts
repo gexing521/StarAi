@@ -18,7 +18,8 @@ type ToolInvocation = {
 };
 
 const blocked = (text: string): EmployeeToolReply => ({ isError: true, text });
-const safeText = (text: string) => redactCredentials(text)
+/** Redact credentials from any employee-visible text before it reaches the transcript. */
+export const safeGroupText = (text: string) => redactCredentials(text)
   .replace(/(["'](?:token|authorization|cookie|password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)["']\s*:\s*)["'][^"']*["']/gi, '$1"[redacted]"');
 
 function outputPaths(content: unknown): string[] {
@@ -27,7 +28,7 @@ function outputPaths(content: unknown): string[] {
   return (Array.isArray(media.results) ? media.results : [media.result]).flatMap(row => {
     if (!row || typeof row !== "object" || !("status" in row) || row.status !== "succeeded" ||
         !("path" in row) || typeof row.path !== "string") return [];
-    return [safeText(row.path)];
+    return [safeGroupText(row.path)];
   });
 }
 
@@ -44,21 +45,36 @@ function receipt(name: string, result: LocalToolResult, paid: boolean): Employee
   if (failed && (name !== "Bash" || !result.content || typeof result.content !== "object" || !("exitCode" in result.content))) {
     return blocked(`${code}. Check the request. Respect permission denials; do not bypass them.`);
   }
-  const content = typeof result.content === "string" ? safeText(result.content) : JSON.stringify(result.content,
+  const content = typeof result.content === "string" ? safeGroupText(result.content) : JSON.stringify(result.content,
     (key, value: unknown) => /^(?:authorization|cookie|password|secret|api[_-]?key|(?:access[_-]?|refresh[_-]?)?token)$/i.test(key)
-      ? "[redacted]" : typeof value === "string" ? safeText(value) : value) ?? "";
+      ? "[redacted]" : typeof value === "string" ? safeGroupText(value) : value) ?? "";
   return { isError: failed, text: content.slice(0, 32000) };
 }
 
+/** Wait for the previous tool, but give up as soon as this caller is stopped. */
+function untilTurn(previous: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    void previous.then(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    });
+  });
+}
+
 /** One queue per real session, including a cancelled run draining during interjection.
- * Only tools serialize; routing and independent model proposals stay concurrent. */
+ * Only tools serialize; routing and independent model proposals stay concurrent.
+ * A stopped caller leaves the queue at once; later callers still wait for the
+ * tool that is actually running. */
 export class GroupToolQueue {
   private readonly tails = new Map<string, Promise<void>>();
 
   async submit<T>(id: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
     const previous = this.tails.get(id) ?? Promise.resolve();
-    const task = previous.then(() => { signal.throwIfAborted(); return run(); });
-    const tail = task.then(() => {}, () => {});
+    const task = untilTurn(previous, signal).then(() => { signal.throwIfAborted(); return run(); });
+    const tail = Promise.allSettled([previous, task]).then(() => {});
     this.tails.set(id, tail);
     try { return await task; }
     finally { if (this.tails.get(id) === tail) this.tails.delete(id); }
@@ -95,15 +111,15 @@ export class GroupToolRun {
     return {
       tools, toolContext, handoff,
       canRetry: () => !dispatched,
-      complete: async (context: Context, sessionId: string, inputBudget: number) => {
+      complete: async (context: Context, sessionId: string, inputBudget: number, onText?: (text: string) => void) => {
         const completion = await completeGroupEmployee(launch.provider, context, launch.thinkingLevel, {
-          sessionId, inputBudget, signal, stream: deps.employeeStream,
+          sessionId, inputBudget, signal, stream: deps.employeeStream, ...(onText ? { onText } : {}),
           execute: (name, args) => {
             dispatched = true;
             return this.queue.submit(session.id, signal, () => this.execute(input, name, args));
           },
         });
-        return { ...completion, text: safeText(completion.text) };
+        return { ...completion, text: safeGroupText(completion.text) };
       },
     };
   }
@@ -128,7 +144,7 @@ export class GroupToolRun {
       this.writers.set(key, profile.id);
     }
     const emit = (event: AgentEventEnvelope["event"]) => deps.emitAgentEvent({ sessionId, turnId, ts: Date.now(), agentName: profile.displayName, event });
-    const visible = file ? { path: safeText(file) } : {};
+    const visible = file ? { path: safeGroupText(file) } : {};
     const cancel = () => emit({ type: "tool_end", toolCallId, isError: true, result: { aborted: true } });
     signal.addEventListener("abort", cancel, { once: true });
     emit({ type: "tool_start", toolName, toolCallId, args: visible });
@@ -142,9 +158,10 @@ export class GroupToolRun {
       }, signal);
       signal.throwIfAborted();
       reply = receipt(toolName, result, paid);
-      if (!reply.isError) paths = paid ? outputPaths(result.content) : file ? [safeText(file)] : [];
-    } catch {
+      if (!reply.isError) paths = paid ? outputPaths(result.content) : file ? [safeGroupText(file)] : [];
+    } catch (error) {
       signal.throwIfAborted();
+      console.warn(`Group tool ${toolName} failed:`, error instanceof Error ? error.message : String(error));
     } finally {
       signal.removeEventListener("abort", cancel);
       const status = { ok: !reply.isError, ...(paths.length ? { paths } : {}) };

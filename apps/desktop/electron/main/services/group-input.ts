@@ -93,3 +93,26 @@ export async function prepareGroupInput(
   }
   return { sources, warnings, hasImages };
 }
+
+/**
+ * Rebuild a stored request's attachments for a regenerated reply. Images are
+ * replayed only from verified content-addressed blobs, never original paths.
+ */
+export async function replayStoredAttachments(
+  dataDir: string, sessionId: string, message: UiMessage,
+): Promise<PreparedPromptAttachment[]> {
+  let budget = MAX_INLINE_IMAGE_BYTES;
+  const out: PreparedPromptAttachment[] = [];
+  for (const attachment of message.attachments ?? []) {
+    const item: PreparedPromptAttachment = { message: attachment, fallbackPath: "" };
+    if (attachment.kind === "image" && budget > 0) {
+      const bytes = await replayPromptImage(dataDir, sessionId, attachment, budget).catch(() => undefined);
+      if (bytes) {
+        item.inlineData = bytes.toString("base64");
+        budget -= bytes.length;
+      }
+    }
+    out.push(item);
+  }
+  return out;
+}

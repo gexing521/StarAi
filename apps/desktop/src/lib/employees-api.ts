@@ -210,6 +210,9 @@ export const employeesApi = {
       payload,
     ),
 
+  regenerateGroupReply: (sessionId: string, messageId: string) =>
+    invokeResult<{ ok: boolean; runId: string }>(IPC.invoke.groupRegenerate, { sessionId, messageId }),
+
   stopGroupRun: (sessionId: string) =>
     invokeResult<{ ok: boolean; stopped: boolean }>(IPC.invoke.groupStop, {
       sessionId,

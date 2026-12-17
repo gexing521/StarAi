@@ -1,0 +1,296 @@
+import { createHash, randomUUID } from "node:crypto";
+import { visionFromModelConfig } from "@pi-desktop/agent-runtime";
+import {
+  extractEmployeeMemoryDirectives,
+  stripEmployeeMemoryTags,
+  type EmployeeProfile,
+  type GroupChatConfig,
+  type GroupRouteMeta,
+  type GroupSenderSnapshot,
+  type SessionDetail,
+  type UiMessage,
+} from "@pi-desktop/shared";
+import { buildEmployeeSystemContext, parseEmployeeModelPin } from "./employee-prompt-helper.ts";
+import { applyEmployeeMemoryIteration, type KnowledgeHostClient } from "./employee-knowledge-service.ts";
+import { boundedGroupContext, inputBudget } from "./group-context.ts";
+import { groupTurnFailure, isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
+import type { GroupInput } from "./group-input.ts";
+import type { GroupReferences } from "./group-memory.ts";
+import type { GroupOrchestratorDeps, ResolvedGroupLaunch } from "./group-orchestrator.ts";
+import { groupTextStream } from "./group-stream.ts";
+import { safeGroupText, type GroupToolRun } from "./group-tools.ts";
+
+export type LoadedEmployee = {
+  profile: EmployeeProfile;
+  body: string;
+};
+
+/** The run a member turn belongs to. Its state callbacks are no-ops once the run is stale. */
+export type EmployeeTurnRun = {
+  /** Envelope and message turn id. A regenerated reply keeps its original turn. */
+  turnId: string;
+  tools: GroupToolRun;
+  signal: AbortSignal;
+  /** Whether a stopped reply keeps the text it streamed so far. */
+  keepPartial: () => boolean;
+  onStart: () => void;
+  onEnd: () => void;
+};
+
+export type EmployeeTurnParams = {
+  host: KnowledgeHostClient;
+  sessionId: string;
+  session: SessionDetail;
+  config: GroupChatConfig;
+  loaded: LoadedEmployee;
+  historySnapshot: readonly UiMessage[];
+  references: GroupReferences;
+  peerRoster: string;
+  queryHint: string;
+  routeMeta: GroupRouteMeta;
+  round: number;
+  maxRounds: number;
+  instruction?: string;
+  input: GroupInput;
+  allowHandoff: boolean;
+  run: EmployeeTurnRun;
+  /**
+   * Regenerate this settled reply in place: same id, position and turn. A
+   * failed or stopped regeneration restores it and never stores an error row.
+   */
+  replace?: UiMessage;
+};
+
+const DEFAULT_EMPLOYEE_RETRY_DELAYS_MS = [800, 1800] as const;
+
+export function makeSenderSnapshot(
+  employee: EmployeeProfile,
+  launch?: Pick<ResolvedGroupLaunch, "providerId" | "modelId">,
+): GroupSenderSnapshot {
+  return {
+    employeeId: employee.id,
+    displayName: employee.displayName,
+    role: employee.role,
+    avatarTone: employee.avatarTone,
+    avatarGlyph: employee.avatarGlyph,
+    ...(employee.avatarImage ? { avatarImage: employee.avatarImage } : {}),
+    modelId: launch?.modelId,
+    providerId: launch?.providerId,
+  };
+}
+
+/**
+ * Derive a deterministic RFC-4122 UUID per (sessionId, scope) so each employee
+ * and the lightweight router get their own isolated upstream session affinity /
+ * prompt-cache slot instead of colliding different system prompts under one key.
+ */
+export function groupAffinitySessionId(sessionId: string, scope: string): string {
+  const bytes = createHash("sha256").update(`${sessionId}\0${scope}`).digest();
+  // Stamp RFC-4122 version 4 and variant 1 bits so strict UUID validators accept it.
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+export async function delayWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return;
+  await new Promise<void>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Run one member's reply: resolve its model, build its bounded context,
+ * stream the visible text, then persist exactly one settled row.
+ *
+ * Returns the settled message, or null when the turn was stopped without
+ * anything worth keeping. A failed regeneration rethrows after restoring the
+ * original reply, so the caller can report it.
+ */
+export async function runEmployeeTurn(
+  deps: GroupOrchestratorDeps,
+  params: EmployeeTurnParams,
+): Promise<UiMessage | null> {
+  const { host, sessionId, session, config, loaded, historySnapshot, routeMeta, round, instruction, run, replace } = params;
+  const { signal } = run;
+  const { profile, body } = loaded;
+  const messageId = replace?.id ?? `msg-emp:${profile.id}:${randomUUID()}`;
+  const createdAt = replace?.createdAt ?? new Date().toISOString();
+  const emit = (event: Parameters<GroupOrchestratorDeps["emitAgentEvent"]>[0]["event"]) =>
+    deps.emitAgentEvent({ sessionId, turnId: run.turnId, ts: Date.now(), event });
+
+  run.onStart();
+
+  let resolvedLaunch: ResolvedGroupLaunch | undefined;
+  let builtCitations = routeMeta.citations;
+  let stream: ReturnType<typeof groupTextStream> | undefined;
+  const warnings = new Set(params.input.warnings);
+  const settledMeta = (): GroupRouteMeta => ({
+    ...routeMeta,
+    ...(warnings.size ? { warnings: [...warnings] } : {}),
+    ...(builtCitations ? { citations: builtCitations } : {}),
+  });
+  const settled = (content: string, status: UiMessage["status"], meta = settledMeta()): UiMessage => ({
+    id: messageId,
+    turnId: run.turnId,
+    role: "assistant",
+    content,
+    createdAt,
+    status,
+    senderEmployeeId: profile.id,
+    senderSnapshot: makeSenderSnapshot(profile, resolvedLaunch),
+    routeMeta: meta,
+  });
+  let replacedGone = false;
+  const persist = async (message: UiMessage) => {
+    if (!replace) {
+      await host.call("session.appendMessage", { sessionId, message });
+      return;
+    }
+    const result = await host.call<{ replaced?: boolean }>("session.replaceAssistantMessage", { sessionId, message });
+    if (!result?.replaced) {
+      replacedGone = true;
+      throw Object.assign(new Error("The reply to regenerate no longer exists"), { errorCode: "INVALID_ARGUMENT" });
+    }
+  };
+  const persistQuietly = (message: UiMessage) => persist(message).catch((error: unknown) => {
+    console.warn(`Group reply ${message.id} could not be saved:`, error instanceof Error ? error.message : String(error));
+  });
+
+  try {
+    const pinned = parseEmployeeModelPin(profile.model);
+    const overrideThinking = profile.thinkingLevel === "omit" ? "off" : profile.thinkingLevel;
+    const launch = { sessionId, session, employee: profile, overrideThinking };
+    try {
+      resolvedLaunch = await deps.resolveEmployeeLaunch({ ...launch, overridePin: pinned });
+    } catch (error) {
+      if (!pinned || signal.aborted || isAbortError(error)) throw error;
+      resolvedLaunch = await deps.resolveEmployeeLaunch(launch);
+      warnings.add("modelFallback");
+    }
+    if (pinned && (resolvedLaunch.providerId !== pinned.providerId || resolvedLaunch.modelId !== pinned.modelId)) {
+      warnings.add("modelFallback");
+    }
+    if (params.input.hasImages && !visionFromModelConfig(resolvedLaunch.provider.modelConfig)) warnings.add("noVision");
+    signal.throwIfAborted();
+
+    const worker = run.tools.forEmployee({ session, profile, round, launch: resolvedLaunch,
+      signal, turnId: run.turnId, deps });
+    const ctx = await buildEmployeeSystemContext({
+      employee: profile,
+      body,
+      sharedKnowledgePaths: config.sharedKnowledgePaths,
+      queryHint: params.queryHint,
+      groupContext: {
+        groupTitle: session.title,
+        topic: config.topic,
+        mode: config.mode,
+        peerRoster: params.peerRoster,
+        round,
+        maxRounds: params.maxRounds,
+        instruction,
+        allowHandoff: params.allowHandoff,
+        toolContext: worker?.toolContext,
+      },
+      host,
+      memoryBaseDir: deps.memoryBaseDir,
+    });
+
+    signal.throwIfAborted();
+    const piContext = boundedGroupContext(ctx, historySnapshot, profile.id, params.input, resolvedLaunch,
+      instruction, config, params.references, profile.role, worker);
+    builtCitations = piContext.systemPrompt === ctx.systemPrompt && ctx.citations.length ? ctx.citations : undefined;
+
+    const streamingMsg = settled("", "streaming");
+    emit({ type: "message_start", message: streamingMsg });
+    // An existing row ignores message_start; a snapshot clears the old reply first.
+    if (replace) emit({ type: "message_update", message: streamingMsg });
+    // Stream what the settled row will show: redacted like tool replies, without
+    // memory tags. An unclosed tag tail is hidden too, so a stopped partial
+    // never stores a raw directive.
+    const visible = (text: string) => {
+      const shown = worker ? safeGroupText(text) : text;
+      return profile.memoryEnabled
+        ? stripEmployeeMemoryTags(extractEmployeeMemoryDirectives(shown).cleanedText, { stripIncompleteTail: true })
+        : shown;
+    };
+    stream = groupTextStream(emit, streamingMsg, visible);
+    const onText = stream.onText;
+
+    const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
+    const retryDelays = deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
+    let completion;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        completion = worker
+          ? await worker.complete(piContext, affinitySessionId, inputBudget(resolvedLaunch.provider, config), onText)
+          : await deps.completeTurn(resolvedLaunch.provider, piContext, resolvedLaunch.thinkingLevel,
+            { signal, sessionId: affinitySessionId, onText });
+        break;
+      } catch (err) {
+        const delay = retryDelays[attempt];
+        if (worker?.canRetry() === false || delay === undefined || signal.aborted || !isRetriableGroupTurnError(err)) throw err;
+        await delayWithAbort(delay, signal);
+        signal.throwIfAborted();
+      }
+    }
+    stream.close();
+
+    signal.throwIfAborted();
+    let finalContent = completion.text;
+    const extracted = profile.memoryEnabled ? extractEmployeeMemoryDirectives(finalContent) : undefined;
+    if (extracted?.hasDirectives) finalContent = extracted.cleanedText;
+    // A reply that is only memory directives fails like any empty reply and
+    // must not change memory: the user never sees what would be remembered.
+    if (!finalContent.trim()) throw Object.assign(new Error("Empty group reply"), { errorCode: "EMPTY_COMPLETION" });
+    const finalMsg: UiMessage = {
+      ...settled(finalContent, "complete"),
+      ...(completion.usage ? { usage: completion.usage } : {}),
+    };
+    await persist(finalMsg);
+    // Remember only what a stored reply said.
+    if (extracted?.hasDirectives) {
+      try {
+        applyEmployeeMemoryIteration(profile.id, extracted, deps.memoryBaseDir);
+      } catch (error) {
+        // Non-fatal: never drop an employee reply if memory write fails.
+        console.warn(`Employee ${profile.id} memory update failed:`, error instanceof Error ? error.message : String(error));
+      }
+    }
+    emit({ type: "message_end", message: finalMsg });
+    return finalMsg;
+  } catch (error) {
+    const partial = stream?.text().trim() ?? "";
+    stream?.close();
+    if (replace) {
+      // Keep the reply the user asked to replace; a failure is reported by the
+      // caller. A reply deleted meanwhile is not brought back on screen.
+      if (!replacedGone) emit({ type: "message_end", message: replace });
+      if (isAbortError(error) || signal.aborted) return null;
+      throw error;
+    }
+
+    if (isAbortError(error) || signal.aborted) {
+      const stopped = settled(run.keepPartial() ? partial : "", "aborted");
+      if (stopped.content) await persistQuietly(stopped);
+      emit({ type: "message_end", message: stopped });
+      return stopped.content ? stopped : null;
+    }
+
+    const errorMsg = settled("⚠️", "error", { ...settledMeta(), failure: groupTurnFailure(error) });
+    await persistQuietly(errorMsg);
+    emit({ type: "message_end", message: errorMsg });
+    return errorMsg;
+  } finally {
+    run.onEnd();
+  }
+}

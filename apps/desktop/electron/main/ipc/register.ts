@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app, dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
+import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
 import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import { groupEmployeeOverrides } from "../runtime/session-employee";
@@ -56,6 +56,7 @@ import type { LiveVoiceWidget } from "../live-voice/widget-window";
 import type { IpcRegistrar } from "./types";
 import type { createTraySessions } from "../tray-sessions";
 import type { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
+import { onConfirmedQuit } from "../bootstrap/confirmed-quit";
 
 export type RegisterIpcDependencies = {
   starAi?: StarAiAccount;
@@ -601,7 +602,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     },
   });
 
-  app.on("before-quit", () => groupOrchestrator.stopAll());
+  // `before-quit` also fires for a quit the user then cancels; stop group runs
+  // only once the quit is committed (issue #2048).
+  onConfirmedQuit(() => groupOrchestrator.stopAll());
   registerEmployeesIpc({
     registrar,
     getHost,

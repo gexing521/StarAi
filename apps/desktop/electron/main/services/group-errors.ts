@@ -20,6 +20,15 @@ export function isAbortError(error: unknown): boolean {
   return e.name === "AbortError" || e.errorCode === "TURN_ABORTED" || e.code === "TURN_ABORTED";
 }
 
+/** A send or regeneration that a newer group action or a Stop replaced. Not a user-facing failure. */
+export const GROUP_SUPERSEDED = "GROUP_SUPERSEDED";
+
+/** Give an aborted group action a stable code the renderer can ignore; other errors pass through. */
+export function groupActionError(error: unknown): unknown {
+  if (!isAbortError(error)) return error;
+  return Object.assign(new Error("Replaced by a newer group action"), { errorCode: GROUP_SUPERSEDED });
+}
+
 const NON_RETRIABLE_GROUP_ERROR_CODES = new Set([
   "TURN_ABORTED", "PROVIDER_UNAUTHORIZED", "CONTEXT_TOO_LARGE", "MODEL_REFUSAL",
   "MODEL_NOT_CONFIGURED", "STARAI_LOGIN_REQUIRED", "STARAI_SESSION_REFUSAL",

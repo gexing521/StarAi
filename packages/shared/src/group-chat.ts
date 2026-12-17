@@ -25,6 +25,8 @@ export const GROUP_REPLY_POLICIES = ["smart", "everyone", "mentions"] as const;
 export type GroupReplyPolicy = (typeof GROUP_REPLY_POLICIES)[number];
 
 export const GROUP_CONTEXT_BUDGETS = [12000, 24000, 48000] as const;
+/** Selectable per-message token ceilings for a group run; 0 means no ceiling. */
+export const GROUP_RUN_TOKEN_BUDGETS = [0, 50_000, 100_000, 200_000, 500_000] as const;
 export const GROUP_MEMORY_LIMIT = 4000;
 
 /** Conservative local estimate, not a vendor tokenizer or a billing counter. */
@@ -59,6 +61,11 @@ export type GroupChatConfig = {
   maxRounds?: number;
   /** Total speaker starts per user message, independent of concurrency. */
   maxTurns?: number;
+  /**
+   * Provider-reported tokens one user message may spend across all speakers
+   * before no further speaker starts. Omitted means no ceiling.
+   */
+  maxRunTokens?: number;
   /** Applies only to unaddressed messages in free discussion. */
   replyPolicy?: GroupReplyPolicy;
   /** Local files/directories shared across every employee in this group. */
@@ -116,7 +123,11 @@ export type GroupRunState = {
   failedSpeakerIds?: string[];
   turnsStarted?: number;
   maxTurns?: number;
-  notice?: "noTargets" | "mentionRequired" | "turnLimit" | "allSpoken" | "stopped" | "skippedTargets";
+  /** Provider-reported tokens spent by this run; present only when a ceiling is set. */
+  tokensUsed?: number;
+  maxRunTokens?: number;
+  notice?: "noTargets" | "mentionRequired" | "turnLimit" | "tokenLimit" | "allSpoken" | "stopped" | "skippedTargets"
+    | "runFailed" | "regenerateFailed";
   routeKind?: GroupRouteKind;
   skippedSpeakerIds?: string[];
   round: number;
@@ -163,6 +174,12 @@ export function clampGroupMaxRounds(value: unknown): number {
   }
   const rounded = Math.round(value);
   return Math.min(MAX_GROUP_MAX_ROUNDS, Math.max(MIN_GROUP_MAX_ROUNDS, rounded));
+}
+
+/** A positive, selectable run token ceiling. */
+export function isGroupRunTokenBudget(value: unknown): value is number {
+  return typeof value === "number" && value > 0 &&
+    (GROUP_RUN_TOKEN_BUDGETS as readonly number[]).includes(value);
 }
 
 export function normalizeGroupChatConfig(
@@ -224,6 +241,7 @@ export function normalizeGroupChatConfig(
     maxTurns: typeof raw?.maxTurns === "number" && Number.isFinite(raw.maxTurns)
       ? Math.max(1, Math.min(MAX_GROUP_MAX_TURNS, Math.round(raw.maxTurns)))
       : DEFAULT_GROUP_MAX_TURNS,
+    ...(isGroupRunTokenBudget(raw?.maxRunTokens) ? { maxRunTokens: raw.maxRunTokens } : {}),
     replyPolicy: raw?.replyPolicy === "everyone" || raw?.replyPolicy === "mentions"
       ? raw.replyPolicy : "smart",
     ...(sharedKnowledgePaths.length ? { sharedKnowledgePaths } : {}),

@@ -6,6 +6,7 @@ import type {
 import { isRenderableAttachment } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
 import { employeesApi } from "../../lib/employees-api";
+import { groupActionErrorCode, groupActionErrorText } from "../../lib/group-action-error";
 import { resolveComposerSmartStop } from "../../lib/composer-smart-stop";
 import {
   clearSessionPermissions,
@@ -58,6 +59,29 @@ export function createTranscriptSlice({
   // Keep each delete's read/optimistic update/Host result together. Main's
   // mutation lock alone cannot prevent a second renderer read of old history.
   const pendingMessageDeletes = new Map<string, Promise<void>>();
+
+  /** Regenerate one member's reply in place; every other reply stays as it is. */
+  const regenerateGroupReply = async (sessionId: string, messageId: string) => {
+    set((current) => ({
+      isRunning: true,
+      error: null,
+      errorCode: null,
+      errorRetriable: null,
+      runningSessions: { ...current.runningSessions, [sessionId]: true },
+    }));
+    try {
+      await employeesApi.regenerateGroupReply(sessionId, messageId);
+    } catch (error) {
+      const msg = groupActionErrorText(error, "regenerate");
+      // A Stop or newer send replaced it and already owns the running state.
+      if (!msg) return;
+      set((current) => ({
+        runningSessions: { ...current.runningSessions, [sessionId]: false },
+        ...(current.activeSessionId === sessionId ? { isRunning: false } : {}),
+      }));
+      get().showToast(msg, { variant: "error" });
+    }
+  };
   const canEdit = () => {
     const state = get();
     return sessionAllows(state.sessions.find((session) => session.id === state.activeSessionId)
@@ -106,6 +130,12 @@ export function createTranscriptSlice({
       if (index < 0) return;
       const target = state.messages[index];
       if (target.role !== "assistant") return;
+      const sessionId = prepared.activeSessionId;
+      const targetSession = state.sessions.find((session) => session.id === sessionId);
+      if (sessionId && targetSession?.sessionKind === "group" && target.senderEmployeeId) {
+        await regenerateGroupReply(sessionId, target.id);
+        return;
+      }
       let userIndex = -1;
       for (let i = index - 1; i >= 0; i -= 1) {
         const candidate = state.messages[i];
@@ -172,7 +202,10 @@ export function createTranscriptSlice({
           });
           return true;
         } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
+          // A newer send or a Stop replaced this edit and owns the session state now.
+          const msg = groupActionErrorText(error, "send");
+          if (!msg) return false;
+          const errorCode = groupActionErrorCode(error);
           try {
             const detail = await api.getSession(sessionId);
             set((current) => ({
@@ -184,7 +217,7 @@ export function createTranscriptSlice({
                 current.activeSessionId === sessionId ? false : current.isRunning,
               runningSessions: { ...current.runningSessions, [sessionId]: false },
               error: msg,
-              errorCode: (error as { code?: string })?.code ?? null,
+              errorCode,
             }));
           } catch {
             set((current) => ({
@@ -193,7 +226,7 @@ export function createTranscriptSlice({
                 current.activeSessionId === sessionId ? false : current.isRunning,
               runningSessions: { ...current.runningSessions, [sessionId]: false },
               error: msg,
-              errorCode: (error as { code?: string })?.code ?? null,
+              errorCode,
             }));
           }
           get().showToast(msg, { variant: "error" });

@@ -16,7 +16,7 @@ import { useEmployeesStore } from "../../../stores/employees-store";
 import { insertGroupMention } from "./GroupChatHeader";
 
 export function GroupComposerBar({ session }: { session: SessionSummary }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const employees = useEmployeesStore((s) => s.employees);
   const runState = useEmployeesStore((s) => s.groupRunStates[session.id]);
 
@@ -37,7 +37,18 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
     names: runState.skippedSpeakerIds.map((id) => byId.get(id)?.displayName ?? id).join(", "),
   }) : undefined;
   const notice = runState?.notice ? t(`groupChat.participation.notices.${runState.notice}`) : undefined;
-  const detail = skipped ? [skipped, runState?.notice === "turnLimit" ? notice : ""].filter(Boolean).join(" · ") : notice;
+  const limitNotice = runState?.notice === "turnLimit" || runState?.notice === "tokenLimit";
+  const compact = new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1 });
+  const tokenProgress = runState?.maxRunTokens ? t("groupChat.participation.tokenProgress", {
+    used: compact.format(runState.tokensUsed ?? 0),
+    max: compact.format(runState.maxRunTokens),
+  }) : "";
+  // A budget stop also says how much the run spent.
+  const detail = [
+    skipped,
+    skipped && !limitNotice ? "" : notice,
+    runState?.notice === "tokenLimit" ? tokenProgress : "",
+  ].filter(Boolean).join(" · ") || undefined;
 
   return (
     <div className="group-composer-bar" data-testid="group-composer-bar">
@@ -77,11 +88,11 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
       <div className="group-composer-routing">
         <span role="status" title={detail}>
           {runState?.running
-            ? t("groupChat.participation.progress", {
+            ? [t("groupChat.participation.progress", {
                 used: runState.turnsStarted ?? 0,
                 max: runState.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
                 reason: runState.routeKind ? t(`groupChat.routeKinds.${runState.routeKind}`) : t("groupChat.header.runningStatus"),
-              })
+              }), tokenProgress].filter(Boolean).join(" · ")
             : detail || t("groupChat.composer.routingAutoHint", {
                   mode: policy,
                   max: config.mode === "handoff" ? config.memberIds.filter((id) => !mutedSet.has(id)).length : config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,

@@ -157,15 +157,22 @@ window.groupProbe = async () => {
   await select(0, "mentions");
   await select(1, "1");
   await select(2, "5");
+  await select(3, "100000");
   const settings = configs.at(-1);
   check(settings.id === sessionId && settings.config.replyPolicy === "mentions" && settings.config.maxRounds === 1 &&
-    settings.config.maxTurns === 5 && settings.config.mutedIds[0] === "m1", "limits or mute not saved together");
+    settings.config.maxTurns === 5 && settings.config.maxRunTokens === 100000 && settings.config.mutedIds[0] === "m1",
+    "limits or mute not saved together");
+  state({ notice: "tokenLimit", tokensUsed: 120000, maxRunTokens: 100000 });
+  await nextPaint();
+  check(status().includes("Token 预算") && status().includes("12万/10万"), "token budget notice or progress");
+  await select(3, "0");
+  check(!("maxRunTokens" in configs.at(-1).config) || configs.at(-1).config.maxRunTokens === undefined, "no-limit option kept a ceiling");
   state({ notice: "mentionRequired" });
   await nextPaint();
   check(status().includes("@所有人") && find('[data-status="idle"]'), "missing no-reply explanation");
   await click(all('[role="radio"]')[1]);
   const limits = all(".group-participation-settings select");
-  check(limits.length === 1 && limits[0].value === "5", "handoff uses only the turn limit");
+  check(limits.length === 2 && limits[0].value === "5" && limits[1].value === "0", "handoff uses only the turn and token limits");
   await click(all('[role="radio"]')[0]);
   check(all(".group-participation-settings select")[0].value === "mentions", "policy lost after mode change");
   checkDraft(expected);

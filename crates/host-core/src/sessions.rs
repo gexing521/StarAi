@@ -3158,6 +3158,39 @@ pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage])
     rewrite_transcript(db, session_id, messages, &[])
 }
 
+/// Replace one settled assistant reply in place, keeping its id and position.
+/// Group chat regenerates a single member's reply this way. An absent row, or
+/// a row that is not an assistant reply, is left untouched and reports false.
+pub fn replace_assistant_message(
+    db: &Database,
+    session_id: &str,
+    message: &UiMessage,
+) -> Result<bool> {
+    model_system::validate(message)?;
+    if message.role != "assistant" || message.status.as_deref() == Some("streaming") {
+        return Err(anyhow!(
+            "INVALID_PARAMS: only a settled assistant reply can replace another"
+        ));
+    }
+    let role: Option<String> = db
+        .conn()
+        .prepare_cached("SELECT role FROM messages WHERE id = ?1 AND session_id = ?2")?
+        .query_row(params![message.id, session_id], |row| row.get(0))
+        .optional()?;
+    if role.as_deref() != Some("assistant") {
+        return Ok(false);
+    }
+    let (record, text) = ui_to_record(message);
+    if !transcripts::update_message(db.data_dir(), session_id, &record)? {
+        return Ok(false);
+    }
+    db.conn().execute(
+        "UPDATE messages SET text = ?3, is_error = ?4, streaming = 0 WHERE session_id = ?1 AND id = ?2",
+        params![session_id, record.id, text, record.is_error],
+    )?;
+    Ok(true)
+}
+
 /// Rewrite the transcript and reseat the index rows.
 ///
 /// `already_stored` names families the caller stored on its own way here, so

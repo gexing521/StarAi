@@ -471,6 +471,7 @@ export const IPC = {
     groupDecisions: "pi-desktop/group/decisions",
     groupSend: "pi-desktop/group/send",
     groupStop: "pi-desktop/group/stop",
+    groupRegenerate: "pi-desktop/group/regenerate",
     marketRefresh: "pi-desktop/market/refresh",
     marketSearch: "pi-desktop/market/search",
     marketBrowse: "pi-desktop/market/browse",

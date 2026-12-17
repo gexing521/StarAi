@@ -93,6 +93,12 @@ Group settings also offer Everyone and Mentions only for free discussion.
 Messages without recipients are retained with an explanation. Round limits
 (1–6, default 4) and speaker starts (1–32 per user message, default 12,
 including failed attempts but not retries or routing calls) are independent.
+An optional token budget per user message (off, 50K, 100K, 200K or 500K)
+sums provider-reported usage of replies and routing calls. Once reached,
+members already replying finish, no further member starts, and the status
+shows the budget notice with the spent total. A reply made only of memory
+directives is an empty reply and changes no memory; memory is written only
+after the reply is stored.
 Each batch has at most three simultaneous employees, irrespective of their
 individual tool permissions. All batches in a round see the same prior history.
 Parallel mode collects independent proposals before optional leader synthesis.

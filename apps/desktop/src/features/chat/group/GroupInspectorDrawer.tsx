@@ -3,6 +3,7 @@ import {
   DEFAULT_GROUP_MAX_ROUNDS,
   DEFAULT_GROUP_MAX_TURNS,
   GROUP_REPLY_POLICIES,
+  GROUP_RUN_TOKEN_BUDGETS,
   MAX_GROUP_MAX_ROUNDS,
   MAX_GROUP_MAX_TURNS,
   MAX_GROUP_MEMBERS,
@@ -40,7 +41,8 @@ export function GroupInspectorDrawer({
   session: SessionSummary;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const compactNumber = new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact" });
   const employees = useEmployeesStore((s) => s.employees);
   const loaded = useEmployeesStore((s) => s.loaded);
   const updateGroupConfig = useEmployeesStore((s) => s.updateGroupConfig);
@@ -390,6 +392,18 @@ export function GroupInspectorDrawer({
             </Select>
           </label>
           <span className="emp-hint">{t("groupChat.participation.budgetHint")}</span>
+          <label className="group-policy-field">
+            <span className="emp-label">{t("groupChat.participation.maxRunTokens")}</span>
+            <Select value={config.maxRunTokens ?? 0} data-testid="group-token-budget"
+              onChange={(event) => void commitConfig({ maxRunTokens: Number(event.target.value) || undefined })}>
+              {GROUP_RUN_TOKEN_BUDGETS.map((budget) => (
+                <option key={budget} value={budget}>
+                  {budget ? compactNumber.format(budget) : t("groupChat.participation.tokenBudgetOff")}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <span className="emp-hint">{t("groupChat.participation.tokenBudgetHint")}</span>
           <span className="emp-hint"><Info size={12} /> {t("groupChat.toolLimit")}</span>
         </section>
 

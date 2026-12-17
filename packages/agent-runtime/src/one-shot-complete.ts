@@ -62,6 +62,12 @@ export type OneShotCompleteOptions = {
    * caller can write the ledger even when a later attempt fails.
    */
   onUsage?: (usage: MessageUsage) => void;
+  /**
+   * Observe the cumulative visible text of the current request as it streams.
+   * Each physical request starts again from its own text, so a caller must
+   * treat a value that does not extend the previous one as a replacement.
+   */
+  onText?: (text: string) => void;
 };
 
 export type OneShotCompleteResult = {
@@ -177,6 +183,13 @@ export async function requestCompletion(
       failure: () => providerFailure,
     },
   );
+  if (options.onText) {
+    const onText = options.onText;
+    for await (const event of stream) {
+      if (event.type !== "text_delta" && event.type !== "text_end") continue;
+      try { onText(assistantContent(event.partial.content).text); } catch { /* Observers never fail a request. */ }
+    }
+  }
   const result = await stream.result();
 
   if (result.stopReason === "aborted") {

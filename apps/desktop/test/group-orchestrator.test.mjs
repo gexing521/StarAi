@@ -1136,3 +1136,53 @@ test("missing group search does not lose pinned notes or send an oversized routi
     assert.ok(contextCost(ctx) <= 24000);
   }
 });
+
+test("a run token budget stops new speakers once provider usage reaches it", async () => {
+  const usage = (totalTokens) => ({ inputTokens: totalTokens, outputTokens: 0, totalTokens });
+  const h = discussion({ mode: "handoff", preferences: { maxRunTokens: 50_000 },
+    completeTurn: async () => ({ text: "stage done", usage: usage(30_000) }) });
+  assert.deepEqual(await h.send("ship the release plan"), ["member-0", "member-1"]);
+  const last = h.states.at(-1);
+  assert.equal(last.notice, "tokenLimit");
+  assert.equal(last.tokensUsed, 60_000);
+  assert.equal(last.maxRunTokens, 50_000);
+  assert.equal(last.running, false);
+
+  const unlimited = discussion({ mode: "handoff",
+    completeTurn: async () => ({ text: "stage done", usage: usage(30_000) }) });
+  assert.equal((await unlimited.send("ship the release plan")).length, 3);
+  assert.equal(unlimited.states.at(-1).tokensUsed, undefined);
+  assert.notEqual(unlimited.states.at(-1).notice, "tokenLimit");
+});
+
+test("routing calls spend the run token budget", async () => {
+  let routes = 0;
+  const usage = (totalTokens) => ({ inputTokens: totalTokens, outputTokens: 0, totalTokens });
+  const h = discussion({ preferences: { maxRunTokens: 50_000 }, completeTurn: async (_p, _c, _t, opts) => {
+    if (!opts.maxOutputTokens) return { text: "risk review", usage: usage(40_000) };
+    routes++;
+    return { text: '{"nextSpeakers":["member-1"],"done":false}', usage: usage(20_000) };
+  } });
+  assert.deepEqual(await h.send("评估下这个方案的风险"), ["member-1"]);
+  assert.equal(routes, 1);
+  assert.equal(h.states.at(-1).tokensUsed, 60_000);
+  assert.equal(h.states.at(-1).notice, "tokenLimit");
+});
+
+test("a reply made only of memory directives fails without changing memory", async () => {
+  const memoryDir = mkdtempSync(join(tmpdir(), "starai-group-mem-"));
+  try {
+    const h = makeMockHarness({
+      members: [{ record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", memoryEnabled: true }), body: "" }],
+      memoryBaseDir: memoryDir,
+      completeTurn: async () => ({ text: "<employee_memory>\n- 不该被记住的内容\n</employee_memory>" }),
+    });
+    await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@苏禾 记一下" });
+    const reply = h.persisted.find((m) => m.role === "assistant");
+    assert.equal(reply?.status, "error");
+    assert.ok(!reply.content.includes("employee_memory"));
+    assert.ok(!(getEmployeeMemory("suhe-pm", memoryDir).content ?? "").includes("不该被记住的内容"));
+  } finally {
+    rmSync(memoryDir, { recursive: true, force: true });
+  }
+});
