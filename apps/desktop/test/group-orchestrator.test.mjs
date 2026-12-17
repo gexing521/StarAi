@@ -1123,14 +1123,54 @@ test("a group shares one lookup per run, keeps only latest explicit decisions an
   assert.equal(lookups.length, 2);
 });
 
+test("group auto uses each resolved model's window, output reserve and lower catalog or manual limits", () => {
+  const provider = { modelId: "gateway/GPT-6.3-astra", modelConfig: { contextWindow: 1_050_000, maxTokens: 128000 } };
+  assert.equal(inputBudget(provider, {}), 922000 - 1);
+  assert.equal(inputBudget(provider, { contextBudget: 24000 }), 24000);
+  assert.equal(inputBudget({ ...provider, modelConfig: { contextWindow: 1_000_000, catalogContextWindow: 128000 } }, {}), 128000 - 16384 - 1);
+  assert.equal(inputBudget({ ...provider, modelId: "claude-opus-5-5" }, {}), 922000 - 1);
+  assert.equal(routerContext(provider, {}, "sys", "", "x".repeat(19000)), null);
+});
+
+test("auto projects long complete peer history beyond 20 messages without losing the current request", async () => {
+  const modelId = "gpt-6.3-astra", providerId = "starai-managed-top";
+  const provider = { id: providerId, modelId, modelConfig: { ...genericModelConfig(modelId), contextWindow: 1_000_000 } };
+  const h = discussion({ resolveLaunch: async () => ({ providerId, modelId, provider, thinkingLevel: "high" }) });
+  for (let i = 0; i < 30; i++) h.persisted.push({ id: `old-${i}`, role: "assistant", senderEmployeeId: "member-0",
+    content: "x".repeat(30000) + `middle-${i}-end` + "y".repeat(30000), status: "complete" });
+  h.persisted.push({ id: "broken", role: "assistant", content: "private-failure", status: "error" });
+  await h.send("@林澈 verify latest");
+  assert.equal(h.calls.length, 1);
+  const cost = contextCost(h.calls[0]);
+  assert.ok(cost > 600000 && cost <= inputBudget(provider, {}), `projected cost: ${cost}`);
+  const text = JSON.stringify(h.calls[0].messages);
+  assert.ok(text.includes("middle-0-end") && text.includes("middle-29-end") && text.includes("verify latest"));
+  assert.ok(!text.includes("private-failure"));
+});
+
+test("only the employee crossing its threshold compacts history; retain pins, recent work and the active task", () => {
+  const history = Array.from({ length: 40 }, (_, i) => ({ id: String(i), role: "user", content: `decision-${i}: ` + "x".repeat(8000) + ` middle-${i} ` + "y".repeat(8000) }));
+  history.push({ id: "latest", role: "user", content: "current request" });
+  const send = contextWindow => boundedGroupContext({ systemPrompt: "sys" }, history, "member", { sources: new Map() },
+    { provider: { modelConfig: { contextWindow, input: ["text"] } } }, undefined, { groupMemory: "pinned task" }, { decisions: [], matches: [] }, "engineer");
+  const small = send(240000), large = send(1_000_000);
+  const compressed = JSON.stringify(small.messages);
+  assert.ok(contextCost(small) < 200000 && contextCost(large) > 210000);
+  assert.ok(compressed.includes("current request") && compressed.includes("pinned task") && compressed.includes("middle-39"));
+  assert.ok(compressed.includes("decision-0:") && !compressed.includes("middle-0 "));
+  assert.ok(JSON.stringify(large.messages).includes("middle-0 "));
+  assert.ok(history[0].content.includes("middle-0 "));
+});
+
 test("model windows cap the actual projected input, including images, and the router can fall back", () => {
-  const provider = { modelConfig: { input: ["text", "image"], contextWindow: 128000, catalogContextWindow: 8192 } };
+  const provider = { modelConfig: { input: ["text", "image"], contextWindow: 128000, catalogContextWindow: 12288 } };
   const config = { contextBudget: 48000, groupMemory: "蓝".repeat(1200) };
   const limit = inputBudget(provider, config);
-  assert.equal(limit, 8192 - 2048 - 410);
-  assert.equal(inputBudget({}, {}), 24000);
-  assert.equal(inputBudget({ modelConfig: { contextWindow: 128000 } }, {}), 64000);
-  assert.equal(inputBudget({ modelConfig: { contextWindow: 256000 } }, {}), 96000);
+  assert.equal(limit, 6144 - 1);
+  assert.equal(inputBudget({ modelConfig: { contextWindow: 128000, catalogContextWindow: 8192 } }, config), 4095);
+  assert.equal(inputBudget({}, {}), 256000 - 16384 - 1);
+  assert.equal(inputBudget({ modelConfig: { contextWindow: 128000 } }, {}), 128000 - 16384 - 1);
+  assert.equal(inputBudget({ modelConfig: { contextWindow: 256000 } }, {}), 256000 - 16384 - 1);
   assert.equal(inputBudget({ modelConfig: { contextWindow: 256000 } }, { contextBudget: 24000 }), 24000);
   assert.equal(routerContext(provider, config, "sys", "", "文".repeat(4000)), null);
   assert.equal(routerContext({}, config, "sys", "", "x".repeat(18500)), null);

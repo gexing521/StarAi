@@ -176,9 +176,11 @@ over-limit and non-vision cases get an explicit fallback and visible warning.
 The supervisor never receives pixels; attachment names cannot address a member.
 
 **Group tools.** Identify the employee on active tools and approval requests.
-Automatic input uses half the smaller configured/catalog window up to 96K,
-or 24K without a known window. Fixed settings remain upper bounds. Label
-settled tool activity separately from reply success. Distinguish input,
+Automatic input follows each resolved model's smaller configured/catalog
+window and the session output reserve. Keep full eligible history until
+90% of the safe budget, then use local quoted excerpts and recent turns
+without modifying shared messages. Fixed settings remain upper bounds.
+Label settled tool activity separately from reply success. Distinguish input,
 tool context, output truncation, tool limits, invalid batches and transport
 errors from provider context overflow without exposing raw error messages.
 Group tools execute in sequence under the session's approvals, even when

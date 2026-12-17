@@ -63,6 +63,13 @@ one recovery from the receipt, one write, and no partial tool dispatch. Cut
 twice and check the output-limit notice, distinct tool activity label and
 missing-peer handoff without private details. Repeat with an oversized batch.
 
+Send a history longer than 20 messages and 96K estimated tokens to two
+employees with different windows. Only the one crossing the shared 90%
+trigger should compact. Verify the latest request, pins and recent work
+survive, and the source messages stay intact. Run over 16 tool rounds and
+a batch over 32 calls with scripted responses. Check tool availability,
+paired receipts, cancellation and replay protection after compaction.
+
 Open group settings, expand memory, switch from automatic to 12K and back,
 save a note, reject an oversized draft, ignore and restore a decision, then
 disable each automatic source. Right-click a selection and a multi-paragraph

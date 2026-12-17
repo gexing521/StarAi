@@ -16,7 +16,12 @@ preview root checks. Never use a profile to override a session denial, scope,
 or OS restriction. Stop, interjection and shutdown abort queued calls and signal
 active commands, outstanding permission requests and local handlers.
 
-An employee may use 16 tool rounds and 32 calls, then answer without tools.
+Group employees keep their allowed tools until they answer, fail or are
+stopped. Do not impose a fixed number of tool rounds or calls. At the
+resolved model's automatic compaction threshold, compact older group
+history and then older exchanges into local status counts as needed. Keep
+recent tool calls paired with results and preserve deduplication across
+compaction. The speaker schedule and explicit run budget remain separate.
 Target 8,192 output tokens (16,384 for high reasoning and 32,768 for xhigh
 or max), respecting lower caller, model and remaining context limits. Never
 dispatch a length-truncated or unreturnable batch. Allow one smaller model

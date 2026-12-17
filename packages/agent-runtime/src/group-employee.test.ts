@@ -143,20 +143,47 @@ describe("bounded group employee requests", () => {
     expect(JSON.stringify(f.seen)).not.toContain("文");
   });
 
-  it("rejects overlarge batches without partial execution", async () => {
-    const f = script([batch(...Array.from({ length: 33 }, (_, i) => read(String(i))))]);
-    await expect(f.run()).rejects.toMatchObject({ errorCode: "GROUP_TOOL_LIMIT" });
-    expect(f.execute).not.toHaveBeenCalled();
+  it("compacts the employee's history on tool growth without restarting the task", async () => {
+    const long = { ...base, messages: [{ role: "user" as const, content: "x".repeat(12500) + " inspect", timestamp: 1 }] };
+    const f = script([batch(read("latest")), answer()], 6000, "result".repeat(900));
+    const compactHistory = vi.fn(() => base);
+    await completeGroupEmployee(provider, long, "off", { inputBudget: 6000, execute: f.execute,
+      stream: f.stream, signal: f.controller.signal, compactHistory });
+    expect(compactHistory).toHaveBeenCalledTimes(1);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(f.seen[1]?.messages[0]?.content).toBe("inspect");
+    expect(f.seen[1]?.messages.at(-1)).toMatchObject({ role: "toolResult", toolCallId: "latest" });
+    expect(f.seen.every(ctx => groupRequestCost(ctx) <= 6000)).toBe(true);
   });
 
-  it("caps rounds and calls separately and allows only a text answer afterward", async () => {
-    for (const [rounds, count] of [[16, 1], [4, 8]]) {
-      const f = script([...Array.from({ length: rounds }, (_, n) =>
-        batch(...Array.from({ length: count }, (_, i) => read(`${n}-${i}`)))), answer()]);
-      await f.run();
-      expect(f.execute).toHaveBeenCalledTimes(rounds * count);
-      expect(f.seen.at(-1)?.tools).toEqual([]);
+  it("executes a complete batch larger than 32 calls when its receipts fit", async () => {
+    const f = script([batch(...Array.from({ length: 40 }, (_, i) => read(String(i)))), answer()]);
+    expect((await f.run()).text).toBe("done");
+    expect(f.execute).toHaveBeenCalledTimes(40);
+    expect(f.seen.at(-1)?.messages.filter(m => m.role === "toolResult")).toHaveLength(40);
+  });
+
+  it("continues beyond 16 rounds and compacts prior receipts without orphaning calls", async () => {
+    const f = script([...Array.from({ length: 36 }, (_, n) => batch(read(String(n)))), answer()], 6000, "x".repeat(1200));
+    expect((await f.run()).text).toBe("done");
+    expect(f.execute).toHaveBeenCalledTimes(36);
+    expect(f.seen.every(ctx => ctx.tools?.length && groupRequestCost(ctx) <= 6000)).toBe(true);
+    expect(f.seen.some(ctx => ctx.systemPrompt?.includes("Earlier tool activity"))).toBe(true);
+    for (const ctx of f.seen.slice(1)) {
+      const ids = ctx.messages.flatMap(m => m.role === "assistant" ? m.content.flatMap(c => c.type === "toolCall" ? [c.id] : []) : []);
+      expect(ctx.messages.flatMap(m => m.role === "toolResult" ? [m.toolCallId] : [])).toEqual(ids);
     }
+  });
+
+  it("keeps the mutation guard after the original write receipt leaves the recent window", async () => {
+    const write = { ...read("first"), name: "Write", arguments: { path: "a", content: "once" } };
+    const f = script([batch(write), ...Array.from({ length: 8 }, (_, n) => batch(read(`check-${n}`))),
+      batch({ ...write, id: "replay" }), answer()], 3000, "x".repeat(1800));
+    await f.run();
+    expect(f.seen.at(-2)?.systemPrompt).toContain("Write:ok");
+    expect(f.seen.at(-2)?.messages.some(m => m.role === "toolResult" && m.toolCallId === "first")).toBe(false);
+    expect(f.execute).toHaveBeenCalledTimes(9);
+    expect(f.seen.at(-1)?.messages.at(-1)).toMatchObject({ role: "toolResult", toolCallId: "replay", isError: true });
   });
 
   it("does not dispatch the rest of an aborted batch", async () => {

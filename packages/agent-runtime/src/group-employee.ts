@@ -8,6 +8,8 @@ import { videoGenerationParameters, videoGenerationDescription } from "./video-g
 import { audioGenerationParameters, audioGenerationDescription } from "./audio-generation/tool.js";
 import { requestCompletion, type OneShotCompleteOptions } from "./one-shot-complete.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
+import { automaticCompactionThresholdFor, contextBudgetLimitsFor } from "./context-budget.js";
+import { effectiveModelContextWindow } from "./output-cap.js";
 
 const path = Type.String({ minLength: 1, maxLength: 4096 });
 const limit = Type.Optional(Type.Integer({ minimum: 1 }));
@@ -52,8 +54,18 @@ export function groupRequestCost(context: Context): number {
   return cost;
 }
 
-export const GROUP_MAX_CALLS = 32;
-export const GROUP_MAX_ROUNDS = 16;
+/** Use the same headroom and trigger as a session on this resolved model. */
+export function groupContextLimits(provider: RuntimeProviderConfig, ceiling?: number) {
+  const model = provider.modelConfig;
+  const limits = contextBudgetLimitsFor({
+    contextWindow: model ? effectiveModelContextWindow({ contextWindow: model.contextWindow,
+      catalogContextWindow: model.catalogContextWindow, maxTokens: model.maxTokens }) : undefined,
+    maxTokens: model?.maxTokens,
+  });
+  const inputBudget = Math.min(ceiling ?? Infinity, limits.hardLimit - 1);
+  const compactAt = automaticCompactionThresholdFor({ hardLimit: inputBudget + 1 });
+  return { inputBudget, compactAt, keepRecent: Math.min(limits.keepRecentTokens, Math.floor(inputBudget / 2)) };
+}
 
 // requestCompletion also clamps this to the configured model limit and the
 // actual window left after projecting the request, including tool schemas.
@@ -68,6 +80,7 @@ export type EmployeeToolReply = { text: string; isError: boolean };
 type GroupOptions = OneShotCompleteOptions & {
   signal: AbortSignal;
   inputBudget: number;
+  compactHistory?: () => Context;
   execute: (name: string, args: Record<string, unknown>) => Promise<EmployeeToolReply>;
 };
 
@@ -89,36 +102,62 @@ function interrupted(error: unknown) {
   return error.errorCode === "STREAM_FAILED" || error.errorCode === "NETWORK_ERROR" || error.errorCode === "TIMEOUT";
 }
 
-/** Keep complete call/result pairs. Only the active employee sees tool payloads.
- * Drop older exchanges before shortening the newest result, never the user input. */
+/** Only the active employee sees tool payloads. Compact whole exchanges into
+ * local status counts, retaining recent pairs, the task and replay guards. */
 export async function completeGroupEmployee(provider: RuntimeProviderConfig, base: Context, thinking: ThinkingLevel, options: GroupOptions) {
-  const { signal, inputBudget } = options;
+  const { signal } = options;
+  const { inputBudget, compactAt, keepRecent } = groupContextLimits(provider, options.inputBudget);
+  let compactHistory = options.compactHistory;
+  const shrinkHistory = () => {
+    if (!compactHistory) return;
+    const compact = compactHistory();
+    compactHistory = undefined;
+    if (groupRequestCost(compact) < groupRequestCost(base)) base = compact;
+  };
   const exchanges: Message[][] = [];
   const seen = new Set<string>();
   const mutations = new Set<string>();
   let usage: MessageUsage | undefined;
-  let remaining = GROUP_MAX_CALLS;
+  const earlier = new Map<string, number>();
   let recovered = false;
   let recovering = false;
-  const offered = groupEmployeeTools(base.tools?.map(t => t.name) ?? []);
+  const tools = groupEmployeeTools(base.tools?.map(t => t.name) ?? []);
   // Only retry a provider request, never restart this loop or replay an
   // executor. Share one recovery across the entire employee turn.
   const recover = (code: string) => {
     signal.throwIfAborted();
+    if (groupRequestCost(base) + groupTextCost(RECOVERY_NOTE) > inputBudget) shrinkHistory();
     if (recovered || groupRequestCost(base) + groupTextCost(RECOVERY_NOTE) > inputBudget) {
       groupError(code, "Group response cannot be recovered within budget");
     }
     recovered = recovering = true;
     options.onText?.("");
   };
-  for (let round = 0; round <= GROUP_MAX_ROUNDS;) {
+  for (;;) {
     signal.throwIfAborted();
-    const final = round === GROUP_MAX_ROUNDS || remaining === 0;
-    const tools = final ? [] : offered;
+    let checkpoint = "";
     const project = (): Context => ({ ...base, tools, messages: [...base.messages, ...exchanges.flat()],
-      ...(recovering ? { systemPrompt: (base.systemPrompt ?? "") + RECOVERY_NOTE } : {}),
+      systemPrompt: (base.systemPrompt ?? "") + (recovering ? RECOVERY_NOTE : "") + checkpoint,
     });
-    while (exchanges.length > 1 && groupRequestCost(project()) > inputBudget) exchanges.shift();
+    if (exchanges.length && groupRequestCost(project()) >= compactAt) {
+      shrinkHistory();
+      if (exchanges.length > 1 && groupRequestCost(project()) >= compactAt) {
+        let start = exchanges.length - 1;
+        let tailCost = groupRequestCost({ messages: exchanges[start] });
+        while (start > 0) {
+          const cost = groupRequestCost({ messages: exchanges[start - 1] });
+          if (tailCost + cost > keepRecent) break;
+          tailCost += cost;
+          start--;
+        }
+        for (const exchange of exchanges.splice(0, start)) remember(exchange);
+      }
+    }
+    while (exchanges.length > 1 && groupRequestCost(project()) > inputBudget) remember(exchanges.shift()!);
+    if (earlier.size) {
+      checkpoint = `\n[Earlier tool activity; verify results, do not replay] ${JSON.stringify(Object.fromEntries(earlier))}`;
+      if (groupRequestCost(project()) > inputBudget) checkpoint = "";
+    }
     while (groupRequestCost(project()) > inputBudget) {
       let shortened = false;
       for (const message of exchanges[0] ?? []) {
@@ -162,7 +201,6 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
       if (!text) throw Object.assign(new Error("Empty employee response"), { errorCode: "EMPTY_COMPLETION" });
       return { text, usage };
     }
-    if (final || calls.length > remaining) groupError("GROUP_TOOL_LIMIT", "Group tool budget exhausted");
     if (calls.some(c => typeof c.id !== "string" || !c.id.trim() || c.id.length > 512 ||
         typeof c.name !== "string" || !c.name.trim() || c.name.length > 128)) {
       groupError("GROUP_INVALID_BATCH", "Invalid group tool batch");
@@ -173,13 +211,13 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
       role: "toolResult", toolCallId: call.id, toolName: call.name, isError: true, timestamp: 0,
       content: [{ type: "text", text: "[truncated]" }],
     }));
-    if (groupRequestCost({ ...base, tools, messages: [...base.messages, assistant, ...minimum] }) > inputBudget) {
+    const minimumCost = () => groupRequestCost({ ...base, tools, messages: [...base.messages, assistant, ...minimum] });
+    if (compactHistory && minimumCost() >= compactAt) shrinkHistory();
+    if (minimumCost() > inputBudget) {
       recover("GROUP_TOOL_CONTEXT");
       continue;
     }
     recovering = false;
-    remaining -= calls.length;
-    round++;
     for (const call of calls) {
       signal.throwIfAborted();
       const tool = tools.find(t => t.name === call.name);
@@ -191,7 +229,7 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
         : undefined;
       const reply = !args || seen.has(call.id)
         ? { isError: true, text: "Unavailable tool, invalid parameters or duplicate call id. No action taken." }
-        : recovered && key && mutations.has(key)
+        : (recovered || earlier.size > 0) && key && mutations.has(key)
           ? { isError: true, text: "This change was already attempted. Verify the file instead of repeating the action." }
           : await options.execute(call.name, args);
       if (key && !seen.has(call.id)) mutations.add(key);
@@ -204,5 +242,13 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
     }
     exchanges.push(exchange);
   }
-  throw new Error("Employee tool round limit reached");
+
+  function remember(exchange: Message[]) {
+    for (const message of exchange) {
+      if (message.role !== "toolResult") continue;
+      const name = tools.some(tool => tool.name === message.toolName) ? message.toolName : "unavailable";
+      const key = `${name}:${message.isError ? "error" : "ok"}`;
+      earlier.set(key, (earlier.get(key) ?? 0) + 1);
+    }
+  }
 }
