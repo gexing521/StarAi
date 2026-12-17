@@ -2,7 +2,15 @@
 
 ## E2E-EMPLOYEES-creative-crews
 
-Open AI Employees with a fresh profile and no network. Verify starter card
+Boot a fresh isolated profile offline without visiting AI Employees. Verify
+all sixteen staff are already available with no install action on opening
+the page. Upgrade a partial roster, preserving disabled and customized staff
+and unrecognized same-name files. Remove a starter, restart, verify it stays
+removed, then restore manually. With an authorized simulated directory check
+individual sessions, group speakers and delegates choose GPT top, Claude
+Quick, Gemini stable and the highest numeric domestic multiplier respectively.
+Verify xhigh clamping, manual overrides and revocation. For recovery, start
+with missing staff and simulate a persistent write failure. Verify starter card
 images decode. Fail one member installation: show the error, create no group,
 then retry without overwriting existing staff. Start both creative teams and
 verify seven ordered members apiece, ten unique staff, director first and

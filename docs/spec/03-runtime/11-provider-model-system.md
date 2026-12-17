@@ -957,3 +957,21 @@ Host suspension still removes providers and secrets. Main keeps at most 200 uniq
 `/api/user/self/groups` can return an independent `studio_video_models` array. Each entry supplies an exact model ID, description, USD prices by resolution, billing mode, default and range of seconds, ordered resolutions and ratios (default first), image bounds and audio/video maxima. Zero minimum images permits text-only generation. Never advertise Studio models as chat models on this basis. An absent array enables the four legacy tools' models; an empty array enables none. Refreshing the account replaces the catalog.
 
 Settings → Models → Video generation persists an optional account preference, separately from the chat selection. Revalidate it on every account sync. An explicit model beats the preference, then the server default, then MiniMax H3 768p. `GenerateVideo({listModels:true})` is a read-only capability query, never a generation. For generation, submit local files as repeated `image[]`, `audio[]` and `video[]` entries; reject unsupported inputs before submission. Pricing and reference duration validation belong to the relay. Do not retry a failed paid request automatically.
+
+### Desktop employee model defaults
+
+Resolve the starter's model hint against enabled, live StarAI bindings with
+an explicit matching `starAiGroup.chatModels` grant, never a display preview.
+GPT uses the top group, Claude uses Quick, and Gemini uses stable. For a
+domestic model compare finite nonnegative effective group multipliers for
+that exact model only, excluding automatic selection; tie-break by provider ID.
+Do not persist automatic provider IDs in employee documents or sessions.
+
+Use the same policy for direct employee sessions, group speakers and user
+delegates. Explicit direct session choices and employee pins take precedence.
+Group speakers resolve independently of the group's shared model. If the
+desired grant is absent, inherit the existing session or parent default;
+never manufacture a grant. Built-in and mode-owned roles are not starters.
+New profiles request `xhigh`. Resolve against supported levels at launch
+without replacing that preference. The Host's initial session `off` is not
+an employee override. An explicit employee `off` disables reasoning.

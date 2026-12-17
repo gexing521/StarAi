@@ -1,3 +1,4 @@
+import { employeeRoute } from "../../../../common/employee-routing";
 import { useEffect, useMemo, useState } from "react";
 import {
   GROUP_COLLABORATION_MODES,
@@ -68,6 +69,7 @@ export function GroupChatHeader({
   const { t } = useTranslation();
   const employees = useEmployeesStore((s) => s.employees);
   const loaded = useEmployeesStore((s) => s.loaded);
+  const providers = useAppStore((s) => s.providers);
   const updateGroupConfig = useEmployeesStore((s) => s.updateGroupConfig);
   const runState = useEmployeesStore((s) => s.groupRunStates[session.id]);
   const setPage = useAppStore((s) => s.setPage);
@@ -96,9 +98,10 @@ export function GroupChatHeader({
     const tone = emp?.avatarTone ?? defaultEmployeeAvatarTone(session.employeeId);
     const glyph =
       emp?.avatarGlyph ?? defaultEmployeeAvatarGlyph(session.title, session.employeeId);
-    const shortModel = emp?.model?.includes("/")
+    const automatic = emp && !emp.model && !session.providerId && !session.modelId ? employeeRoute(emp.id, providers) : undefined;
+    const shortModel = session.modelId ?? (emp?.model?.includes("/")
       ? emp.model.split("/").slice(1).join("/")
-      : emp?.model;
+      : emp?.model ?? automatic?.modelId);
 
     return (
       <div className="employee-chat-header" data-testid="employee-chat-header">

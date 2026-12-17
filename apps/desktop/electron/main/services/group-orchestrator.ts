@@ -641,7 +641,7 @@ export class GroupOrchestrator {
 
     try {
       const pinned = parseEmployeeModelPin(profile.model);
-      const overrideThinking = profile.thinkingLevel && profile.thinkingLevel !== "omit" ? profile.thinkingLevel : undefined;
+      const overrideThinking = profile.thinkingLevel === "omit" ? "off" : profile.thinkingLevel;
       const launch = { sessionId, session, employee: profile, overrideThinking };
       try {
         resolvedLaunch = await this.deps.resolveEmployeeLaunch({ ...launch, overridePin: pinned });

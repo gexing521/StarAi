@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   effectiveStarterBody,
   starterPortrait,
+  findEmployeeStarterPreset,
   EMPLOYEE_AVATAR_STYLES,
   EMPLOYEE_AVATAR_TONES,
   EMPLOYEE_PERMISSION_PRESETS,
@@ -69,6 +70,7 @@ export function EmployeeEditorDrawer({
 }) {
   const { t, i18n } = useTranslation();
   const english = i18n.language.startsWith("en");
+  const starter = employee && findEmployeeStarterPreset(employee.id);
   const isEditing = Boolean(employee);
   const showToast = useAppStore((s) => s.showToast);
   const createEmployee = useEmployeesStore((s) => s.createEmployee);
@@ -108,7 +110,7 @@ export function EmployeeEditorDrawer({
   const [memoryContent, setMemoryContent] = useState("");
   const [memoryDirty, setMemoryDirty] = useState(false);
   const [modelPin, setModelPin] = useState(employee?.model ?? "");
-  const [thinkingLevel, setThinkingLevel] = useState<string>(employee?.thinkingLevel ?? "");
+  const [thinkingLevel, setThinkingLevel] = useState<string>(employee ? employee.thinkingLevel ?? "" : "xhigh");
   const [permissionPreset, setPermissionPreset] = useState<EmployeePermissionPreset>(
     employee?.permissionPreset ?? "readonly",
   );
@@ -261,9 +263,7 @@ export function EmployeeEditorDrawer({
         permissionPreset,
         tools: [...toolsForEmployeePermissionPreset(permissionPreset)],
         ...(modelPin.trim() ? { model: modelPin.trim() } : { model: "" }),
-        ...(thinkingLevel
-          ? { thinkingLevel: thinkingLevel as UserSubagentInput["thinkingLevel"] }
-          : {}),
+        thinkingLevel: thinkingLevel as UserSubagentInput["thinkingLevel"],
         knowledgeSources,
         memoryEnabled,
       };
@@ -699,9 +699,10 @@ export function EmployeeEditorDrawer({
             <>
               <div className="emp-field">
                 <label className="emp-label">{t("employees.editor.modelLabel")}</label>
-                <span className="emp-hint">{t("employees.editor.modelHint")}</span>
+                <span className="emp-hint">{t(starter ? "employees.editor.modelRoleHint" : "employees.editor.modelHint")}</span>
                 <EmployeeModelPicker
                   value={modelPin}
+                  employeeId={starter?.id}
                   disabled={saving}
                   onChange={setModelPin}
                 />
@@ -719,6 +720,7 @@ export function EmployeeEditorDrawer({
                   <option value="low">Low</option>
                   <option value="medium">Medium</option>
                   <option value="high">High</option>
+                  <option value="xhigh">XHigh</option>
                 </select>
               </div>
 

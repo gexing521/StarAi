@@ -3,8 +3,18 @@
 **Creative starter teams.** Pixel MV Studio and AI Drama & Motion Comics
 each start a seven-person handoff led by the director and ending with
 finishing QC. Reuse shared staff by ID and install only missing profiles;
-never open a partial team on installation failure. Offer the full starter
-install while any preset is missing. The sixteen presets have versioned
+never open a partial team on installation failure. Desktop startup installs
+all sixteen presets locally without a click. Seed each ID once, preserving
+customizations and disabled state, retrying failed creations on next boot.
+Only canonical unmodified starters matching the previous preset, including
+its prior effort, migrate once to `xhigh`. Never reset subsequent changes.
+Later deletion sticks. Offer manual restore only for missing staff after the
+roster loads. Staff prefer `xhigh` within supported capabilities. Resolve
+automatic model labels and runtime routes from the same authorized chat
+directory: GPT top, Claude Quick, Gemini stable, or the highest effective
+numeric group multiplier for the specific domestic model. Manual pins win;
+missing preferred grants inherit the session default. Never persist account
+routes as employee defaults. The sixteen presets have versioned
 offline portraits available before installation. Personal portraits take
 precedence. Only unchanged legacy instructions receive new delivery rules
 at prompt assembly; opening the app must not rewrite personal profiles.

@@ -878,6 +878,11 @@ against a live host, and replaying one after the final row would be wrong.
 - `agents.list` / `agents.active` / `agents.read` / `agents.create` /
   `agents.update` / `agents.remove` / `agents.setEnabled` /
   `agents.setScope` — user subagent documents (`SUBAGENT_INVALID`)
+  Creation never replaces a same-name file, including unreadable drafts.
+  Desktop startup may pass `subagent.ifUnchangedStarter` (the `updatedAt`
+  returned by `agents.read`) to `agents.update` for a default effort migration.
+  A changed revision, non-canonical document or symlink skips the update.
+  Ordinary editor updates do not pass this optional guard.
 - `mcp.list` / `mcp.active` / `mcp.upsert` / `mcp.remove` /
   `mcp.setEnabled` / `mcp.setScope` / `mcp.transfer` — user MCP server
   definitions (`MCP_INVALID`)

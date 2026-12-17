@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { employeeRoute } from "../../../common/employee-routing";
 import { Bot, Check, ChevronDown, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { imageGenerationBindings } from "@pi-desktop/shared";
@@ -32,11 +33,13 @@ function parsePin(raw: string): { providerId: string; modelId: string } | null {
  */
 export function EmployeeModelPicker({
   value,
+  employeeId,
   disabled = false,
   onChange,
 }: {
   /** Stored pin (`providerId/modelId`), or empty string to inherit session default. */
   value: string;
+  employeeId?: string;
   disabled?: boolean;
   onChange: (nextPin: string) => void;
 }) {
@@ -102,15 +105,19 @@ export function EmployeeModelPicker({
   });
   closeMenuRef.current = () => controller.setOpen(false);
 
+  const automatic = employeeRoute(employeeId, providers);
+  const defaultLabel = automatic
+    ? t("employees.editor.modelAutomatic", { model: automatic.modelId })
+    : t("employees.editor.modelInherit");
   const isInherit = !parsed;
   const primaryLabel = isInherit
-    ? t("employees.editor.modelInherit")
+    ? defaultLabel
     : provider && selectedModel
       ? composerModelDisplayName(provider, parsed.modelId)
       : parsed.modelId;
 
   const secondaryLabel = isInherit
-    ? ""
+    ? providers.find(p => p.id === automatic?.providerId)?.starAiGroup?.id ?? ""
     : provider && selectedModel && provider.enabled
       ? providerDisplayName(provider)
       : t("employees.editor.modelUnavailable");
@@ -202,7 +209,7 @@ export function EmployeeModelPicker({
               controller.setOpen(false);
             }}
           >
-            <span>{t("employees.editor.modelInherit")}</span>
+            <span>{defaultLabel}</span>
             {isInherit ? <Check size={13} aria-hidden /> : null}
           </button>
           <div className="emp-model-menu-divider" />

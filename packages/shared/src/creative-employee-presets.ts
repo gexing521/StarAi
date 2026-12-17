@@ -4,14 +4,22 @@ type CreativeRole = Pick<EmployeeStarterPreset,
   "id" | "displayName" | "displayNameEn" | "role" | "roleEn" | "avatarTone" | "description" | "descriptionEn"
 > & { instructions: string[] };
 
+const creativeModels: Record<string, string> = {
+  "jianglv-sound": "gemini-4-neon",
+  "xiazhi-writer": "gemini-4-neon",
+  "qifan-motion": "gpt-6.3-astra",
+  "yinxing-video": "gpt-6.3-astra",
+  "luzhou-editor": "gpt-6.3-astra",
+};
+
 function creative({ instructions, ...role }: CreativeRole): EmployeeStarterPreset {
   return {
     ...role,
     category: "content",
     avatarGlyph: role.displayName[0]!,
     permissionPreset: "readonly",
-    thinkingLevel: "high",
-    recommendedModelHint: "claude-opus-5-5",
+    thinkingLevel: "xhigh",
+    recommendedModelHint: creativeModels[role.id] ?? "claude-opus-5-5",
     body: [
       `你是${role.displayName}，${role.role}。${role.description}`,
       ...instructions,

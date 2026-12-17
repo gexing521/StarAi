@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { employeeRoute, employeeDelegate } from "../../../common/employee-routing";
+import { loadSessionEmployee } from "./session-employee";
 import { isDeepStrictEqual } from "node:util";
 import { sessionSubagents } from "./mode-subagents";
 import {
@@ -37,7 +39,6 @@ import {
   trustedExtensionAgentKeyFromProviderId,
   type UserSkillRecord,
   type UserSubagentRecord,
-  employeeProfileFromSubagentRecord,
 } from "@pi-desktop/shared";
 import {
   buildEmployeeSystemContext,
@@ -383,6 +384,7 @@ export function createSessionLaunchRuntime({
       providerId?: string;
       modelId?: string;
       thinkingLevel?: SessionThinkingLevel;
+      employeeRole?: string;
     } = {},
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
@@ -393,25 +395,7 @@ export function createSessionLaunchRuntime({
     const commandShell = remoteWorkspace
       ? await remoteBoot!.workspaceCommandShell(remoteWorkspace.hostKey)
       : (await resolveEffectiveCommandShell()).effective!;
-    // For 1-on-1 AI employee sessions, default to the employee's pinned model if
-    // the session hasn't explicitly chosen a provider/model override.
-    let loadedEmployee: { profile: ReturnType<typeof employeeProfileFromSubagentRecord>; body: string } | null = null;
-    if (session?.sessionKind === "employee" && typeof session.employeeId === "string" && session.employeeId.trim()) {
-      try {
-        const empRes = await runtimeState.host!.call<{ subagent?: UserSubagentRecord | null; body?: string }>(
-          "agents.read",
-          { id: session.employeeId.trim() },
-        );
-        if (empRes?.subagent) {
-          loadedEmployee = {
-            profile: employeeProfileFromSubagentRecord(empRes.subagent),
-            body: empRes.body ?? "",
-          };
-        }
-      } catch {
-        // Non-fatal: fall back to standard direct session launch.
-      }
-    }
+    const loadedEmployee = await loadSessionEmployee(runtimeState.host, session);
     if (loadedEmployee?.profile.memoryEnabled) {
       employeeMemorySessions?.set(sessionId, loadedEmployee.profile.id);
     } else {
@@ -420,12 +404,15 @@ export function createSessionLaunchRuntime({
     const employeePin = !overrides.providerId && !session.providerId
       ? parseEmployeeModelPin(loadedEmployee?.profile.model)
       : null;
-    const requestedProviderId = overrides.providerId ?? session.providerId ?? employeePin?.providerId;
+    const explicitProvider = overrides.providerId ?? session.providerId ?? employeePin?.providerId;
     const { providers, modelDefaults } = await loadLaunchDirectory(
-      runtimeState.host, logger, sessionId, requestedProviderId, settings,
+      runtimeState.host, logger, sessionId, explicitProvider, settings,
       { getPendingStarAiSync, recoverStarAiDirectory },
     );
     for (const row of providers.providers) modelsDevCatalog.configureAccount(row);
+    const roleId = overrides.employeeRole ?? (!explicitProvider && !session.modelId ? loadedEmployee?.profile.id : undefined);
+    const automatic = !overrides.providerId && !overrides.modelId ? employeeRoute(roleId, providers.providers) : undefined;
+    const requestedProviderId = automatic?.providerId ?? explicitProvider;
     const extensionAgentKey = requestedProviderId
       ? trustedExtensionAgentKeyFromProviderId(requestedProviderId)
       : undefined;
@@ -468,7 +455,7 @@ export function createSessionLaunchRuntime({
     const modelId = isExtensionAgent
       ? overrides.modelId ?? session.modelId
       : (provider.id === requestedProviderId
-        ? overrides.modelId ?? session.modelId ?? employeePin?.modelId
+        ? overrides.modelId ?? automatic?.modelId ?? session.modelId ?? employeePin?.modelId
         : undefined) ||
       (provider.id === modelDefaults.defaultProviderId
         ? modelDefaults.defaultModelId
@@ -554,13 +541,13 @@ export function createSessionLaunchRuntime({
     }
     const thinkingCapabilities = capabilitiesFromModelConfig(modelConfig);
     const fallbackThinkingLevel = defaultThinkingLevelForProvider(provider);
-    const thinkingLevel = resolveSessionThinkingLevel(
-      normalizeThinkingLevel(
-        overrides.thinkingLevel ??
-          (provider.id === requestedProviderId ? session.thinkingLevel : undefined) ??
-          storedModel?.defaultThinkingLevel ??
-          fallbackThinkingLevel,
-      ),
+    // Host initializes every session to off. Only an employee profile or a turn
+    // override can explicitly disable reasoning; the session menu has no off item.
+    const sessionEffort = provider.id === requestedProviderId || loadedEmployee ? session.thinkingLevel : undefined;
+    const employeeEffort = overrides.thinkingLevel ??
+      (loadedEmployee && sessionEffort !== "off" ? sessionEffort : undefined) ?? loadedEmployee?.profile.thinkingLevel;
+    const thinkingLevel = employeeEffort === "off" || employeeEffort === "omit" ? "off" : resolveSessionThinkingLevel(
+      normalizeThinkingLevel(employeeEffort ?? sessionEffort ?? storedModel?.defaultThinkingLevel ?? fallbackThinkingLevel),
       thinkingCapabilities.supportsReasoning ? thinkingCapabilities.supportedThinkingLevels : [],
       fallbackThinkingLevel,
     );
@@ -716,10 +703,13 @@ export function createSessionLaunchRuntime({
     // skills above; a delegate the model can see is one it will try to call.
     const bundle = await getModeBundle?.(mode);
     const catalogFor = (policy: ModeDefinition["bundle"], root: string | undefined, id: string) =>
-      sessionSubagents(policy, async () => loadSubagentDefinitions(root, {
-        userDocuments: await activeUserSubagentDocuments(root),
-        disabledBuiltins: await disabledBuiltinSubagents(),
-      }), id);
+      sessionSubagents(policy, async () => {
+        const catalog = await loadSubagentDefinitions(root, {
+          userDocuments: await activeUserSubagentDocuments(root),
+          disabledBuiltins: await disabledBuiltinSubagents(),
+        });
+        return { ...catalog, definitions: catalog.definitions.map(role => employeeDelegate(role, providers.providers)) };
+      }, id);
     const subagentCatalog = await catalogFor(bundle, projectPath, mode);
     if (getModeBundle) {
       runtimeState.sidecar?.setRoleValidator(async (sessionId, expectedMode, role) => {

@@ -72,6 +72,15 @@ window.probe = async () => {
   check(records.size === 16 && records.get(first.id).body === "personal", "starter merge");
   await portraits(".employee-card", 16);
   check(!all("button").some(b => b.textContent.includes("一键安装全部预设员工")), "install action still visible");
+  const model = "gpt-6.3-astra", group = "gpt顶级渠道[推荐]";
+  useAppStore.setState({ providers: [{ id: "starai-managed-fixture", enabled: true,
+    models: [{ id: model }], starAiGroup: { id: group, chatModels: [model] } }] });
+  await paint();
+  const chips = () => all(".employee-card .emp-meta-chip").filter(el => el.title === group && el.textContent === model);
+  check(chips().length === 5, "role models on employee cards");
+  useAppStore.setState({ providers: [] });
+  await paint();
+  check(!chips().length, "stale group after revocation");
   app.unmount();
   return "passed";
 };`;

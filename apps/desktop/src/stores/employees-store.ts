@@ -1,19 +1,17 @@
 import i18n from "i18next";
 import { create } from "zustand";
 import {
-  starterPortrait,
   EMPLOYEE_STARTER_PRESETS,
   employeeProfileFromSubagentRecord,
   normalizeGroupChatConfig,
-  toolsForEmployeePermissionPreset,
   type EmployeeProfile,
-  type EmployeeStarterPreset,
   type GroupChatConfig,
   type GroupCollaborationMode,
   type GroupRunState,
   type StarterEmployeeTeam,
   type UserSubagentInput,
 } from "@pi-desktop/shared";
+import { starterEmployeeInput } from "../../common/starter-employee-input";
 import { api } from "../lib/api";
 import { employeesApi } from "../lib/employees-api";
 import { useAppStore } from "./app-store";
@@ -67,27 +65,6 @@ function ensureEventSubscriptions() {
       void useEmployeesStore.getState().refreshEmployees();
     }
   });
-}
-
-function presetToInput(preset: EmployeeStarterPreset): UserSubagentInput {
-  const english = i18n.language?.startsWith("en");
-  return {
-    id: preset.id,
-    name: preset.id,
-    displayName: english ? preset.displayNameEn : preset.displayName,
-    role: english ? preset.roleEn : preset.role,
-    category: preset.category === "content" ? "writing" : preset.category,
-    avatarTone: preset.avatarTone,
-    avatarGlyph: preset.avatarGlyph,
-    avatarImage: starterPortrait(preset.id),
-    description: english ? preset.descriptionEn : preset.description,
-    body: preset.body,
-    permissionPreset: preset.permissionPreset,
-    tools: [...toolsForEmployeePermissionPreset(preset.permissionPreset)],
-    thinkingLevel: preset.thinkingLevel,
-    knowledgeSources: [],
-    memoryEnabled: true,
-  };
 }
 
 export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
@@ -155,7 +132,7 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
       const preset = EMPLOYEE_STARTER_PRESETS.find((p) => p.id === id);
       if (!preset) continue;
       try {
-        await api.createUserSubagent(presetToInput(preset));
+        await api.createUserSubagent(starterEmployeeInput(preset, i18n.language ?? "zh-CN"));
       } catch (error) {
         failures.set(id, error);
       }

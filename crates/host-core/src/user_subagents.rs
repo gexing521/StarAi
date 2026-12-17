@@ -13,6 +13,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 
 const MAX_USER_SUBAGENTS: usize = 64;
@@ -90,6 +91,8 @@ pub struct UserSubagentInput {
     pub model: Option<String>,
     pub fallback_models: Option<Vec<String>>,
     pub thinking_level: Option<String>,
+    /// Guard the one-time starter upgrade against external edits and unknown frontmatter.
+    pub if_unchanged_starter: Option<String>,
     pub max_tokens: Option<u32>,
     pub display_name: Option<String>,
     pub role: Option<String>,
@@ -411,7 +414,12 @@ impl UserSubagentRegistry {
         if document.len() > MAX_SUBAGENT_BYTES {
             bail!("SUBAGENT_INVALID: document exceeds {MAX_SUBAGENT_BYTES} bytes");
         }
-        fs::write(&path, &document).with_context(|| format!("write {}", path.display()))?;
+        // A draft or invalid Markdown file may not appear in scan(). Never replace it.
+        let mut pending = tempfile::NamedTempFile::new_in(&directory)?;
+        pending.write_all(document.as_bytes())?;
+        pending
+            .persist_noclobber(&path)
+            .with_context(|| format!("create {}", path.display()))?;
         if !record.enabled {
             self.state.set_enabled(
                 SUBAGENT_KIND,
@@ -456,6 +464,14 @@ impl UserSubagentRegistry {
         }
         let raw = fs::read_to_string(&current.path)?;
         let (_, old_body) = parse_front_matter(&raw);
+        if let Some(revision) = &input.if_unchanged_starter {
+            if revision != &current.updated_at
+                || raw != render_document(&current, &old_body)
+                || !fs::symlink_metadata(&current.path)?.is_file()
+            {
+                return Ok(Some(current));
+            }
+        }
         let body = input.body.unwrap_or(old_body);
         let mut next = current.clone();
         next.id = name.clone();
@@ -480,13 +496,21 @@ impl UserSubagentRegistry {
             Some(value) => Some(value.min(MAX_TOKENS_CEILING)),
             None => current.max_tokens,
         };
-        employee_meta::apply_optional_scalar(&mut next.employee.display_name, input.display_name, 40);
+        employee_meta::apply_optional_scalar(
+            &mut next.employee.display_name,
+            input.display_name,
+            40,
+        );
         employee_meta::apply_optional_scalar(&mut next.employee.role, input.role, 40);
         employee_meta::apply_optional_scalar(&mut next.employee.category, input.category, 32);
         if let Some(tone) = input.avatar_tone {
             next.employee.avatar_tone = employee_meta::normalize_avatar_tone(Some(tone.as_str()));
         }
-        employee_meta::apply_optional_scalar(&mut next.employee.avatar_glyph, input.avatar_glyph, 4);
+        employee_meta::apply_optional_scalar(
+            &mut next.employee.avatar_glyph,
+            input.avatar_glyph,
+            4,
+        );
         if let Some(image) = input.avatar_image {
             next.employee.avatar_image = if image.trim().is_empty() {
                 None
@@ -522,7 +546,17 @@ impl UserSubagentRegistry {
         if document.len() > MAX_SUBAGENT_BYTES {
             bail!("SUBAGENT_INVALID: document exceeds {MAX_SUBAGENT_BYTES} bytes");
         }
-        fs::write(&next.path, &document)?;
+        if input.if_unchanged_starter.is_some() {
+            let directory = capability_dir(CapabilityLevel::Global, None, "subagents")?;
+            let mut pending = tempfile::NamedTempFile::new_in(directory)?;
+            pending.write_all(document.as_bytes())?;
+            if fs::read_to_string(&current.path)? != raw {
+                return self.find(id);
+            }
+            pending.persist(&next.path)?;
+        } else {
+            fs::write(&next.path, &document)?;
+        }
         if next.path != current.path {
             fs::remove_file(&current.path).ok();
         }
@@ -847,6 +881,27 @@ mod tests {
         let error = registry.set_builtin_enabled("   ", false).unwrap_err();
         assert!(error.to_string().contains("SUBAGENT_INVALID"));
         assert!(registry.disabled_builtins().is_empty());
+    }
+
+    #[test]
+    fn creation_preserves_unrecognized_employee_document() {
+        let data = tempdir().unwrap();
+        let agents = tempdir().unwrap();
+        let dir = agents.path().join("subagents");
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("suhe-pm.md");
+        fs::write(&path, "private draft").unwrap();
+        let result =
+            crate::agent_capabilities::test_support::with_global_agents(agents.path(), || {
+                UserSubagentRegistry::new(data.path()).create(UserSubagentInput {
+                    id: Some("suhe-pm".into()),
+                    description: Some("Product manager".into()),
+                    tools: Some(vec!["Read".into()]),
+                    ..Default::default()
+                })
+            });
+        assert_eq!(fs::read_to_string(path).unwrap(), "private draft");
+        assert!(result.is_err());
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { employeeRoute } from "../../common/employee-routing";
 import {
   starterPortrait,
   EMPLOYEE_STARTER_PRESETS,
@@ -56,9 +57,11 @@ import { useEmployeesStore } from "../stores/employees-store";
 export function EmployeesPage() {
   const { t, i18n } = useTranslation();
   const english = i18n.language.startsWith("en");
+  const providers = useAppStore((s) => s.providers);
   const showToast = useAppStore((s) => s.showToast);
   const employees = useEmployeesStore((s) => s.employees);
   const loading = useEmployeesStore((s) => s.loading);
+  const loaded = useEmployeesStore((s) => s.loaded);
   const ensureLoaded = useEmployeesStore((s) => s.ensureLoaded);
   const startEmployeeChat = useEmployeesStore((s) => s.startEmployeeChat);
   const createGroupChat = useEmployeesStore((s) => s.createGroupChat);
@@ -289,7 +292,7 @@ export function EmployeesPage() {
       <section aria-label={t("employees.starterTeams.title")}>
         <div className="employees-section-head">
           <span className="employees-section-label">{t("employees.starterTeams.title")}</span>
-          {EMPLOYEE_STARTER_PRESETS.some((p) => !employeesById.has(p.id)) ? (
+          {loaded && EMPLOYEE_STARTER_PRESETS.some((p) => !employeesById.has(p.id)) ? (
             <button
               type="button"
               className="emp-btn emp-btn--ghost emp-btn--sm"
@@ -399,15 +402,6 @@ export function EmployeesPage() {
           <div className="employees-header-actions">
             <button
               type="button"
-              className="emp-btn"
-              disabled={busyAction !== null}
-              onClick={() => void handleInstallAllStarters()}
-            >
-              <Sparkles size={14} />
-              <span>{t("employees.starterTeams.installAll")}</span>
-            </button>
-            <button
-              type="button"
               className="emp-btn emp-btn--primary"
               onClick={() => setEditorState({ open: true, employee: null })}
             >
@@ -420,9 +414,11 @@ export function EmployeesPage() {
         <div className="employees-grid">
           {filteredEmployees.map((emp) => {
             const isSelected = selectedIds.includes(emp.id);
+            const automatic = !emp.model ? employeeRoute(emp.id, providers) : undefined;
+            const routeName = automatic && providers.find(p => p.id === automatic.providerId)?.starAiGroup?.id;
             const shortModel = emp.model?.includes("/")
               ? emp.model.split("/").slice(1).join("/")
-              : emp.model;
+              : emp.model ?? automatic?.modelId;
             return (
               <article
                 key={emp.id}
@@ -469,7 +465,7 @@ export function EmployeesPage() {
                 <p className="employee-card-desc">{emp.description}</p>
 
                 <div className="employee-card-meta">
-                  <span className="emp-meta-chip" title={emp.model || t("employees.editor.modelInherit")}>
+                  <span className="emp-meta-chip" title={emp.model || routeName || t("employees.editor.modelInherit")}>
                     {shortModel || t("employees.card.defaultModel")}
                   </span>
                   {emp.knowledgeSources.length > 0 ? (

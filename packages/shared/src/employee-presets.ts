@@ -18,7 +18,7 @@ export type EmployeeStarterPreset = {
   descriptionEn: string;
   permissionPreset: EmployeePermissionPreset;
   recommendedModelHint: string;
-  thinkingLevel: "medium" | "high";
+  thinkingLevel: "medium" | "high" | "xhigh";
   body: string;
 };
 
@@ -47,7 +47,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Breaks down product goals, user flows, and scope trade-offs with crisp recommendations.",
     permissionPreset: "readonly",
     recommendedModelHint: "claude-opus-5-5",
-    thinkingLevel: "high",
+    thinkingLevel: "xhigh",
     body: [
       "你是苏禾，资深产品总监。",
       "",
@@ -70,7 +70,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Designs schemas, state machines, security boundaries, and performance trade-offs.",
     permissionPreset: "edit",
     recommendedModelHint: "gpt-6.3-astra",
-    thinkingLevel: "high",
+    thinkingLevel: "xhigh",
     body: [
       "你是陆鸣，经验丰富的系统架构师。",
       "",
@@ -92,8 +92,8 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     description: "专注桌面端信息层级、视觉克制与微交互，确保复杂能力用起来顺手好看。",
     descriptionEn: "Focuses on visual hierarchy, desktop craft, and low-friction interactions.",
     permissionPreset: "readonly",
-    recommendedModelHint: "gemini-4-neon",
-    thinkingLevel: "medium",
+    recommendedModelHint: "claude-opus-5-5",
+    thinkingLevel: "xhigh",
     body: [
       "你是林澈，注重审美与易用性的产品体验设计师。",
       "",
@@ -116,7 +116,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Implements features end-to-end with clean code, tests, and verification.",
     permissionPreset: "auto",
     recommendedModelHint: "gpt-6.3-astra",
-    thinkingLevel: "medium",
+    thinkingLevel: "xhigh",
     body: [
       "你是陈默，务实高效的全栈工程师。",
       "",
@@ -138,8 +138,8 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     description: "把产品升级提炼成真诚克制的用户公告、落地页与传播文案。",
     descriptionEn: "Turns product releases into clear, compelling announcements and landing copy.",
     permissionPreset: "readonly",
-    recommendedModelHint: "claude-opus-5-5",
-    thinkingLevel: "medium",
+    recommendedModelHint: "gemini-4-neon",
+    thinkingLevel: "xhigh",
     body: [
       "你是温溪，专注产品沟通与增长文案。",
       "",
@@ -161,7 +161,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Investigates competitors, open-source patterns, and pricing with structured tables.",
     permissionPreset: "readonly",
     recommendedModelHint: "deepseek-v4.1-flash",
-    thinkingLevel: "high",
+    thinkingLevel: "xhigh",
     body: [
       "你是周砚，严谨的行业与技术研究员。",
       "",
