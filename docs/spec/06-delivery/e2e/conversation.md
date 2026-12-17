@@ -121,7 +121,9 @@ no round left the discussion simply ends. Ask for a summary right after the
 leader replied: the leader still summarizes. Hover the route label of a routed
 reply to read the supervisor's reason.
 
-Have a member end its reply with `@用户 <question>`: nobody else starts, the
+Have a member end its reply with `@用户 <question>`. The bubble and copied
+reply show the question without the routing prefix, including after reload.
+Mentions of actual group members remain visible. Nobody else starts, the
 status names who is waiting and no Continue or skipped notice appears. Answer
 without a mention: only the asker replies, with no routing request. In a
 handoff pipeline the answer resumes at the asking stage and earlier stages are

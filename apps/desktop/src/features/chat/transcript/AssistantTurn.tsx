@@ -16,7 +16,9 @@ import {
 } from "../../../lib/assistant-turns";
 import { useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
 import { useTranscriptContentWindow } from "../../../hooks/use-transcript-content-window";
-import { useSlotEntries } from "../../../plugins/renderer-slots/use-slots";
+import { useSlotEntries, useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
+import { visibleGroupTurn } from "../../../lib/group-turn-display";
+import { useEmployeesStore } from "../../../stores/employees-store";
 import { useAppStore } from "../../../stores/app-store";
 import { IconBranch, IconReview } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
@@ -236,7 +238,7 @@ export const TranscriptTail = memo(function TranscriptTail({
 );
 
 export const AssistantTurn = memo(function AssistantTurn({
-  entry,
+  entry: rawEntry,
   isActive,
   delegationsLive,
   runtimeActivity,
@@ -247,6 +249,16 @@ export const AssistantTurn = memo(function AssistantTurn({
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
   const canEditMessages = useChatSessionCapability("canEditMessages");
+  const paneSessionId = useSlotSessionId();
+  const memberIds = useAppStore((state) => {
+    const id = paneSessionId || state.activeSessionId;
+    return state.sessions.find((session) => session.id === id)?.groupConfig?.memberIds;
+  });
+  const employees = useEmployeesStore((state) => memberIds ? state.employees : undefined);
+  const members = useMemo(() => memberIds?.map((id) =>
+    employees?.find((employee) => employee.id === id || employee.name === id) ?? { id, displayName: id },
+  ), [memberIds, employees]);
+  const entry = useMemo(() => members ? visibleGroupTurn(rawEntry, members) : rawEntry, [rawEntry, members]);
   const summary = getAssistantTurnSummary(entry);
   const { actionMessage, metaMessage, latestUsageMessage, usage, responseDurationMs, responseOutputTokens } = summary;
   const modelSource = metaMessage?.modelId ? metaMessage : latestUsageMessage;

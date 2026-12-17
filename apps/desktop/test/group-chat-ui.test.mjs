@@ -130,3 +130,68 @@ test("GroupChatHeader and GroupInspectorDrawer support adding and removing membe
   assert.ok(inspector.includes("ensureLoaded"));
   assert.ok(store.includes("groupConfig: normalized"));
 });
+
+test("group questions hide only the routing prefix in the bubble and copy, preserving the original handoff", async () => {
+  const { asksGroupUser } = await import("@pi-desktop/shared");
+  const { getAssistantTurnContent } = await import("../src/lib/transcript-summary.ts");
+  const { visibleGroupTurn } = await import("../src/lib/group-turn-display.ts");
+  const turn = (content, status = "complete", senderEmployeeId = "director") => buildTranscriptEntries([{
+    id: "e1", role: "assistant", content, status, senderEmployeeId, createdAt: "2026-12-17T00:00:00Z",
+  }]).entries[0];
+  for (const [prefix, status] of [["@用户 ", "complete"], ["@用戶：", "streaming"], ["@User, ", "complete"]]) {
+    const raw = turn(`已更新。\n\n${prefix}四首里你想先定哪一首？`, status);
+    const shown = visibleGroupTurn(raw, []);
+    assert.equal(shown.parts[0].message.content, "已更新。\n\n四首里你想先定哪一首？");
+    assert.equal(getAssistantTurnContent(shown), "已更新。\n\n四首里你想先定哪一首？");
+    assert.ok(asksGroupUser(raw.parts[0].message.content));
+  }
+  for (const original of [turn("@用户名 你好"), turn("请 @用户 确认"), turn("@用户 示例\n后文"),
+    turn("> @用户 示例"), turn("    @用户 示例"), turn("```text\n@用户 示例", "streaming"),
+    turn("@洛音 接手"), turn("```\n@用户 示例\n```"), turn("@用户 示例", "complete", null)]) {
+    assert.equal(visibleGroupTurn(original, []), original);
+  }
+  const named = turn("@用户 接手");
+  assert.equal(visibleGroupTurn(named, [{ id: "member", displayName: "用户" }]), named);
+  assert.equal(visibleGroupTurn(turn("问题：\n@用", "streaming"), []).parts[0].message.content, "问题：\n");
+});
+
+test("group history renders the question without its internal handle", async (t) => {
+  const { createServer } = await import("vite");
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createInstance } = await import("i18next");
+  const { I18nextProvider } = await import("react-i18next");
+  const vite = await createServer({
+    root: join(here, ".."), configFile: false, appType: "custom",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" }, optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  t.after(() => vite.close());
+  const { TranscriptHistory } = await vite.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+  const { SlotSessionProvider } = await vite.ssrLoadModule("/src/plugins/renderer-slots/use-slots.tsx");
+  const { useAppStore } = await vite.ssrLoadModule("/src/stores/app-store.ts");
+  const { useEmployeesStore } = await vite.ssrLoadModule("/src/stores/employees-store.ts");
+  Object.assign(useAppStore.getInitialState(), {
+    activeSessionId: "direct",
+    sessions: [
+      { id: "direct" },
+      { id: "group", groupConfig: { memberIds: ["director", "editor"] } },
+      { id: "namesake", groupConfig: { memberIds: ["director", "other"] } },
+    ],
+  });
+  useEmployeesStore.getInitialState().employees = [{ id: "other", displayName: "用户" }];
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: {} });
+  const { entries } = buildTranscriptEntries([{
+    id: "reply", role: "assistant", senderEmployeeId: "director", status: "complete",
+    content: "已更新。\n\n@用户 四首里你想先定哪一首？", createdAt: "2026-12-17T00:00:00Z",
+  }]);
+  const render = (sessionId) => renderToStaticMarkup(createElement(I18nextProvider, { i18n },
+    createElement(SlotSessionProvider, { sessionId },
+      createElement(TranscriptHistory, { entries, isRunning: false }))));
+  const html = render("group");
+  assert.match(html, /四首里你想先定哪一首？/);
+  assert.doesNotMatch(html, /@用户/);
+  assert.match(render("direct"), /@用户/);
+  assert.match(render("namesake"), /@用户/);
+});

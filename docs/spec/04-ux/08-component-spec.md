@@ -73,6 +73,11 @@ members absent from the preceding answer. For tasks the supervisor may request
 complementary opinions, conclude early or ask the leader to synthesize. On
 router failure, use expertise and least-recent participation to break ties.
 
+When a member asks the user a question on the final line, hide the internal
+`@用户` routing prefix in both the bubble and copied reply. Keep the question,
+ordinary mentions and handoffs to actual members visible. Retain the original
+message for pausing the group and routing the user's answer.
+
 An explicit instruction addressed to one available employee to coordinate
 the team (for example, `@洛音 你来统筹调度吧`) selects a temporary coordinator
 for this message only. Use the current user text without attachment chips,
