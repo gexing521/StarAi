@@ -84,6 +84,8 @@ describe("group chat contracts and perspective projection", () => {
     expect(roster.map((member) => groupMentionHandle(member, roster))).toEqual(["a", "b", "c", "Alex Lee"]);
     expect(resolveGroupMentions("@Sam @Alex Lee、@b @unknown", roster))
       .toEqual({ ids: ["d", "b"], unresolved: true });
+    expect(resolveGroupMentions("@{d} lead the team @{missing}", roster))
+      .toEqual({ ids: ["d"], unresolved: true });
     expect(resolveGroupMentions("See @docs/file.md and sam@example.com", roster))
       .toEqual({ ids: [], unresolved: false });
     const reserved = { id: "all", displayName: "All" };

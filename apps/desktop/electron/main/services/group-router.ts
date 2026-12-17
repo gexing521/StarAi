@@ -9,6 +9,7 @@ import {
   type UiMessage,
 } from "@pi-desktop/shared";
 import { discussionIntent, type GroupParticipationHistory } from "./group-discussion.ts";
+import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 
 export type GroupRoundPlan = {
   speakers: EmployeeProfile[];
@@ -55,7 +56,8 @@ export function employeeHandoff(
     const handle = match[1].trim();
     const { ids, unresolved } = resolveGroupMentions(handle, members);
     const member = members.find((m) => m.id === ids[0]);
-    if (!member || unresolved || ids.length !== 1 || spoken.includes(member.id) || config.mutedIds?.includes(member.id)) continue;
+    if (!member || member.enabled === false || unresolved || ids.length !== 1 ||
+        spoken.includes(member.id) || config.mutedIds?.includes(member.id)) continue;
     const aliases = [member.displayName, member.name, member.id, `{${member.id}}`];
     if (aliases.some((alias) => alias?.toLowerCase() === handle.slice(1).toLowerCase())) targets.add(member.id);
   }
@@ -96,6 +98,7 @@ export async function planGroupRound(params: {
   members: readonly EmployeeProfile[];
   userText: string;
   mentionedEmployeeIds?: readonly string[];
+  coordination?: GroupCoordination | null;
   handoffIds?: readonly string[];
   recentTranscript: string;
   round: number;
@@ -108,7 +111,9 @@ export async function planGroupRound(params: {
   const { config, members, userText, mentionedEmployeeIds = [], recentTranscript, round, maxRounds,
     alreadySpokenIds, participation = { recent: [], previous: [] }, llmRouter,
     remainingTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS } = params;
-  const active = members.filter((m) => !config.mutedIds?.includes(m.id));
+  const coordination = params.coordination === undefined ? planCoordination(params) : params.coordination;
+  if (coordination) return coordination.rounds[round - 1] ?? plan([], "handoff");
+  const active = members.filter((m) => m.enabled !== false && !config.mutedIds?.includes(m.id));
   if (!active.length) return plan([], "router", undefined, { notice: "noTargets" });
   const leader = active.find((m) => m.id === config.leaderId) ?? active[0];
   const byRecency = (a: EmployeeProfile, b: EmployeeProfile) =>

@@ -334,7 +334,7 @@ export function resolveGroupMentions(text: string, members: readonly GroupMentio
       if (id) ids.add(id);
       else unresolved = true;
       i += key.length;
-    } else if (/^[\p{L}\p{N}_-]+(?:$|[\s,，、。!！?？:：;；)）\]】]|\.(?![\w-]))/u.test(rest)) {
+    } else if (/^(?:[\p{L}\p{N}_-]+|\{[\p{L}\p{N}_.-]+\})(?:$|[\s,，、。!！?？:：;；)）\]】]|\.(?![\w-]))/u.test(rest)) {
       // Ignore paths, scoped packages and file references, e.g. @docs/guide.md.
       unresolved = true;
     }

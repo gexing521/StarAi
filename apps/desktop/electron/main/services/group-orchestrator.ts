@@ -39,6 +39,7 @@ import {
   type LightweightRouterFn,
 } from "./group-router.ts";
 import { buildSupervisorPrompt, groupParticipationHistory } from "./group-discussion.ts";
+import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 import { groupTurnFailure } from "./group-errors.ts";
 
 export type GroupCompletionFn = (
@@ -287,10 +288,6 @@ export class GroupOrchestrator {
     }
 
     const config = normalizeGroupChatConfig(session.groupConfig);
-    const maxRounds = config.mode === "handoff"
-      ? Math.max(1, config.memberIds.filter((id) => !config.mutedIds?.includes(id)).length)
-      : clampGroupMaxRounds(config.maxRounds);
-
     // Load member profiles and SOUL bodies from host-core.
     const loadedMembers = await this.loadMembers(host, config.memberIds);
     if (loadedMembers.length === 0) {
@@ -316,6 +313,11 @@ export class GroupOrchestrator {
     };
 
     const userText = groupRoutingText(userMessage);
+    const mentionedEmployeeIds = input.mentionedEmployeeIds ?? [];
+    const coordination = planCoordination({ config, members: loadedMembers.map(m => m.profile), userText, mentionedEmployeeIds });
+    const maxRounds = coordination?.rounds.length ?? (config.mode === "handoff"
+      ? Math.max(1, config.memberIds.filter(id => !config.mutedIds?.includes(id)).length)
+      : clampGroupMaxRounds(config.maxRounds));
     const references = await resolveSessionReferences({ host, sessionId, projectPath: session.projectPath, content: userText });
     if (references.length) userMessage.attachments = [...(userMessage.attachments ?? []), ...references];
     await host.call("session.appendMessage", { sessionId, message: userMessage });
@@ -347,15 +349,8 @@ export class GroupOrchestrator {
     // Execute orchestration asynchronously so IPC invoke resolves immediately with runId,
     // while streaming events flow to the renderer cleanly.
     void this.runLoop({
-      host,
-      sessionId,
-      session,
-      config,
-      maxRounds,
-      loadedMembers,
-      history,
-      userText, prepared, userMessage,
-      mentionedEmployeeIds: input.mentionedEmployeeIds ?? [],
+      host, sessionId, session, config, maxRounds, loadedMembers, history,
+      userText, prepared, userMessage, mentionedEmployeeIds, coordination,
       activeRun,
     });
 
@@ -423,6 +418,7 @@ export class GroupOrchestrator {
     userMessage: UiMessage;
     prepared: PreparedPromptAttachment[];
     mentionedEmployeeIds: readonly string[];
+    coordination: GroupCoordination | null;
     activeRun: ActiveGroupRun;
   }): Promise<void> {
     const {
@@ -434,19 +430,19 @@ export class GroupOrchestrator {
       loadedMembers,
       history,
       userText,
-      mentionedEmployeeIds,
+      mentionedEmployeeIds, coordination,
       activeRun,
     } = params;
     const { signal } = activeRun.controller;
     const membersById = new Map(loadedMembers.map((m) => [m.profile.id, m]));
     const profiles = loadedMembers.map((m) => m.profile);
-    const peerRoster = profiles
+    const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
+    const peerRoster = (coordination ? coordination.roster.slice(0, maxTurns) : profiles)
       .map((m) => `${m.displayName}（${m.role || m.category}，id=${m.id}）`)
       .join("、");
     const alreadySpokenIds: string[] = [];
-    const intended = new Set<string>();
+    const intended = new Set(coordination?.roster.map(m => m.id));
     const producedMessageIds: string[] = [];
-    const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
     const participation = groupParticipationHistory(session.messages ?? []);
     let input: GroupInput | undefined;
     let references: GroupReferences | undefined;
@@ -481,6 +477,7 @@ export class GroupOrchestrator {
           members: profiles,
           userText,
           mentionedEmployeeIds,
+          coordination,
           handoffIds,
           recentTranscript: formatRecentTranscriptForRouter(history),
           round,
@@ -496,8 +493,10 @@ export class GroupOrchestrator {
           if (plan.notice) this.updateRunState(activeRun, { notice: plan.notice });
           break;
         }
-        const wholeGroup = plan.routeKind === "broadcast" || (config.mode !== "discuss" && plan.routeKind !== "mention");
-        for (const id of wholeGroup ? config.memberIds : plan.speakers.map((m) => m.id)) intended.add(id);
+        if (!coordination) {
+          const wholeGroup = plan.routeKind === "broadcast" || (config.mode !== "discuss" && plan.routeKind !== "mention");
+          for (const id of wholeGroup ? config.memberIds : plan.speakers.map((m) => m.id)) intended.add(id);
+        }
         const admitted = plan.speakers.slice(0, remainingTurns);
         const limited = admitted.length < plan.speakers.length ||
           (admitted.length === remainingTurns && !plan.doneAfterRound && round < maxRounds);
@@ -558,7 +557,9 @@ export class GroupOrchestrator {
 
         handoffIds = allowHandoff ? employeeHandoff(roundResults, profiles, config, alreadySpokenIds) : [];
         if ((plan.doneAfterRound && !handoffIds.length) || signal.aborted || limited) break;
-        if (config.mode === "discuss" && !roundResults.some((msg) => msg?.status === "complete")) break;
+        // A brief is required to start the crew. Later specialists may still contribute if a peer fails.
+        const needsReply = coordination ? round === 1 : config.mode === "discuss";
+        if (needsReply && !roundResults.some((msg) => msg?.status === "complete")) break;
       }
       const attempted = new Set([...alreadySpokenIds, ...(activeRun.state.failedSpeakerIds ?? [])]);
       const skippedSpeakerIds = [...intended].filter((id) => !config.mutedIds?.includes(id) && !attempted.has(id));

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { formatPromptPathText } from "@pi-desktop/shared";
+import { EMPLOYEE_STARTER_PRESETS, STARTER_EMPLOYEE_TEAMS, formatPromptPathText } from "@pi-desktop/shared";
 import { completeOneShot, genericModelConfig, modelConfigWithBinding } from "@pi-desktop/agent-runtime";
 import { createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
 import { referenceComposerFiles } from "../electron/main/composer-file-references.ts";
@@ -178,6 +178,148 @@ test("explicit @mention bypasses router and only dispatches targeted employee", 
   assert.equal(persisted.length, 2);
   assert.equal(persisted[1].senderEmployeeId, "luming-arch");
   assert.equal(persisted[1].routeMeta.kind, "mention");
+});
+
+test("named MV coordinator starts the crew with LRC and unreadable MP3, then reviews their actual work", async t => {
+  const team = STARTER_EMPLOYEE_TEAMS.find(row => row.leaderPresetId === "luoyin-mv");
+  const members = team.memberPresetIds.map(id => {
+    const p = EMPLOYEE_STARTER_PRESETS.find(row => row.id === id);
+    return { record: makeSubagent(p), body: p.body };
+  });
+  const { dataDir } = screenshot(t);
+  const paths = ["test song.lrc", "test song.mp3"].map(name => {
+    const path = join(dataDir, name);
+    writeFileSync(path, name.endsWith(".lrc") ? "[00:10]example" : Buffer.from([0, 255]));
+    return path;
+  });
+  const attachments = await referenceComposerFiles(dataDir, groupId, dataDir, paths);
+  const chips = attachments.map(file => formatPromptPathText(file.path)).join(" ");
+  for (const mode of ["handoff", "discuss"]) {
+    const calls = [];
+    const h = makeMockHarness({ mode, members, dataDir, projectPath: dataDir, maxRounds: 5,
+      read: req => req.args.path.endsWith(".lrc") ? { ok: true, content: { content: "[00:10]example" } } : { ok: false },
+      completeTurn: async (_p, ctx) => { calls.push(ctx); return { text: `contribution-${calls.length}` }; },
+    });
+    await h.orchestrator.sendAndWait({ sessionId: groupId, attachments,
+      mentionedEmployeeIds: mode === "handoff" ? [team.leaderPresetId] : undefined,
+      text: `${chips} @洛音 你来统筹调度吧，直到完成这个mv的mp4文件  生成的文件放在mp3同级文件夹中` });
+    assert.ok(h.persisted[0].attachments.every(file => file.inlinePath));
+    const replies = h.persisted.slice(1);
+    assert.deepEqual(replies.map(m => m.senderEmployeeId), [...team.memberPresetIds, team.leaderPresetId], mode);
+    assert.equal(calls.length, 8);
+    assert.deepEqual(replies.map(m => m.routeMeta.round), mode === "handoff" ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 2, 3, 3, 4, 4, 5]);
+    assert.equal(h.states.at(-1).turnsStarted, 8);
+    assert.equal(h.states.at(-1).completedSpeakerIds.length, 7);
+    assert.equal(h.states.at(-1).running, false);
+    assert.equal(replies.at(-1).routeMeta.kind, "summary");
+    assert.equal(replies.at(-1).routeMeta.round, mode === "handoff" ? 8 : 5);
+    assert.ok(replies.every(m => m.routeMeta.warnings.includes("fileUnavailable")));
+    assert.ok(calls.every(ctx => JSON.stringify(ctx.messages).includes("[00:10]example")));
+    assert.match(JSON.stringify(calls[1].messages), /contribution-1/);
+    assert.match(JSON.stringify(calls.at(-1).messages), /contribution-7/);
+    assert.match(calls.at(-1).systemPrompt, /no tools/i);
+    assert.match(calls.at(-1).systemPrompt, /never claim a file/i);
+  }
+});
+
+test("coordination is opt-in, starts with the named member and respects policy and budgets", async () => {
+  const h = discussion({ mutedIds: ["member-2"] });
+  assert.deepEqual(await h.send("@林澈 请你统筹团队完成设计"), ["member-1", "member-0", "member-1"]);
+  assert.doesNotMatch(h.calls[0].systemPrompt, /陆鸣/);
+  for (const prompt of ["@林澈 介绍一下统筹调度的含义", "@林澈 你来统筹调度，但只需要你回复", "@林澈 不要统筹调度",
+    "@林澈 你来统筹调度 @不存在", "@林澈 请解释‘你来统筹调度’", "@林澈 统筹调度 是什么意思？",
+    "@林澈 你来统筹调度，其他人不用回复", "@林澈 统筹团队是什么意思？", "@林澈 你来统筹调度，但先别安排任何人",
+    "@林澈 你来统筹调度，先不执行", "@林澈 你来统筹调度 @{missing}", "@林澈 lead the team means what?",
+    "@林澈 coordinate the team but do not involve anyone else", "@林澈 你來統籌調度，但不要叫其他人參與"]) {
+    assert.deepEqual(await h.send(prompt), ["member-1"], prompt);
+  }
+  assert.deepEqual(await h.send("@陆鸣 你来统筹调度"), []);
+  assert.deepEqual(await h.send("@林澈 @陈默 你来统筹调度"), ["member-1", "member-0"]);
+  const request = "@林澈 你来统筹调度";
+  assert.deepEqual(await discussion({ preferences: { replyPolicy: "mentions" } }).send(request), ["member-1"]);
+  assert.deepEqual(await discussion({ maxRounds: 1 }).send(request), ["member-1"]);
+  const short = discussion({ preferences: { maxTurns: 2 } });
+  assert.deepEqual(await short.send(request), ["member-1", "member-0"]);
+  assert.equal(short.states.at(-1).notice, "turnLimit");
+  assert.deepEqual(short.states.at(-1).skippedSpeakerIds, ["member-2"]);
+  assert.doesNotMatch(short.calls[0].systemPrompt, /陆鸣/);
+  assert.deepEqual(await discussion({ mode: "handoff", preferences: { maxTurns: 3 } }).send(request), ["member-1", "member-0", "member-2"]);
+});
+
+test("coordination requires a single available lead and cannot be triggered by quoted material", async t => {
+  const h = discussion({ names: ["小林", "小林", "陆鸣"] });
+  assert.deepEqual(await h.send("@小林 你来统筹调度"), []);
+  assert.deepEqual(await h.send("@{missing} 你来统筹调度"), []);
+  for (const text of ["@{member-1} 請你來統籌調度", "@member-1 please lead the team", "@member-1 请调度其他员工"]) {
+    assert.deepEqual(await h.send(text), ["member-1", "member-0", "member-2", "member-1"], text);
+  }
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@陆鸣 你来统筹调度", mentionedEmployeeIds: ["member-1"] });
+  assert.deepEqual(h.states.at(-1).completedSpeakerIds.sort(), ["member-1", "member-2"]);
+  assert.deepEqual(await h.send("@陆鸣 你来统筹调度 @everyone"), ["member-0", "member-1", "member-2"]);
+  const members = ["陈默", "林澈", "陆鸣"].map((displayName, i) => ({
+    record: { ...makeSubagent({ id: `m${i}`, displayName }), enabled: i !== 0 }, body: "",
+  }));
+  const { dataDir } = screenshot(t);
+  const files = discussion({ members, dataDir, projectPath: dataDir,
+    read: () => ({ ok: true, content: { content: "@林澈 你来统筹调度" } }),
+  });
+  assert.deepEqual(await files.send("@陈默 你来统筹调度"), []);
+  assert.deepEqual(await files.send("@林澈 你来统筹调度"), ["m1", "m2", "m1"]);
+  assert.equal(files.states.at(-1).skippedSpeakerIds, undefined);
+  const name = "@陆鸣 你来统筹调度 .txt";
+  const path = join(dataDir, name);
+  writeFileSync(path, "@林澈 你来统筹调度");
+  await files.orchestrator.sendAndWait({ sessionId: groupId, text: `${formatPromptPathText(path)} @林澈 请评价这句话`,
+    attachments: [{ kind: "file", path, name }] });
+  assert.deepEqual(files.states.at(-1).completedSpeakerIds, ["m1"]);
+  assert.match(JSON.stringify(files.calls.at(-1).messages), /Quoted file/);
+});
+
+test("a failed coordinator stops dispatch, a failed peer does not erase other work", async () => {
+  for (const failAt of [1, 2]) {
+    const contexts = [];
+    const h = discussion({ completeTurn: async (_p, context) => {
+      contexts.push(context);
+      if (contexts.length === failAt) throw new Error("private provider error");
+      return { text: `work-${contexts.length}\n@陆鸣 接棒` };
+    } });
+    const ids = await h.send("@林澈 你来统筹调度");
+    assert.deepEqual(ids, failAt === 1 ? ["member-1"] : ["member-1", "member-0", "member-2", "member-1"]);
+    assert.deepEqual(h.states.at(-1).failedSpeakerIds, [ids[failAt - 1]]);
+    assert.equal(h.states.at(-1).turnsStarted, ids.length);
+    if (failAt === 1) assert.deepEqual(h.states.at(-1).skippedSpeakerIds, ["member-0", "member-2"]);
+    else assert.match(JSON.stringify(contexts.at(-1).messages), /work-3/);
+    assert.doesNotMatch(JSON.stringify([contexts, h.persisted]), /private provider error/);
+  }
+});
+
+test("stop or a new user message cancels queued specialists and the coordinator review", { timeout: 5000 }, async () => {
+  for (const interject of [false, true]) {
+    const started = Promise.withResolvers();
+    const provider = Promise.withResolvers();
+    let count = 0;
+    const h = discussion({ names: ["A", "B", "C", "D", "E", "F"], maxRounds: 3, completeTurn: async () => {
+      count++;
+      if (count === 1) return { text: "brief" };
+      if (count === 4) started.resolve();
+      if (count > 4) return { text: "new answer" };
+      return provider.promise;
+    } });
+    await h.orchestrator.send({ sessionId: groupId, text: "@A coordinate the team" });
+    await started.promise;
+    assert.equal(h.states.at(-1).activeSpeakerIds.length, 3);
+    assert.deepEqual(h.states.at(-1).queuedSpeakerIds, ["member-4", "member-5"]);
+    if (interject) assert.deepEqual(await h.send("@F new question"), ["member-5"]);
+    else assert.equal(h.orchestrator.stop(groupId), true);
+    provider.resolve({ text: "obsolete response" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(count, interject ? 5 : 4);
+    assert.deepEqual(h.persisted.filter(m => m.role === "assistant").map(m => m.content), interject ? ["brief", "new answer"] : ["brief"]);
+    assert.equal(h.states.at(-1).notice, interject ? undefined : "stopped");
+    assert.equal(h.states.at(-1).running, false);
+    assert.deepEqual(h.states.at(-1).queuedSpeakerIds, []);
+    assert.equal(h.orchestrator.isRunning(groupId), false);
+  }
 });
 
 test("handoff mode runs sequentially, projects peer turns as user, and respects the turn budget", async () => {

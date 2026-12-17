@@ -61,7 +61,7 @@ control must remain reachable. The adjacent work-panel header follows D686.
 
 **Group participation.** In free discussion, Smart selection handles collective
 greetings, introductions and polls locally: each available member replies once.
-An explicit mention targets only those named, even if all are muted. Unknown
+An ordinary mention targets only those named, even if all are muted. Unknown
 or ambiguous names never fall back to automatic selection. Choosing a member
 in the UI uses their ID when necessary. A standalone `@all`, `@everyone` or
 Chinese equivalent overrides individual targets and addresses all unmuted
@@ -69,6 +69,22 @@ members across modes. Asking for other opinions prioritizes
 members absent from the preceding answer. For tasks the supervisor may request
 complementary opinions, conclude early or ask the leader to synthesize. On
 router failure, use expertise and least-recent participation to break ties.
+
+An explicit instruction addressed to one available employee to coordinate
+the team (for example, `@洛音 你来统筹调度吧`) selects a temporary coordinator
+for this message only. Use the current user text without attachment chips,
+not quoted material, prior turns or model output. Do not expand multiple,
+ambiguous, unresolved or conflicting targets, a Mentions only restriction,
+questions about wording or instructions to work alone. Broadcast still wins.
+
+The coordinator briefs the available peers, who contribute in roster order.
+Handoff gives each peer a stage. Other modes group peers into the remaining
+rounds. Only schedule a final coordinator review when both budgets allow it
+after all peers. A failed brief stops dispatch; a failed specialist does not
+block the rest. Stop and user interruption cancel pending work. This path
+does not invoke the routing model, change group settings or grant tools.
+The review must distinguish actual contributions from missing inputs and
+unexecuted steps, not claim files were read, rendered or saved.
 
 Group settings also offer Everyone and Mentions only for free discussion.
 Messages without recipients are retained with an explanation. Round limits
@@ -80,7 +96,7 @@ Parallel mode collects independent proposals before optional leader synthesis.
 Debate has a proposer, peer reviewers and a leader decision; with two members
 the leader reviews and decides in one turn. Handoff runs one stage per eligible
 member, bounded by speaker starts rather than the discussion round setting.
-Short budgets favor less recent participants when scheduling a full roster.
+Outside named coordination, short budgets favor less recent participants when scheduling a full roster.
 
 In an untargeted discussion a completed reply can explicitly hand off on its
 final line to an unmuted, unambiguous peer who has not spoken. This cannot

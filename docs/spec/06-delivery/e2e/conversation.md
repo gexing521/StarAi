@@ -79,6 +79,19 @@ user targeting or loop. Run six members through each structured mode, repeat
 with a short budget and verify rotation. Check a two-person debate ends with
 one review. Simulate a failed model pin, an empty response and a rate limit;
 preserve requested thinking and keep raw provider errors out of the transcript.
+
+Attach a readable LRC and an unavailable MP3 before `@洛音 你来统筹调度吧`
+in the seven-member MV crew. With eight or more speaker starts expect the
+director, six specialists in roster order, then the director's review. In
+five-round discussion verify widths 1/2/2/2/1. Check the brief and earlier
+contributions reach later rounds, the lyrics and file warning remain visible,
+and no router, tools, paid media generation or export are implied. With two
+starts verify only the director and first peer run. Fail the director, fail
+one peer, stop mid-batch and send a new targeted question during a run.
+Verify no queued or stale work leaks into the new response. Repeat with
+ordinary, quoted, ambiguous, muted, unknown and Mentions only requests:
+none may widen the recipients. Test stable IDs and a non-leader coordinator.
+
 Coverage: `group-orchestrator.test.mjs`, `group-participation-user-path.test.mjs`.
 
 ## E2E-GROUP-image-input
