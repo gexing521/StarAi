@@ -21,6 +21,8 @@ export type GroupRoundPlan = {
   notice?: GroupRunState["notice"];
   /** The supervisor's own short explanation, shown as data only. */
   reason?: string;
+  /** Members this request still means to hear, when not the whole group or just this round's speakers. */
+  intendedIds?: string[];
 };
 
 export type LightweightRouterInput = {
@@ -110,6 +112,8 @@ export async function planGroupRound(params: {
   participation?: GroupParticipationHistory;
   remainingTurns?: number;
   llmRouter?: LightweightRouterFn;
+  /** Close a stalled free discussion with a leader summary instead of another round. */
+  closing?: boolean;
 }): Promise<GroupRoundPlan> {
   const { config, members, userText, mentionedEmployeeIds = [], recentTranscript, round, maxRounds,
     alreadySpokenIds, participation = { recent: [], previous: [] }, llmRouter,
@@ -124,19 +128,36 @@ export async function planGroupRound(params: {
   // Keep the same ordering across every stage of this run, including after failures.
   const ordered = (config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS) < active.length ? [...active].sort(byRecency) : active;
   const intent = discussionIntent(userText);
+  if (params.closing) {
+    return plan([leader], "summary", "Summarize consensus, differences and next steps. Do not introduce new topics.",
+      { notice: "repetitive" });
+  }
+  const mentions = resolveGroupMentions(userText, members);
+  const addressed = hasGroupBroadcastMention(userText) || mentionedEmployeeIds.length > 0 ||
+    mentions.ids.length > 0 || Boolean(mentions.unresolved);
+  // An unaddressed task after members asked the user answers them first, in every mode.
+  const askers = !addressed && intent === "task" && !(config.mode === "discuss" && config.replyPolicy === "everyone")
+    ? ordered.filter((m) => participation.awaiting?.includes(m.id)) : [];
+  const answered = "The user answered your question. Continue from their answer without repeating it.";
   if (round === 1) {
     if (hasGroupBroadcastMention(userText)) {
       return plan(ordered, "broadcast", "Respond briefly and independently. Do not speak for your peers.");
     }
-    const { ids: parsed, unresolved } = resolveGroupMentions(userText, members);
-    const ids = new Set([...mentionedEmployeeIds, ...parsed]);
-    if (ids.size || unresolved) {
+    const ids = new Set([...mentionedEmployeeIds, ...mentions.ids]);
+    if (ids.size || mentions.unresolved) {
       const targeted = [...ids].flatMap((id) => active.filter((m) => m.id === id));
-      const notice = !targeted.length ? "noTargets" : unresolved || targeted.length < ids.size ? "skippedTargets" : undefined;
+      const notice = !targeted.length ? "noTargets" : mentions.unresolved || targeted.length < ids.size ? "skippedTargets" : undefined;
       return plan(targeted, "mention", undefined, { notice });
     }
+    if (config.mode === "discuss" && config.replyPolicy === "mentions") {
+      return plan([], "mention", undefined, { notice: "mentionRequired" });
+    }
+    // A handoff pipeline resumes at the asking stage below; other modes hear only whoever asked.
+    if (askers.length && config.mode !== "handoff") {
+      return { ...plan(askers, "router", answered, { allowHandoff: config.mode === "discuss" }),
+        intendedIds: askers.map((m) => m.id) };
+    }
     if (config.mode === "discuss") {
-      if (config.replyPolicy === "mentions") return plan([], "mention", undefined, { notice: "mentionRequired" });
       if (intent === "others") {
         const others = ordered.filter((m) => !participation.previous.includes(m.id));
         return plan(others, "router", "Add a fresh perspective to the previous discussion.", { notice: others.length ? undefined : "allSpoken" });
@@ -159,11 +180,14 @@ export async function planGroupRound(params: {
     return plan([leader], "summary", "Synthesize the proposals. Identify agreement, differences and the recommended next steps.");
   }
   if (config.mode === "handoff") {
-    const next = ordered[round - 1];
-    return plan(next ? [next] : [], "handoff", round === 1
-      ? "Break down the goal and provide a structured starting point for your peers."
-      : "Build on the previous contributions from your professional perspective without repeating them.",
-    { more: round < ordered.length });
+    // A pipeline paused on a member's question resumes at that member's stage.
+    const start = Math.max(0, ordered.findIndex((m) => m.id === askers[0]?.id));
+    const stage = start + round - 1;
+    const next = ordered[stage];
+    const instruction = round > 1 ? "Build on the previous contributions from your professional perspective without repeating them."
+      : start ? answered : "Break down the goal and provide a structured starting point for your peers.";
+    return { ...plan(next ? [next] : [], "handoff", instruction, { more: stage + 1 < ordered.length }),
+      ...(start ? { intendedIds: ordered.slice(start).map((m) => m.id) } : {}) };
   }
   if (config.mode === "debate") {
     const peers = active.filter((m) => m.id !== leader.id).sort(byRecency);

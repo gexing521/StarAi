@@ -36,12 +36,12 @@ import { buildSupervisorPrompt, groupParticipationHistory, type GroupParticipati
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 import { isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
 import {
-  GroupResumeCursor, latestRequestIndex, plannedRounds, resumeConfigKey, type GroupResume,
+  GroupResumeCursor, latestRequestIndex, plannedRounds, resumeAfterRun, resumeConfigKey, type GroupResume,
 } from "./group-resume.ts";
 import {
   RUN_SETTLE_TIMEOUT_MS, groupBusyError, invalidArgument, loadGroupMembers, loadGroupSession, settleWithin,
 } from "./group-session.ts";
-import { repeatsEarlierReply } from "./group-repetition.ts";
+import { groupRoundOutcome } from "./group-round-outcome.ts";
 import {
   groupAffinitySessionId, runEmployeeTurn, type EmployeeTurnParams, type LoadedEmployee,
 } from "./group-employee-turn.ts";
@@ -291,8 +291,9 @@ export class GroupOrchestrator {
 
     const userText = groupRoutingText(userMessage);
     const mentionedEmployeeIds = input.mentionedEmployeeIds ?? [];
-    const coordination = planCoordination({ config, members: loadedMembers.map(m => m.profile), userText, mentionedEmployeeIds });
-    const maxRounds = plannedRounds(config, coordination);
+    const profiles = loadedMembers.map((m) => m.profile);
+    const coordination = planCoordination({ config, members: profiles, userText, mentionedEmployeeIds });
+    const maxRounds = plannedRounds(config, coordination, profiles);
     const references = await resolveSessionReferences({ host, sessionId, projectPath: session.projectPath, content: userText });
     if (references.length) userMessage.attachments = [...(userMessage.attachments ?? []), ...references];
     if (!truncateFromMessageId) controller.signal.throwIfAborted();
@@ -328,7 +329,7 @@ export class GroupOrchestrator {
     activeRun.settled = this.runLoop({
       host, sessionId, session, config, maxRounds, loadedMembers, history,
       userText, prepared, userMessage, mentionedEmployeeIds, coordination,
-      participation: groupParticipationHistory(session.messages ?? []),
+      participation: groupParticipationHistory(session.messages ?? [], profiles),
       activeRun,
     });
 
@@ -515,9 +516,10 @@ export class GroupOrchestrator {
       const loadedMembers = request?.id === resume.requestId && resumeConfigKey(config) === resume.configKey
         ? await loadGroupMembers(host, config.memberIds) : [];
       const userText = request ? groupRoutingText(request) : "";
-      const coordination = loadedMembers.length ? planCoordination({ config, members: loadedMembers.map((m) => m.profile),
+      const profiles = loadedMembers.map((m) => m.profile);
+      const coordination = profiles.length ? planCoordination({ config, members: profiles,
         userText, mentionedEmployeeIds: resume.mentionedEmployeeIds }) : null;
-      const maxRounds = plannedRounds(config, coordination);
+      const maxRounds = plannedRounds(config, coordination, profiles);
       if (!request || !loadedMembers.length || resume.round > maxRounds) {
         // An edit, a deletion or a changed roster made the stopped plan meaningless.
         this.withdraw(sessionId, resume);
@@ -546,7 +548,7 @@ export class GroupOrchestrator {
       activeRun.settled = this.runLoop({
         host, sessionId, session, config, maxRounds, loadedMembers, history: [...messages],
         userText, prepared, userMessage: request, mentionedEmployeeIds: resume.mentionedEmployeeIds, coordination,
-        participation: groupParticipationHistory(messages.slice(0, requestIndex)),
+        participation: groupParticipationHistory(messages.slice(0, requestIndex), profiles),
         resume, activeRun,
       });
       return { ok: true as const, runId };
@@ -597,6 +599,7 @@ export class GroupOrchestrator {
     let input: GroupInput | undefined;
     let references: GroupReferences | undefined;
     let handoffIds: string[] = [...(resume?.handoffIds ?? [])];
+    let closing = resume?.closing ?? false;
     const cursor = new GroupResumeCursor(resume);
     // Speakers already running finish; the ceiling only stops new starts.
     const tokenCeiling = config.maxRunTokens;
@@ -650,7 +653,7 @@ export class GroupOrchestrator {
           maxRounds,
           alreadySpokenIds,
           participation,
-          remainingTurns,
+          remainingTurns, closing,
           llmRouter: config.mode === "discuss" ? llmRouter : undefined,
         });
 
@@ -671,7 +674,7 @@ export class GroupOrchestrator {
         }
         if (!coordination) {
           const wholeGroup = plan.routeKind === "broadcast" || (config.mode !== "discuss" && plan.routeKind !== "mention");
-          for (const id of wholeGroup ? config.memberIds : plan.speakers.map((m) => m.id)) intended.add(id);
+          for (const id of plan.intendedIds ?? (wholeGroup ? config.memberIds : plan.speakers.map((m) => m.id))) intended.add(id);
         }
         const admitted = speakers.slice(0, remainingTurns);
         const limited = admitted.length < speakers.length ||
@@ -731,9 +734,9 @@ export class GroupOrchestrator {
           roundResults.push(...await Promise.all(batch.map(runOne)));
         }
 
-        // A later free-discussion round that only restates this request's earlier replies has stalled.
-        const stalled = round > 1 && !coordination && config.mode === "discuss" && plan.routeKind !== "summary" &&
-          repeatsEarlierReply(roundResults, history.slice(history.indexOf(params.userMessage) + 1));
+        const outcome = groupRoundOutcome({ config, coordinated: Boolean(coordination), routeKind: plan.routeKind, round,
+          maxRounds, results: roundResults, earlier: history.slice(history.indexOf(params.userMessage) + 1),
+          members: profiles, spokenIds: alreadySpokenIds });
         for (const msg of roundResults) {
           if (msg) {
             history.push(msg);
@@ -743,10 +746,20 @@ export class GroupOrchestrator {
         }
 
         handoffIds = allowHandoff ? employeeHandoff(roundResults, profiles, config, alreadySpokenIds) : [];
+        if (signal.aborted) break;
+        if (outcome.awaiting.length) {
+          // Nobody else starts until the user answers; an unaddressed answer returns to whoever asked.
+          this.updateRunState(activeRun, { notice: "awaitingUser", awaitingSpeakerIds: outcome.awaiting });
+          cursor.exhausted = true;
+          break;
+        }
         // A round the budget cut short still has members to ask.
-        if (signal.aborted || limited || budgetCut) break;
-        if (stalled) {
+        if (limited || budgetCut) break;
+        if (outcome.stalled) {
+          // An echoing discussion closes with the leader's summary when a round is left for it.
           this.updateRunState(activeRun, { notice: "repetitive" });
+          closing = outcome.summarize;
+          if (closing) continue;
           cursor.exhausted = true;
           break;
         }
@@ -754,36 +767,23 @@ export class GroupOrchestrator {
           cursor.exhausted = true;
           break;
         }
-        // A brief is required to start the crew. Later specialists may still contribute if a peer fails.
-        const needsReply = coordination ? round === 1 : config.mode === "discuss";
-        if (needsReply && !roundResults.some((msg) => msg?.status === "complete")) {
+        if (outcome.needsReply && !roundResults.some((msg) => msg?.status === "complete")) {
           cursor.exhausted = true;
           break;
         }
       }
       const attempted = new Set([...alreadySpokenIds, ...(activeRun.state.failedSpeakerIds ?? [])]);
       const skippedSpeakerIds = [...intended].filter((id) => !config.mutedIds?.includes(id) && !attempted.has(id));
-      if (!signal.aborted && skippedSpeakerIds.length) {
+      // Members not reached while one waits for the user are not unserved targets.
+      if (!signal.aborted && skippedSpeakerIds.length && activeRun.state.notice !== "awaitingUser") {
         this.updateRunState(activeRun, { skippedSpeakerIds, notice: activeRun.state.notice ?? "skippedTargets" });
       }
-
-      // Offer a continuation only where the request still has planned work:
-      // after an explicit Stop, or when a turn or token budget cut it short.
-      const next = cursor.next(maxRounds);
-      const cutShort = activeRun.stopReason === "stop" ||
-        (!signal.aborted && (activeRun.state.notice === "turnLimit" || activeRun.state.notice === "tokenLimit"));
-      if (activeRun.request && cutShort && next && activeRun.request.configKey === resumeConfigKey(config)) {
-        activeRun.state = { ...activeRun.state, resumable: true };
-        this.resumes.set(sessionId, {
-          ...next,
-          requestId: activeRun.request.id,
-          configKey: activeRun.request.configKey,
-          mentionedEmployeeIds: activeRun.request.mentionedEmployeeIds,
-          alreadySpokenIds: [...alreadySpokenIds],
-          handoffIds: [...handoffIds],
-          intended: [...intended],
-          state: { ...activeRun.state, running: false, activeSpeakerIds: [], queuedSpeakerIds: [] },
-        });
+      const resume = resumeAfterRun({ cursor, maxRounds, stopped: activeRun.stopReason === "stop", aborted: signal.aborted,
+        state: activeRun.state, request: activeRun.request, configKey: resumeConfigKey(config),
+        progress: { alreadySpokenIds: [...alreadySpokenIds], handoffIds: [...handoffIds], intended: [...intended], closing } });
+      if (resume) {
+        activeRun.state = resume.state;
+        this.resumes.set(sessionId, resume);
       }
     } catch (error) {
       // Routing, input or lookup failures must end the run visibly, never as an unhandled rejection.

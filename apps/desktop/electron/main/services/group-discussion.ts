@@ -1,22 +1,33 @@
-import type { UiMessage } from "@pi-desktop/shared";
+import { asksGroupUser, type EmployeeProfile, type UiMessage } from "@pi-desktop/shared";
 import type { LightweightRouterInput } from "./group-router.ts";
 
+export type GroupParticipationHistory = {
+  recent: string[];
+  /** Members that answered the previous request. */
+  previous: string[];
+  /** Members whose reply to the previous request ended by asking the user. */
+  awaiting?: string[];
+};
+
 /** Use durable, successful turns only. No cursor shared across groups or revisions. */
-export function groupParticipationHistory(history: readonly UiMessage[]) {
+export function groupParticipationHistory(
+  history: readonly UiMessage[], members: readonly EmployeeProfile[] = [],
+): GroupParticipationHistory {
   const recent: string[] = [];
   const previous: string[] = [];
+  const awaiting: string[] = [];
   let inLastTurn = true;
   for (let i = history.length - 1; i >= 0; i--) {
     const msg = history[i];
     if (msg.role === "user") inLastTurn = false;
     if (msg.role !== "assistant" || !msg.senderEmployeeId || (msg.status && msg.status !== "complete")) continue;
     recent.unshift(msg.senderEmployeeId);
-    if (inLastTurn) previous.unshift(msg.senderEmployeeId);
+    if (!inLastTurn) continue;
+    previous.unshift(msg.senderEmployeeId);
+    if (asksGroupUser(msg.content, members)) awaiting.unshift(msg.senderEmployeeId);
   }
-  return { recent, previous };
+  return { recent, previous, awaiting: [...new Set(awaiting)] };
 }
-
-export type GroupParticipationHistory = ReturnType<typeof groupParticipationHistory>;
 
 // Fold only the vocabulary used by the local classifier, never the stored text or member names.
 const intentVariants: Record<string, string> = {

@@ -36,10 +36,11 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
   const policy = config.mode === "discuss"
     ? t(`groupChat.participation.policies.${config.replyPolicy ?? "smart"}`)
     : t(`groupChat.modes.${config.mode}`);
-  const skipped = runState?.skippedSpeakerIds?.length ? t("groupChat.skipped", {
-    names: runState.skippedSpeakerIds.map((id) => byId.get(id)?.displayName ?? id).join(", "),
-  }) : undefined;
-  const notice = runState?.notice ? t(`groupChat.participation.notices.${runState.notice}`) : undefined;
+  const names = (ids?: string[]) => (ids ?? []).map((id) => byId.get(id)?.displayName ?? id).join(", ");
+  const skipped = runState?.skippedSpeakerIds?.length
+    ? t("groupChat.skipped", { names: names(runState.skippedSpeakerIds) }) : undefined;
+  const notice = runState?.notice
+    ? t(`groupChat.participation.notices.${runState.notice}`, { names: names(runState.awaitingSpeakerIds) }) : undefined;
   const limitNotice = runState?.notice === "turnLimit" || runState?.notice === "tokenLimit";
   const compact = new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1 });
   const tokenProgress = runState?.maxRunTokens ? t("groupChat.participation.tokenProgress", {

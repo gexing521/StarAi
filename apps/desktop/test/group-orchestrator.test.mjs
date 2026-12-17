@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { EMPLOYEE_STARTER_PRESETS, STARTER_EMPLOYEE_TEAMS, formatPromptPathText } from "@pi-desktop/shared";
+import { EMPLOYEE_STARTER_PRESETS, STARTER_EMPLOYEE_TEAMS, asksGroupUser, formatPromptPathText } from "@pi-desktop/shared";
 import { completeOneShot, genericModelConfig, modelConfigWithBinding } from "@pi-desktop/agent-runtime";
 import { createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
 import { referenceComposerFiles } from "../electron/main/composer-file-references.ts";
@@ -1288,7 +1288,7 @@ test("replies that only restate earlier ones end a free discussion early, withou
   assert.equal(replySimilarity("同意这个方案", "同意"), 0);
 
   let routes = 0;
-  const { send, states } = discussion({
+  const { send, states, persisted } = discussion({
     completeTurn: async (_provider, _context, _thinking, opts) => {
       if (opts.maxOutputTokens) {
         routes++;
@@ -1297,11 +1297,93 @@ test("replies that only restate earlier ones end a free discussion early, withou
       return { text: routes === 1 ? point : `${point.replaceAll("，", ",")}\n` };
     },
   });
-  // The second member only echoed the first: no third round is planned or offered.
-  assert.deepEqual(await send("讨论一下项目风险"), ["member-1", "member-2"]);
+  // The second member only echoed the first: the leader closes instead of a third routed round.
+  assert.deepEqual(await send("讨论一下项目风险"), ["member-1", "member-2", "member-0"]);
   assert.equal(routes, 2);
+  assert.equal(persisted.at(-1).routeMeta.kind, "summary");
   assert.equal(states.at(-1).notice, "repetitive");
   assert.ok(!states.at(-1).resumable);
+
+  // Without a round left for it, an echoing discussion simply ends.
+  let late = 0;
+  const short = discussion({
+    maxRounds: 2,
+    completeTurn: async (_provider, _context, _thinking, opts) => {
+      if (opts.maxOutputTokens) return { text: JSON.stringify({ nextSpeakers: [["member-1"], ["member-2"]][late++] ?? [] }) };
+      return { text: point };
+    },
+  });
+  assert.deepEqual(await short.send("讨论一下项目风险"), ["member-1", "member-2"]);
+  assert.equal(short.states.at(-1).notice, "repetitive");
+});
+
+test("a member that asks the user pauses the group, and an unaddressed answer goes back to that member", async () => {
+  assert.ok(asksGroupUser("需要确认平台。\n@用户 先支持 iOS 还是 Android？"));
+  assert.ok(asksGroupUser("Need a decision.\n@User, which platform first?"));
+  assert.ok(!asksGroupUser("@用户 先回答这个\n然后我们继续"));
+  assert.ok(!asksGroupUser("@用户名 你好"));
+  // A member actually called 用户 receives a handoff instead.
+  assert.ok(!asksGroupUser("@用户 接着做", [{ id: "m", name: "m", displayName: "用户" }]));
+
+  let routes = 0;
+  let asked = false;
+  const { send, states, persisted } = discussion({
+    completeTurn: async (_provider, context, _thinking, opts) => {
+      if (opts.maxOutputTokens) {
+        routes++;
+        return { text: JSON.stringify({ nextSpeakers: ["member-1"], done: false }) };
+      }
+      if (context.systemPrompt.includes("姓名：林澈") && !asked) {
+        asked = true;
+        return { text: "目标平台决定了排期。\n@用户 先支持 iOS 还是 Android？" };
+      }
+      return { text: `reply-${persisted.length}` };
+    },
+  });
+  // Nobody else is routed after the question, and nothing is offered to continue.
+  assert.deepEqual(await send("帮我排一下移动端的开发计划"), ["member-1"]);
+  assert.equal(routes, 1);
+  assert.equal(states.at(-1).notice, "awaitingUser");
+  assert.deepEqual(states.at(-1).awaitingSpeakerIds, ["member-1"]);
+  assert.ok(!states.at(-1).resumable);
+  assert.ok(!states.at(-1).skippedSpeakerIds?.length);
+
+  // The answer returns to the asker without a routing call.
+  assert.deepEqual(await send("先做 iOS"), ["member-1"]);
+  assert.equal(routes, 1);
+  assert.notEqual(states.at(-1).notice, "awaitingUser");
+
+  // Once answered, the next request is routed normally again.
+  await send("再评估一下测试工作量");
+  assert.ok(routes >= 2);
+
+  // A mention still reaches whoever was named, even while someone waits.
+  asked = false;
+  await send("那桌面端呢");
+  assert.equal(states.at(-1).notice, "awaitingUser");
+  assert.deepEqual(await send("@陈默 你怎么看"), ["member-0"]);
+});
+
+test("a handoff pipeline paused by a question resumes at the asking stage", async () => {
+  let asked = false;
+  const { send, states } = discussion({
+    mode: "handoff",
+    completeTurn: async (_provider, context) => {
+      if (context.systemPrompt.includes("姓名：林澈") && !asked) {
+        asked = true;
+        return { text: "需要确认上线日期。\n@用户 计划哪天发布？" };
+      }
+      return { text: "stage done" };
+    },
+  });
+  assert.deepEqual(await send("制定发布计划"), ["member-0", "member-1"]);
+  assert.equal(states.at(-1).notice, "awaitingUser");
+  assert.ok(!states.at(-1).skippedSpeakerIds?.length);
+
+  // The first stage is not repeated, and earlier stages are not reported as skipped.
+  assert.deepEqual(await send("两周后"), ["member-1", "member-2"]);
+  assert.ok(!states.at(-1).skippedSpeakerIds?.length);
+  assert.equal(states.at(-1).notice, undefined);
 });
 
 test("the leader summarizes even right after its own reply", async () => {

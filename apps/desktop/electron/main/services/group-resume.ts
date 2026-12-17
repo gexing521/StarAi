@@ -1,4 +1,6 @@
-import { clampGroupMaxRounds, type GroupChatConfig, type GroupRunState, type UiMessage } from "@pi-desktop/shared";
+import {
+  clampGroupMaxRounds, type EmployeeProfile, type GroupChatConfig, type GroupRunState, type UiMessage,
+} from "@pi-desktop/shared";
 import type { GroupCoordination } from "./group-coordination.ts";
 
 /**
@@ -16,6 +18,8 @@ export type GroupResume = {
   alreadySpokenIds: string[];
   handoffIds: string[];
   intended: string[];
+  /** The discussion stalled and the next round is the leader's closing summary. */
+  closing?: boolean;
   /** The settled state that offered the continuation, for a renderer that reloads. */
   state: GroupRunState;
 };
@@ -26,10 +30,16 @@ export function resumeConfigKey(config: GroupChatConfig): string {
     config.replyPolicy ?? "smart", config.maxRounds ?? null]);
 }
 
-/** Rounds a request may use: a coordination schedule, one stage per handoff member, or the configured rounds. */
-export function plannedRounds(config: GroupChatConfig, coordination: GroupCoordination | null): number {
+/**
+ * Rounds a request may use: a coordination schedule, one stage per handoff
+ * member that can speak (unmuted, enabled and still present), or the
+ * configured rounds.
+ */
+export function plannedRounds(
+  config: GroupChatConfig, coordination: GroupCoordination | null, members: readonly EmployeeProfile[],
+): number {
   return coordination?.rounds.length ?? (config.mode === "handoff"
-    ? Math.max(1, config.memberIds.filter((id) => !config.mutedIds?.includes(id)).length)
+    ? Math.max(1, members.filter((m) => m.enabled !== false && !config.mutedIds?.includes(m.id)).length)
     : clampGroupMaxRounds(config.maxRounds));
 }
 
@@ -83,4 +93,33 @@ export class GroupResumeCursor {
     const round = done ? this.round + 1 : this.round;
     return round <= maxRounds ? { round, spokenInRound: done ? [] : [...new Set(this.spoken)] } : null;
   }
+}
+
+/**
+ * Offer a continuation only where the request still has planned work: after
+ * an explicit Stop, or when a turn or token budget cut it short, and only if
+ * the settings that decide who speaks are the ones it was planned with.
+ */
+export function resumeAfterRun(params: {
+  cursor: GroupResumeCursor;
+  maxRounds: number;
+  stopped: boolean;
+  aborted: boolean;
+  state: GroupRunState;
+  request?: { id: string; mentionedEmployeeIds: readonly string[]; configKey: string };
+  configKey: string;
+  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing">;
+}): GroupResume | null {
+  const { request, state } = params;
+  const next = params.cursor.next(params.maxRounds);
+  const cutShort = params.stopped || (!params.aborted && (state.notice === "turnLimit" || state.notice === "tokenLimit"));
+  if (!request || !cutShort || !next || request.configKey !== params.configKey) return null;
+  return {
+    ...next,
+    requestId: request.id,
+    configKey: request.configKey,
+    mentionedEmployeeIds: request.mentionedEmployeeIds,
+    ...params.progress,
+    state: { ...state, resumable: true, running: false, activeSpeakerIds: [], queuedSpeakerIds: [] },
+  };
 }

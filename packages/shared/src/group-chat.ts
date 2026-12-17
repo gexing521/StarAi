@@ -127,7 +127,9 @@ export type GroupRunState = {
   tokensUsed?: number;
   maxRunTokens?: number;
   notice?: "noTargets" | "mentionRequired" | "turnLimit" | "tokenLimit" | "allSpoken" | "stopped" | "skippedTargets"
-    | "runFailed" | "regenerateFailed" | "repetitive";
+    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser";
+  /** Members whose latest reply asked the user something; set with the `awaitingUser` notice. */
+  awaitingSpeakerIds?: string[];
   routeKind?: GroupRouteKind;
   skippedSpeakerIds?: string[];
   /**
@@ -386,4 +388,21 @@ export function extractGroupMentions(text: string, members: readonly GroupMentio
 /** Only an explicit, standalone handle can override targeted routing. */
 export function hasGroupBroadcastMention(text: string): boolean {
   return /(?:^|[\s,，、。!！?？:：;；(（])@(?:所有人|全[体體](?:成[员員])?|all|everyone)(?=$|[\s,，、。!！?？:：;；)）]|\.(?![\w-]))/iu.test(text);
+}
+
+/** Handles a member uses on its final line to ask the user, never a member's name. */
+export const GROUP_USER_HANDLES = ["用户", "用戶", "user"] as const;
+
+/**
+ * Whether a reply ends with a separate final line that asks the user, e.g.
+ * `@用户 要先支持哪个平台？`. A handle that is also a member's name is a
+ * handoff to that member instead.
+ */
+export function asksGroupUser(text: string, members: readonly GroupMentionMember[] = []): boolean {
+  const tail = text.trimEnd().split("\n").at(-1)?.trim() ?? "";
+  const handle = GROUP_USER_HANDLES.find((name) => tail.slice(1, name.length + 1).toLowerCase() === name &&
+    /^(?:$|[\s,，、:：])/u.test(tail.slice(name.length + 1)));
+  if (!tail.startsWith("@") || !handle) return false;
+  return !members.some((member) => [member.id, member.name, member.displayName]
+    .some((alias) => alias?.trim().toLowerCase() === handle));
 }

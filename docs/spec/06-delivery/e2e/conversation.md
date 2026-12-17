@@ -116,9 +116,17 @@ send a new message and confirm the old request can no longer continue.
 While Continue is offered, move a member down in group settings: the offer
 disappears at once, before anyone presses it. With a simulated supervisor,
 make the second speaker echo the first reply with different punctuation: the
-discussion ends with the repetition notice and no Continue. Ask for a summary
-right after the leader replied: the leader still summarizes. Hover the route
-label of a routed reply to read the supervisor's reason.
+leader closes with a summary under the repetition notice and no Continue; with
+no round left the discussion simply ends. Ask for a summary right after the
+leader replied: the leader still summarizes. Hover the route label of a routed
+reply to read the supervisor's reason.
+
+Have a member end its reply with `@用户 <question>`: nobody else starts, the
+status names who is waiting and no Continue or skipped notice appears. Answer
+without a mention: only the asker replies, with no routing request. In a
+handoff pipeline the answer resumes at the asking stage and earlier stages are
+neither repeated nor reported as skipped. A mention still reaches the named
+member while someone waits.
 
 Coverage: `group-orchestrator.test.mjs`, `group-participation-user-path.test.mjs`.
 
