@@ -42,6 +42,7 @@ import {
   RUN_SETTLE_TIMEOUT_MS, groupBusyError, invalidArgument, loadGroupMembers, loadGroupSession, settleWithin,
 } from "./group-session.ts";
 import { groupRoundOutcome } from "./group-round-outcome.ts";
+import { meteredGroupCompletion } from "./group-usage.ts";
 import {
   groupAffinitySessionId, runEmployeeTurn, type EmployeeTurnParams, type LoadedEmployee,
 } from "./group-employee-turn.ts";
@@ -57,6 +58,7 @@ export type GroupCompletionFn = (
     maxOutputTokens?: number;
     sessionId?: string;
     onText?: (text: string) => void;
+    onUsage?: (usage: NonNullable<UiMessage["usage"]>) => void;
   },
 ) => Promise<{ text: string; usage?: UiMessage["usage"] }>;
 
@@ -620,17 +622,9 @@ export class GroupOrchestrator {
       if (signal.aborted) return null;
       const context = routerContext(launch.provider, config, buildSupervisorPrompt(routerInput), routerInput.recentTranscript, routerInput.userText);
       if (!context) return null;
-      const res = await this.deps.completeTurn(
-        launch.provider, context,
-        "off",
-        {
-          signal,
-          maxOutputTokens: 220,
-          sessionId: groupAffinitySessionId(sessionId, "__router__"),
-        },
-      );
-      // Routing spends the same budget as replies, even when it is discarded.
-      spend(res.usage);
+      // Routing spends the same budget as replies, even when it fails or is discarded.
+      const res = await meteredGroupCompletion(spend, (onUsage) => this.deps.completeTurn(launch.provider, context, "off",
+        { signal, maxOutputTokens: 220, sessionId: groupAffinitySessionId(sessionId, "__router__"), onUsage }));
       return parseRouterJsonResponse(res.text);
     };
 
@@ -706,9 +700,8 @@ export class GroupOrchestrator {
           const msg = await runEmployeeTurn(this.deps, {
             host, sessionId, session, config, loaded, historySnapshot: [...history],
             peerRoster, queryHint: userText, routeMeta, round, maxRounds, references: roundReferences,
-            instruction: plan.instruction, input: roundInput, allowHandoff, run: this.speakerRun(activeRun, emp.id),
+            instruction: plan.instruction, input: roundInput, allowHandoff, run: { ...this.speakerRun(activeRun, emp.id), spend },
           });
-          spend(msg?.usage);
           if (msg) {
             const completed = new Set(activeRun.state.completedSpeakerIds);
             const failed = new Set(activeRun.state.failedSpeakerIds);

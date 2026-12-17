@@ -35,3 +35,11 @@
 
 - Raised the shared video deadline to 60 minutes (61 minutes for the local tool wrapper). Image requests still use three minutes.
 - Shared build and all eight desktop media tests passed, including controlled-clock deadline checks. A simulated 11-minute job returned the original MP4 without resubmission. The separate HappyWan 480p / 4s live check succeeded on the installed client.
+
+## Group chat review rounds (vs. AutoGen, Magentic-One, LangGraph, CrewAI, MetaGPT, ChatDev, SillyTavern, LobeChat)
+
+- Round 1 `5e35daec6`: fixed tool-queue Stop, aborted preparation leaving orphan rows, unclosed memory tags, three regenerate defects, unlocalized errors, leaked timers and swallowed errors. Added streamed replies, in-place member regenerate (Host `session.replaceAssistantMessage`), router reasons and a per-message token budget.
+- Rounds 2-3 `8160070f8`, `81c09a93a`: run state survives renderer reload; in-memory Continue for stopped or budget-cut runs; echo detection ends repetitive discussions; member reordering; stale continue and summary routing fixed.
+- Round 4 `cbc432c38`, `49f2fab8d`: idle watchdog for one-shot completions; `@user` questions pause the group and route the answer back; stalled discussions close with the leader's summary.
+- Round 5: failed, retried and stopped attempts (replies and routing) now spend the token budget through `group-usage.ts`; the router reads the first balanced JSON decision. Three new tests fail on the previous code and pass now.
+- Not done (needs persistence or wider scope): reply versions/branches, composable termination conditions with wall-clock timeout, persistent checkpoints. Known unrelated failures: `bounded-history-mutations.test.mjs` (missing `employees-api` mock), architecture check on three existing Rust files, two Rust path-permission tests.

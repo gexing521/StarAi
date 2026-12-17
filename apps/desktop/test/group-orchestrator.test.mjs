@@ -16,6 +16,7 @@ import {
   isRetriableGroupTurnError,
 } from "../electron/main/services/group-orchestrator.ts";
 import { GROUP_REPETITION_SIMILARITY, replySimilarity } from "../electron/main/services/group-repetition.ts";
+import { parseRouterJsonResponse } from "../electron/main/services/group-router.ts";
 
 function makeSubagent(overrides) {
   return {
@@ -1168,6 +1169,50 @@ test("routing calls spend the run token budget", async () => {
   assert.equal(routes, 1);
   assert.equal(h.states.at(-1).tokensUsed, 60_000);
   assert.equal(h.states.at(-1).notice, "tokenLimit");
+});
+
+test("failed and retried attempts still spend the run token budget", async () => {
+  const usage = (totalTokens) => ({ inputTokens: totalTokens, outputTokens: 0, totalTokens });
+  const replies = [];
+  const h = discussion({ mode: "handoff", preferences: { maxRunTokens: 50_000 }, retryDelaysMs: [0],
+    completeTurn: async (_p, context, _t, opts) => {
+      const speaker = context.systemPrompt.includes("陈默") ? "member-0" : "other";
+      replies.push(speaker);
+      if (speaker === "member-0") {
+        // The provider billed this attempt before the stream failed.
+        opts.onUsage?.(usage(30_000));
+        throw new Error("upstream rejected the reply");
+      }
+      return { text: "stage done", usage: usage(30_000) };
+    } });
+  const senders = await h.send("ship the release plan");
+  assert.equal(senders[0], "member-0");
+  assert.equal(h.persisted.find((msg) => msg.senderEmployeeId === "member-0").status, "error");
+  assert.equal(senders.length, 2, "the failed attempt's usage stops the third stage");
+  assert.equal(h.states.at(-1).tokensUsed, 60_000);
+  assert.equal(h.states.at(-1).notice, "tokenLimit");
+  assert.equal(replies.length, 2);
+});
+
+test("a routing call that fails after billing still spends the run token budget", async () => {
+  const usage = (totalTokens) => ({ inputTokens: totalTokens, outputTokens: 0, totalTokens });
+  const h = discussion({ preferences: { maxRunTokens: 50_000 }, completeTurn: async (_p, _c, _t, opts) => {
+    if (!opts.maxOutputTokens) return { text: "risk review", usage: usage(30_000) };
+    opts.onUsage?.(usage(25_000));
+    throw new Error("router stream reset");
+  } });
+  await h.send("评估下这个方案的风险");
+  assert.ok(h.states.at(-1).tokensUsed >= 55_000, `tokensUsed=${h.states.at(-1).tokensUsed}`);
+});
+
+test("the router decision survives prose, fences and braces around the JSON", () => {
+  const decision = { nextSpeakers: ["member-1"], reason: "架构问题", done: false, summarize: false };
+  assert.deepEqual(parseRouterJsonResponse(`${JSON.stringify(decision)}\n备注：参考 {上一轮} 的讨论`), decision);
+  assert.deepEqual(parseRouterJsonResponse(`说明 {草稿}\n\`\`\`json\n${JSON.stringify(decision)}\n\`\`\``), decision);
+  assert.deepEqual(parseRouterJsonResponse('{"nextSpeakers":["member-1"],"reason":"用 } 和 { 分隔","done":true}'),
+    { nextSpeakers: ["member-1"], reason: "用 } 和 { 分隔", done: true, summarize: false });
+  assert.equal(parseRouterJsonResponse("{not json} {\"other\":1}"), null);
+  assert.equal(parseRouterJsonResponse("no decision"), null);
 });
 
 test("a reply made only of memory directives fails without changing memory", async () => {

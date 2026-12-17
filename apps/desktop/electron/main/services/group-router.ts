@@ -233,22 +233,58 @@ export async function planGroupRound(params: {
 
 export const GROUP_ROUTE_REASON_LIMIT = 120;
 
-export function parseRouterJsonResponse(rawText: string): LightweightRouterOutput | null {
-  const match = rawText.trim().match(/\{[\s\S]*\}/);
-  if (!match) return null;
-  try {
-    const parsed = JSON.parse(match[0]) as Record<string, unknown>;
-    const nextSpeakers = Array.isArray(parsed.nextSpeakers)
-      ? parsed.nextSpeakers.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
-      : [];
-    const reason = typeof parsed.reason === "string"
-      ? parsed.reason.replace(/[\u0000-\u001f\u007f\s]+/gu, " ").trim().slice(0, GROUP_ROUTE_REASON_LIMIT)
-      : "";
-    return {
-      nextSpeakers: nextSpeakers.map((id) => id.trim()), done: parsed.done === true, summarize: parsed.summarize === true,
-      ...(reason ? { reason } : {}),
-    };
-  } catch {
-    return null;
+/** Router replies are short; bound the scan so a runaway reply cannot cost quadratic time. */
+const ROUTER_TEXT_LIMIT = 8000;
+
+/** Each balanced `{…}` span in order, ignoring braces inside JSON strings. */
+function balancedObjects(text: string): string[] {
+  const spans: string[] = [];
+  for (let start = text.indexOf("{"); start !== -1; start = text.indexOf("{", start + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === "\"") inString = false;
+      } else if (ch === "\"") inString = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}" && --depth === 0) {
+        spans.push(text.slice(start, i + 1));
+        break;
+      }
+    }
   }
+  return spans;
+}
+
+/** The first routing decision in the reply, tolerating prose, fences or braces around it. */
+function routerDecision(rawText: string): Record<string, unknown> | null {
+  for (const span of balancedObjects(rawText.trim().slice(0, ROUTER_TEXT_LIMIT))) {
+    try {
+      const parsed: unknown = JSON.parse(span);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) &&
+        ["nextSpeakers", "done", "summarize"].some((key) => Object.hasOwn(parsed, key))) return parsed as Record<string, unknown>;
+    } catch {
+      // Not JSON; try the next span.
+    }
+  }
+  return null;
+}
+
+export function parseRouterJsonResponse(rawText: string): LightweightRouterOutput | null {
+  const parsed = routerDecision(rawText);
+  if (!parsed) return null;
+  const nextSpeakers = Array.isArray(parsed.nextSpeakers)
+    ? parsed.nextSpeakers.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    : [];
+  const reason = typeof parsed.reason === "string"
+    ? parsed.reason.replace(/[\u0000-\u001f\u007f\s]+/gu, " ").trim().slice(0, GROUP_ROUTE_REASON_LIMIT)
+    : "";
+  return {
+    nextSpeakers: nextSpeakers.map((id) => id.trim()), done: parsed.done === true, summarize: parsed.summarize === true,
+    ...(reason ? { reason } : {}),
+  };
 }

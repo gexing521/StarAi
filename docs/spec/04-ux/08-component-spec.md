@@ -94,7 +94,10 @@ Messages without recipients are retained with an explanation. Round limits
 (1–6, default 4) and speaker starts (1–32 per user message, default 12,
 including failed attempts but not retries or routing calls) are independent.
 An optional token budget per user message (off, 50K, 100K, 200K or 500K)
-sums provider-reported usage of replies and routing calls. Once reached,
+sums provider-reported usage of replies and routing calls, including attempts
+that failed, were retried or were stopped after the provider reported usage.
+A routing reply is read from its first balanced JSON decision, so prose or
+braces around it do not discard the decision. Once reached,
 members already replying finish, no further member starts, and the status
 shows the budget notice with the spent total. A reply made only of memory
 directives is an empty reply and changes no memory; memory is written only

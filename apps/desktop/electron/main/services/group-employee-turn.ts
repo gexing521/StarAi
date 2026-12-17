@@ -19,6 +19,7 @@ import type { GroupReferences } from "./group-memory.ts";
 import type { GroupOrchestratorDeps, ResolvedGroupLaunch } from "./group-orchestrator.ts";
 import { groupTextStream } from "./group-stream.ts";
 import { safeGroupText, type GroupToolRun } from "./group-tools.ts";
+import { meteredGroupCompletion } from "./group-usage.ts";
 
 export type LoadedEmployee = {
   profile: EmployeeProfile;
@@ -35,6 +36,8 @@ export type EmployeeTurnRun = {
   keepPartial: () => boolean;
   onStart: () => void;
   onEnd: () => void;
+  /** Charge reported usage to the run's per-message token budget; absent when the run has none. */
+  spend?: (usage: UiMessage["usage"]) => void;
 };
 
 export type EmployeeTurnParams = {
@@ -228,13 +231,15 @@ export async function runEmployeeTurn(
 
     const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
     const retryDelays = deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
+    const launched = resolvedLaunch;
     let completion;
     for (let attempt = 0; ; attempt++) {
       try {
-        completion = worker
-          ? await worker.complete(piContext, affinitySessionId, inputBudget(resolvedLaunch.provider, config), onText)
-          : await deps.completeTurn(resolvedLaunch.provider, piContext, resolvedLaunch.thinkingLevel,
-            { signal, sessionId: affinitySessionId, onText });
+        // Every attempt spends the run's token budget, including one that fails or is stopped.
+        completion = await meteredGroupCompletion(run.spend, (onUsage) => worker
+          ? worker.complete(piContext, affinitySessionId, inputBudget(launched.provider, config), { onText, onUsage })
+          : deps.completeTurn(launched.provider, piContext, launched.thinkingLevel,
+            { signal, sessionId: affinitySessionId, onText, onUsage }));
         break;
       } catch (err) {
         const delay = retryDelays[attempt];

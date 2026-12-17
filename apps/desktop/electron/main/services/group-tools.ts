@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import type { Context } from "@earendil-works/pi-ai";
-import { completeGroupEmployee, groupEmployeeTools, type EmployeeToolReply, type OneShotCompleteStream } from "@pi-desktop/agent-runtime";
+import {
+  completeGroupEmployee, groupEmployeeTools, type EmployeeToolReply, type OneShotCompleteOptions, type OneShotCompleteStream,
+} from "@pi-desktop/agent-runtime";
 import type { AgentSidecar, LocalToolResult } from "@pi-desktop/host-runtime";
 import { toolsForEmployeePermissionPreset, type AgentEventEnvelope, type EmployeeProfile, type SessionDetail } from "@pi-desktop/shared";
 import { redactCredentials } from "../logger.ts";
@@ -111,9 +113,10 @@ export class GroupToolRun {
     return {
       tools, toolContext, handoff,
       canRetry: () => !dispatched,
-      complete: async (context: Context, sessionId: string, inputBudget: number, onText?: (text: string) => void) => {
+      complete: async (context: Context, sessionId: string, inputBudget: number,
+        observe: Pick<OneShotCompleteOptions, "onText" | "onUsage"> = {}) => {
         const completion = await completeGroupEmployee(launch.provider, context, launch.thinkingLevel, {
-          sessionId, inputBudget, signal, stream: deps.employeeStream, ...(onText ? { onText } : {}),
+          sessionId, inputBudget, signal, stream: deps.employeeStream, ...observe,
           execute: (name, args) => {
             dispatched = true;
             return this.queue.submit(session.id, signal, () => this.execute(input, name, args));
