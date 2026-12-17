@@ -35,7 +35,7 @@ export const STARAI_STUDIO_ASPECT_RATIOS = [
   "9:16",
 ] as const;
 
-export const VIDEO_GENERATION_TIMEOUT_MS = 600_000;
+export const VIDEO_GENERATION_TIMEOUT_MS = 60 * 60_000;
 export const GENERATED_MEDIA_SCHEME = "pi-media" as const;
 export const GENERATED_MEDIA_MAX_BYTES = 200 * 1024 * 1024;
 

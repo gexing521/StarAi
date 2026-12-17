@@ -1,5 +1,12 @@
 # E2E Scenarios: Providers and Models
 
+## E2E-StarAI-Studio-video-timeout
+
+With a controlled clock and a local Studio transport, keep a video request
+pending beyond ten minutes. Verify it can still complete and return a playable
+file. Leave a separate request pending for 60 minutes; expect `MEDIA_TIMEOUT`
+without a second submission. An image request still times out at three minutes.
+
 ## E2E-StarAI-managed-image-input
 
 Open a cached StarAI group with a chat binding that lacks an image override.

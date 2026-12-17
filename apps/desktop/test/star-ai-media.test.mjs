@@ -51,6 +51,28 @@ test("parseVideoGenerationInput defaults to minimax_h3_768p and validates fields
   assert.throws(() => parseVideoGenerationInput({ prompt: "ok", seconds: 99 }));
 });
 
+for (const [kind, minutes] of [["video", 60], ["image", 3]]) {
+  test(`Studio ${kind} generation times out at ${minutes} minutes`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let requestSignal;
+    const studio = {
+      submit: (_form, signal) => {
+        requestSignal = signal;
+        return new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      },
+    };
+    const result = runStarAiStudioGeneration(studio, { kind, prompt: "Red boat" }, new AbortController().signal);
+    const timedOut = assert.rejects(result, { errorCode: "MEDIA_TIMEOUT" });
+    t.mock.timers.tick(minutes * 60_000 - 1);
+    assert.equal(requestSignal.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(requestSignal.aborted, true);
+    await timedOut;
+  });
+}
+
 test("runStarAiStudioGeneration submits, polls until completed, and downloads media", async () => {
   const submittedFields = {};
   let polls = 0;

@@ -958,6 +958,8 @@ Host suspension still removes providers and secrets. Main keeps at most 200 uniq
 
 Settings → Models → Video generation persists an optional account preference, separately from the chat selection. Revalidate it on every account sync. An explicit model beats the preference, then the server default, then MiniMax H3 768p. `GenerateVideo({listModels:true})` is a read-only capability query, never a generation. For generation, submit local files as repeated `image[]`, `audio[]` and `video[]` entries; reject unsupported inputs before submission. Pricing and reference duration validation belong to the relay. Do not retry a failed paid request automatically.
 
+Desktop Studio video generation shares one 60-minute deadline across submission, polling and download. The local tool wrapper allows one extra minute. `MEDIA_TIMEOUT` ends the local wait, not necessarily the upstream job. Image generation retains its three-minute deadline per request.
+
 ### Desktop employee model defaults
 
 Resolve the starter's model hint against enabled, live StarAI bindings with

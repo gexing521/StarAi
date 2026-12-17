@@ -30,3 +30,8 @@
 - Group speakers on tool-capable models now run a bounded provider loop (8 rounds / 16 calls per start) under the real group session's permission policy; one-shot completions and the router stay tool-free. Calls dispatch only through the Rust Host or registered local handlers, validated against the offered schema, with per-session queueing, cancellation and no side-effect replay.
 - All sixteen starters and new employees default to the highest employee preset (`auto`); a one-time guarded migration upgrades only unchanged previous starter defaults. Custom tools, manual downgrades and session approval modes are preserved; `createEmployee` without tools falls back to `auto`.
 - Local macOS validation against `e9206029b`: 1530 shared, 31 i18n, 190 Host runtime, 2235 agent runtime, 139 desktop Node/Electron cases (16 rerun after the final store fix) and 46 Rust Host cases; desktop/shared/runtime typechecks and electron-vite build. No live provider, installer or release.
+
+## Studio video generation deadline
+
+- Raised the shared video deadline to 60 minutes (61 minutes for the local tool wrapper). Image requests still use three minutes.
+- Shared build and all eight desktop media tests passed, including controlled-clock deadline checks. A simulated 11-minute job returned the original MP4 without resubmission. The separate HappyWan 480p / 4s live check succeeded on the installed client.
