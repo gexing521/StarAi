@@ -785,7 +785,6 @@
   overflow-x: auto;
   padding-block: 3px;
   white-space: nowrap;
-  scrollbar-width: thin;
 }
 
 .group-composer-routing {

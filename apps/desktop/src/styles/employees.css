@@ -574,7 +574,6 @@
   border-radius: var(--radius-md-plus);
   border: 1px solid var(--ds-border-strong);
   background: var(--ds-bg-elevated);
-  backdrop-filter: blur(14px);
   box-shadow: var(--ds-sidebar-card-shadow);
   flex-wrap: wrap;
 }
@@ -623,7 +622,6 @@
   inset: 0;
   z-index: 40;
   background: var(--ds-scrim);
-  backdrop-filter: blur(3px);
   display: flex;
   justify-content: flex-end;
 }
