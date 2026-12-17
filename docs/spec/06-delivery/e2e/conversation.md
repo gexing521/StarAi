@@ -1,5 +1,16 @@
 # E2E Scenarios: Conversation and Sessions
 
+## E2E-EMPLOYEES-creative-crews
+
+Open AI Employees with a fresh profile and no network. Verify starter card
+images decode. Fail one member installation: show the error, create no group,
+then retry without overwriting existing staff. Start both creative teams and
+verify seven ordered members apiece, ten unique staff, director first and
+editor last. Install the remaining presets and check sixteen portraits.
+Verify a missing personal photo falls back to the starter portrait on the
+employee card. Preserve a custom prompt; upgrade only untouched old text.
+Test a shared team import with a renamed starter and verify the bundled image.
+
 ## E2E-GROUP-workspace
 
 Open New group chat next to AI Employees. Check the member guidance, minimum

@@ -1,3 +1,4 @@
+import { CREATIVE_PRESETS, CREATIVE_TEAMS } from "./creative-employee-presets.js";
 import type {
   EmployeeAvatarTone,
   EmployeePermissionPreset,
@@ -32,7 +33,7 @@ export type StarterEmployeeTeam = {
   leaderPresetId: string;
 };
 
-export const EMPLOYEE_STARTER_PRESETS: readonly EmployeeStarterPreset[] = [
+const originalPresets: readonly EmployeeStarterPreset[] = [
   {
     id: "suhe-pm",
     displayName: "苏禾",
@@ -171,7 +172,33 @@ export const EMPLOYEE_STARTER_PRESETS: readonly EmployeeStarterPreset[] = [
   },
 ];
 
+const deliverables: Record<string, string> = {
+  "suhe-pm": "用一句话描述谁在什么场景遇到了什么障碍。按用户价值和成本划分本次做与暂不做，列成功路径、失败恢复和可验证的验收例；区分数据与猜测，给出最小验证实验。",
+  "luming-architect": "从现有调用链和状态所有者出发，画出输入、信任边界与写入点。比较最小改动和替代方案；用一次超时重试或并发写入推演失效路径，交付兼容迁移、观测指标和可回滚条件。",
+  "linche-designer": "按用户从进入到完成任务的顺序描述首屏主动作、键盘焦点、窄屏和错误恢复。复用现有组件，给出一版具体布局、按钮文案和可复查的对比标准，不把未预览的效果当实测。",
+  "chenmo-engineer": "先写可复现输入和预期，再追到根因并给最小补丁，保留无关改动。交付变更范围、运行过的命令与结果、未覆盖风险和回退办法；未授权不部署或触碰生产数据。",
+  "wenxi-copywriter": "先明确受众、渠道、读者下一步和可核实的事实。用一个真实使用场景开篇，交付可直接发布的标题、正文与行动句；标出需确认的价格、日期和权益，不杜撰案例。",
+  "zhouyan-researcher": "先统一地区、日期、版本与计价单位；每个关键判断附一手链接和日期，区分事实、推断、未知。遇到冲突保留两种口径，说明哪项新证据会改变建议；无检索能力时交付待核验清单。",
+};
+
+export const EMPLOYEE_STARTER_PRESETS: readonly EmployeeStarterPreset[] = [
+  ...originalPresets.map((p) => ({ ...p, body: `${p.body}\n\n## 交付标准\n${deliverables[p.id]}\n群聊只补充本岗增量，结尾明确交接事项与待确认条件。` })),
+  ...CREATIVE_PRESETS,
+];
+
+// Upgrade only untouched legacy text in memory. Never rewrite an employee file on startup.
+export function effectiveStarterBody(id: string, body: string): string {
+  const original = originalPresets.find(p => p.id === id);
+  return original && body.trim().replace(/\r\n/g, "\n") === original.body
+    ? findEmployeeStarterPreset(id)?.body ?? body : body;
+}
+
+export function starterPortrait(id: string): string | undefined {
+  return findEmployeeStarterPreset(id) ? `starai-v1-${id}.webp` : undefined;
+}
+
 export const STARTER_EMPLOYEE_TEAMS: readonly StarterEmployeeTeam[] = [
+  ...CREATIVE_TEAMS,
   {
     id: "product-triad",
     name: "产研设计铁三角",

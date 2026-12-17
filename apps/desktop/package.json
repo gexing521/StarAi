@@ -140,6 +140,10 @@
         "to": "agent-runtime"
       },
       {
+        "from": "resources/employee-portraits",
+        "to": "employee-portraits"
+      },
+      {
         "from": "resources/skills",
         "to": "skills"
       },

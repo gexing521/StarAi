@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import {
+  effectiveStarterBody,
+  starterPortrait,
   EMPLOYEE_AVATAR_STYLES,
   EMPLOYEE_AVATAR_TONES,
   EMPLOYEE_PERMISSION_PRESETS,
@@ -65,7 +67,8 @@ export function EmployeeEditorDrawer({
   onClose: () => void;
   onSaved: (saved: EmployeeProfile) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const english = i18n.language.startsWith("en");
   const isEditing = Boolean(employee);
   const showToast = useAppStore((s) => s.showToast);
   const createEmployee = useEmployeesStore((s) => s.createEmployee);
@@ -117,7 +120,7 @@ export function EmployeeEditorDrawer({
     if (!employee) return;
     let cancelled = false;
     void api.readUserSubagent(employee.id).then((res) => {
-      if (!cancelled && typeof res?.body === "string") setBody(res.body);
+      if (!cancelled && typeof res?.body === "string") setBody(effectiveStarterBody(employee.id, res.body));
     });
     void employeesApi
       .getEmployeeMemory(employee.id)
@@ -199,12 +202,13 @@ export function EmployeeEditorDrawer({
   const applyStarterPreset = (presetId: string) => {
     const preset = EMPLOYEE_STARTER_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
-    setDisplayName(preset.displayName);
-    setRole(preset.role);
+    setDisplayName(english ? preset.displayNameEn : preset.displayName);
+    setRole(english ? preset.roleEn : preset.role);
     setCategory(preset.category === "content" ? "writing" : preset.category);
     setAvatarTone(preset.avatarTone);
     setAvatarGlyph(preset.avatarGlyph);
-    setDescription(preset.description);
+    if (!avatarPreviewUrl) setAvatarImage(starterPortrait(preset.id) ?? "");
+    setDescription(english ? preset.descriptionEn : preset.description);
     setBody(preset.body);
     setPermissionPreset(preset.permissionPreset);
     setThinkingLevel(preset.thinkingLevel);
@@ -320,6 +324,7 @@ export function EmployeeEditorDrawer({
                 tone={avatarTone}
                 glyph={effectiveGlyph}
                 image={activeAvatarSrc}
+                employeeId={employee?.id}
                 size="lg"
               />
             <div className="employee-card-ident">
@@ -395,7 +400,7 @@ export function EmployeeEditorDrawer({
                     <option value="">{t("employees.editor.presetPlaceholder")}</option>
                     {EMPLOYEE_STARTER_PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.displayName} · {p.role}
+                        {english ? p.displayNameEn : p.displayName} · {english ? p.roleEn : p.role}
                       </option>
                     ))}
                   </select>
@@ -456,6 +461,7 @@ export function EmployeeEditorDrawer({
                     tone={avatarTone}
                     glyph={effectiveGlyph}
                     image={activeAvatarSrc}
+                    employeeId={employee?.id}
                     size="xl"
                   />
                   <div className="emp-avatar-studio-copy">

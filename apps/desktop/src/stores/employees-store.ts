@@ -1,5 +1,7 @@
+import i18n from "i18next";
 import { create } from "zustand";
 import {
+  starterPortrait,
   EMPLOYEE_STARTER_PRESETS,
   employeeProfileFromSubagentRecord,
   normalizeGroupChatConfig,
@@ -68,15 +70,17 @@ function ensureEventSubscriptions() {
 }
 
 function presetToInput(preset: EmployeeStarterPreset): UserSubagentInput {
+  const english = i18n.language?.startsWith("en");
   return {
     id: preset.id,
     name: preset.id,
-    displayName: preset.displayName,
-    role: preset.role,
+    displayName: english ? preset.displayNameEn : preset.displayName,
+    role: english ? preset.roleEn : preset.role,
     category: preset.category === "content" ? "writing" : preset.category,
     avatarTone: preset.avatarTone,
     avatarGlyph: preset.avatarGlyph,
-    description: preset.description,
+    avatarImage: starterPortrait(preset.id),
+    description: english ? preset.descriptionEn : preset.description,
     body: preset.body,
     permissionPreset: preset.permissionPreset,
     tools: [...toolsForEmployeePermissionPreset(preset.permissionPreset)],
@@ -143,29 +147,28 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
   },
 
   ensureStarterEmployees: async (presetIds) => {
-    let current = await get().ensureLoaded();
-    const byId = new Map(current.map((e) => [e.id, e]));
-    let createdAny = false;
-
-    for (const id of presetIds) {
-      if (byId.has(id)) continue;
+    const current = await get().ensureLoaded();
+    const installed = new Set(current.map((e) => e.id));
+    const missing = [...new Set(presetIds)].filter((id) => !installed.has(id));
+    const failures = new Map<string, unknown>();
+    for (const id of missing) {
       const preset = EMPLOYEE_STARTER_PRESETS.find((p) => p.id === id);
       if (!preset) continue;
       try {
         await api.createUserSubagent(presetToInput(preset));
-        createdAny = true;
-      } catch {
-        // Ignore if concurrently created.
+      } catch (error) {
+        failures.set(id, error);
       }
     }
 
-    if (createdAny) {
-      current = await get().refreshEmployees();
-    }
-    const finalMap = new Map(current.map((e) => [e.id, e]));
-    return presetIds
-      .map((id) => finalMap.get(id))
-      .filter((e): e is EmployeeProfile => Boolean(e));
+    // Another window may have created the same employee. Verify before opening a group.
+    const refreshed = missing.length ? await get().refreshEmployees() : current;
+    const byId = new Map(refreshed.map((e) => [e.id, e]));
+    return presetIds.map((id) => {
+      const employee = byId.get(id);
+      if (employee) return employee;
+      throw failures.get(id) ?? new Error(i18n.t("employees.toast.starterMissing", { id }));
+    });
   },
 
   startEmployeeChat: async (employee) => {

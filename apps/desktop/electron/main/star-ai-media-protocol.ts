@@ -3,11 +3,14 @@ import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { Readable } from "node:stream";
-import { protocol, type CustomScheme } from "electron";
+import { app, protocol, type CustomScheme } from "electron";
+import { getModuleDirectory } from "./module-path";
 import {
   GENERATED_MEDIA_MAX_BYTES,
   GENERATED_MEDIA_SCHEME,
   isSafeEmployeeAvatarFilename,
+  EMPLOYEE_STARTER_PRESETS,
+  starterPortrait,
   parseByteRange,
 } from "@pi-desktop/shared";
 
@@ -52,7 +55,6 @@ export function installGeneratedMediaProtocol(dataDir: string): void {
       return notFound();
     }
     if (url.hostname === "employee-avatar") {
-      const avatarRoot = resolve(join(homedir(), ".agents", "employee-avatars"));
       const rawName = url.pathname.replace(/^\/+/, "");
       let filename = "";
       try {
@@ -61,6 +63,10 @@ export function installGeneratedMediaProtocol(dataDir: string): void {
         return notFound();
       }
       if (!isSafeEmployeeAvatarFilename(filename)) return notFound();
+      const bundled = EMPLOYEE_STARTER_PRESETS.some((p) => starterPortrait(p.id) === filename);
+      const avatarRoot = bundled
+        ? join(app.isPackaged ? process.resourcesPath : join(getModuleDirectory(import.meta.url), "../../resources"), "employee-portraits")
+        : join(homedir(), ".agents", "employee-avatars");
       const mime = AVATAR_MIME_BY_EXT[extname(filename).toLowerCase()];
       if (!mime) return notFound();
       let realTarget: string;

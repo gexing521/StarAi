@@ -100,6 +100,8 @@ test("export strips secrets and machine paths; import downgrades elevated permis
     const suhePlan = planDefault.planned.find((p) => p.sourceId === "suhe-pm");
     const chenmoPlan = planDefault.planned.find((p) => p.sourceId === "chenmo-eng");
     assert.equal(suhePlan.targetId, "suhe-pm-2");
+    assert.equal(suhePlan.input.avatarImage, "starai-v1-suhe-pm.webp");
+    assert.equal(chenmoPlan.input.avatarImage, undefined);
     assert.equal(suhePlan.input.model, "starai/claude-sonnet-4-6");
     assert.equal(suhePlan.input.knowledgeSources.length, 1);
     assert.ok(existsSync(suhePlan.input.knowledgeSources[0].path));

@@ -1,5 +1,14 @@
 # 08. Component Spec
 
+**Creative starter teams.** Pixel MV Studio and AI Drama & Motion Comics
+each start a seven-person handoff led by the director and ending with
+finishing QC. Reuse shared staff by ID and install only missing profiles;
+never open a partial team on installation failure. Offer the full starter
+install while any preset is missing. The sixteen presets have versioned
+offline portraits available before installation. Personal portraits take
+precedence. Only unchanged legacy instructions receive new delivery rules
+at prompt assembly; opening the app must not rewrite personal profiles.
+
 **Group workspace.** New group chat is a peer of AI Employees in the sidebar
 and shares its visibility setting. The employee page keeps its selection and
 export actions. Both creation paths open the same dialog: search and choose

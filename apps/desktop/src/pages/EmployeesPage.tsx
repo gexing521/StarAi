@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  starterPortrait,
   EMPLOYEE_STARTER_PRESETS,
   GROUP_COLLABORATION_MODES,
   MAX_GROUP_MEMBERS,
@@ -53,7 +54,8 @@ import { useAppStore } from "../stores/app-store";
 import { useEmployeesStore } from "../stores/employees-store";
 
 export function EmployeesPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const english = i18n.language.startsWith("en");
   const showToast = useAppStore((s) => s.showToast);
   const employees = useEmployeesStore((s) => s.employees);
   const loading = useEmployeesStore((s) => s.loading);
@@ -287,7 +289,7 @@ export function EmployeesPage() {
       <section aria-label={t("employees.starterTeams.title")}>
         <div className="employees-section-head">
           <span className="employees-section-label">{t("employees.starterTeams.title")}</span>
-          {employees.length === 0 ? (
+          {EMPLOYEE_STARTER_PRESETS.some((p) => !employeesById.has(p.id)) ? (
             <button
               type="button"
               className="emp-btn emp-btn--ghost emp-btn--sm"
@@ -300,18 +302,19 @@ export function EmployeesPage() {
           ) : null}
         </div>
         <div className="starter-teams-grid">
-          {STARTER_EMPLOYEE_TEAMS.map((team) => {
+          {STARTER_EMPLOYEE_TEAMS.map((preset) => {
+            const team = english ? { ...preset, name: preset.nameEn, description: preset.descriptionEn } : preset;
             const members = team.memberPresetIds
               .map((id) => EMPLOYEE_STARTER_PRESETS.find((p) => p.id === id))
-              .filter(Boolean)
+              .filter((p) => p !== undefined)
               .map((p) => {
-                const installed = employeesById.get(p!.id);
+                const installed = employeesById.get(p.id);
                 return {
-                  id: p!.id,
-                  displayName: installed?.displayName ?? p!.displayName,
-                  avatarTone: installed?.avatarTone ?? p!.avatarTone,
-                  avatarGlyph: installed?.avatarGlyph ?? p!.avatarGlyph,
-                  avatarImage: installed?.avatarImage,
+                  id: p.id,
+                  displayName: installed?.displayName ?? (english ? p.displayNameEn : p.displayName),
+                  avatarTone: installed?.avatarTone ?? p.avatarTone,
+                  avatarGlyph: installed?.avatarGlyph ?? p.avatarGlyph,
+                  avatarImage: installed?.avatarImage ?? starterPortrait(p.id),
                 };
               });
             return (
@@ -435,6 +438,7 @@ export function EmployeesPage() {
                     tone={emp.avatarTone}
                     glyph={emp.avatarGlyph}
                     image={emp.avatarImage}
+                    employeeId={emp.id}
                     size="md"
                   />
                   <div className="employee-card-ident">

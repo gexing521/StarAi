@@ -101,6 +101,7 @@ export type BuiltinSkillInput = {
 const GROK_VIDEO_SKILL_ID = "pi-desktop/starai-grok-video";
 const MEMORY_SKILL_ID = "pi-desktop/memory";
 const SCULTA_SKILL_ID = "pi-desktop/sculta";
+const MANJU_LAOLI_SKILL_ID = "pi-desktop/manju-laoli";
 
 const BUILTIN_SKILL_FILES = [
   [IMAGE_GENERATION_SKILL_ID, IMAGE_GENERATION_SKILL_FILE],
@@ -108,6 +109,7 @@ const BUILTIN_SKILL_FILES = [
   [GROK_VIDEO_SKILL_ID, "starai-grok-video.md"],
   [MEMORY_SKILL_ID, "memory.md"],
   [SCULTA_SKILL_ID, "sculta.md"],
+  [MANJU_LAOLI_SKILL_ID, "manju-laoli.md"],
   [VISUALIZE_SKILL_ID, VISUALIZE_SKILL_FILE],
   [PLUGIN_DEV_SKILL_ID, PLUGIN_DEV_SKILL_FILE],
 ] as const;
@@ -133,6 +135,7 @@ export function builtinSkillCatalog(): PluginSkillDef[] {
 export function builtinSkills(input: BuiltinSkillInput): PluginSkillDef[] {
   const ids: string[] = [
     IMAGE_GENERATION_SKILL_ID, VIDEO_GENERATION_SKILL_ID, GROK_VIDEO_SKILL_ID, SCULTA_SKILL_ID,
+    MANJU_LAOLI_SKILL_ID,
   ];
   if (!input.remote) ids.push(VISUALIZE_SKILL_ID, MEMORY_SKILL_ID);
   if (isPluginWorkspace(input.workspacePath, input.pluginPaths)) ids.push(PLUGIN_DEV_SKILL_ID);

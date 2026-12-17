@@ -1,3 +1,4 @@
+import { effectiveStarterBody } from "@pi-desktop/shared";
 import type {
   EmployeeKnowledgeSource,
   EmployeeProfile,
@@ -88,7 +89,7 @@ export async function buildEmployeeSystemContext(params: {
   );
 
   if (body.trim()) {
-    sections.push(`# 人设与工作准则 (SOUL)\n${body.trim()}`);
+    sections.push(`# 人设与工作准则 (SOUL)\n${effectiveStarterBody(employee.id, body).trim()}`);
   }
 
   const identity = sections.slice();

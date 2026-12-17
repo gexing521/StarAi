@@ -25,7 +25,7 @@ export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) 
       data-employee-id={snap.employeeId}
     >
       <div className="group-msg-ident">
-        <EmployeeAvatar tone={snap.avatarTone} glyph={snap.avatarGlyph} image={snap.avatarImage} size="sm" />
+        <EmployeeAvatar employeeId={snap.employeeId} tone={snap.avatarTone} glyph={snap.avatarGlyph} image={snap.avatarImage} size="sm" />
         <span className="group-msg-name">{snap.displayName}</span>
         {snap.role ? (
           <span className={cx("emp-role-pill", `emp-tone-${snap.avatarTone}`)}>

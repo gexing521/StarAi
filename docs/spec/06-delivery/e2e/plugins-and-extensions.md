@@ -1,5 +1,13 @@
 # E2E Scenarios: Plugins and Extensions
 
+## E2E-SKILLS-drama-director
+
+On a clean install, find `manju-laoli` among enabled built-ins. Load
+`pi-desktop/manju-laoli` in an ordinary session and check that it includes
+shot planning, a cost check, attribution and the license. Disable it: the
+next session must omit it and a stale on-demand load must be refused.
+Do not generate paid media to test discovery.
+
 ## E2E-MARKET-markdown-download-only
 
 With an empty desktop profile, check that the Markdown marketplace package is
