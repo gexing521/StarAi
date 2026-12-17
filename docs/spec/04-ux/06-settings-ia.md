@@ -901,6 +901,11 @@ system while preserving their different data ownership:
   only that destination, so an entry in another level can still be installed
   here. Project installation requires a selected project and never falls back
   to Global.
+  The built-in catalog lists StarAI Audio (`starai-audio`) first, even
+  offline. Discovery never installs it or replaces a saved record. Installation
+  requires the user's own `STARAI_API_KEY` for the HTTPS Authorization header.
+  The sheet distinguishes free voice previews from paid generation. Normal
+  tool permissions still apply; generation requires `confirm: true` online.
   MCP Market offers Retry after a failed query or partial source failure. It
   repeats the current search through the existing market request path and
   announces loading while the request runs. After a successful load, a later

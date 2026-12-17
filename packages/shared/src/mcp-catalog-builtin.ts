@@ -10,9 +10,28 @@ import type { McpCatalogFile } from "./mcp-catalog.js";
 
 export const BUILTIN_MCP_CATALOG: McpCatalogFile = {
   schemaVersion: 1,
-  updatedAt: "2026-09-12",
+  updatedAt: "2026-12-17",
   source: "builtin",
   servers: [
+    {
+      id: "starai-audio",
+      name: "StarAI Audio",
+      description: "搜索和试听豆包 2.0 音色，生成语音、音效、音画同步和音乐，查询任务结果。生成按站内价格计费。",
+      author: "StarAI",
+      homepage: "https://starlinkaisite.com/docs#audio-mcp",
+      categories: ["productivity"],
+      verified: true,
+      transport: "http",
+      url: "https://starlinkaisite.com/v1/mcp/audio",
+      headers: { Authorization: "Bearer ${STARAI_API_KEY}" },
+      requiredEnv: [
+        {
+          name: "STARAI_API_KEY",
+          description: "填写自己的 StarAI API 密钥（不含 Bearer），生成需开通音频生成组或自动选组。",
+        },
+      ],
+      notes: "音色搜索和试听免费。请先确认费用再生成音频；提交超时后先查任务记录，避免重复付费。",
+    },
     {
       id: "memory",
       name: "Memory",

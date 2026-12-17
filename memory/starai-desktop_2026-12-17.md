@@ -43,3 +43,9 @@
 - Round 4 `cbc432c38`, `49f2fab8d`: idle watchdog for one-shot completions; `@user` questions pause the group and route the answer back; stalled discussions close with the leader's summary.
 - Round 5: failed, retried and stopped attempts (replies and routing) now spend the token budget through `group-usage.ts`; the router reads the first balanced JSON decision. Three new tests fail on the previous code and pass now.
 - Not done (needs persistence or wider scope): reply versions/branches, composable termination conditions with wall-clock timeout, persistent checkpoints. Known unrelated failures: `bounded-history-mutations.test.mjs` (missing `employees-api` mock), architecture check on three existing Rust files, two Rust path-permission tests.
+
+## StarAI Audio in the built-in MCP market
+
+- Added `starai-audio` first in the shared catalog. No custom source, automatic installation, account credential reuse or migration. The user supplies a key for the HTTP Authorization header. The install sheet and bilingual guides distinguish free previews from paid generation.
+- Updated settings and E2E specs. The isolated Electron market test covers a disabled global record, a separate project install and rejection of an empty key. Shared build, 82 MCP tests and 45 desktop tests passed. Market host E2E passed 5/5 on retry after a handshake timeout (macOS, base `1039d3fa5`).
+- Local Go/SQLite fixture with the desktop client and official SDK verified catalog/import equivalence, four tools, 301 voices, preview, rejection without confirmation and private task results. No live paid call or desktop release.

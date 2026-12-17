@@ -12,6 +12,16 @@ The sidebar footer shows the app version. The steps below match v0.15.2 and late
 
 [中文版本](/zh-CN/guide/mcp-market)
 
+## StarAI Audio
+
+1. In **Market**, select **StarAI Audio** → **Install**. No extra source is needed. If `starai-audio` is already installed in the selected scope, use **My servers** to manage it instead.
+2. Enter your own StarAI API key in `STARAI_API_KEY`, without `Bearer`. For generation, choose the audio generation group or automatic group selection for the key.
+3. Test the connection online. Try “Find 团子 2.0 and give me the preview link. Don't generate anything.” Searching (`search_voices`) and previewing (`preview_voice`) are free.
+
+`generate_audio` is billed. Only send `confirm: true` after you approve the cost. Check `get_audio_task` for results. If submission times out, check task history before retrying to avoid paying twice.
+
+If an older build doesn't list StarAI Audio, add `https://starlinkaisite.com/starai-mcp-catalog.json` under **Sources** as **Catalog JSON**. See the [audio MCP guide](https://starlinkaisite.com/docs#audio-mcp) for examples.
+
 ## Three lists
 
 **Market** merges three lists. Built-in rows stay on screen when a remote source fails.

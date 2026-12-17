@@ -86,8 +86,8 @@ const type = (node, value) => {
 };
 const button = (label) => [...document.querySelectorAll("button")]
   .find((node) => node.textContent.trim() === label);
-const marketAction = () => [...document.querySelectorAll(".mcpm-card")]
-  .find((node) => node.querySelector(".mcpm-name")?.textContent === entry.name)
+const marketAction = (name = entry.name) => [...document.querySelectorAll(".mcpm-card")]
+  .find((node) => node.querySelector(".mcpm-name")?.textContent === name)
   ?.querySelector("button");
 async function openMarket() {
   click(button(i18n.t("settings.mcpMarket.browse")));
@@ -153,6 +153,42 @@ window.mcpMarketOwnerProbe = async () => {
     await until(() => marketAction()?.disabled, "Installed state must follow the destination owner");
     results.push({ filter, project, otherOwner, level: writes[0].level });
   }
+  // A disabled server installed from the old catalog must not be overwritten.
+  flushSync(() => root.render(null));
+  const legacy = { id: "starai-audio", label: "My audio", transport: "http", enabled: false,
+    level: "global", url: "https://example.com/audio" };
+  records = [legacy];
+  writes = [];
+  hasProject = true;
+  useAppStore.setState({ settings, workspace: { path: projectPath, name: "Market Project" } });
+  flushSync(() => root.render(<><AgentMcpPage /><ToastHost /></>));
+  await until(() => document.querySelector('.agent-capability-row'), "Legacy audio record missing");
+  const selectScope = (label) => click([...document.querySelectorAll('.agent-capability-segment button[role="radio"]')]
+    .find((node) => node.textContent.trim().startsWith(i18n.t(label))));
+  selectScope("settings.capabilityFilterGlobal");
+  await openMarket();
+  assert(marketAction("StarAI Audio")?.disabled, "Existing audio record must block reinstallation");
+  assert(writes.length === 0, "Browsing must not replace or re-enable a server");
+  flushSync(() => root.render(null));
+  flushSync(() => root.render(<><AgentMcpPage /><ToastHost /></>));
+  await until(() => document.querySelector('.agent-capability-row'), "Global server did not reload");
+  selectScope("settings.capabilityFilterProject");
+  await openMarket();
+  click(marketAction("StarAI Audio"));
+  const key = document.querySelector('[role="dialog"] input[type="password"][placeholder="STARAI_API_KEY"]');
+  assert(key?.value === "", "No credential should be prefilled");
+  const submit = document.querySelector('[role="dialog"] .ext-sheet-actions button.mcpm-install:not(.is-ghost)');
+  click(submit);
+  assert(writes.length === 0, "Missing audio key must block installation");
+  type(key, "fixture-key");
+  click(submit);
+  await until(() => writes.length === 1, "Audio installation did not save");
+  const audio = writes[0];
+  assert(audio.id === legacy.id && audio.level === "project" && audio.projectPath === projectPath,
+    "Audio installation must target only the selected project");
+  assert(audio.url === "https://starlinkaisite.com/v1/mcp/audio" && audio.headers.Authorization === "Bearer fixture-key",
+    "Audio key must resolve in the Authorization header");
+
   const ownershipCases = [];
   for (const action of ["create", "edit"]) {
     const conflicts = action === "edit" ? ["other-project", "target-label"] : ["other-project", "target-label", "target-id"];
