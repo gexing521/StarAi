@@ -2600,6 +2600,10 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 ## E2E-060d: Assistant meta chips, compact context summary, and retry action
 
+- **Group variant**: Open a group where one employee reply totals 512,633
+  tokens over five calls, ending at 119,602 on a 1M model. While the next
+  reply streams without usage, verify the capsule still shows 512.6K and
+  the composer shows 12% used, including after reopening the group.
 - **Preconditions**: A completed visual turn includes modelId and token usage
   across more than one assistant message; another completed assistant message
   has content but no usage. The selected model has a published 1m-class context

@@ -216,3 +216,27 @@ test("latest turn inspector keeps last-request usage beside the turn sum", () =>
   assert.equal(inspector?.turnUsage.cacheReadTokens, 51_500);
   assert.equal(inspector?.turnUsage.inputTokens, 57_300);
 });
+
+test("group context tracks the last physical request, not the employee's entire tool loop", async () => {
+  const { composerContextUsage } = await import("../src/lib/context-usage.ts");
+  const route = { providerId: "employee", modelId: "actual-model" };
+  const catalog = { ...providerModels, employee: [{ ...route, contextWindow: 1_000_000 }] };
+  const operations = [82_018, 91_042, 102_298, 117_673, 119_602].map((totalTokens, i) => ({
+    ...route, operationId: `call-${i}`, totalTokens, inputTokens: 2, outputTokens: 831,
+    cacheReadTokens: totalTokens - 833,
+  }));
+  const usage = { aggregation: "aggregate", inputTokens: 10, outputTokens: 4155,
+    cacheReadTokens: 508_468, totalTokens: 512_633, operations };
+  const reply = message("a", "assistant", "done", {
+    senderEmployeeId: "director", senderSnapshot: { employeeId: "director", ...route }, usage,
+  });
+  const inspector = latestTurnContextInspector([
+    reply, message("u", "user", "change date"), message("b", "assistant", "checking", { status: "streaming" }),
+  ], catalog, providers, [], { providerId: "provider", modelId: "catalog-model" });
+  assert.equal(inspector.usage.totalTokens, 119_602);
+  assert.equal(inspector.contextWindow, 1_000_000);
+  assert.equal(composerContextUsage(inspector).usedPercent, 12);
+  assert.equal(inspector.turnUsage.totalTokens, 512_633);
+  const legacy = { ...reply, usage: { inputTokens: 4000, outputTokens: 1000, totalTokens: 5000 } };
+  assert.equal(latestTurnContextInspector([legacy], catalog, providers).contextWindow, 1_000_000);
+});

@@ -2383,7 +2383,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
   `input + output + cacheRead + cacheWrite` (D355; `output` already carries the
   reasoning tokens, so `reasoningTokens` is never added again). They are not
   the sum of every model call in the visual tool-loop, and this last-request
-  occupancy stays deliberately distinct from the capsule's turn aggregate. It
+  occupancy stays deliberately distinct from the capsule's turn aggregate.
+  For a group reply with multiple requests in one row, use the final operation
+  and its model binding, falling back to the sender snapshot for the binding.
+  The capsule still counts the full reply. The inspector
   is hidden until that usage exists. The trigger keeps a small capacity ring beside the
   percentage and omits the redundant `Context` label; the leading figure
   (ring arc, percentage, token label, popover heading, tooltip, and
