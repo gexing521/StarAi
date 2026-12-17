@@ -113,6 +113,12 @@ parallel mode stop while one proposal is still streaming: Continue asks only
 that member, then the leader summary. Reload the renderer mid-run and while
 Continue is offered: Stop, progress and Continue return. Change the mode or
 send a new message and confirm the old request can no longer continue.
+While Continue is offered, move a member down in group settings: the offer
+disappears at once, before anyone presses it. With a simulated supervisor,
+make the second speaker echo the first reply with different punctuation: the
+discussion ends with the repetition notice and no Continue. Ask for a summary
+right after the leader replied: the leader still summarizes. Hover the route
+label of a routed reply to read the supervisor's reason.
 
 Coverage: `group-orchestrator.test.mjs`, `group-participation-user-path.test.mjs`.
 

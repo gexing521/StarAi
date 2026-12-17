@@ -71,7 +71,7 @@ function Fixture() {
     <GroupComposerBar session={current} />
     <div ref={draft.ref} contentEditable />
     <GroupMessageIdentityHeader message={{senderSnapshot: { ...employees[2], employeeId: "m2" },
-      routeMeta: { kind: "broadcast", round: 1, maxRounds: 4 } }} />
+      routeMeta: { kind: "broadcast", round: 1, maxRounds: 4, reason: "擅长交付风险" } }} />
     <GroupInspectorDrawer session={current} onClose={noop} />
   </>;
 }
@@ -111,6 +111,7 @@ window.groupProbe = async () => {
   checkDraft("保留草稿");
   check(all('[role="radio"]').length === 4, "collaboration modes missing");
   check(find(".group-msg-header").textContent.includes("第 1/4 轮"), "message round label");
+  check(find('[data-testid="group-route-pill"]').title === "安排理由：擅长交付风险", "moderator reason not shown");
   check(status().includes("智能参与") && status().includes("12 次发言"), "legacy defaults");
   await click(avatar("m1"));
   check(menu().length === 3 && menu()[1].disabled && menu()[2].disabled, "muted actions must be disabled");
@@ -198,6 +199,14 @@ window.groupProbe = async () => {
   state({ notice: "allSpoken" });
   await nextPaint();
   check(!find('[data-testid="group-continue"]'), "continue offered for a finished run");
+  // Order decides handoff stages and crew order: the ends cannot move, and each move starts from the saved order.
+  const order = () => all('[data-testid^="group-move-up-"]').map(b => b.dataset.testid.slice("group-move-up-".length)).join();
+  check(find('[data-testid="group-move-up-m0"]').disabled && find('[data-testid="group-move-down-m2"]').disabled, "ends must not move");
+  await click(find('[data-testid="group-move-down-m0"]'));
+  check(configs.at(-1).config.memberIds.join() === "m1,m0,m2" && configs.at(-1).config.leaderId === "m0" &&
+    configs.at(-1).config.mutedIds[0] === "m1", "move lost the order, the leader or the mute");
+  await click(find('[data-testid="group-move-up-m2"]'));
+  check(configs.at(-1).config.memberIds.join() === "m1,m2,m0" && order() === "m1,m2,m0", "second move used a stale order");
   flushSync(() => app.unmount());
 
   // Use the actual store and desktop API; capture only the IPC boundary.

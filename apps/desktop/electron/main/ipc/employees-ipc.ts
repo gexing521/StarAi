@@ -251,6 +251,8 @@ export function registerEmployeesIpc({
         sessionId,
         groupConfig: normalized,
       });
+      // A stopped run planned under the old roster, order or mode can no longer continue.
+      groupOrchestrator?.configChanged(sessionId, normalized);
       sendToRenderer(IPC.event.sessionsChanged, { sessionId, reason: "group-config" });
       return { ok: res?.ok !== false, groupConfig: normalized };
     },

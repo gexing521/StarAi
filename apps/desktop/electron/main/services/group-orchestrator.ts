@@ -6,7 +6,6 @@ import {
   DEFAULT_GROUP_MAX_TURNS,
   MAX_GROUP_PARALLEL_SPEAKERS,
   clampGroupMaxRounds,
-  employeeProfileFromSubagentRecord,
   normalizeGroupChatConfig,
   type AgentPromptAttachment,
   type AgentEventEnvelope,
@@ -18,7 +17,6 @@ import {
   type SessionDetail,
   type ThinkingLevel,
   type UiMessage,
-  type UserSubagentRecord,
 } from "@pi-desktop/shared";
 import { composerReferenceProject } from "../composer-file-references.ts";
 import { preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments.ts";
@@ -41,8 +39,9 @@ import {
   GroupResumeCursor, latestRequestIndex, plannedRounds, resumeConfigKey, type GroupResume,
 } from "./group-resume.ts";
 import {
-  RUN_SETTLE_TIMEOUT_MS, groupBusyError, invalidArgument, loadGroupSession, settleWithin,
+  RUN_SETTLE_TIMEOUT_MS, groupBusyError, invalidArgument, loadGroupMembers, loadGroupSession, settleWithin,
 } from "./group-session.ts";
+import { repeatsEarlierReply } from "./group-repetition.ts";
 import {
   groupAffinitySessionId, runEmployeeTurn, type EmployeeTurnParams, type LoadedEmployee,
 } from "./group-employee-turn.ts";
@@ -107,8 +106,8 @@ type ActiveGroupRun = {
   keepPartial: boolean;
   /** The latest reason this run was stopped, if it was. */
   stopReason?: GroupStopReason;
-  /** The request this run answers; absent for a regeneration, which never resumes. */
-  request?: { id: string; mentionedEmployeeIds: readonly string[] };
+  /** The request this run answers and the settings it was planned with; absent for a regeneration. */
+  request?: { id: string; mentionedEmployeeIds: readonly string[]; configKey: string };
 };
 
 /** Why a run stops: an explicit Stop, an interjection, or a revision that truncates it. */
@@ -166,6 +165,22 @@ export class GroupOrchestrator {
     active.state = next;
     this.deps.emitGroupState(active.state);
     return true;
+  }
+
+  /** A change to who speaks when withdraws a stale Continue; a running request then offers none. */
+  configChanged(sessionId: string, config: GroupChatConfig): void {
+    const key = resumeConfigKey(normalizeGroupChatConfig(config));
+    const request = this.activeRuns.get(sessionId)?.request;
+    if (request) request.configKey = key;
+    const resume = this.resumes.get(sessionId);
+    if (resume && resume.configKey !== key) this.withdraw(sessionId, resume);
+  }
+
+  /** Drop a continuation and tell every renderer its offer is gone. */
+  private withdraw(sessionId: string, resume: GroupResume): void {
+    if (this.resumes.get(sessionId) !== resume) return;
+    this.resumes.delete(sessionId);
+    this.deps.emitGroupState({ ...resume.state, resumable: false });
   }
 
   async send(input: GroupSendInput): Promise<{ ok: true; runId: string; userMessageId: string }> {
@@ -251,7 +266,7 @@ export class GroupOrchestrator {
 
     const config = normalizeGroupChatConfig(session.groupConfig);
     // Load member profiles and SOUL bodies from host-core.
-    const loadedMembers = await this.loadMembers(host, config.memberIds);
+    const loadedMembers = await loadGroupMembers(host, config.memberIds);
     if (loadedMembers.length === 0) {
       throw new Error("No valid AI employees found in this group");
     }
@@ -299,7 +314,7 @@ export class GroupOrchestrator {
     };
     const activeRun: ActiveGroupRun = {
       runId, controller, state: initialState, tools: new GroupToolRun(this.toolQueue), keepPartial: true,
-      request: { id: userMessageId, mentionedEmployeeIds },
+      request: { id: userMessageId, mentionedEmployeeIds, configKey: resumeConfigKey(config) },
     };
     this.activeRuns.set(sessionId, activeRun);
 
@@ -329,26 +344,6 @@ export class GroupOrchestrator {
       await new Promise((r) => setTimeout(r, 10));
     }
     return res;
-  }
-
-  private async loadMembers(
-    host: KnowledgeHostClient,
-    memberIds: readonly string[],
-  ): Promise<LoadedEmployee[]> {
-    // Independent reads, kept in member order. A deleted member is skipped.
-    const rows = await Promise.all(memberIds.map(async (id): Promise<LoadedEmployee | null> => {
-      try {
-        const res = await host.call<{ subagent?: UserSubagentRecord | null; body?: string }>(
-          "agents.read",
-          { id },
-        );
-        if (!res?.subagent) return null;
-        return { profile: employeeProfileFromSubagentRecord(res.subagent), body: res.body ?? "" };
-      } catch {
-        return null;
-      }
-    }));
-    return rows.filter((row): row is LoadedEmployee => row !== null);
   }
 
   private emit(sessionId: string, turnId: string, event: AgentEventEnvelope["event"]): void {
@@ -436,7 +431,7 @@ export class GroupOrchestrator {
       const request = history[history.findLastIndex((message) => message.role === "user" && !message.parentToolCallId)];
       if (!request) throw invalidArgument("The request for this reply is no longer available");
       const config = normalizeGroupChatConfig(session.groupConfig);
-      const members = config.memberIds.includes(employeeId) ? await this.loadMembers(host, config.memberIds) : [];
+      const members = config.memberIds.includes(employeeId) ? await loadGroupMembers(host, config.memberIds) : [];
       const loaded = members.find((member) => member.profile.id === employeeId);
       if (!loaded) throw invalidArgument("This member is no longer in the group");
 
@@ -518,17 +513,14 @@ export class GroupOrchestrator {
       const request = messages[requestIndex];
       const config = normalizeGroupChatConfig(session.groupConfig);
       const loadedMembers = request?.id === resume.requestId && resumeConfigKey(config) === resume.configKey
-        ? await this.loadMembers(host, config.memberIds) : [];
+        ? await loadGroupMembers(host, config.memberIds) : [];
       const userText = request ? groupRoutingText(request) : "";
       const coordination = loadedMembers.length ? planCoordination({ config, members: loadedMembers.map((m) => m.profile),
         userText, mentionedEmployeeIds: resume.mentionedEmployeeIds }) : null;
       const maxRounds = plannedRounds(config, coordination);
       if (!request || !loadedMembers.length || resume.round > maxRounds) {
         // An edit, a deletion or a changed roster made the stopped plan meaningless.
-        if (this.resumes.get(sessionId) === resume) {
-          this.resumes.delete(sessionId);
-          this.deps.emitGroupState({ ...resume.state, resumable: false });
-        }
+        this.withdraw(sessionId, resume);
         throw invalidArgument("The conversation changed since it stopped");
       }
       const prepared = await replayStoredAttachments(this.deps.dataDir, sessionId, request);
@@ -546,7 +538,7 @@ export class GroupOrchestrator {
       };
       const activeRun: ActiveGroupRun = {
         runId, controller, state, tools: new GroupToolRun(this.toolQueue), keepPartial: true,
-        request: { id: request.id, mentionedEmployeeIds: resume.mentionedEmployeeIds },
+        request: { id: request.id, mentionedEmployeeIds: resume.mentionedEmployeeIds, configKey: resume.configKey },
       };
       this.activeRuns.set(sessionId, activeRun);
       this.emit(sessionId, runId, { type: "agent_start" });
@@ -739,6 +731,9 @@ export class GroupOrchestrator {
           roundResults.push(...await Promise.all(batch.map(runOne)));
         }
 
+        // A later free-discussion round that only restates this request's earlier replies has stalled.
+        const stalled = round > 1 && !coordination && config.mode === "discuss" && plan.routeKind !== "summary" &&
+          repeatsEarlierReply(roundResults, history.slice(history.indexOf(params.userMessage) + 1));
         for (const msg of roundResults) {
           if (msg) {
             history.push(msg);
@@ -750,6 +745,11 @@ export class GroupOrchestrator {
         handoffIds = allowHandoff ? employeeHandoff(roundResults, profiles, config, alreadySpokenIds) : [];
         // A round the budget cut short still has members to ask.
         if (signal.aborted || limited || budgetCut) break;
+        if (stalled) {
+          this.updateRunState(activeRun, { notice: "repetitive" });
+          cursor.exhausted = true;
+          break;
+        }
         if (plan.doneAfterRound && !handoffIds.length) {
           cursor.exhausted = true;
           break;
@@ -772,12 +772,12 @@ export class GroupOrchestrator {
       const next = cursor.next(maxRounds);
       const cutShort = activeRun.stopReason === "stop" ||
         (!signal.aborted && (activeRun.state.notice === "turnLimit" || activeRun.state.notice === "tokenLimit"));
-      if (activeRun.request && cutShort && next) {
+      if (activeRun.request && cutShort && next && activeRun.request.configKey === resumeConfigKey(config)) {
         activeRun.state = { ...activeRun.state, resumable: true };
         this.resumes.set(sessionId, {
           ...next,
           requestId: activeRun.request.id,
-          configKey: resumeConfigKey(config),
+          configKey: activeRun.request.configKey,
           mentionedEmployeeIds: activeRun.request.mentionedEmployeeIds,
           alreadySpokenIds: [...alreadySpokenIds],
           handoffIds: [...handoffIds],

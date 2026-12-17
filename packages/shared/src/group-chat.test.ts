@@ -9,6 +9,7 @@ import {
   groupMentionHandle,
   resolveGroupMentions,
   normalizeGroupChatConfig,
+  moveGroupMember,
   projectGroupHistoryForEmployee,
 } from "./group-chat.js";
 
@@ -172,5 +173,19 @@ describe("group chat contracts and perspective projection", () => {
       ),
     ).toEqual(["luming-arch", "suhe-pm", "alex"]);
     expect(extractGroupMentions("发邮件到 foo@alex.com 即可", members)).toEqual([]);
+  });
+
+  it("moves a member one step and keeps the implicit leader", () => {
+    const config = normalizeGroupChatConfig({ memberIds: ["a", "b", "c"], mode: "handoff" });
+    const legacy = { ...config, leaderId: undefined };
+    const moved = moveGroupMember(legacy, "a", 1);
+    expect(moved.memberIds).toEqual(["b", "a", "c"]);
+    // The first member led implicitly; moving it does not hand leadership to someone else.
+    expect(moved.leaderId).toBe("a");
+    expect(moveGroupMember(config, "c", -1).memberIds).toEqual(["a", "c", "b"]);
+    // The ends and unknown members are no-ops that return the same config.
+    expect(moveGroupMember(config, "a", -1)).toBe(config);
+    expect(moveGroupMember(config, "c", 1)).toBe(config);
+    expect(moveGroupMember(config, "ghost", 1)).toBe(config);
   });
 });

@@ -188,8 +188,8 @@ export async function planGroupRound(params: {
       recentSpeakerIds: participation.recent, remainingTurns, round, maxRounds, topic: config.topic }).catch(() => null);
     if (routed) {
       if (routed.summarize && new Set(alreadySpokenIds).size >= 2) {
-        const summarizer = available.includes(leader) ? leader : available[0];
-        return plan([summarizer], "summary", "Summarize consensus, differences and next steps. Do not introduce new topics.",
+        // Summarizing is not a repeated turn: the leader closes even right after its own reply.
+        return plan([leader], "summary", "Summarize consensus, differences and next steps. Do not introduce new topics.",
           { reason: routed.reason });
       }
       if (round > 1 && routed.done && !routed.nextSpeakers.length) return plan([], "router");

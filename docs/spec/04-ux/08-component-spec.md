@@ -104,8 +104,19 @@ while its plan still has members to ask, the status bar offers **Continue**.
 It resumes the same message without adding a user row: it plans the round it
 left off again, skips members that completed that round (a failed or stopped
 member is asked again) and starts fresh turn and token budgets. A new message,
-a regeneration, a change of mode, roster, mutes, leader, reply policy or rounds,
-or an app restart withdraws the offer; a stale request explains why.
+a regeneration, a change of mode, roster, member order, mutes, leader, reply
+policy or rounds, or an app restart withdraws the offer. A settings change
+withdraws it at once, including while that message is still replying; a stale
+request explains why.
+In free discussion, a later non-summary round whose reply restates an earlier
+reply to the same message (identical after case, spacing and punctuation, or
+at least 80% character-trigram overlap for replies of 24+ characters) ends the
+discussion with an explanation and offers no Continue; the reply is kept.
+Members can be moved up or down in group settings. Order decides handoff
+stages, coordinator roster order and the order of whole-group replies; the
+leader stays the same when the implicit first member moves. A supervisor
+summary goes to the leader even right after the leader's own reply. The route
+label on a routed reply shows the supervisor's short reason as a tooltip.
 A renderer that reloads or opens during a run adopts the main process
 snapshot of running and continuable groups, so Stop, progress and Continue
 survive a reload; a live state event always wins over the snapshot.

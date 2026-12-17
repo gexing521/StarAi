@@ -127,7 +127,7 @@ export type GroupRunState = {
   tokensUsed?: number;
   maxRunTokens?: number;
   notice?: "noTargets" | "mentionRequired" | "turnLimit" | "tokenLimit" | "allSpoken" | "stopped" | "skippedTargets"
-    | "runFailed" | "regenerateFailed";
+    | "runFailed" | "regenerateFailed" | "repetitive";
   routeKind?: GroupRouteKind;
   skippedSpeakerIds?: string[];
   /**
@@ -252,6 +252,20 @@ export function normalizeGroupChatConfig(
     ...(sharedKnowledgePaths.length ? { sharedKnowledgePaths } : {}),
     ...(topic ? { topic } : {}),
   };
+}
+
+/**
+ * Move one member a step earlier (-1) or later (+1). Order decides handoff
+ * stages, crew order and broadcast order. The leader is pinned explicitly, so
+ * a group that relied on its first member as the implicit leader keeps it.
+ */
+export function moveGroupMember(config: GroupChatConfig, id: string, offset: -1 | 1): GroupChatConfig {
+  const from = config.memberIds.indexOf(id);
+  const to = from + offset;
+  if (from < 0 || to < 0 || to >= config.memberIds.length) return config;
+  const memberIds = [...config.memberIds];
+  [memberIds[from], memberIds[to]] = [memberIds[to]!, memberIds[from]!];
+  return { ...config, memberIds, leaderId: config.leaderId ?? config.memberIds[0] };
 }
 
 /**

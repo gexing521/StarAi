@@ -15,6 +15,7 @@ import {
   groupAffinitySessionId,
   isRetriableGroupTurnError,
 } from "../electron/main/services/group-orchestrator.ts";
+import { GROUP_REPETITION_SIMILARITY, replySimilarity } from "../electron/main/services/group-repetition.ts";
 
 function makeSubagent(overrides) {
   return {
@@ -1276,4 +1277,75 @@ test("a new message, a changed mode or a regeneration discards the continuation"
   await h.orchestrator.regenerate({ sessionId: groupId, messageId: reply.id });
   await settled(h.orchestrator);
   assert.deepEqual(h.orchestrator.runStates(), []);
+});
+
+test("replies that only restate earlier ones end a free discussion early, without a Continue", async () => {
+  // Spacing, case and punctuation do not make a reply new; short acknowledgements count only when identical.
+  const point = "我们应该先把发布计划拆成三个阶段，并且每个阶段都配上回滚方案和明确的负责人。";
+  assert.equal(replySimilarity(point, ` ${point.replaceAll("，", ", ")}!`), 1);
+  assert.ok(replySimilarity(point, "数据库迁移要提前演练，确认备份能在十分钟内完整恢复。") < GROUP_REPETITION_SIMILARITY);
+  assert.equal(replySimilarity("同意", "同意。"), 1);
+  assert.equal(replySimilarity("同意这个方案", "同意"), 0);
+
+  let routes = 0;
+  const { send, states } = discussion({
+    completeTurn: async (_provider, _context, _thinking, opts) => {
+      if (opts.maxOutputTokens) {
+        routes++;
+        return { text: JSON.stringify({ nextSpeakers: [["member-1"], ["member-2"], ["member-0"]][routes - 1] ?? [], done: false }) };
+      }
+      return { text: routes === 1 ? point : `${point.replaceAll("，", ",")}\n` };
+    },
+  });
+  // The second member only echoed the first: no third round is planned or offered.
+  assert.deepEqual(await send("讨论一下项目风险"), ["member-1", "member-2"]);
+  assert.equal(routes, 2);
+  assert.equal(states.at(-1).notice, "repetitive");
+  assert.ok(!states.at(-1).resumable);
+});
+
+test("the leader summarizes even right after its own reply", async () => {
+  let routes = 0;
+  const { send, persisted } = discussion({
+    completeTurn: async (_provider, _context, _thinking, opts) => {
+      if (opts.maxOutputTokens) {
+        const decision = [{ nextSpeakers: ["member-1"] }, { nextSpeakers: ["member-0"] },
+          { nextSpeakers: [], done: true, summarize: true }][routes++];
+        return { text: JSON.stringify(decision) };
+      }
+      return { text: `point-${persisted.length}` };
+    },
+  });
+  assert.deepEqual(await send("讨论一下项目风险"), ["member-1", "member-0", "member-0"]);
+  assert.equal(persisted.at(-1).routeMeta.kind, "summary");
+});
+
+test("a settings change withdraws a stale Continue at once; an unrelated one keeps it", async () => {
+  const h = discussion({ mode: "handoff", preferences: { maxTurns: 1 } });
+  await h.send("ship the release plan");
+  assert.equal(h.states.at(-1).resumable, true);
+  const config = h.session.groupConfig;
+  h.orchestrator.configChanged(groupId, { ...config, topic: "Release" });
+  assert.equal(h.orchestrator.runStates().length, 1);
+  // A new member order changes every later handoff stage.
+  h.orchestrator.configChanged(groupId, { ...config, memberIds: [...config.memberIds].reverse() });
+  assert.deepEqual(h.orchestrator.runStates(), []);
+  assert.equal(h.states.at(-1).resumable, false);
+  assert.equal(h.states.at(-1).running, false);
+
+  // A change while the request is still replying means it offers no Continue once cut short.
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const g = discussion({ mode: "handoff", preferences: { maxTurns: 1 }, completeTurn: async () => {
+    await gate;
+    return { text: "first stage" };
+  } });
+  const job = g.send("ship the release plan");
+  for (let i = 0; i < 400 && !g.states.some((s) => s.activeSpeakerIds.length); i++) await new Promise((r) => setTimeout(r, 5));
+  g.orchestrator.configChanged(groupId, { ...g.session.groupConfig, mode: "parallel" });
+  release();
+  await job;
+  assert.equal(g.states.at(-1).notice, "turnLimit");
+  assert.ok(!g.states.at(-1).resumable);
+  assert.deepEqual(g.orchestrator.runStates(), []);
 });

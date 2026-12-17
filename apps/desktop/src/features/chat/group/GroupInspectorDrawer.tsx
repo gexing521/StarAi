@@ -10,10 +10,13 @@ import {
   MIN_ACTIVE_GROUP_MEMBERS,
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
+  moveGroupMember,
   type EmployeeProfile,
   type SessionSummary,
 } from "@pi-desktop/shared";
 import {
+  ChevronDown,
+  ChevronUp,
   Crown,
   Download,
   FilePlus2,
@@ -95,6 +98,14 @@ export function GroupInspectorDrawer({
       ? (config.mutedIds ?? []).filter((m) => m !== id)
       : [...(config.mutedIds ?? []), id];
     void commitConfig({ mutedIds: next });
+  };
+
+  // Order decides handoff stages and crew order; always move from the latest saved order.
+  const moveMember = (id: string, offset: -1 | 1) => {
+    const latest = useAppStore.getState().sessions.find((s) => s.id === session.id)?.groupConfig;
+    if (!latest) return;
+    const next = moveGroupMember(latest, id, offset);
+    if (next !== latest) void commitConfig({ memberIds: next.memberIds, leaderId: next.leaderId });
   };
 
   const removeMember = async (id: string) => {
@@ -226,7 +237,7 @@ export function GroupInspectorDrawer({
           <span className="emp-label">
             {t("groupChat.inspector.members")} ({config.memberIds.length})
           </span>
-          {config.memberIds.map((id) => {
+          {config.memberIds.map((id, index) => {
             const emp = byId.get(id);
             const name = emp?.displayName ?? id;
             const tone = emp?.avatarTone ?? defaultEmployeeAvatarTone(id);
@@ -248,6 +259,26 @@ export function GroupInspectorDrawer({
                   </div>
                 </div>
                 <div className="group-inspector-member-actions">
+                  <button
+                    type="button"
+                    className="emp-btn emp-btn--ghost emp-btn--sm"
+                    title={t("groupChat.inspector.moveUp")}
+                    disabled={index === 0}
+                    data-testid={`group-move-up-${id}`}
+                    onClick={() => moveMember(id, -1)}
+                  >
+                    <ChevronUp size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="emp-btn emp-btn--ghost emp-btn--sm"
+                    title={t("groupChat.inspector.moveDown")}
+                    disabled={index === config.memberIds.length - 1}
+                    data-testid={`group-move-down-${id}`}
+                    onClick={() => moveMember(id, 1)}
+                  >
+                    <ChevronDown size={13} />
+                  </button>
                   <button
                     type="button"
                     className="emp-btn emp-btn--ghost emp-btn--sm"

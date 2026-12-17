@@ -33,8 +33,13 @@ export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) 
           </span>
         ) : null}
         {shortModel ? <span className="group-msg-meta-pill">{shortModel}</span> : null}
+        {/* The moderator's short explanation is model text: shown as plain data, never as markup. */}
         {routeMeta?.kind ? (
-          <span className="group-msg-meta-pill">
+          <span
+            className="group-msg-meta-pill"
+            data-testid="group-route-pill"
+            title={routeMeta.reason ? t("groupChat.message.routeReason", { reason: routeMeta.reason }) : undefined}
+          >
             {t(`groupChat.routeKinds.${routeMeta.kind}`, { defaultValue: routeMeta.kind })}
             {routeMeta.round && routeMeta.maxRounds
               ? ` · ${t("groupChat.header.roundProgress", { round: routeMeta.round, max: routeMeta.maxRounds })}`
