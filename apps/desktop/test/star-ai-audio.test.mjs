@@ -112,6 +112,27 @@ test("filled generation rejects mixed actions and unsafe defaults before any req
   assert.deepEqual(requests, []);
 });
 
+for (const [prompt, path] of [["listModels", "no"], ["list", "/dev/null"]]) {
+  test(`filled ${prompt} discovery only requests the audio catalog`, async t => {
+    const args = { ...defaults, listModels: true, model: "starai-music", prompt,
+      previewVoice: "none", taskId: "none", image: path, video: path };
+    const { invoke, requests } = await fixture(t, (_, init) => {
+      assert.equal(init.method ?? "GET", "GET");
+      assert.ok(!init.body);
+      return ok({ models: [{ model, price: 0.046 }] });
+    });
+    const result = await invoke(args);
+    assert.equal(result.content.kind, "audio-models");
+    assert.equal(result.content.models[0].price, 0.046);
+    for (const conflict of [{ confirm: true }, { prompt: "speech" }, { taskId: id }, { previewVoice: voice },
+      { image: "photo.jpg" }, { video: "demo.mp4" }, { searchVoices: "alto" }, { lyrics: "verse" },
+      { listModels: false, confirm: true }]) {
+      assert.equal((await invoke({ ...args, ...conflict })).errorCode, "INVALID_ARGUMENT");
+    }
+    assert.deepEqual(requests, ["audio/models"]);
+  });
+}
+
 test("schema-filled discovery stays read-only and rejects real conflicting inputs", async t => {
   const { invoke, requests } = await fixture(t, route => route === "audio/models"
     ? ok({ models: [{ model }] }) : ok({ voices: [{ id: voice }], total: 1, offset: 0 }));

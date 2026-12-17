@@ -102,8 +102,15 @@ function normalizeArgs(args: Args): Args {
         return !(listing || lookup) || value !== "";
       case "offset": return listing ? !Number.isSafeInteger(value) : !lookup || value !== 0;
       case "limit": return listing ? !Number.isSafeInteger(value) : !lookup || (value !== 1 && value !== 10);
-      case "prompt": case "lyrics": case "image": case "video": case "previewVoice": case "taskId":
-        return !placeholder(value);
+      // Schema-filling clients use nonempty sentinels for minLength fields.
+      // Recognize them only for a catalog GET, never as IDs or file paths.
+      case "prompt":
+        return !placeholder(value) && !(listing && (value === "listModels" || value === "list"));
+      case "image": case "video":
+        return !placeholder(value) && !(listing && (value === "no" || value === "/dev/null"));
+      case "previewVoice": case "taskId":
+        return !placeholder(value) && !(listing && value === "none");
+      case "lyrics": return !placeholder(value);
       case "voiceIds": case "audio":
         return !Array.isArray(value) || value.length !== 0;
       case "model": return typeof value !== "string" || !models.includes(value);

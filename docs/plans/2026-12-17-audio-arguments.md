@@ -21,3 +21,9 @@
 1. Run desktop audio tests, `pnpm --filter @pi-desktop/desktop typecheck` and the desktop build.
 2. Use the approved three samples once each through the signed-in client if available. Validate actual output separately from local fixtures; resume uncertain results by ID only.
 3. Review the task diff, record results and commit only scoped files on master per fork policy.
+
+### Task 3: Read-only catalog requests
+
+1. Replay both schema-filled catalog calls through the desktop tool fixture and assert one bodyless catalog GET per valid call. Check that conflicting calls make no request.
+2. Normalize discovery-only placeholders in the existing parser, never in the generation or file handling paths. Keep mixed actions invalid.
+3. Run the audio regression suite and desktop checks. Update the provider and E2E specs. No paid calls are needed.
