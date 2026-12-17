@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createFauxCore, fauxAssistantMessage, normalizeContext, type TextContent } from "@earendil-works/pi-ai";
+import {
+  createAssistantMessageEventStream, createFauxCore, fauxAssistantMessage, normalizeContext, type TextContent,
+} from "@earendil-works/pi-ai";
 import { completeOneShot } from "./one-shot-complete.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 
@@ -34,5 +36,38 @@ describe("completeOneShot Responses answers", () => {
     await expect(completeWithText(commentary)).rejects.toMatchObject({
       errorCode: "EMPTY_COMPLETION", message: "The model returned no text.",
     });
+  });
+});
+
+describe("completeOneShot silent connections", () => {
+  const ask = { messages: [{ role: "user" as const, content: "What is 6 × 7?", timestamp: 1 }] };
+
+  it("retries an attempt that sends nothing instead of waiting forever", async () => {
+    const faux = createFauxCore({ api: "openai-responses", provider: provider.id });
+    faux.setResponses([fauxAssistantMessage([{ type: "text", text: "42" }])]);
+    let attempts = 0;
+    const aborted: boolean[] = [];
+    const result = await completeOneShot(provider, ask, "off", {
+      idleTimeoutMs: 20,
+      retrySleep: async () => undefined,
+      stream: (model, context, options) => {
+        attempts += 1;
+        if (attempts > 1) return faux.streamSimple(model, normalizeContext(context), options);
+        // The first connection never answers; the watchdog must cancel it.
+        options?.signal?.addEventListener("abort", () => aborted.push(true));
+        return createAssistantMessageEventStream();
+      },
+    });
+    expect(result.text).toBe("42");
+    expect(attempts).toBe(2);
+    expect(aborted).toEqual([true]);
+  });
+
+  it("fails as a retriable stream error when every attempt stays silent", async () => {
+    await expect(completeOneShot(provider, ask, "off", {
+      idleTimeoutMs: 20,
+      retrySleep: async () => undefined,
+      stream: () => createAssistantMessageEventStream(),
+    })).rejects.toMatchObject({ data: { retriable: true } });
   });
 });

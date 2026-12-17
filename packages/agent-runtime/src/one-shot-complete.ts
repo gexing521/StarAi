@@ -40,6 +40,8 @@ import {
   PROVIDER_RATE_LIMIT_MAX_RETRIES,
   PROVIDER_TRANSIENT_MAX_RETRIES,
   isTransientProviderRetryCode,
+  streamIdleTimeoutMs,
+  withStreamIdleAttempt,
 } from "./provider-retry.js";
 
 export type OneShotCompleteStream = (
@@ -68,6 +70,13 @@ export type OneShotCompleteOptions = {
    * treat a value that does not extend the previous one as a replacement.
    */
   onText?: (text: string) => void;
+  /**
+   * Zero-event idle budget per network attempt. Defaults to the shared stream
+   * watchdog (`PI_DESKTOP_STREAM_IDLE_TIMEOUT_MS`); `0` disables it.
+   */
+  idleTimeoutMs?: number;
+  /** Test hook for the retry backoff; production waits on an abortable timer. */
+  retrySleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
 
 export type OneShotCompleteResult = {
@@ -154,13 +163,16 @@ export async function requestCompletion(
     model,
     context,
     sessionOptions,
-    (retryOptions) => accountModelStream(model, () => streamSimple(model, context, retryOptions), {
-      providerId: provider.id, nativeCost: provider.modelConfig?.nativeCost,
-      onUsage: attemptUsage => {
-        usage = addUsage(usage, attemptUsage);
-        options.onUsage?.(attemptUsage);
-      },
-    }),
+    // A connection the provider never closes must not hang the caller: a
+    // silent attempt ends as a retriable stream failure, as in a session turn.
+    (retryOptions) => withStreamIdleAttempt(model, retryOptions, options.idleTimeoutMs ?? streamIdleTimeoutMs(),
+      (timedOptions) => accountModelStream(model, () => streamSimple(model, context, timedOptions), {
+        providerId: provider.id, nativeCost: provider.modelConfig?.nativeCost,
+        onUsage: attemptUsage => {
+          usage = addUsage(usage, attemptUsage);
+          options.onUsage?.(attemptUsage);
+        },
+      })),
     {
       claim: (error, phase) => {
         if (phase !== "request" || !error.retriable) return undefined;
@@ -181,6 +193,7 @@ export async function requestCompletion(
       headers: () => providerHeaders,
       status: () => providerStatus,
       failure: () => providerFailure,
+      ...(options.retrySleep ? { sleep: options.retrySleep } : {}),
     },
   );
   if (options.onText) {
