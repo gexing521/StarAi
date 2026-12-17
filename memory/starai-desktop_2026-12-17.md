@@ -49,3 +49,9 @@
 - Added `starai-audio` first in the shared catalog. No custom source, automatic installation, account credential reuse or migration. The user supplies a key for the HTTP Authorization header. The install sheet and bilingual guides distinguish free previews from paid generation.
 - Updated settings and E2E specs. The isolated Electron market test covers a disabled global record, a separate project install and rejection of an empty key. Shared build, 82 MCP tests and 45 desktop tests passed. Market host E2E passed 5/5 on retry after a handshake timeout (macOS, base `1039d3fa5`).
 - Local Go/SQLite fixture with the desktop client and official SDK verified catalog/import equivalence, four tools, 301 voices, preview, rejection without confirmation and private task results. No live paid call or desktop release.
+
+## Native audio generation (implemented, not released)
+
+- Built in `GenerateAudio` alongside video, removed the bundled market entry and preserved saved MCP records. Added account binding, Host authorization, explicit cost confirmation, reference checks, free voice search and previews, polling, read-only recovery, private file downloads and inline playback and saving for audio and MP4. Group chat requires full Agent permissions and allows one paid audio attempt per request.
+- Passed: runtime 471, Host bridge 8, shared MCP 82, desktop Node 231, group tools 11, Rust 1.95 permissions and dispatch 2, market E2E 5/5 (macOS, base `f4e156e98`). Desktop typecheck, configured Biome checks, style tokens, Electron build and Host debug build passed. The architecture check still fails on three pre-existing oversized Rust files under computer.
+- No live desktop UI, paid request, packaging or release. Deploy the enterprise server `14da4f1` before releasing the desktop client.

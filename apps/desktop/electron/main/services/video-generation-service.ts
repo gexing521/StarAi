@@ -33,7 +33,7 @@ function failure(errorCode: string, message: string) {
   };
 }
 
-function mediaInputLoader(options: { projectPath?: string; scratchPath: string; dataDir: string; imageBytes: number; signal: AbortSignal }) {
+export function mediaInputLoader(options: { projectPath?: string; scratchPath: string; dataDir: string; imageBytes: number; signal: AbortSignal }) {
   let remaining = 340 * 1024 * 1024 - options.imageBytes;
   return async (refs: string[], video: boolean): Promise<StudioMediaFile[]> => {
     const roots = await Promise.all(

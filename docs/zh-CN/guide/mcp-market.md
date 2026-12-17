@@ -13,13 +13,9 @@ description: 添加公网 MCP 目录、自行填写凭据，并移除市场源�
 
 ## StarAI Audio
 
-1. 在**市场**里找到 **StarAI Audio**，点击**安装**，无需添加市场源。如果当前作用域已有 `starai-audio`，直接到**我的服务**管理即可。
-2. 在 `STARAI_API_KEY` 填写自己的 StarAI API 密钥，不要加 `Bearer`。如需生成，请为密钥选择**音频生成组**或**自动选组**。
-3. 联网测试连接后，可以试着说：「帮我找团子 2.0，给我试听链接，不要生成音频。」搜索音色（`search_voices`）和试听（`preview_voice`）免费。
+登录 StarAI 后直接在聊天里说：「先让我听听团子 2.0，再告诉我用这个音色给这段文案配音要多少钱。」试听免费，确认费用后使用账号余额生成。结果可以在聊天里播放、保存。中途断开时，让 StarAI 查询原任务即可。
 
-`generate_audio` 按站内价格计费，确认费用后再传 `confirm: true`。用 `get_audio_task` 查询结果。提交超时请先检查任务记录，避免重复付费。
-
-如果旧版客户端没有内置此项，可在**市场源**中选择**目录 JSON**，添加 `https://starlinkaisite.com/starai-mcp-catalog.json`。更多示例见 [音频 MCP 调用手册](https://starlinkaisite.com/docs#audio-mcp)。
+音频和视频一样是内置能力，无需安装 MCP 或填写密钥。以前手动添加的服务继续使用原有配置。旧版和第三方客户端可参考[音频接入手册](https://starlinkaisite.com/docs#audio-mcp)。
 
 ## 三种列表
 

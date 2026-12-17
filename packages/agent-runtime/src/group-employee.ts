@@ -4,6 +4,7 @@ import { Type } from "typebox";
 import { assistantContent } from "./agent-messages.js";
 import { imageGenerationParameters } from "./image-generation/tool.js";
 import { videoGenerationParameters, videoGenerationDescription } from "./video-generation/tool.js";
+import { audioGenerationParameters, audioGenerationDescription } from "./audio-generation/tool.js";
 import { requestCompletion, type OneShotCompleteOptions } from "./one-shot-complete.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 
@@ -27,6 +28,7 @@ const catalog: Tool[] = [
   { name: "GenerateImages", description: "Generate or edit requested images. Paid, up to ten outputs. Use returned local paths. Never retry automatically.",
     parameters: Type.Object(imageGenerationParameters) },
   { name: "GenerateVideo", description: videoGenerationDescription, parameters: Type.Object(videoGenerationParameters) },
+  { name: "GenerateAudio", description: audioGenerationDescription, parameters: Type.Object(audioGenerationParameters) },
 ];
 
 export function groupEmployeeTools(names: readonly string[]): Tool[] {

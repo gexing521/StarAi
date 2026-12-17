@@ -25,6 +25,7 @@ import { textToolCallDiagnostic } from "./text-tool-call.js";
 import { computerUseDescription, computerUseParameters } from "./computer-use/tool.js";
 import { imageGenerationDescription, imageGenerationParameters } from "./image-generation/tool.js";
 import { videoGenerationDescription, videoGenerationParameters } from "./video-generation/tool.js";
+import { audioGenerationDescription, audioGenerationParameters } from "./audio-generation/tool.js";
 import { todoWriteDescription, todoWriteParameters } from "./todo-tool.js";
 import { createJevClassifierTool } from "./jev-classifier-tool.js";
 import { CODEMODE_TOOL_NAME } from "./codemode/limits.js";
@@ -878,6 +879,7 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   SKILL_TOOL_NAME,
   "GenerateImages",
   "GenerateVideo",
+  "GenerateAudio",
 ]);
 const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 64;
 const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
@@ -3611,6 +3613,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const describe = (toolName: string): string => {
       if (toolName === "GenerateImages") return imageGenerationDescription;
       if (toolName === "GenerateVideo") return videoGenerationDescription;
+      if (toolName === "GenerateAudio") return audioGenerationDescription;
       if (toolName === "Computer") return computerUseDescription;
       if (scheduledToolDescriptions[toolName]) return scheduledToolDescriptions[toolName];
       switch (toolName) {
@@ -3668,6 +3671,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const parameters: Record<string, Parameters<typeof Type.Object>[0]> = {
       GenerateImages: imageGenerationParameters,
       GenerateVideo: videoGenerationParameters,
+      GenerateAudio: audioGenerationParameters,
       Computer: computerUseParameters,
       TodoWrite: todoWriteParameters,
       Read: {
@@ -3853,12 +3857,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           : undefined;
         // Read-only core tools may be abandoned locally if host-core is still
         // waiting on a blocking read/search. Mutating, MCP, and plugin calls
-        // must settle before the turn is reported stopped. Bash and image
+        // must settle before the turn is reported stopped. Bash and media
         // generation retain their host process-abort path and grace window.
         // Computer use joins them: main owns a loop that must settle before
         // the turn is reported stopped, not be abandoned mid-action.
         const hostAbortsProcess =
-          isBash || toolName === "GenerateImages" || toolName === "GenerateVideo" || toolName === "Computer";
+          isBash || toolName === "GenerateImages" || toolName === "GenerateVideo" ||
+          toolName === "GenerateAudio" || toolName === "Computer";
         const canAbandonWait = READ_ONLY_CORE_TOOLS.has(toolName);
         const abortedMarker = Symbol("tool-aborted");
         let resolveAborted: (marker: typeof abortedMarker) => void = () => undefined;
@@ -4377,7 +4382,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             "TodoWrite",
           ]
         : ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Write", "Edit"];
-    if (agentLevel) tools.push("PluginScaffold", "PluginPack", "GenerateImages", "GenerateVideo");
+    if (agentLevel) tools.push("PluginScaffold", "PluginPack", "GenerateImages", "GenerateVideo", "GenerateAudio");
     // Scheduled tasks belong to the builtin Agent mode itself; the Host
     // refuses them in every other mode.
     if (agentLevel && this.modeState.offersAgentModeOnlyTools()) {

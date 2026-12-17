@@ -152,6 +152,23 @@ test("group media uses registered handlers once per kind across employees; free 
   assert.doesNotMatch(JSON.stringify([history, f.seen, f.events]), /private-provider-error|missing.png|private-token/);
 });
 
+test("native group audio separates discovery from one approved generation and hands off only saved paths", options, async t => {
+  const audio = (id, args) => tool(id, "GenerateAudio", args);
+  const request = { prompt: "piano", model: "starai-music", confirm: true };
+  const f = await fixture(t, [tools(audio("list", { listModels: true })), tools(audio("no", { prompt: "piano" })),
+    tools(audio("yes", request)), text("handoff"), tools(audio("dup", request)), text("review"), text("done")]);
+  const calls = [];
+  f.sidecar.setLocalTool("GenerateAudio", async ({ args }) => {
+    calls.push(args);
+    return args.listModels ? { ok: true, content: { models: [{ model: "starai-music" }] } }
+      : { ok: true, content: { kind: "generated-audio", files: [{ path: "song.mp3", url: "private-url" }] } };
+  });
+  const history = await f.send("@苏禾 你来统筹调度，已确认费用，生成一首歌");
+  assert.deepEqual(calls, [{ listModels: true }, request]);
+  assert.match(JSON.stringify(f.seen.at(-1).messages), /song.mp3/);
+  assert.doesNotMatch(JSON.stringify([history, f.seen, f.events]), /private-url/);
+});
+
 test("stopAll aborts a local handler and the rest of its batch, and drops stale media", options, async t => {
   const f = await fixture(t, [tools(image("img"), write("b", "late.txt"))]);
   const started = Promise.withResolvers();

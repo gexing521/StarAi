@@ -117,3 +117,34 @@ it("tools.abort reaches the in-flight request and still forwards host cancellati
   expect((await pending).ok).toBe(false);
   expect(calls).toEqual(["tools.execute", "tools.abort"]);
 });
+
+it.each([true, false])("gates audio, including free previews, before local execution (allowed=%s)", async (allowed) => {
+  const { sidecar, calls } = harness(allowed);
+  sidecar.setLocalTool("GenerateAudio", async () => {
+    calls.push("audio");
+    return { ok: true, content: "preview" };
+  });
+  const params = { sessionId: "s", turnId: "turn", toolCallId: "a", mode: "agent", toolName: "GenerateAudio", args: { previewVoice: "voice" } };
+  const result = await sidecar.call<{ ok: boolean }>("probe", { method: "tools.execute", params });
+  expect(result.ok).toBe(allowed);
+  expect(calls).toEqual(allowed ? ["tools.execute", "audio"] : ["tools.execute"]);
+  await expect(sidecar.executeGroupTool({ ...params, mode: "plan" }, new AbortController().signal)).rejects.toThrow("unavailable");
+  expect((await sidecar.executeGroupTool(params, new AbortController().signal)).ok).toBe(allowed);
+});
+
+it("aborts an authorized audio download without another execution", async () => {
+  const { sidecar, calls } = harness();
+  let started!: () => void;
+  const ready = new Promise<void>((resolve) => { started = resolve; });
+  sidecar.setLocalTool("GenerateAudio", async ({ signal }) => {
+    started();
+    await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    return { ok: false, content: "cancelled" };
+  });
+  const params = { sessionId: "s", toolCallId: "a", mode: "agent", toolName: "GenerateAudio", args: { taskId: "a".repeat(40) } };
+  const pending = sidecar.call<{ ok: boolean }>("probe", { method: "tools.execute", params });
+  await ready;
+  await sidecar.call("probe", { method: "tools.abort", params });
+  expect((await pending).ok).toBe(false);
+  expect(calls).toEqual(["tools.execute", "tools.abort"]);
+});

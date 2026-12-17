@@ -167,27 +167,14 @@ window.mcpMarketOwnerProbe = async () => {
     .find((node) => node.textContent.trim().startsWith(i18n.t(label))));
   selectScope("settings.capabilityFilterGlobal");
   await openMarket();
-  assert(marketAction("StarAI Audio")?.disabled, "Existing audio record must block reinstallation");
+  assert(!marketAction("StarAI Audio"), "Native audio should not require a market installation");
   assert(writes.length === 0, "Browsing must not replace or re-enable a server");
   flushSync(() => root.render(null));
   flushSync(() => root.render(<><AgentMcpPage /><ToastHost /></>));
   await until(() => document.querySelector('.agent-capability-row'), "Global server did not reload");
   selectScope("settings.capabilityFilterProject");
   await openMarket();
-  click(marketAction("StarAI Audio"));
-  const key = document.querySelector('[role="dialog"] input[type="password"][placeholder="STARAI_API_KEY"]');
-  assert(key?.value === "", "No credential should be prefilled");
-  const submit = document.querySelector('[role="dialog"] .ext-sheet-actions button.mcpm-install:not(.is-ghost)');
-  click(submit);
-  assert(writes.length === 0, "Missing audio key must block installation");
-  type(key, "fixture-key");
-  click(submit);
-  await until(() => writes.length === 1, "Audio installation did not save");
-  const audio = writes[0];
-  assert(audio.id === legacy.id && audio.level === "project" && audio.projectPath === projectPath,
-    "Audio installation must target only the selected project");
-  assert(audio.url === "https://starlinkaisite.com/v1/mcp/audio" && audio.headers.Authorization === "Bearer fixture-key",
-    "Audio key must resolve in the Authorization header");
+  assert(!marketAction("StarAI Audio") && writes.length === 0, "Do not duplicate native audio in a project");
 
   const ownershipCases = [];
   for (const action of ["create", "edit"]) {

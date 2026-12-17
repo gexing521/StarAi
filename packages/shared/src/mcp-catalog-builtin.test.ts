@@ -1,29 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_MCP_CATALOG } from "./mcp-catalog-builtin.js";
-import { resolveCatalogEntry, validateMcpCatalogFile } from "./mcp-catalog.js";
+import { validateMcpCatalogFile } from "./mcp-catalog.js";
 
 describe("BUILTIN_MCP_CATALOG", () => {
   it("is valid with zero warnings and unique ids", () => {
     const { catalog, warnings } = validateMcpCatalogFile(BUILTIN_MCP_CATALOG);
     expect(warnings).toEqual([]);
-    expect(catalog.servers).toHaveLength(16);
+    expect(catalog.servers).toHaveLength(15);
     expect(new Set(catalog.servers.map((entry) => entry.id)).size).toBe(catalog.servers.length);
   });
 
-  it("offers StarAI Audio offline but requires a user key for its HTTP header", () => {
-    const [audio] = validateMcpCatalogFile(BUILTIN_MCP_CATALOG).catalog.servers;
-    expect(audio.id).toBe("starai-audio");
-    expect(audio.requiredEnv?.map((spec) => spec.name)).toEqual(["STARAI_API_KEY"]);
-    expect(audio.headers).toEqual({ Authorization: "Bearer ${STARAI_API_KEY}" });
-    expect(() => resolveCatalogEntry(audio)).toThrow(/missing value for STARAI_API_KEY/);
-    expect(() => resolveCatalogEntry(audio, { STARAI_API_KEY: "" })).toThrow(/STARAI_API_KEY/);
-    expect(resolveCatalogEntry(audio, { STARAI_API_KEY: "fixture-key" })).toMatchObject({
-      id: "starai-audio",
-      label: "StarAI Audio",
-      transport: "http",
-      url: "https://starlinkaisite.com/v1/mcp/audio",
-      headers: { Authorization: "Bearer fixture-key" },
-    });
+  it("does not offer the native audio tool as a second, key-based installation", () => {
+    expect(BUILTIN_MCP_CATALOG.servers.some(({ id }) => id === "starai-audio")).toBe(false);
   });
 
   it("keeps the offline-first promise: at least five zero-config entries", () => {

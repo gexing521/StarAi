@@ -290,14 +290,15 @@ export class AgentSidecar {
     this.localToolControllers.set(key, controller);
     const imageGeneration = params.toolName === "GenerateImages";
     const videoGeneration = params.toolName === "GenerateVideo";
+    const audioGeneration = params.toolName === "GenerateAudio";
     const computerUse = params.toolName === "Computer";
     // High-risk local tools must be authorised by host-core before the local
     // handler runs. Running first and asking later would let a local tool
     // bypass the permission broker, which is the whole point of the gate.
-    const hostAuthorised = imageGeneration || videoGeneration || computerUse;
+    const hostAuthorised = imageGeneration || videoGeneration || audioGeneration || computerUse;
     const budget = imageGeneration
       ? IMAGE_BATCH_TIMEOUT_MS + 130_000
-      : videoGeneration
+      : videoGeneration || audioGeneration
         ? VIDEO_GENERATION_TIMEOUT_MS + 60_000
         : computerUse
           ? COMPUTER_CALL_TIMEOUT_MS + 30_000
@@ -344,7 +345,7 @@ export class AgentSidecar {
     const host = this.host;
     if (!host || this.closed) throw new Error("host unavailable");
     const { sessionId, toolCallId, toolName, args } = params;
-    const local = ["BrowserPreview", "GenerateImages", "GenerateVideo"].includes(toolName);
+    const local = ["BrowserPreview", "GenerateImages", "GenerateVideo", "GenerateAudio"].includes(toolName);
     if (params.mode !== "agent" || (!local && !["Read", "Glob", "Grep", "Write", "Edit", "Bash"].includes(toolName))) {
       throw new Error("group tool unavailable");
     }

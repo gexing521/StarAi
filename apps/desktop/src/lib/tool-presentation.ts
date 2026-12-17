@@ -521,6 +521,18 @@ export function toolResultChips(message: ToolPresentationMessage): ToolChip[] {
   if (action === "read") {
     const lineRange = formatReadLineRange(details);
     if (lineRange !== null) chips.push({ role: "lines", text: lineRange });
+  } else if (
+    (details.kind === "generated-audio" || details.kind === "audio-preview") &&
+    Array.isArray(details.files) &&
+    details.files.length > 0
+  ) {
+    chips.push({ role: "files", count: details.files.length });
+    const totalBytes = details.files.reduce<number>((sum, item) => {
+      const entry = asRecord(item);
+      const size = numberAt(entry, "bytes");
+      return size !== null && size > 0 ? sum + size : sum;
+    }, 0);
+    if (totalBytes > 0) chips.push({ role: "size", text: formatBytes(totalBytes) });
   } else {
     const bytes = numberAt(details, "bytes") ?? numberAt(details, "fileBytes");
     if (bytes !== null) chips.push({ role: "size", text: formatBytes(bytes) });

@@ -25,6 +25,7 @@ import {
 } from "../builtin-skills";
 import { createImageGenerationTool } from "../services/image-generation-service";
 import { createVideoGenerationTool } from "../services/video-generation-service";
+import { createAudioGenerationTool } from "../services/audio-generation-service";
 import type { StarAiAccount } from "../star-ai-account";
 import { createComputerUseTool } from "../computer-use/service";
 import { resolveComputerUseProvider } from "../computer-use/provider";
@@ -103,7 +104,7 @@ export type SidecarRuntimeDependencies = {
     signal: AbortSignal;
   }) => Promise<ComputerConsentDecision>;
   /** Signed-in StarAI account used for built-in image and video generation. */
-  getStarAi?: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> | undefined;
+  getStarAi?: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia" | "studioAudio"> | undefined;
   /** Active 1-on-1 employee sessions with auto-iterating memory enabled (sessionId -> employeeId). */
   employeeMemorySessions?: Map<string, string>;
 };
@@ -673,6 +674,11 @@ export function createSidecarRuntime({
     allowFakeIp: () => relaxedNetworkPolicyEnabled(),
   }));
   s.setLocalTool("GenerateVideo", createVideoGenerationTool({
+    dataDir,
+    getHost: () => runtimeState.host,
+    getStarAi: () => getStarAi?.(),
+  }));
+  s.setLocalTool("GenerateAudio", createAudioGenerationTool({
     dataDir,
     getHost: () => runtimeState.host,
     getStarAi: () => getStarAi?.(),

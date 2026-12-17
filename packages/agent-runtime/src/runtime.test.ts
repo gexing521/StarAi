@@ -10,6 +10,7 @@ import {
   getCurrentSystemMessage,
   normalizeContext,
   toToolDeclaration,
+  validateToolArguments,
   type AssistantMessage,
   type Message,
   type Models,
@@ -4118,6 +4119,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Grep",
       "GenerateImages",
       "GenerateVideo",
+      "GenerateAudio",
       "asktool",
       "Skill",
       // Goal runs as a staged mode the user selects; EnterGoalMode is gone.
@@ -4145,6 +4147,35 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(prompt).not.toMatch(/^- Skill:/m);
 
     await runtime.dispose();
+  });
+
+  it("routes free audio discovery, approved generation and resume through the host", async () => {
+    const call = vi.fn().mockResolvedValue({ ok: true, content: "done" });
+    const runtime = createRuntime({ host: { call } });
+    try {
+      const tool = runtimeTool(runtime, "GenerateAudio");
+      const validate = (args: Parameters<typeof validateToolArguments>[1]["arguments"]) => validateToolArguments(tool, {
+        type: "toolCall", id: "audio", name: tool.name, arguments: args,
+      });
+      const requests: Parameters<typeof validate>[0][] = [
+        { listModels: true },
+        { searchVoices: "", offset: 0, limit: 5 },
+        { previewVoice: "voice-1" },
+        { model: "starai-music", prompt: "Piano BGM", instrumental: true, confirm: true },
+        { taskId: "task-1" },
+      ];
+      for (const [i, args] of requests.entries()) {
+        await tool.execute(`audio-${i}`, validate(args));
+      }
+      const dispatched = call.mock.calls.filter(([method]) => method === "tools.execute");
+      expect(dispatched.map(([, request]) => request)).toEqual(requests.map((args, i) =>
+        expect.objectContaining({ toolName: "GenerateAudio", toolCallId: `audio-${i}`, mode: "agent", args }),
+      ));
+      expect(() => validate({ model: "unknown" })).toThrow();
+      expect(() => validate({ voiceIds: Array(7).fill("voice") })).toThrow();
+    } finally {
+      await runtime.dispose();
+    }
   });
 
   it("pauses asktool until the renderer resolves every question", async () => {
@@ -4305,6 +4336,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(names).not.toContain("plugin_demo_run");
     expect(names).not.toContain("PluginScaffold");
     expect(names).not.toContain("PluginPack");
+    expect(names).not.toContain("GenerateAudio");
 
     await runtime.dispose();
   });
@@ -13766,7 +13798,9 @@ describe("context estimate calibration", () => {
 
   it("ignores a failed attempt, a missing report, and a consumed park", async () => {
     const runtime = createRuntime();
-    const raw = (runtime as any).contextBudget(messages).tokens;
+    // Use the parked message estimate, not the growing tool schema budget:
+    // this tests sample eligibility, not saturation at the overhead cap.
+    const raw = estimateAgentContextTokens(messages).tokens;
     const parked = {
       tokens: raw,
       usageTokens: 0,

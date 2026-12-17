@@ -365,6 +365,10 @@ export function createStarAiAccount(
     },
     studioDefaults: () => latestStudioDefaults,
     videoModels: () => latestVideoModels,
+    studioAudio: () => {
+      if (signingOut) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
+      return account.studioAudio(() => signingOut);
+    },
     studioMedia: {
       submit: (form: FormData, signal: AbortSignal) => account.submitStudioGeneration(form, signal),
       get: (id: string, signal: AbortSignal) => account.getStudioGeneration(id, signal),

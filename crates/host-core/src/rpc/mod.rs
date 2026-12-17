@@ -4515,10 +4515,12 @@ async fn handle_request(
 
             // Register before permission evaluation so tools.abort can cancel
             // an approval wait even when the tool does not own a process.
-            // Bash and image generation retain their existing process registry;
+            // Bash and media generation retain their existing process registry;
             // all other calls use a typed registry to avoid cross-tool ID reuse.
-            let cancellation_receiver = if matches!(p.tool_name.as_str(), "Bash" | "GenerateImages" | "GenerateVideo")
-            {
+            let cancellation_receiver = if matches!(
+                p.tool_name.as_str(),
+                "Bash" | "GenerateImages" | "GenerateVideo" | "GenerateAudio"
+            ) {
                 // Background Bash tasks are detached from the turn and must
                 // outlive a later Stop request.
                 if remote_workspace.is_none() && p.tool_name == "Bash" && p.run_in_background {
@@ -5314,7 +5316,9 @@ async fn handle_request(
             let mut st = state.lock().await;
             let permission_found = st.cancel_pending_permission(session_id, tool_call_id);
             let (cancellation_found, queued) = match tool_name {
-                Some("Bash" | "GenerateImages" | "GenerateVideo") => st.abort_or_queue_bash(session_id, tool_call_id),
+                Some("Bash" | "GenerateImages" | "GenerateVideo" | "GenerateAudio") => {
+                    st.abort_or_queue_bash(session_id, tool_call_id)
+                }
                 Some(name) => st.abort_or_queue_tool(session_id, tool_call_id, name),
                 None => {
                     let active_tool = st.abort_active_tool(session_id, tool_call_id);

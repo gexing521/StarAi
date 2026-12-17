@@ -120,7 +120,8 @@ impl PermissionManager {
     pub fn tool_risk_with_declared(tool_name: &str, declared: Option<&str>) -> Risk {
         match tool_name {
             "Read" | "Glob" | "Grep" | "ScheduledTaskList" | "TodoWrite" => Risk::Low,
-            "Write" | "Edit" | "Bash" | "GenerateImages" | "GenerateVideo" | "Computer" => Risk::High,
+            "Write" | "Edit" | "Bash" | "GenerateImages" | "GenerateVideo" | "GenerateAudio"
+            | "Computer" => Risk::High,
             name if name.starts_with("plugin_") => match declared {
                 Some("low") => Risk::Low,
                 Some("high") => Risk::High,
@@ -454,6 +455,26 @@ mod tests {
         for tool in ["Write", "Edit", "Bash"] {
             let d = pm.evaluate_auto_with_permission_mode("s", tool, "agent", "ask", &no_grants());
             assert!(d.is_none(), "{tool} should prompt under ask");
+        }
+    }
+
+    #[test]
+    fn audio_generation_requires_the_same_permissions_as_video() {
+        let pm = PermissionManager::default();
+        for tool in ["GenerateAudio", "GenerateVideo"] {
+            assert!(matches!(
+                PermissionManager::tool_risk_with_declared(tool, Some("low")),
+                Risk::High
+            ));
+            let evaluate = |mode, permission| {
+                pm.evaluate_auto_with_permission_mode("s", tool, mode, permission, &no_grants())
+            };
+            assert_eq!(evaluate("agent", "ask"), None);
+            assert_eq!(evaluate("agent", "accept-edits"), None);
+            assert_eq!(evaluate("agent", "auto"), Some(PermissionDecision::AllowOnce));
+            for mode in ["plan", "goal"] {
+                assert_eq!(evaluate(mode, "auto"), Some(PermissionDecision::Deny));
+            }
         }
     }
 

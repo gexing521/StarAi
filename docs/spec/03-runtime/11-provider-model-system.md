@@ -960,6 +960,12 @@ Settings → Models → Video generation persists an optional account preference
 
 Desktop Studio video generation shares one 60-minute deadline across submission, polling and download. The local tool wrapper allows one extra minute. `MEDIA_TIMEOUT` ends the local wait, not necessarily the upstream job. Image generation retains its three-minute deadline per request.
 
+## StarAI Studio audio
+
+`GenerateAudio` shares the native video Host gate and time budget. In Agent chat, list available models and prices, search voices and play official previews without a charge. Ask for explicit approval before a paid `confirm: true` request. Speech, sound effects, sync and music use the same signed-in wallet. Main accepts only permitted local references. Up to six recordings and voice IDs combined are allowed, recordings first; a reference image is exclusive. Sync requires a video. Songs and instrumental tracks use `starai-music`.
+
+Submit `kind=audio` once with a stable client request ID. Poll the owner-scoped Studio generation. After a timeout, `taskId` alone resumes by generation or request ID. Never retry a paid submission automatically. On logout or account switch, stop returning results. Display completed local audio or MP4 files outside the process fold with playback controls, no autoplay, and a save action. Group runs keep the existing full Agent permission requirement and allow at most one paid attempt per request.
+
 ### Desktop employee model defaults
 
 Resolve the starter's model hint against enabled, live StarAI bindings with

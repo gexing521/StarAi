@@ -626,6 +626,67 @@ export class StarAiSession {
     return restoreStarAiClaudeTools(result, toolNames);
   }
 
+  // Pin all phases of a call to the original login, including file preparation
+  // and streamed downloads. Refresh may rotate the access token, never the owner.
+  async studioAudio(signingOut: () => boolean = () => false) {
+    const epoch = this.revision;
+    const owner = await this.session();
+    if (!owner) throw required();
+    const check = () => {
+      if (signingOut() || epoch !== this.revision || this.current?.account.id !== owner.account.id ||
+          this.current.sid !== owner.sid) throw required();
+    };
+    check();
+    const request = async (path: string, signal: AbortSignal, body?: FormData) => {
+      check();
+      const login = await this.session();
+      check();
+      if (!login) throw required();
+      signal.throwIfAborted();
+      const result = await this.request(`/pg/studio/${path}`, {
+        method: body ? "POST" : "GET", body, signal, headers: { Accept: "*/*" },
+      }, login.token);
+      try {
+        if (result.status === 401) {
+          if (this.current === login) this.current = null;
+          throw required();
+        }
+        check();
+        return result;
+      } catch (error) {
+        await result.body?.cancel().catch(() => {});
+        throw error;
+      }
+    };
+    const generation = (id: string) => {
+      if (!/^[0-9a-f]{40}$/.test(id)) throw invalid();
+      return `generations/${id}`;
+    };
+    return {
+      check,
+      models: (signal: AbortSignal) => request("audio/models", signal),
+      voices: (query: string, offset: number, limit: number, signal: AbortSignal) => {
+        const params = new URLSearchParams({ query, offset: String(offset), limit: String(limit) });
+        return request(`audio/voices?${params}`, signal);
+      },
+      preview: (id: string, signal: AbortSignal) => {
+        if (!/^[a-zA-Z0-9_-]{1,200}$/.test(id)) throw invalid();
+        return request(`audio/voices/${id}`, signal);
+      },
+      submit: (form: FormData, signal: AbortSignal) => {
+        if (form.get("kind") !== "audio" || form.get("confirm") !== "true") throw invalid();
+        return request("generations", signal, form);
+      },
+      get: (id: string, signal: AbortSignal) => request(
+        /^audio_[a-f0-9]{48}$/.test(id) ? `audio/requests/${id}` : generation(id), signal,
+      ),
+      download: (id: string, index: number, signal: AbortSignal) => {
+        if (!Number.isSafeInteger(index) || index < 0 || index >= 8) throw invalid();
+        return request(`${generation(id)}/content?index=${index}`, signal);
+      },
+    };
+  }
+
   async submitStudioGeneration(form: FormData, signal: AbortSignal) {
     const session = await this.session();
     if (!session) throw required();
