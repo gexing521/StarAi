@@ -20,7 +20,7 @@ Choose your system on the [download page](https://starlinkaisite.com/download). 
 
 1. Open StarAI and sign in to your StarAI account, or configure a model provider in **Settings → Models**.
 2. Open a project folder and start a conversation. Try: **“Read this project’s README and tell me how to run it. Don’t change any files.”**
-3. For a creative task, attach a reference image and ask: **“Turn this still into a five-second video with a slow zoom.”** Signing in enables StarAI’s image and video tools without a separate API key. Generation may incur charges.
+3. For a creative task, attach a reference image and ask: **“Turn this still into a five-second video with a slow zoom.”** Signing in enables StarAI’s image, video, audio, and music tools without a separate API key. Generation may incur charges.
 
 Your project files stay in the folder you choose. When you use a cloud model, the prompt and relevant file contents may be sent to that provider.
 

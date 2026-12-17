@@ -60,3 +60,11 @@
 
 - Fixed the Electron audio handler misclassifying approved generation as a voice search. Keep empty searches free, recognize filled preview and recovery selectors, and retain model-specific controls, confirmation and conflicting-input checks.
 - Five regression cases failed before the fix. On macOS (base `16762fdab`), 51 focused tests and the native group audio Host test passed. Desktop typecheck, build and configured Biome checks passed. Local form replay verified all three Seed requests and the exact MP4 bytes. An isolated Electron run confirmed that only approved requests reached the sign-in gate. These checks do not assert paid generation or release.
+
+## Audio catalog compatibility and 0.0.21 release preparation
+
+- Reproduced two failed free model lookups with nonempty placeholders in fields with minimum lengths. Recognize the catalog prompt, media and ID sentinels only when listing models. Keep real mixed actions invalid and paid generation unchanged.
+- Both cases failed before the fix. All 26 desktop audio tests passed after it. Isolated Electron replay with a mock transport sent exactly two catalog GETs, no generation POSTs and no file requests.
+- Aligned workspace, Rust and application versions at 0.0.21, updated nine changelogs and both READMEs, refreshed the models.dev snapshot (330 providers, 10,184 models). Release documentation preflight passed.
+- Release checks caught stale test fixtures for employees, sidebar destinations, cancellation and Rust formatting. Updated those checks, removed two backdrop blurs and a conflicting scrollbar override, and repaired the audio ADR and documentation indexes.
+- macOS arm64, base main `a420ca8c3`, Node 24.24.0 (Homebrew Node 26 cannot be relocated), Rust 1.95 with canonical temporary paths: build, typecheck, lint, 549-page documentation validation, 134 focused tests and Host tests (1,426 passed, one ignored) passed. The final desktop run passed 5,863 tests with four skips; only the native context-menu focus probe timed out on a locked screen. The same probe passed before locking. No test was disabled.

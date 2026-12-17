@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.21",
+    highlights: [
+      "建立擁有專屬知識與記憶的 AI 員工，或直接啟用預設的像素風 MV 或短劇創作團隊。",
+      "在群組聊天中 @成員、分享圖片、查看任務分工，暫停後也能繼續協作。",
+      "在聊天中試聽音色、產生旁白和音樂，或為影片配音。付費生成前，StarAI 會先請你確認費用。",
+      "製作影片時可搭配不同的參考素材，耗時較長的任務最多可等候 60 分鐘。",
+    ],
+  },
+  {
     version: "0.0.20",
     highlights: [
       "StarAI 支援由中轉站即時下發模型上下文上限、Studio 預設生圖／生影片模型與推薦模型設定；Gemini 分組預設支援 1M 上下文，推薦模型會在模型下拉清單中置頂並顯示火焰標記。",

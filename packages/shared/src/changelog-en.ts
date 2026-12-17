@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.21",
+    highlights: [
+      "Create AI teammates with their own knowledge and memory, or start with a team for pixel art music videos or short dramas.",
+      "Mention teammates, share images and track assignments in group chats. Resume work after a pause.",
+      "Preview voices, generate narration and music, or add sound to videos in chat. StarAI asks you to confirm the cost before paid generation.",
+      "Combine different reference media for video generation and wait up to 60 minutes for longer jobs.",
+    ],
+  },
+  {
     version: "0.0.20",
     highlights: [
       "StarAI now receives updated model context limits, default Studio image and video models, and recommended models directly from the relay. Gemini groups default to a 1M context window, and recommended models appear pinned in the model dropdown with a flame badge.",

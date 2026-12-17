@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.21",
+    highlights: [
+      "Créez des coéquipiers IA avec leurs propres connaissances et leur propre mémoire, ou choisissez une équipe prête à réaliser des clips en pixel art ou des mini-séries.",
+      "Mentionnez des membres, partagez des images et suivez la répartition des tâches dans les discussions de groupe. Reprenez le travail après une pause.",
+      "Écoutez des extraits de voix, créez des voix off et de la musique ou sonorisez vos vidéos dans la discussion. StarAI vous demande de confirmer le coût avant toute génération payante.",
+      "Combinez plusieurs types de références pour générer une vidéo. Le délai d’attente peut atteindre 60 minutes pour les tâches longues.",
+    ],
+  },
+  {
     version: "0.0.20",
     highlights: [
       "StarAI reçoit désormais directement du relais les limites de contexte mises à jour, les modèles d'image et de vidéo par défaut de Studio ainsi que les modèles recommandés. Les groupes Gemini utilisent une fenêtre de contexte de 1M par défaut et les modèles recommandés s'affichent épinglés avec une icône de flamme dans le menu des modèles.",

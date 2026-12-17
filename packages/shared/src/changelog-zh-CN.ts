@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.0.21",
+    highlights: [
+      "创建有专属知识和记忆的 AI 员工，或直接启用预设的像素 MV、短剧创作团队。",
+      "在群聊中 @成员、分享图片、查看任务分工，暂停后可以继续协作。",
+      "在聊天里试听音色、生成配音和音乐，或给视频配声。付费生成前会先确认费用。",
+      "视频生成支持组合参考素材，长任务最长可等待 60 分钟。",
+    ],
+  },
+  {
     version: "0.0.20",
     highlights: [
       "StarAI 支持由中转站实时下发模型上下文上限、Studio 默认生图/生视频模型与推荐模型配置；Gemini 分组默认支持 1M 上下文，推荐模型会在模型下拉列表中置顶并显示火焰标识。",

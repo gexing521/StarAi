@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.21",
+    highlights: [
+      "Erstelle KI-Teammitglieder mit eigenem Wissen und Gedächtnis oder starte mit einem fertigen Team für Pixelart-Musikvideos oder Kurzserien.",
+      "Erwähne Teammitglieder im Gruppenchat, teile Bilder und sieh nach, wer welche Aufgaben übernimmt. Nach einer Pause kannst du weiterarbeiten.",
+      "Höre Stimmproben im Chat an, erstelle Sprechertexte als Audio und Musik oder vertone Videos. Vor der kostenpflichtigen Generierung bittet StarAI dich, die Kosten zu bestätigen.",
+      "Kombiniere verschiedene Referenzmedien für Videos. Bei längeren Aufträgen kannst du bis zu 60 Minuten warten.",
+    ],
+  },
+  {
     version: "0.0.20",
     highlights: [
       "StarAI übernimmt aktualisierte Modell-Kontextlimits, Standard-Studio-Bild- und -Videomodelle sowie empfohlene Modelle direkt vom Relay. Gemini-Gruppen nutzen standardmäßig ein 1M-Kontextfenster, und empfohlene Modelle erscheinen angepinnt mit Flammen-Symbol in der Modellauswahl.",
