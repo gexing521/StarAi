@@ -46,6 +46,32 @@ type EmployeesStoreState = {
 
 let subscribed = false;
 
+/**
+ * A renderer that reloads or opens during a group run missed its state
+ * events. Adopt the main process snapshot, but never over a live event.
+ */
+export async function hydrateGroupRunStates() {
+  const result = await employeesApi.groupRunStates().catch(() => null);
+  const states = result?.states ?? [];
+  if (!states.length) return;
+  const known = useEmployeesStore.getState().groupRunStates;
+  const missing = states.filter((runState) => !known[runState.sessionId]);
+  if (!missing.length) return;
+  useEmployeesStore.setState((state) => ({
+    groupRunStates: {
+      ...Object.fromEntries(missing.map((runState) => [runState.sessionId, runState])),
+      ...state.groupRunStates,
+    },
+  }));
+  const running = missing.filter((runState) => runState.running).map((runState) => runState.sessionId);
+  if (!running.length) return;
+  useAppStore.setState((appState) => ({
+    runningSessions: { ...Object.fromEntries(running.map((id) => [id, true])), ...appState.runningSessions },
+    ...(appState.activeSessionId && running.includes(appState.activeSessionId) &&
+      appState.runningSessions[appState.activeSessionId] === undefined ? { isRunning: true } : {}),
+  }));
+}
+
 function ensureEventSubscriptions() {
   if (subscribed || typeof window === "undefined") return;
   subscribed = true;
@@ -66,6 +92,7 @@ function ensureEventSubscriptions() {
       void useEmployeesStore.getState().refreshEmployees();
     }
   });
+  void hydrateGroupRunStates();
 }
 
 export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({

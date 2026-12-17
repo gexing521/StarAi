@@ -1,7 +1,19 @@
 import type { Context, ImageContent, Message as PiMessage, TextContent, UserMessage } from "@earendil-works/pi-ai";
 import { visionFromModelConfig, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
-import { projectGroupHistoryForEmployee, splitInlineContent, type ProjectedHistoryMessage, type UiMessage } from "@pi-desktop/shared";
+import { projectGroupHistoryForEmployee, splitInlineContent, type EmployeeProfile, type GroupRouteKind, type ProjectedHistoryMessage, type UiMessage } from "@pi-desktop/shared";
 import type { GroupInput } from "./group-input.ts";
+
+/** One roster line shared by every member prompt of a run. */
+export function rosterLine(profiles: readonly EmployeeProfile[]): string {
+  return profiles.map((m) => `${m.displayName}（${m.role || m.category}，id=${m.id}）`).join("、");
+}
+
+/** A regenerated reply keeps its route but not the original, unstored moderator note. */
+export function regenerateInstruction(kind: GroupRouteKind): string {
+  return kind === "summary"
+    ? "Summarize consensus, differences and next steps. Do not introduce new topics."
+    : "Write a fresh version of your reply to the latest request. Do not mention that it was rewritten.";
+}
 
 /** A filename can contain handles. Never route on a chip or feed filenames to the supervisor. */
 export function groupRoutingText(message: UiMessage): string {

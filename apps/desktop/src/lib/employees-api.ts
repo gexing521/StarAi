@@ -213,6 +213,12 @@ export const employeesApi = {
   regenerateGroupReply: (sessionId: string, messageId: string) =>
     invokeResult<{ ok: boolean; runId: string }>(IPC.invoke.groupRegenerate, { sessionId, messageId }),
 
+  continueGroupRun: (sessionId: string) =>
+    invokeResult<{ ok: boolean; runId: string }>(IPC.invoke.groupContinue, { sessionId }),
+
+  /** Runs still replying and settled runs that can continue, for a renderer that just loaded. */
+  groupRunStates: () => invokeResult<{ states: GroupRunState[] }>(IPC.invoke.groupStates, {}),
+
   stopGroupRun: (sessionId: string) =>
     invokeResult<{ ok: boolean; stopped: boolean }>(IPC.invoke.groupStop, {
       sessionId,

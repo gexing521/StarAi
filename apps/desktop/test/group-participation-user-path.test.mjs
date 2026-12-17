@@ -19,7 +19,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
 import { useAppStore } from "./stores/app-store";
-import { useEmployeesStore } from "./stores/employees-store";
+import { hydrateGroupRunStates, useEmployeesStore } from "./stores/employees-store";
 import { employeesApi } from "./lib/employees-api";
 import { useComposerDraft } from "./features/chat/composer/hooks/useComposerDraft";
 import { GroupChatHeader } from "./features/chat/group/GroupChatHeader";
@@ -35,7 +35,7 @@ await i18n.use(initReactI18next).init({
   lng: "zh-CN", keySeparator: false, interpolation: { escapeValue: false },
   resources: { "zh-CN": { translation: flattenCatalog(catalogs["zh-CN"]) } },
 });
-const sent = [], configs = [], stopped = [];
+const sent = [], configs = [], stopped = [], continued = [];
 const sessionId = "test-group";
 const employees = ["陈默", "林澈", "陆鸣"].map((displayName, i) => ({
   id: "m" + i, name: "m" + i, displayName, role: "Expert", description: "",
@@ -50,6 +50,7 @@ window.piDesktop = { invoke: async (channel, payload) => {
 } };
 employeesApi.updateSessionGroupConfig = async (id, config) => { configs.push({ id, config }); return { ok: true }; };
 employeesApi.stopGroupRun = async id => { stopped.push(id); return true; };
+employeesApi.continueGroupRun = async id => { continued.push(id); return { ok: true, runId: "r" }; };
 useEmployeesStore.setState({ loaded: true, employees });
 useAppStore.setState({ activeSessionId: sessionId, sessions: [session], refreshSessions: async () => {},
   workspace: { path: "/repo", name: "repo" },
@@ -176,6 +177,27 @@ window.groupProbe = async () => {
   await click(all('[role="radio"]')[0]);
   check(all(".group-participation-settings select")[0].value === "mentions", "policy lost after mode change");
   checkDraft(expected);
+  // A reloaded renderer adopts the main process snapshot, but never over a live state.
+  useEmployeesStore.setState({ groupRunStates: {} });
+  useAppStore.setState({ runningSessions: {} });
+  employeesApi.groupRunStates = async () => ({ states: [{ sessionId, running: true, round: 1, maxRounds: 4,
+    activeSpeakerIds: ["m2"], queuedSpeakerIds: [], routeKind: "router", turnsStarted: 2, maxTurns: 5 }] });
+  await hydrateGroupRunStates();
+  await nextPaint();
+  check(useAppStore.getState().runningSessions[sessionId] && status().includes("2/5") &&
+    find(".group-composer-routing .emp-btn--danger"), "reload lost the running group");
+  state({ notice: "stopped", resumable: true });
+  await hydrateGroupRunStates();
+  await nextPaint();
+  check(!status().includes("2/5") && status().includes("已停止讨论"), "a stale snapshot replaced a live state");
+  useAppStore.setState({ runningSessions: {} });
+  await nextPaint();
+  await click(find('[data-testid="group-continue"]'));
+  check(continued.length === 1 && continued[0] === sessionId && useAppStore.getState().runningSessions[sessionId],
+    "continue target or running state");
+  state({ notice: "allSpoken" });
+  await nextPaint();
+  check(!find('[data-testid="group-continue"]'), "continue offered for a finished run");
   flushSync(() => app.unmount());
 
   // Use the actual store and desktop API; capture only the IPC boundary.

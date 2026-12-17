@@ -130,6 +130,11 @@ export type GroupRunState = {
     | "runFailed" | "regenerateFailed";
   routeKind?: GroupRouteKind;
   skippedSpeakerIds?: string[];
+  /**
+   * A stopped or budget-limited run that can pick up its own request again
+   * without a new user message. Only ever set on a settled state.
+   */
+  resumable?: boolean;
   round: number;
   maxRounds: number;
 };

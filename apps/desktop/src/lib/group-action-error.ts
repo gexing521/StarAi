@@ -3,7 +3,7 @@ import i18n from "i18next";
 /** Must match the main process code for an action a newer send or a Stop replaced. */
 const GROUP_SUPERSEDED = "GROUP_SUPERSEDED";
 
-export type GroupAction = "send" | "regenerate";
+export type GroupAction = "send" | "regenerate" | "continue";
 
 /** The stable code a group IPC failure carries, if any. */
 export function groupActionErrorCode(error: unknown): string | null {
@@ -25,6 +25,9 @@ export function groupActionErrorText(error: unknown, action: GroupAction): strin
     return code === "INVALID_ARGUMENT"
       ? i18n.t("groupChat.participation.notices.regenerateUnavailable")
       : i18n.t("groupChat.participation.notices.regenerateFailed");
+  }
+  if (action === "continue" && code === "INVALID_ARGUMENT") {
+    return i18n.t("groupChat.participation.notices.continueUnavailable");
   }
   return error instanceof Error && error.message ? error.message : String(error);
 }

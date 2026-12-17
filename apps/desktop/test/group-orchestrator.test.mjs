@@ -128,7 +128,7 @@ function makeMockHarness({
     ...(memoryBaseDir ? { memoryBaseDir } : {}),
   });
 
-  return { orchestrator, persisted, events, states, truncateCalls };
+  return { orchestrator, persisted, events, states, truncateCalls, session };
 }
 
 test("bounded group input keeps the latest request, shared note and transcript", async () => {
@@ -1185,4 +1185,95 @@ test("a reply made only of memory directives fails without changing memory", asy
   } finally {
     rmSync(memoryDir, { recursive: true, force: true });
   }
+});
+
+async function settled(orchestrator, id = groupId) {
+  for (let i = 0; i < 1000 && orchestrator.isRunning(id); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(orchestrator.isRunning(id), false);
+}
+const userRows = (persisted) => persisted.filter((m) => m.role === "user").length;
+
+test("a turn-limited handoff continues at the next stage without a new message", async () => {
+  const h = discussion({ mode: "handoff", preferences: { maxTurns: 1 } });
+  assert.deepEqual(await h.send("ship the release plan"), ["member-0"]);
+  assert.equal(h.states.at(-1).notice, "turnLimit");
+  assert.equal(h.states.at(-1).resumable, true);
+  // A renderer that reloads now still finds the offer.
+  assert.deepEqual(h.orchestrator.runStates().map((s) => [s.sessionId, s.running, s.resumable]), [[groupId, false, true]]);
+
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  // A fresh one-turn budget admits the next stage only; the request is not repeated.
+  assert.deepEqual(h.persisted.slice(1).map((m) => m.senderEmployeeId), ["member-0", "member-1"]);
+  assert.equal(userRows(h.persisted), 1);
+  assert.equal(h.persisted[2].routeMeta.round, 2);
+  assert.equal(h.states.at(-1).resumable, true);
+
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.persisted.slice(1).map((m) => m.senderEmployeeId), ["member-0", "member-1", "member-2"]);
+  // Every stage spoke: nothing is left to continue.
+  assert.ok(!h.states.at(-1).resumable);
+  assert.deepEqual(h.orchestrator.runStates(), []);
+  await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), { errorCode: "INVALID_ARGUMENT" });
+});
+
+test("a stopped round continues with only the members that did not finish, then the summary", { timeout: 5000 }, async () => {
+  const names = ["陈默", "林澈", "陆鸣"];
+  const asked = [];
+  let hang = true;
+  const h = discussion({ mode: "parallel", maxRounds: 2, completeTurn: async (_p, context, _t, opts) => {
+    const who = names.find((name) => context.systemPrompt.includes(`姓名：${name}`));
+    asked.push(who);
+    if (who === "陆鸣" && hang) {
+      return new Promise((_resolve, reject) => opts.signal.addEventListener("abort",
+        () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+    }
+    return { text: `${who} proposal` };
+  } });
+  await h.orchestrator.send({ sessionId: groupId, text: "各自出一个方案" });
+  for (let i = 0; i < 400 && h.persisted.length < 3; i++) await new Promise((r) => setTimeout(r, 5));
+  // A reloaded renderer sees the run that is still replying.
+  assert.deepEqual(h.orchestrator.runStates().map((s) => [s.running, s.activeSpeakerIds]), [[true, ["member-2"]]]);
+  assert.equal(h.orchestrator.stop(groupId), true);
+  await settled(h.orchestrator);
+  assert.equal(h.states.at(-1).notice, "stopped");
+  assert.equal(h.states.at(-1).resumable, true);
+
+  hang = false;
+  asked.length = 0;
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  // The two finished proposals are not asked again; the lead then synthesizes all three.
+  assert.deepEqual(asked, ["陆鸣", "陈默"]);
+  const replies = h.persisted.filter((m) => m.role === "assistant");
+  assert.deepEqual(replies.map((m) => m.routeMeta.kind), ["parallel", "parallel", "parallel", "summary"]);
+  assert.equal(userRows(h.persisted), 1);
+  assert.ok(!h.states.at(-1).resumable);
+});
+
+test("a new message, a changed mode or a regeneration discards the continuation", async () => {
+  const h = discussion({ mode: "handoff", preferences: { maxTurns: 1 } });
+  await h.send("ship the release plan");
+  assert.equal(h.states.at(-1).resumable, true);
+  h.session.groupConfig.mode = "parallel";
+  await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), { errorCode: "INVALID_ARGUMENT" });
+  assert.deepEqual(h.orchestrator.runStates(), []);
+  // Every renderer learns the offer was withdrawn.
+  assert.equal(h.states.at(-1).resumable, false);
+  assert.equal(h.states.at(-1).running, false);
+
+  h.session.groupConfig.mode = "handoff";
+  await h.send("ship the release plan");
+  assert.equal(h.orchestrator.runStates().length, 1);
+  await h.send("another request");
+  // Only the latest request can continue.
+  assert.equal(h.orchestrator.runStates().length, 1);
+  const latest = h.persisted.findLast((m) => m.role === "user");
+  assert.equal(latest.content, "another request");
+
+  const reply = h.persisted.findLast((m) => m.role === "assistant");
+  await h.orchestrator.regenerate({ sessionId: groupId, messageId: reply.id });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.orchestrator.runStates(), []);
 });

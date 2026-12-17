@@ -323,6 +323,20 @@ export function registerEmployeesIpc({
       .catch((error: unknown) => { throw groupActionError(error); });
   });
 
+  handle(IPC.invoke.groupContinue, async (payload: { sessionId?: string } = {}) => {
+    if (!groupOrchestrator) {
+      throw Object.assign(new Error("Group orchestrator is unavailable"), { errorCode: ErrorCodes.INTERNAL });
+    }
+    const sessionId = typeof payload.sessionId === "string" ? payload.sessionId.trim() : "";
+    if (!sessionId || sessionId.length > 128) {
+      throw Object.assign(new Error("Invalid group id"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    return groupOrchestrator.continue({ sessionId })
+      .catch((error: unknown) => { throw groupActionError(error); });
+  });
+
+  handle(IPC.invoke.groupStates, async () => ({ states: groupOrchestrator?.runStates() ?? [] }));
+
   handle(IPC.invoke.groupStop, async (payload: { sessionId?: string } = {}) => {
     if (!groupOrchestrator) {
       return { ok: true, stopped: false };

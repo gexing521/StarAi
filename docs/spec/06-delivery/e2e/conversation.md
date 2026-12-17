@@ -106,6 +106,14 @@ Verify no queued or stale work leaks into the new response. Repeat with
 ordinary, quoted, ambiguous, muted, unknown and Mentions only requests:
 none may widen the recipients. Test stable IDs and a non-leader coordinator.
 
+Run a three-stage handoff with one speaker start. After the first stage the
+status offers Continue; it adds no user row, runs the second stage only and
+offers Continue again until the last stage, after which it disappears. In
+parallel mode stop while one proposal is still streaming: Continue asks only
+that member, then the leader summary. Reload the renderer mid-run and while
+Continue is offered: Stop, progress and Continue return. Change the mode or
+send a new message and confirm the old request can no longer continue.
+
 Coverage: `group-orchestrator.test.mjs`, `group-participation-user-path.test.mjs`.
 
 ## E2E-GROUP-image-input

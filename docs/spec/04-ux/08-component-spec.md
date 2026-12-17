@@ -99,6 +99,16 @@ members already replying finish, no further member starts, and the status
 shows the budget notice with the spent total. A reply made only of memory
 directives is an empty reply and changes no memory; memory is written only
 after the reply is stored.
+After an explicit Stop, or when the turn or token budget cuts a message short
+while its plan still has members to ask, the status bar offers **Continue**.
+It resumes the same message without adding a user row: it plans the round it
+left off again, skips members that completed that round (a failed or stopped
+member is asked again) and starts fresh turn and token budgets. A new message,
+a regeneration, a change of mode, roster, mutes, leader, reply policy or rounds,
+or an app restart withdraws the offer; a stale request explains why.
+A renderer that reloads or opens during a run adopts the main process
+snapshot of running and continuable groups, so Stop, progress and Continue
+survive a reload; a live state event always wins over the snapshot.
 Each batch has at most three simultaneous employees, irrespective of their
 individual tool permissions. All batches in a round see the same prior history.
 Parallel mode collects independent proposals before optional leader synthesis.

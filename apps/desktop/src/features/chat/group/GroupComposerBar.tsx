@@ -7,18 +7,21 @@ import {
   type EmployeeProfile,
   type SessionSummary,
 } from "@pi-desktop/shared";
-import { Square } from "lucide-react";
+import { Play, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
 import { Button, cx } from "../../../components/ui";
 import { employeesApi } from "../../../lib/employees-api";
+import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { insertGroupMention } from "./GroupChatHeader";
+import { continueGroupRun } from "./group-continue";
 
 export function GroupComposerBar({ session }: { session: SessionSummary }) {
   const { t, i18n } = useTranslation();
   const employees = useEmployeesStore((s) => s.employees);
   const runState = useEmployeesStore((s) => s.groupRunStates[session.id]);
+  const sessionRunning = useAppStore((s) => Boolean(s.runningSessions[session.id]));
 
   const byId = useMemo(() => {
     const map = new Map<string, EmployeeProfile>();
@@ -107,6 +110,19 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
           >
             <Square size={11} />
             <span>{t("groupChat.composer.stop")}</span>
+          </button>
+        ) : null}
+        {!runState?.running && runState?.resumable ? (
+          <button
+            type="button"
+            className="emp-btn emp-btn--primary emp-btn--sm"
+            data-testid="group-continue"
+            title={t("groupChat.composer.continueHint")}
+            disabled={sessionRunning}
+            onClick={() => void continueGroupRun(session.id)}
+          >
+            <Play size={11} />
+            <span>{t("groupChat.composer.continue")}</span>
           </button>
         ) : null}
       </div>
