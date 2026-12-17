@@ -140,6 +140,22 @@ test("parseGeneratedAudioPayload parses generated-audio, audio-preview, video/mp
   assert.equal(formatGeneratedAudioBytes(0), null);
 });
 
+test("repeated audio errors collapse per turn without losing files or tool details", async () => {
+  const { visibleAudioResults } = await import("../src/features/chat/transcript/generated-audio.ts");
+  const failure = { kind: "audio-generation-error", errorCode: "INVALID_ARGUMENT", message: "Use one audio operation at a time." };
+  const row = (id, details) => ({ id, toolName: "GenerateAudio", toolArgs: { listModels: true }, toolResult: { details } });
+  const failures = Array.from({ length: 12 }, (_, i) => row(String(i), failure));
+  const login = row("login", { ...failure, errorCode: "STARAI_LOGIN_REQUIRED" });
+  const result = { kind: "generated-audio", files: [{ path: "/tmp/a.mp3" }] };
+  const files = [row("a", result), row("b", result)];
+  const rows = [...failures, login, ...files];
+  assert.deepEqual(visibleAudioResults(rows), [failures[0], login, ...files]);
+  assert.equal(rows.length, 15);
+  assert.deepEqual(visibleAudioResults([failures[1]]), [failures[1]]);
+  assert.deepEqual(visibleAudioResults([...failures, row("ok", { kind: "audio-models" })]), []);
+  for (const locale of [starAiEn, starAiZh, starAiTw]) assert.ok(locale.audioInvalidArguments);
+});
+
 test("transcript summary, tool summary, and result chips support GenerateAudio", () => {
   const audioTool = {
     id: "tool-audio-1",

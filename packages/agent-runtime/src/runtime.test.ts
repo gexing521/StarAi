@@ -4149,6 +4149,32 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     await runtime.dispose();
   });
 
+  it("pauses audio only after repeated argument errors until the next user message", async () => {
+    const content = { kind: "audio-generation-error", errorCode: "INVALID_ARGUMENT", message: "Invalid parameters" };
+    const call = vi.fn().mockResolvedValue({ ok: false, isError: true, content });
+    const runtime = createRuntime({ host: { call } });
+    try {
+      const tool = runtimeTool(runtime, "GenerateAudio");
+      const failure = async (id: string) => ({
+        ...await tool.execute(id, { listModels: true, prompt: "conflict" }),
+        role: "toolResult" as const, toolName: tool.name, toolCallId: id, timestamp: 1, isError: true,
+      });
+      const a = await failure("a");
+      const b = await failure("b");
+      const user = { role: "user" as const, content: "List audio models", timestamp: 2 };
+      const available = (...messages: (typeof a | typeof user)[]) => runtime["prepareToolDeclarations"]({
+        messages,
+      }).context?.tools?.map(entry => entry.name);
+      expect(available(user, a)).toContain(tool.name);
+      expect(available(user, a, b)).not.toContain(tool.name);
+      expect(available(user, a, b)).toContain("GenerateVideo");
+      expect(available(user, a, b, user)).toContain(tool.name);
+      expect(available(user, a, { ...b, isError: false }, b)).toContain(tool.name);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("routes free audio discovery, approved generation and resume through the host", async () => {
     const call = vi.fn().mockResolvedValue({ ok: true, content: "done" });
     const runtime = createRuntime({ host: { call } });

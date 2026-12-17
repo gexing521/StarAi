@@ -58,6 +58,26 @@ test("sign in, list prices, search and play a free official preview in the chat"
   assert.deepEqual(requests, ["audio/models", `audio/voices?query=${encodeURIComponent("团子")}&offset=0&limit=1`, `audio/voices/${voice}`]);
 });
 
+test("schema-filled discovery stays read-only and rejects real conflicting inputs", async t => {
+  const { invoke, requests } = await fixture(t, route => route === "audio/models"
+    ? ok({ models: [{ model }] }) : ok({ voices: [{ id: voice }], total: 1, offset: 0 }));
+  const filled = {
+    audio: [], confirm: false, image: " ", instrumental: false, limit: 1, listModels: true,
+    lyrics: "", model, offset: 0, outputFormat: "mp3", previewVoice: " ", prompt: " ",
+    returnVideo: false, searchVoices: "", taskId: " ", version: "standard", video: " ",
+    vocalGender: "auto", voiceIds: [],
+  };
+  for (const args of [filled, { ...filled, image: "\u200b", model: "starai-music", limit: 5 }]) {
+    assert.equal((await invoke(args)).content.kind, "audio-models");
+  }
+  assert.equal((await invoke({ ...filled, listModels: false, searchVoices: "alto" })).content.kind, "audio-voices");
+  for (const conflict of [{ confirm: true }, { prompt: "speech" }, { taskId: id }, { previewVoice: voice },
+    { searchVoices: "alto" }, { image: "ref.jpg" }, { audio: ["a.wav"] }, { unknown: true }]) {
+    assert.equal((await invoke({ ...filled, ...conflict })).errorCode, "INVALID_ARGUMENT");
+  }
+  assert.deepEqual(requests, ["audio/models", "audio/models", "audio/voices?query=alto&offset=0&limit=1"]);
+});
+
 test("rejects unconfirmed, ambiguous, incompatible, and URL-based requests before submission", async t => {
   const { invoke, requests } = await fixture(t, () => media());
   for (const args of [{ prompt: "speech" }, { listModels: true, prompt: "a" }, { searchVoices: "", confirm: true },

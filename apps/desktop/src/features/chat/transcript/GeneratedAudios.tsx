@@ -27,7 +27,9 @@ export function GeneratedAudios({ message }: { message: UiMessage }) {
           <p>
             {needsLogin
               ? t("audioSignInHint", { ns: "starAi" })
-              : parsed.message || t("audioGenerationFailed", { ns: "starAi" })}
+              : parsed.errorCode === "INVALID_ARGUMENT"
+                ? t("audioInvalidArguments", { ns: "starAi" })
+                : parsed.message || t("audioGenerationFailed", { ns: "starAi" })}
           </p>
           {needsLogin ? (
             <Button

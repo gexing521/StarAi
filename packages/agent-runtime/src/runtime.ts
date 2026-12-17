@@ -25,7 +25,7 @@ import { textToolCallDiagnostic } from "./text-tool-call.js";
 import { computerUseDescription, computerUseParameters } from "./computer-use/tool.js";
 import { imageGenerationDescription, imageGenerationParameters } from "./image-generation/tool.js";
 import { videoGenerationDescription, videoGenerationParameters } from "./video-generation/tool.js";
-import { audioGenerationDescription, audioGenerationParameters } from "./audio-generation/tool.js";
+import { audioGenerationDescription, audioGenerationParameters, audioToolsForTurn } from "./audio-generation/tool.js";
 import { todoWriteDescription, todoWriteParameters } from "./todo-tool.js";
 import { createJevClassifierTool } from "./jev-classifier-tool.js";
 import { CODEMODE_TOOL_NAME } from "./codemode/limits.js";
@@ -2705,7 +2705,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   /** Steering is consumed after next-turn preparation; sync before dispatch. */
   private prepareToolDeclarations(context: AgentContext): AgentLoopTurnUpdate {
     this.modeState.noteModelRequest();
-    const tools = this.declaredTools();
+    const tools = audioToolsForTurn(this.declaredTools(), context.messages);
     let messages = context.messages;
     const changes = getToolStateChanges(getCurrentTools(messages), tools.map(toToolDeclaration));
     if (changes.toolsAdded.length || changes.toolsRemoved.length) {

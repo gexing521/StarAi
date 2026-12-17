@@ -1,4 +1,34 @@
-import { GENERATED_MEDIA_SCHEME } from "@pi-desktop/shared";
+import { GENERATED_MEDIA_SCHEME, type UiMessage } from "@pi-desktop/shared";
+import { toolResultPayload } from "../../../lib/tool-presentation";
+
+/** Filter only the turn footer. Process details retain every original call. */
+export function visibleAudioResults(messages: readonly UiMessage[]): UiMessage[] {
+  const seen = new Set<string>();
+  const results: UiMessage[] = [];
+  let lastLookup = -1;
+  const payloads = messages.map((message, index) => {
+    const payload = toolResultPayload(message);
+    if (!payload || typeof payload !== "object" || !("kind" in payload)) return null;
+    if (payload.kind === "audio-models") lastLookup = index;
+    return payload;
+  });
+  messages.forEach((message, index) => {
+    const payload = payloads[index];
+    if (payload?.kind === "audio-generation-error") {
+      const error = parseGeneratedAudioPayload(payload);
+      if (error?.kind !== "audio-generation-error") return;
+      const args = message.toolArgs;
+      const invalid = error.errorCode === "INVALID_ARGUMENT";
+      if (invalid && index < lastLookup && args && typeof args === "object" &&
+          "listModels" in args && args.listModels === true) return;
+      const key = invalid ? error.errorCode : JSON.stringify([error.errorCode, error.message]);
+      if (seen.has(key)) return;
+      seen.add(key);
+    } else if (payload?.kind !== "generated-audio" && payload?.kind !== "audio-preview") return;
+    results.push(message);
+  });
+  return results;
+}
 
 export type GeneratedAudioMediaKind = "audio" | "video";
 

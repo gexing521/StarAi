@@ -64,9 +64,37 @@ function generationInput(args: Args) {
   return { model, prompt: prompt.trim(), params, image, video, audio };
 }
 
-function parse(value: unknown) {
-  validate(record(value));
-  const only = (...keys: string[]) => validate(Object.keys(value).every(key => keys.includes(key)), "Use one audio operation at a time.");
+// Some providers fill every optional field. Discard inert defaults only on
+// discovery requests; never normalize a request into a paid submission.
+function discoveryArgs(args: Args): Args {
+  const listing = args.listModels === true;
+  if (!listing && args.searchVoices === undefined) return args;
+  return Object.fromEntries(Object.entries(args).filter(([key, value]) => {
+    switch (key) {
+      case "listModels": case "confirm": case "returnVideo": case "instrumental":
+        return value !== false;
+      case "searchVoices":
+        return !listing || value !== "";
+      case "offset": case "limit":
+        return !listing || !Number.isSafeInteger(value);
+      case "prompt": case "lyrics": case "image": case "video": case "previewVoice": case "taskId":
+        return typeof value !== "string" || !/^[\s\u200b]*$/u.test(value);
+      case "voiceIds": case "audio":
+        return !Array.isArray(value) || value.length !== 0;
+      case "model": return typeof value !== "string" || !models.includes(value);
+      case "outputFormat": return value !== "mp3";
+      case "version": return value !== "standard";
+      case "vocalGender": return value !== "auto";
+      default: return true;
+    }
+  }));
+}
+
+function parse(raw: unknown) {
+  validate(record(raw));
+  const value = discoveryArgs(raw);
+  const only = (...keys: string[]) => validate(Object.keys(value).every(key => keys.includes(key)),
+    "Use one audio operation at a time. For model discovery send only {listModels:true}. Omit unrelated fields; do not repeat invalid calls.");
   if (value.listModels === true) {
     only("listModels");
     return { kind: "models" } as const;

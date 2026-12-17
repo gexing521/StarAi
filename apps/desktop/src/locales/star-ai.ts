@@ -64,6 +64,7 @@ export const starAiEn = {
   generatedAudioVideo: "Generated audio-sync video",
   downloadGeneratedAudioVideo: "Download video",
   audioGenerationFailed: "Audio generation failed",
+  audioInvalidArguments: "The audio request contained invalid parameters. See the tool details for more information.",
   audioSignInHint: "Sign in to your StarAI account in Settings > Models to generate audio.",
   audioPreviewUnavailable: "Audio playback unavailable",
   openSettings: "Open Models settings",
@@ -151,6 +152,7 @@ export const starAiZh: typeof starAiEn = {
   generatedAudioVideo: "生成的音画同步视频",
   downloadGeneratedAudioVideo: "下载视频",
   audioGenerationFailed: "音频生成失败",
+  audioInvalidArguments: "音频请求参数有误，请在工具调用详情中查看原因。",
   audioSignInHint: "请先在「设置 → 模型」中登录 StarAI 账户后再生成音频。",
   audioPreviewUnavailable: "暂无法播放该音频",
   openSettings: "前往模型设置",
@@ -186,6 +188,7 @@ export const starAiTw: typeof starAiEn = {
   generatedAudioVideo: "生成的音畫同步影片",
   downloadGeneratedAudioVideo: "下載影片",
   audioGenerationFailed: "音訊生成失敗",
+  audioInvalidArguments: "音訊請求參數有誤，請在工具呼叫詳情中查看原因。",
   audioSignInHint: "請先在「設定 → 模型」中登入 StarAI 帳戶後再生成音訊。",
   audioPreviewUnavailable: "暫無法播放該音訊",
 };
