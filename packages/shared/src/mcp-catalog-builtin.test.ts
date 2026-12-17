@@ -7,7 +7,11 @@ describe("BUILTIN_MCP_CATALOG", () => {
     const { catalog, warnings } = validateMcpCatalogFile(BUILTIN_MCP_CATALOG);
     expect(warnings).toEqual([]);
     expect(catalog.servers).toHaveLength(15);
-    expect(new Set(catalog.servers.map((entry) => entry.id)).size).toBe(15);
+    expect(new Set(catalog.servers.map((entry) => entry.id)).size).toBe(catalog.servers.length);
+  });
+
+  it("does not offer the native audio tool as a second, key-based installation", () => {
+    expect(BUILTIN_MCP_CATALOG.servers.some(({ id }) => id === "starai-audio")).toBe(false);
   });
 
   it("keeps the offline-first promise: at least five zero-config entries", () => {

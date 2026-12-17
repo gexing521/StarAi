@@ -10,7 +10,7 @@ import type { McpCatalogFile } from "./mcp-catalog.js";
 
 export const BUILTIN_MCP_CATALOG: McpCatalogFile = {
   schemaVersion: 1,
-  updatedAt: "2026-09-12",
+  updatedAt: "2026-12-17",
   source: "builtin",
   servers: [
     {

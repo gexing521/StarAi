@@ -16,7 +16,9 @@ import {
 } from "../../../lib/assistant-turns";
 import { useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
 import { useTranscriptContentWindow } from "../../../hooks/use-transcript-content-window";
-import { useSlotEntries } from "../../../plugins/renderer-slots/use-slots";
+import { useSlotEntries, useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
+import { visibleGroupTurn } from "../../../lib/group-turn-display";
+import { useEmployeesStore } from "../../../stores/employees-store";
 import { useAppStore } from "../../../stores/app-store";
 import { IconBranch, IconReview } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
@@ -42,6 +44,10 @@ import { ActionSlotSide } from "./ActionBarSlots";
 import { EntryExtraStack } from "./EntryExtraStack";
 import { TurnChangesCard } from "./TurnChangesCard";
 import { slotMessage } from "../../../plugins/renderer-slots/slot-message";
+import {
+  GroupMessageCitations,
+  GroupMessageIdentityHeader,
+} from "../group/GroupMessageChrome";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -232,7 +238,7 @@ export const TranscriptTail = memo(function TranscriptTail({
 );
 
 export const AssistantTurn = memo(function AssistantTurn({
-  entry,
+  entry: rawEntry,
   isActive,
   delegationsLive,
   runtimeActivity,
@@ -243,6 +249,16 @@ export const AssistantTurn = memo(function AssistantTurn({
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
   const canEditMessages = useChatSessionCapability("canEditMessages");
+  const paneSessionId = useSlotSessionId();
+  const memberIds = useAppStore((state) => {
+    const id = paneSessionId || state.activeSessionId;
+    return state.sessions.find((session) => session.id === id)?.groupConfig?.memberIds;
+  });
+  const employees = useEmployeesStore((state) => memberIds ? state.employees : undefined);
+  const members = useMemo(() => memberIds?.map((id) =>
+    employees?.find((employee) => employee.id === id || employee.name === id) ?? { id, displayName: id },
+  ), [memberIds, employees]);
+  const entry = useMemo(() => members ? visibleGroupTurn(rawEntry, members) : rawEntry, [rawEntry, members]);
   const summary = getAssistantTurnSummary(entry);
   const { actionMessage, metaMessage, latestUsageMessage, usage, responseDurationMs, responseOutputTokens } = summary;
   const modelSource = metaMessage?.modelId ? metaMessage : latestUsageMessage;
@@ -261,6 +277,14 @@ export const AssistantTurn = memo(function AssistantTurn({
     ? slotMessage("assistant", { ...actionMessage, content }) : undefined,
   [complete, actionMessage, content]);
   const streaming = isActive && summary.streaming;
+  const groupSenderMessage = useMemo(() => {
+    for (const part of entry.parts) {
+      if (part.kind === "message" && part.message.senderSnapshot) {
+        return part.message;
+      }
+    }
+    return undefined;
+  }, [entry.parts]);
   /*
     The turn owns the menu for its whole subtree, the answer rows it renders
     included: Regenerate and Branch act on the turn's answer message, so a menu
@@ -287,6 +311,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           if (actionMessage) void forkAssistantMessage(actionMessage.id);
         },
       }),
+      groupMemoryText: complete ? groupSenderMessage?.content : undefined,
     });
   };
 
@@ -307,12 +332,28 @@ export const AssistantTurn = memo(function AssistantTurn({
       aria-label={t("chat.assistantMessage")}
     >
       <div className="message-col">
-        <AssistantTurnBody
-          entry={entry}
-          isActive={isActive}
-          delegationsLive={delegationsLive}
-          runtimeActivity={runtimeActivity}
-        />
+        {groupSenderMessage ? (
+          <GroupMessageIdentityHeader message={groupSenderMessage} />
+        ) : null}
+        {groupSenderMessage && groupSenderMessage.status === "streaming" && !summary.hasContent ? (
+          <div className="group-msg-thinking">
+            <span className="group-speaking-dot" />
+            <span>{t("groupChat.header.runningStatus")}</span>
+          </div>
+        ) : null}
+        {groupSenderMessage?.routeMeta?.failure ? (
+          <div className="group-msg-failure" role="alert">{t(`groupChat.failures.${groupSenderMessage.routeMeta.failure}`)}</div>
+        ) : (
+          <AssistantTurnBody
+            entry={entry}
+            isActive={isActive}
+            delegationsLive={delegationsLive}
+            runtimeActivity={runtimeActivity}
+          />
+        )}
+        {groupSenderMessage?.routeMeta?.citations?.length ? (
+          <GroupMessageCitations citations={groupSenderMessage.routeMeta.citations} />
+        ) : null}
         {/* Mounted with the reply slots, so a streaming turn never grows it;
             plugin entry extras stay beneath it. */}
         {hasFinalReply ? <TurnChangesCard tools={tools} /> : null}

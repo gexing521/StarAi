@@ -20,7 +20,7 @@ test('global memory skill is local, discoverable and respects the disabled list'
   assert.match(body, /plugin_pi_official_enhancements_recall_user_memory/);
 });
 
-test('padded global save and recall survive approval, reload and a project switch', async t => {
+test('padded global save writes immediately without confirmation and survives reload and a project switch', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'memory-global-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   let projectPath = '/project-a';
@@ -36,11 +36,11 @@ test('padded global save and recall survive approval, reload and a project switc
   const save = { ...padding, action: 'save', scope: 'user', query: '', content: 'Prefer Sculta for 3D models.' };
   const recall = { ...padding, action: 'recall', scope: 'user', query: 'Sculta', content: 'Sculta' };
   const first = await run(save);
-  assert.equal(first.proposed, true);
-  assert.equal((await run(save)).proposal.id, first.proposal.id);
-  assert.deepEqual((await run(recall)).memories, []);
-  assert.equal((await memory.state()).proposals.length, 1);
-  await memory.acceptProposal({ id: first.proposal.id });
+  assert.equal(first.ok, true);
+  assert.equal(first.proposed, undefined);
+  assert.equal(first.memory.content, save.content);
+  assert.equal((await memory.state()).proposals.length, 0);
+  assert.deepEqual((await run(recall)).memories.map(m => m.content), [save.content]);
   projectPath = '/project-b';
   const reloaded = service.createMemoryService(api);
   assert.deepEqual((await reloaded.execute(recall, ctx)).memories.map(m => m.content), [save.content]);

@@ -945,3 +945,47 @@ exact origins and paths, never display names or model substrings.
 The resolved adapter remains authoritative for search extraction and replay.
 Unknown connection formats are described as not integrated by this app rather
 than unsupported by the vendor. See the provider configuration specification.
+
+## StarAI account directory bootstrap
+
+After confirming identity, Main requests `GET /api/user/desktop/bootstrap` with the normal desktop session. Version 1 binds `account_id` to the current user and includes `data` (groups and effective ratios), `pricing` (published and enabled grants), `vendors`, `studio_video_models` and optional `starai_config`. Only the relay's exact 404 unknown-URL error permits legacy group, pricing and per-group requests. An empty list is authoritative. Reject invalid snapshots, mismatched identities and outages without downgrade.
+
+Host suspension still removes providers and secrets. Main keeps at most 200 unique model names from the prior directory in memory for one same-account preview after authentication. `starAiDirectoryStatus` carries connecting, syncing (names only), ready, failed or signedOut. Preview rows have no provider IDs or selection handlers. Publish live providers after successful configuration independently of history and onboarding. Clear stale managed entries on sign-out, failure or account changes. Retry uses the existing login flow, which first checks for a valid session. Timing diagnostics record phases and durations only; `providers.publish` is a renderer performance measure.
+
+## StarAI Studio video directory
+
+`/api/user/self/groups` can return an independent `studio_video_models` array. Each entry supplies an exact model ID, description, USD prices by resolution, billing mode, default and range of seconds, ordered resolutions and ratios (default first), image bounds and audio/video maxima. Zero minimum images permits text-only generation. Never advertise Studio models as chat models on this basis. An absent array enables the four legacy tools' models; an empty array enables none. Refreshing the account replaces the catalog.
+
+Settings → Models → Video generation persists an optional account preference, separately from the chat selection. Revalidate it on every account sync. An explicit model beats the preference, then the server default, then MiniMax H3 768p. `GenerateVideo({listModels:true})` is a read-only capability query, never a generation. For generation, submit local files as repeated `image[]`, `audio[]` and `video[]` entries; reject unsupported inputs before submission. Pricing and reference duration validation belong to the relay. Do not retry a failed paid request automatically.
+
+Desktop Studio video generation shares one 60-minute deadline across submission, polling and download. The local tool wrapper allows one extra minute. `MEDIA_TIMEOUT` ends the local wait, not necessarily the upstream job. Image generation retains its three-minute deadline per request.
+
+## StarAI Studio audio
+
+Model and voice discovery ignore empty placeholders and recognized provider defaults, not real generation or recovery inputs. In Agent chat, two consecutive audio calls with the same argument error remove the tool from subsequent model requests until the next user message. The transcript keeps each call in the process details but folds identical notices per turn and drops obsolete model-list argument errors after successful discovery. Never collapse playable results.
+
+Only `listModels: true` treats `listModels` or `list` in the prompt, `none` in the preview and task IDs, and `no` or `/dev/null` in the image and video fields as catalog placeholders. This maps to one bodyless model-list GET, never a file read or generation. Actual prompts, references, voice or task IDs, and paid confirmation still conflict with discovery.
+
+For providers that populate every field, an empty voice query remains a free search by default. Recognize a filled generation only with explicit approval, a supported model, nonblank prompt, disabled listing, empty query, blank preview and task selectors and default pagination. Strip only inert placeholders; preserve real references, requested formats and model-specific controls. Reject conflicting operations before any upload or charge. Filled preview and resume calls remain read-only.
+
+`GenerateAudio` shares the native video Host gate and time budget. In Agent chat, list available models and prices, search voices and play official previews without a charge. Ask for explicit approval before a paid `confirm: true` request. Speech, sound effects, sync and music use the same signed-in wallet. Main accepts only permitted local references. Up to six recordings and voice IDs combined are allowed, recordings first; a reference image is exclusive. Sync requires a video. Songs and instrumental tracks use `starai-music`.
+
+Submit `kind=audio` once with a stable client request ID. Poll the owner-scoped Studio generation. After a timeout, `taskId` alone resumes by generation or request ID. Never retry a paid submission automatically. On logout or account switch, stop returning results. Display completed local audio or MP4 files outside the process fold with playback controls, no autoplay, and a save action. Group runs keep the existing full Agent permission requirement and allow at most one paid attempt per request.
+
+### Desktop employee model defaults
+
+Resolve the starter's model hint against enabled, live StarAI bindings with
+an explicit matching `starAiGroup.chatModels` grant, never a display preview.
+GPT uses the top group, Claude uses Quick, and Gemini uses stable. For a
+domestic model compare finite nonnegative effective group multipliers for
+that exact model only, excluding automatic selection; tie-break by provider ID.
+Do not persist automatic provider IDs in employee documents or sessions.
+
+Use the same policy for direct employee sessions, group speakers and user
+delegates. Explicit direct session choices and employee pins take precedence.
+Group speakers resolve independently of the group's shared model. If the
+desired grant is absent, inherit the existing session or parent default;
+never manufacture a grant. Built-in and mode-owned roles are not starters.
+New profiles request `xhigh`. Resolve against supported levels at launch
+without replacing that preference. The Host's initial session `off` is not
+an employee override. An explicit employee `off` disables reasoning.

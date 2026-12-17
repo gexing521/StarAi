@@ -5,6 +5,8 @@ import type {
 } from "@pi-desktop/shared";
 import { isRenderableAttachment } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
+import { employeesApi } from "../../lib/employees-api";
+import { groupActionErrorCode, groupActionErrorText } from "../../lib/group-action-error";
 import { resolveComposerSmartStop } from "../../lib/composer-smart-stop";
 import {
   clearSessionPermissions,
@@ -57,6 +59,29 @@ export function createTranscriptSlice({
   // Keep each delete's read/optimistic update/Host result together. Main's
   // mutation lock alone cannot prevent a second renderer read of old history.
   const pendingMessageDeletes = new Map<string, Promise<void>>();
+
+  /** Regenerate one member's reply in place; every other reply stays as it is. */
+  const regenerateGroupReply = async (sessionId: string, messageId: string) => {
+    set((current) => ({
+      isRunning: true,
+      error: null,
+      errorCode: null,
+      errorRetriable: null,
+      runningSessions: { ...current.runningSessions, [sessionId]: true },
+    }));
+    try {
+      await employeesApi.regenerateGroupReply(sessionId, messageId);
+    } catch (error) {
+      const msg = groupActionErrorText(error, "regenerate");
+      // A Stop or newer send replaced it and already owns the running state.
+      if (!msg) return;
+      set((current) => ({
+        runningSessions: { ...current.runningSessions, [sessionId]: false },
+        ...(current.activeSessionId === sessionId ? { isRunning: false } : {}),
+      }));
+      get().showToast(msg, { variant: "error" });
+    }
+  };
   const canEdit = () => {
     const state = get();
     return sessionAllows(state.sessions.find((session) => session.id === state.activeSessionId)
@@ -105,6 +130,12 @@ export function createTranscriptSlice({
       if (index < 0) return;
       const target = state.messages[index];
       if (target.role !== "assistant") return;
+      const sessionId = prepared.activeSessionId;
+      const targetSession = state.sessions.find((session) => session.id === sessionId);
+      if (sessionId && targetSession?.sessionKind === "group" && target.senderEmployeeId) {
+        await regenerateGroupReply(sessionId, target.id);
+        return;
+      }
       let userIndex = -1;
       for (let i = index - 1; i >= 0; i -= 1) {
         const candidate = state.messages[i];
@@ -147,9 +178,63 @@ export function createTranscriptSlice({
       if (!prompt && !messageAttachments?.length) {
         return false;
       }
-      const promptAttachments = promptAttachmentsFromMessage(messageAttachments);
+      const targetSession = state.sessions.find((session) => session.id === sessionId);
       const kept = state.messages.slice(0, userIndex);
       const truncateFromMessageId = state.messages[userIndex].id;
+
+      if (targetSession?.sessionKind === "group") {
+        set((current) => ({
+          messages: kept,
+          isRunning: true,
+          error: null,
+          errorCode: null,
+          errorRetriable: null,
+          runningSessions: { ...current.runningSessions, [sessionId]: true },
+          latestTurnResults: withoutRecordKey(current.latestTurnResults, sessionId),
+          sessionOutcomes: withoutRecordKey(current.sessionOutcomes, sessionId),
+        }));
+        try {
+          await employeesApi.sendGroupMessage({
+            sessionId,
+            text: prompt,
+            attachments: promptAttachmentsFromMessage(messageAttachments),
+            truncateFromMessageId,
+          });
+          return true;
+        } catch (error) {
+          // A newer send or a Stop replaced this edit and owns the session state now.
+          const msg = groupActionErrorText(error, "send");
+          if (!msg) return false;
+          const errorCode = groupActionErrorCode(error);
+          try {
+            const detail = await api.getSession(sessionId);
+            set((current) => ({
+              messages:
+                current.activeSessionId === sessionId
+                  ? detail.session?.messages ?? state.messages
+                  : current.messages,
+              isRunning:
+                current.activeSessionId === sessionId ? false : current.isRunning,
+              runningSessions: { ...current.runningSessions, [sessionId]: false },
+              error: msg,
+              errorCode,
+            }));
+          } catch {
+            set((current) => ({
+              messages: current.activeSessionId === sessionId && current.messages === kept ? state.messages : current.messages,
+              isRunning:
+                current.activeSessionId === sessionId ? false : current.isRunning,
+              runningSessions: { ...current.runningSessions, [sessionId]: false },
+              error: msg,
+              errorCode,
+            }));
+          }
+          get().showToast(msg, { variant: "error" });
+          return false;
+        }
+      }
+
+      const promptAttachments = promptAttachmentsFromMessage(messageAttachments);
       const optimisticMessage = {
         ...optimisticUserMessage(crypto.randomUUID(), prompt),
         // Stored images retain their original chip position and their durable blob ref.
@@ -243,6 +328,12 @@ export function createTranscriptSlice({
         }
       }
       if (userIndex < 0) return;
+      const targetSession = state.sessions.find((session) => session.id === sessionId);
+      if (targetSession?.sessionKind === "group") {
+        const root = state.messages[userIndex];
+        await get().editUserMessage(root.id, root.content, root.attachments);
+        return;
+      }
       const prompt = state.messages[userIndex].content;
       const promptAttachments = promptAttachmentsFromMessage(
         state.messages[userIndex].attachments,
@@ -473,6 +564,15 @@ export function createTranscriptSlice({
       if (!sessionId) return;
       const target = stateBeforeAbort.sessions.find((session) => session.id === sessionId);
       if (!sessionAllows(target, "canStop")) return;
+      if (target?.sessionKind === "group") {
+        await employeesApi.stopGroupRun(sessionId);
+        runtime.submittedComposerDrafts.delete(sessionId);
+        set((current) => ({
+          runningSessions: { ...current.runningSessions, [sessionId]: false },
+          ...(current.activeSessionId === sessionId ? { isRunning: false } : {}),
+        }));
+        return;
+      }
       if (target?.source === "pi-native" || isRemoteSession(target)) {
         await api.abort(sessionId);
         runtime.submittedComposerDrafts.delete(sessionId);

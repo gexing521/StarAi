@@ -18,6 +18,9 @@ import { headPermission } from "../lib/pending-permissions";
 import { headAsk } from "../lib/pending-asks";
 
 import { isRemoteSession } from "../lib/remote-session-safety";
+import { GroupChatHeader } from "../features/chat/group/GroupChatHeader";
+import { GroupInspectorDrawer } from "../features/chat/group/GroupInspectorDrawer";
+import { GroupAvatar } from "./employees/EmployeeAvatar";
 const StableComposer = memo(Composer);
 
 function i18nHasError(t: (key: string) => string, code: string) {
@@ -67,6 +70,8 @@ export const ChatSurface = memo(function ChatSurface({
   const [hiddenVendorModelKey, setHiddenVendorModelKey] = useState<string | null>(
     null,
   );
+  const [inspectorSession, setInspectorSession] = useState<string | null>(null);
+  const groupInspectorOpen = Boolean(activeSessionId && inspectorSession === activeSessionId);
   const providers = useAppStore((state) => state.providers);
   const activeSession = useAppStore((state) =>
     state.activeSessionId
@@ -184,6 +189,8 @@ export const ChatSurface = memo(function ChatSurface({
             ? t(`errors.${noticeCode}`)
             : noticeError
     : noticeError;
+  const isGroupSession = Boolean(activeSession?.sessionKind === "group" && activeSession.groupConfig);
+  const isEmployeeSession = Boolean(activeSession?.sessionKind === "employee" && activeSession.employeeId);
   return (
     <div
       ref={surfaceRef}
@@ -195,7 +202,17 @@ export const ChatSurface = memo(function ChatSurface({
           <span />
         </div>
       ) : null}
-      <ConversationWidthHandles />
+      {(isGroupSession || isEmployeeSession) && activeSession ? (
+        <GroupChatHeader
+          key={activeSession.id}
+          session={activeSession}
+          inspectorOpen={groupInspectorOpen}
+          onToggleInspector={() => setInspectorSession(groupInspectorOpen ? null : activeSession.id)}
+        />
+      ) : null}
+      <div className="group-workbench-body">
+        <div className="group-workbench-main" inert={sessionSwitching}>
+          <ConversationWidthHandles />
       {showEmptyState ? (
         <div
           className="home-main-content"
@@ -212,10 +229,16 @@ export const ChatSurface = memo(function ChatSurface({
                   data-testid="home-icon"
                   aria-hidden
                 >
-                  <HomeMascotLogo />
+                  {isGroupSession && activeSession ? (
+                    <GroupAvatar title={activeSession.title} image={activeSession.groupConfig?.avatarImage} size="xl" />
+                  ) : <HomeMascotLogo />}
                 </div>
                 <h1>
-                  {heroProject ? (
+                  {isGroupSession && activeSession ? (
+                    activeSession.title
+                  ) : isEmployeeSession && activeSession ? (
+                    activeSession.title
+                  ) : heroProject ? (
                     <>
                       {emptyTitleParts.before}
                       <HomeProjectSwitcher name={heroProject} path={isRemoteSession(activeSession) ? null : workspace?.path || activeSession?.projectPath || null} />
@@ -252,6 +275,15 @@ export const ChatSurface = memo(function ChatSurface({
           <StableComposer variant="docked" dropZoneRef={surfaceRef} />
         </>
       )}
+        </div>
+        {isGroupSession && activeSession && groupInspectorOpen ? (
+          <GroupInspectorDrawer
+            key={activeSession.id}
+            session={activeSession}
+            onClose={() => setInspectorSession(null)}
+          />
+        ) : null}
+      </div>
 
       {noticeError ? (
         <div className="chat-error-layer">

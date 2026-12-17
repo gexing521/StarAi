@@ -19,6 +19,7 @@ import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import type { RuntimeState } from "./context";
 import { syncPluginDisplayLocale } from "../plugin-display-locale";
+import { seedStarterEmployees } from "../services/starter-employees";
 import { RuntimeSupervisor } from "@pi-desktop/host-runtime";
 
 type RestartKind = "host" | "sidecar";
@@ -232,11 +233,20 @@ export function createRuntimeLifecycle({
     // the process answers. The startup sequence re-applies it with the stored
     // settings; this keeps a host that boots without that write honest.
     await syncPluginDisplayLocale(runtimeState.host, getDisplayLocale());
+    let employeeLocale = getDisplayLocale();
     try {
-      const stored = await runtimeState.host!.call("settings.get");
+      const stored = await runtimeState.host!.call<{ language?: unknown }>("settings.get");
+      if (typeof stored?.language === "string" && stored.language !== "auto") {
+        employeeLocale = stored.language;
+      }
       await applyNetworkProxyFromAppSettings(stored);
     } catch {
       await applyNetworkProxyFromAppSettings({ mode: "system" });
+    }
+    if (runtimeState.host && !isQuitting()) {
+      await seedStarterEmployees(runtimeState.host, dataDir, employeeLocale, logger).catch(() => {
+        logger.app("runtime", "warn", "Starter employee setup incomplete; retrying on next launch");
+      });
     }
     await startSidecar();
 

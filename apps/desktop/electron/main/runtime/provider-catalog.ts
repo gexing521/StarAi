@@ -35,6 +35,7 @@ const ErrorCodes = {
 } as const;
 
 export type RuntimeProvider = {
+  starAiGroup?: import("@pi-desktop/shared").StarAiGroupInfo;
   id: string;
   name: string;
   vendorKey?: string;

@@ -129,7 +129,7 @@ test("unanswered stop restores compact references instead of serialized paths", 
   assert.match(composer, /composerPrefill\.sessionId !== activeSessionId/);
   assert.match(
     composer,
-    /createFileReferenceFromSnapshot\(fileReference,\s*composerPrefill\.sessionId\)/,
+    /composerPrefill\.fileReferences\.map\(\((\w+)\)\s*=>\s*createFileReferenceFromSnapshot\(\1,\s*composerPrefill\.sessionId\)/,
   );
   assert.doesNotMatch(composer, /setValue\(composerPrefill\);/);
 });

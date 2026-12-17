@@ -86,6 +86,7 @@
   - [e2e/live-and-remote.md](06-delivery/e2e/live-and-remote.md)
 - [05-change-checklist.md](06-delivery/05-change-checklist.md)
 - [06-release-runbook.md](06-delivery/06-release-runbook.md)
+- [starai-release-policy.md](06-delivery/starai-release-policy.md)
 - [plugin-reviews-test-plan.md](06-delivery/plugin-reviews-test-plan.md)
 - [07-remote-control-rollout.md](06-delivery/07-remote-control-rollout.md)
 

@@ -1,0 +1,799 @@
+import { randomUUID } from "node:crypto";
+import type { Context } from "@earendil-works/pi-ai";
+import { GroupToolQueue, GroupToolRun, type GroupToolDeps } from "./group-tools.ts";
+import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
+import {
+  DEFAULT_GROUP_MAX_TURNS,
+  MAX_GROUP_PARALLEL_SPEAKERS,
+  clampGroupMaxRounds,
+  normalizeGroupChatConfig,
+  type AgentPromptAttachment,
+  type AgentEventEnvelope,
+  type EmployeeProfile,
+  type GroupChatConfig,
+  type GroupRouteKind,
+  type GroupRouteMeta,
+  type GroupRunState,
+  type SessionDetail,
+  type ThinkingLevel,
+  type UiMessage,
+} from "@pi-desktop/shared";
+import { composerReferenceProject } from "../composer-file-references.ts";
+import { preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments.ts";
+import { resolveSessionReferences } from "../session-references.ts";
+import { prepareGroupInput, replayStoredAttachments, type GroupInput } from "./group-input.ts";
+import { formatRecentTranscriptForRouter, groupRoutingText, regenerateInstruction, rosterLine } from "./group-prompt.ts";
+import { routerContext } from "./group-context.ts";
+import { groupReferences, type GroupReferences } from "./group-memory.ts";
+import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
+import {
+  employeeHandoff,
+  parseRouterJsonResponse,
+  planGroupRound,
+  type LightweightRouterFn,
+} from "./group-router.ts";
+import { buildSupervisorPrompt, groupParticipationHistory, type GroupParticipationHistory } from "./group-discussion.ts";
+import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
+import { isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
+import {
+  GroupResumeCursor, latestRequestIndex, plannedRounds, resumeAfterRun, resumeConfigKey, type GroupResume,
+} from "./group-resume.ts";
+import {
+  RUN_SETTLE_TIMEOUT_MS, groupBusyError, invalidArgument, loadGroupMembers, loadGroupSession, settleWithin,
+} from "./group-session.ts";
+import { groupRoundOutcome } from "./group-round-outcome.ts";
+import { settleTaskBoard } from "./group-task-board.ts";
+import { meteredGroupCompletion } from "./group-usage.ts";
+import {
+  groupAffinitySessionId, runEmployeeTurn, type EmployeeTurnParams, type LoadedEmployee,
+} from "./group-employee-turn.ts";
+
+export { groupAffinitySessionId, isRetriableGroupTurnError };
+
+export type GroupCompletionFn = (
+  provider: RuntimeProviderConfig,
+  context: Context,
+  thinkingLevel: ThinkingLevel,
+  options?: {
+    signal?: AbortSignal;
+    maxOutputTokens?: number;
+    sessionId?: string;
+    onText?: (text: string) => void;
+    onUsage?: (usage: NonNullable<UiMessage["usage"]>) => void;
+  },
+) => Promise<{ text: string; usage?: UiMessage["usage"] }>;
+
+export type ResolvedGroupLaunch = {
+  provider: RuntimeProviderConfig;
+  providerId: string;
+  modelId: string;
+  thinkingLevel: ThinkingLevel;
+  commandShell?: Pick<import("@pi-desktop/shared").CommandShellOption, "id" | "dialect">;
+};
+
+export type GroupOrchestratorDeps = GroupToolDeps & {
+  dataDir: string;
+  getHost: () => KnowledgeHostClient | null;
+  emitAgentEvent: (envelope: AgentEventEnvelope) => void;
+  emitGroupState: (state: GroupRunState) => void;
+  emitSessionsChanged?: (payload: { sessionId: string; reason: string }) => void;
+  resolveEmployeeLaunch: (params: {
+    sessionId: string;
+    session: SessionDetail;
+    employee?: EmployeeProfile;
+    overridePin?: { providerId: string; modelId: string } | null;
+    overrideThinking?: ThinkingLevel;
+  }) => Promise<ResolvedGroupLaunch>;
+  completeTurn: GroupCompletionFn;
+  memoryBaseDir?: string;
+  /** Optional override for transient retry backoff delays in ms (for deterministic tests). */
+  retryDelaysMs?: readonly number[];
+};
+
+type GroupSendInput = {
+  sessionId: string;
+  text: string;
+  attachments?: AgentPromptAttachment[];
+  mentionedEmployeeIds?: string[];
+  truncateFromMessageId?: string;
+};
+
+type ActiveGroupRun = {
+  runId: string;
+  controller: AbortController;
+  state: GroupRunState;
+  tools: GroupToolRun;
+  /** Resolves once every speaker of this run has settled its persistence. */
+  settled?: Promise<void>;
+  /** Keep a stopped speaker's partial text, unless a revision replaces the turn. */
+  keepPartial: boolean;
+  /** The latest reason this run was stopped, if it was. */
+  stopReason?: GroupStopReason;
+  /** The request this run answers and the settings it was planned with; absent for a regeneration. */
+  request?: { id: string; mentionedEmployeeIds: readonly string[]; configKey: string };
+};
+
+/** Why a run stops: an explicit Stop, an interjection, or a revision that truncates it. */
+type GroupStopReason = "stop" | "send" | "truncate";
+
+export class GroupOrchestrator {
+  private readonly deps: GroupOrchestratorDeps;
+  private readonly activeRuns = new Map<string, ActiveGroupRun>();
+  private readonly preparing = new Map<string, AbortController>();
+  /** The latest send's preparation, so sends to one session commit in order. */
+  private readonly preparations = new Map<string, Promise<unknown>>();
+  private readonly toolQueue = new GroupToolQueue();
+  private readonly resumes = new Map<string, GroupResume>();
+
+  constructor(deps: GroupOrchestratorDeps) {
+    this.deps = deps;
+  }
+
+  stopAll() {
+    for (const id of new Set([...this.preparing.keys(), ...this.activeRuns.keys()])) this.stop(id);
+  }
+
+  isRunning(sessionId: string): boolean {
+    return this.preparing.has(sessionId) || this.activeRuns.has(sessionId);
+  }
+
+  /**
+   * What a renderer that reloads or opens later must show: every run still
+   * replying, and every settled run that can be continued.
+   */
+  runStates(): GroupRunState[] {
+    const states = new Map<string, GroupRunState>();
+    for (const [sessionId, resume] of this.resumes) states.set(sessionId, resume.state);
+    for (const [sessionId, run] of this.activeRuns) {
+      if (run.controller.signal.aborted) continue;
+      states.set(sessionId, run.state);
+    }
+    return [...states.values()];
+  }
+
+  stop(sessionId: string, reason: GroupStopReason = "stop"): boolean {
+    const preparing = this.preparing.get(sessionId);
+    preparing?.abort();
+    const active = this.activeRuns.get(sessionId);
+    if (!active) return !!preparing;
+    active.keepPartial &&= reason !== "truncate";
+    // The latest reason wins: a Stop followed by a new message is not resumable.
+    active.stopReason = reason;
+    active.controller.abort();
+    // Only an explicit Stop says "Discussion stopped"; an interjection or a
+    // revision is followed by its own run straight away.
+    const next: GroupRunState = { ...active.state, running: false, activeSpeakerIds: [], queuedSpeakerIds: [] };
+    delete next.notice;
+    if (reason === "stop") next.notice = "stopped";
+    active.state = next;
+    this.deps.emitGroupState(active.state);
+    return true;
+  }
+
+  /** A change to who speaks when withdraws a stale Continue; a running request then offers none. */
+  configChanged(sessionId: string, config: GroupChatConfig): void {
+    const key = resumeConfigKey(normalizeGroupChatConfig(config));
+    const request = this.activeRuns.get(sessionId)?.request;
+    if (request) request.configKey = key;
+    const resume = this.resumes.get(sessionId);
+    if (resume && resume.configKey !== key) this.withdraw(sessionId, resume);
+  }
+
+  /** Drop a continuation and tell every renderer its offer is gone. */
+  private withdraw(sessionId: string, resume: GroupResume): void {
+    if (this.resumes.get(sessionId) !== resume) return;
+    this.resumes.delete(sessionId);
+    this.deps.emitGroupState({ ...resume.state, resumable: false });
+  }
+
+  async send(input: GroupSendInput): Promise<{ ok: true; runId: string; userMessageId: string }> {
+    const sessionId = String(input.sessionId ?? "").trim();
+    const text = String(input.text ?? "").trim();
+    if (!sessionId || (!text && !input.attachments?.length)) {
+      throw new Error("A sessionId and message text or attachments are required");
+    }
+
+    const host = this.deps.getHost();
+    if (!host) {
+      throw new Error("Host process is unavailable");
+    }
+
+    // A Stop or interjection can arrive during session/attachment preparation.
+    const earlier = this.preparations.get(sessionId);
+    // A new message answers itself; an older request can no longer be continued.
+    this.resumes.delete(sessionId);
+    this.stop(sessionId, input.truncateFromMessageId?.trim() ? "truncate" : "send");
+    const controller = new AbortController();
+    this.preparing.set(sessionId, controller);
+    const preparation = (async () => {
+      // An earlier send that already committed its prompt registers its run
+      // (already stopped) before this one continues, so prompts never interleave.
+      await earlier?.catch(() => undefined);
+      // Let the interrupted speakers persist their partial replies first, so a
+      // new prompt or a truncation never lands before a reply it supersedes.
+      await settleWithin(this.activeRuns.get(sessionId)?.settled, RUN_SETTLE_TIMEOUT_MS, controller.signal);
+      controller.signal.throwIfAborted();
+      return this.start(input, sessionId, text, host, controller);
+    })();
+    this.preparations.set(sessionId, preparation);
+    try {
+      return await preparation;
+    } finally {
+      if (this.preparing.get(sessionId) === controller) this.preparing.delete(sessionId);
+      if (this.preparations.get(sessionId) === preparation) this.preparations.delete(sessionId);
+    }
+  }
+
+  private async start(input: GroupSendInput, sessionId: string, text: string, host: KnowledgeHostClient, controller: AbortController) {
+    let session = await loadGroupSession(host, sessionId);
+    controller.signal.throwIfAborted();
+    // Validate and snapshot the sources before truncating any previous revision.
+    const prepared = await preparePromptAttachments(
+      this.deps.dataDir, sessionId, composerReferenceProject(session), input.attachments ?? [], "mixed", text,
+    );
+    controller.signal.throwIfAborted();
+
+    let revisionMeta:
+      | { rootUserId: string; revisionCount: number; activeRevision: number }
+      | undefined;
+    const truncateFromMessageId = input.truncateFromMessageId?.trim();
+    // Truncating (or appending the prompt) commits this send. After that a
+    // Stop still runs to completion here and ends the run normally, so the
+    // revised transcript never loses its new prompt.
+    if (truncateFromMessageId) {
+      controller.signal.throwIfAborted();
+      const truncated = await host.call<{
+        revision?: {
+          rootUserId?: string;
+          revisionCount?: number;
+          activeRevision?: number;
+        } | null;
+      }>("session.truncateFrom", {
+        sessionId,
+        fromMessageId: truncateFromMessageId,
+      });
+      const rev = truncated?.revision;
+      if (
+        rev?.rootUserId &&
+        typeof rev.revisionCount === "number" &&
+        typeof rev.activeRevision === "number"
+      ) {
+        revisionMeta = {
+          rootUserId: rev.rootUserId,
+          revisionCount: rev.revisionCount,
+          activeRevision: rev.activeRevision,
+        };
+      }
+      session = await loadGroupSession(host, sessionId);
+    }
+
+    const config = normalizeGroupChatConfig(session.groupConfig);
+    // Load member profiles and SOUL bodies from host-core.
+    const loadedMembers = await loadGroupMembers(host, config.memberIds);
+    if (loadedMembers.length === 0) {
+      throw new Error("No valid AI employees found in this group");
+    }
+
+    const runId = `group-run:${randomUUID()}`;
+    const userMessageId = `msg-user:${randomUUID()}`;
+    const userMessage: UiMessage = {
+      id: userMessageId,
+      role: "user",
+      content: text,
+      ...(prepared.length ? { attachments: prepared.map((item) => item.message) } : {}),
+      createdAt: new Date().toISOString(),
+      status: "complete",
+      ...(revisionMeta
+        ? {
+            revisionRootId: revisionMeta.rootUserId,
+            revisionCount: revisionMeta.revisionCount,
+            activeRevision: revisionMeta.activeRevision,
+          }
+        : {}),
+    };
+
+    const userText = groupRoutingText(userMessage);
+    const mentionedEmployeeIds = input.mentionedEmployeeIds ?? [];
+    const profiles = loadedMembers.map((m) => m.profile);
+    const coordination = planCoordination({ config, members: profiles, userText, mentionedEmployeeIds });
+    const maxRounds = plannedRounds(config, coordination, profiles);
+    const references = await resolveSessionReferences({ host, sessionId, projectPath: session.projectPath, content: userText });
+    if (references.length) userMessage.attachments = [...(userMessage.attachments ?? []), ...references];
+    if (!truncateFromMessageId) controller.signal.throwIfAborted();
+    await host.call("session.appendMessage", { sessionId, message: userMessage });
+
+    const history: UiMessage[] = [...(session.messages ?? []), userMessage];
+    const initialState: GroupRunState = {
+      sessionId,
+      running: true,
+      activeSpeakerIds: [],
+      queuedSpeakerIds: [],
+      completedSpeakerIds: [],
+      failedSpeakerIds: [],
+      turnsStarted: 0,
+      maxTurns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
+      ...(config.maxRunTokens ? { tokensUsed: 0, maxRunTokens: config.maxRunTokens } : {}),
+      round: 1,
+      maxRounds,
+    };
+    const activeRun: ActiveGroupRun = {
+      runId, controller, state: initialState, tools: new GroupToolRun(this.toolQueue), keepPartial: true,
+      request: { id: userMessageId, mentionedEmployeeIds, configKey: resumeConfigKey(config) },
+    };
+    this.activeRuns.set(sessionId, activeRun);
+
+    this.emit(sessionId, runId, { type: "message_start", message: userMessage });
+    this.emit(sessionId, runId, { type: "message_end", message: userMessage });
+    this.emit(sessionId, runId, { type: "agent_start" });
+    this.deps.emitGroupState(initialState);
+
+    // Execute orchestration asynchronously so IPC invoke resolves immediately with runId,
+    // while streaming events flow to the renderer cleanly.
+    activeRun.settled = this.runLoop({
+      host, sessionId, session, config, maxRounds, loadedMembers, history,
+      userText, prepared, userMessage, mentionedEmployeeIds, coordination,
+      participation: groupParticipationHistory(session.messages ?? [], profiles),
+      activeRun,
+    });
+
+    return { ok: true as const, runId, userMessageId };
+  }
+
+  /** Await completion of an active group run (useful for deterministic tests). */
+  async sendAndWait(input: GroupSendInput): Promise<{ ok: true; runId: string; userMessageId: string }> {
+    const res = await this.send(input);
+    const started = Date.now();
+    while (this.activeRuns.get(input.sessionId)?.runId === res.runId) {
+      if (Date.now() - started > 30_000) break;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return res;
+  }
+
+  private emit(sessionId: string, turnId: string, event: AgentEventEnvelope["event"]): void {
+    this.deps.emitAgentEvent({
+      sessionId,
+      turnId,
+      ts: Date.now(),
+      event,
+    });
+  }
+
+  /** Publish the terminal state once, only for the run that still owns the session. */
+  private finishRun(activeRun: ActiveGroupRun, producedMessageIds: readonly string[], reason: string): void {
+    const { sessionId } = activeRun.state;
+    if (this.activeRuns.get(sessionId)?.runId !== activeRun.runId) return;
+    this.activeRuns.delete(sessionId);
+    this.deps.emitGroupState({
+      ...activeRun.state,
+      running: false,
+      activeSpeakerIds: [],
+      queuedSpeakerIds: [],
+    });
+    this.emit(sessionId, activeRun.runId, { type: "agent_end", messageIds: [...producedMessageIds] });
+    this.deps.emitSessionsChanged?.({ sessionId, reason });
+  }
+
+  private updateRunState(activeRun: ActiveGroupRun, patch: Partial<GroupRunState>): void {
+    if (activeRun.controller.signal.aborted || this.activeRuns.get(activeRun.state.sessionId) !== activeRun) return;
+    activeRun.state = { ...activeRun.state, ...patch };
+    this.deps.emitGroupState(activeRun.state);
+  }
+
+  /**
+   * Admit a regeneration or continuation only when nothing replies. A run
+   * that was just stopped first saves its partial replies and continuation.
+   */
+  private async whenIdle(sessionId: string): Promise<void> {
+    const active = this.activeRuns.get(sessionId);
+    if (this.preparing.has(sessionId) || (active && !active.controller.signal.aborted)) throw groupBusyError();
+    await settleWithin(active?.settled, RUN_SETTLE_TIMEOUT_MS);
+    if (this.isRunning(sessionId)) throw groupBusyError();
+  }
+
+  /** Bind one speaker's turn to its run: active/queued bookkeeping and the partial-text policy. */
+  private speakerRun(activeRun: ActiveGroupRun, employeeId: string): EmployeeTurnParams["run"] {
+    return {
+      turnId: activeRun.runId,
+      tools: activeRun.tools,
+      signal: activeRun.controller.signal,
+      keepPartial: () => activeRun.keepPartial,
+      onStart: () => this.updateRunState(activeRun, {
+        activeSpeakerIds: [...new Set([...activeRun.state.activeSpeakerIds, employeeId])],
+        queuedSpeakerIds: activeRun.state.queuedSpeakerIds.filter((id) => id !== employeeId),
+        turnsStarted: (activeRun.state.turnsStarted ?? 0) + 1,
+      }),
+      onEnd: () => this.updateRunState(activeRun, {
+        activeSpeakerIds: activeRun.state.activeSpeakerIds.filter((id) => id !== employeeId),
+      }),
+    };
+  }
+
+  /**
+   * Regenerate one member's settled reply in place. Every other reply, the
+   * request and the transcript order stay as they are; a failed or stopped
+   * regeneration keeps the original reply.
+   */
+  async regenerate(input: { sessionId: string; messageId: string }): Promise<{ ok: true; runId: string }> {
+    const sessionId = String(input.sessionId ?? "").trim();
+    const messageId = String(input.messageId ?? "").trim();
+    if (!sessionId || !messageId) throw invalidArgument("A sessionId and messageId are required");
+    const host = this.deps.getHost();
+    if (!host) throw new Error("Host process is unavailable");
+    await this.whenIdle(sessionId);
+    const controller = new AbortController();
+    this.preparing.set(sessionId, controller);
+    try {
+      const session = await loadGroupSession(host, sessionId, messageId);
+      controller.signal.throwIfAborted();
+      const messages = session.messages ?? [];
+      const index = messages.findIndex((message) => message.id === messageId);
+      const target = messages[index];
+      const employeeId = target?.role === "assistant" && target.status !== "streaming" ? target.senderEmployeeId : undefined;
+      if (!target || !employeeId) throw invalidArgument("Only a settled member reply can be regenerated");
+      const history = messages.slice(0, index);
+      const request = history[history.findLastIndex((message) => message.role === "user" && !message.parentToolCallId)];
+      if (!request) throw invalidArgument("The request for this reply is no longer available");
+      const config = normalizeGroupChatConfig(session.groupConfig);
+      const members = config.memberIds.includes(employeeId) ? await loadGroupMembers(host, config.memberIds) : [];
+      const loaded = members.find((member) => member.profile.id === employeeId);
+      if (!loaded) throw invalidArgument("This member is no longer in the group");
+
+      const userText = groupRoutingText(request);
+      const prepared = await replayStoredAttachments(this.deps.dataDir, sessionId, request);
+      const turnInput = await prepareGroupInput(host, this.deps.dataDir, session, history, request, prepared, userText,
+        controller.signal);
+      const references = await groupReferences(host, sessionId, config, userText);
+      controller.signal.throwIfAborted();
+
+      const route = target.routeMeta;
+      const kind: GroupRouteKind = route?.kind ?? "direct";
+      const round = route?.round ?? 1;
+      const maxRounds = route?.maxRounds ?? 1;
+      const routeMeta: GroupRouteMeta = { kind, round, maxRounds, ...(route?.reason ? { reason: route.reason } : {}) };
+      const runId = target.turnId?.trim() || `group-run:${randomUUID()}`;
+      const state: GroupRunState = {
+        sessionId, running: true, activeSpeakerIds: [], queuedSpeakerIds: [employeeId],
+        completedSpeakerIds: [], failedSpeakerIds: [], turnsStarted: 0, maxTurns: 1, round, maxRounds,
+      };
+      const activeRun: ActiveGroupRun = {
+        runId, controller, state, tools: new GroupToolRun(this.toolQueue), keepPartial: false,
+      };
+      // A rewritten reply changes what the next speaker would build on.
+      this.resumes.delete(sessionId);
+      this.activeRuns.set(sessionId, activeRun);
+      this.emit(sessionId, runId, { type: "agent_start" });
+      this.deps.emitGroupState(state);
+
+      activeRun.settled = (async () => {
+        const produced: string[] = [];
+        try {
+          const message = await runEmployeeTurn(this.deps, {
+            host, sessionId, session, config, loaded, historySnapshot: history, references,
+            peerRoster: rosterLine(members.map((member) => member.profile)), queryHint: userText,
+            routeMeta, round, maxRounds, instruction: regenerateInstruction(kind), input: turnInput,
+            allowHandoff: false, run: this.speakerRun(activeRun, employeeId), replace: target,
+          });
+          if (message) {
+            produced.push(message.id);
+            this.updateRunState(activeRun, { completedSpeakerIds: [employeeId] });
+          }
+        } catch (error) {
+          if (!controller.signal.aborted && !isAbortError(error)) {
+            console.warn("Group regenerate failed:", error instanceof Error ? error.message : String(error));
+            activeRun.state = { ...activeRun.state, failedSpeakerIds: [employeeId], notice: "regenerateFailed" };
+          }
+        } finally {
+          this.finishRun(activeRun, produced, "group-regenerate");
+        }
+      })();
+      return { ok: true as const, runId };
+    } finally {
+      if (this.preparing.get(sessionId) === controller) this.preparing.delete(sessionId);
+    }
+  }
+
+  /**
+   * Continue a stopped or budget-limited run for its own request, without a
+   * new user message. It plans the round it left off again; members that
+   * finished that round are not asked again. Turn and token budgets start
+   * fresh, as they would for a new message.
+   */
+  async continue(input: { sessionId: string }): Promise<{ ok: true; runId: string }> {
+    const sessionId = String(input.sessionId ?? "").trim();
+    if (!sessionId) throw invalidArgument("A sessionId is required");
+    const host = this.deps.getHost();
+    if (!host) throw new Error("Host process is unavailable");
+    await this.whenIdle(sessionId);
+    const resume = this.resumes.get(sessionId);
+    if (!resume) throw invalidArgument("There is nothing to continue");
+    const controller = new AbortController();
+    this.preparing.set(sessionId, controller);
+    try {
+      const session = await loadGroupSession(host, sessionId);
+      controller.signal.throwIfAborted();
+      const messages = session.messages ?? [];
+      const requestIndex = latestRequestIndex(messages);
+      const request = messages[requestIndex];
+      const config = normalizeGroupChatConfig(session.groupConfig);
+      const loadedMembers = request?.id === resume.requestId && resumeConfigKey(config) === resume.configKey
+        ? await loadGroupMembers(host, config.memberIds) : [];
+      const userText = request ? groupRoutingText(request) : "";
+      const profiles = loadedMembers.map((m) => m.profile);
+      const coordination = profiles.length ? planCoordination({ config, members: profiles,
+        userText, mentionedEmployeeIds: resume.mentionedEmployeeIds, tasks: resume.tasks }) : null;
+      const maxRounds = plannedRounds(config, coordination, profiles);
+      if (!request || !loadedMembers.length || resume.round > maxRounds) {
+        // An edit, a deletion or a changed roster made the stopped plan meaningless.
+        this.withdraw(sessionId, resume);
+        throw invalidArgument("The conversation changed since it stopped");
+      }
+      const prepared = await replayStoredAttachments(this.deps.dataDir, sessionId, request);
+      // Keep the continuation if a Stop or a new message arrives before the run starts.
+      controller.signal.throwIfAborted();
+      this.resumes.delete(sessionId);
+
+      const runId = `group-run:${randomUUID()}`;
+      const state: GroupRunState = {
+        sessionId, running: true, activeSpeakerIds: [], queuedSpeakerIds: [],
+        completedSpeakerIds: [...new Set(resume.alreadySpokenIds)], failedSpeakerIds: [],
+        turnsStarted: 0, maxTurns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
+        ...(config.maxRunTokens ? { tokensUsed: 0, maxRunTokens: config.maxRunTokens } : {}),
+        round: resume.round, maxRounds, ...(resume.tasks ? { tasks: resume.tasks } : {}),
+      };
+      const activeRun: ActiveGroupRun = {
+        runId, controller, state, tools: new GroupToolRun(this.toolQueue), keepPartial: true,
+        request: { id: request.id, mentionedEmployeeIds: resume.mentionedEmployeeIds, configKey: resume.configKey },
+      };
+      this.activeRuns.set(sessionId, activeRun);
+      this.emit(sessionId, runId, { type: "agent_start" });
+      this.deps.emitGroupState(state);
+      activeRun.settled = this.runLoop({
+        host, sessionId, session, config, maxRounds, loadedMembers, history: [...messages],
+        userText, prepared, userMessage: request, mentionedEmployeeIds: resume.mentionedEmployeeIds, coordination,
+        participation: groupParticipationHistory(messages.slice(0, requestIndex), profiles),
+        resume, activeRun,
+      });
+      return { ok: true as const, runId };
+    } finally {
+      if (this.preparing.get(sessionId) === controller) this.preparing.delete(sessionId);
+    }
+  }
+
+  private async runLoop(params: {
+    host: KnowledgeHostClient;
+    sessionId: string;
+    session: SessionDetail;
+    config: GroupChatConfig;
+    maxRounds: number;
+    loadedMembers: readonly LoadedEmployee[];
+    history: UiMessage[];
+    userText: string;
+    userMessage: UiMessage;
+    prepared: PreparedPromptAttachment[];
+    mentionedEmployeeIds: readonly string[];
+    coordination: GroupCoordination | null;
+    /** Who spoke before this request, for collective follow-ups and fair ordering. */
+    participation: GroupParticipationHistory;
+    /** Pick up a stopped run of the same request instead of starting at round 1. */
+    resume?: GroupResume;
+    activeRun: ActiveGroupRun;
+  }): Promise<void> {
+    const {
+      host,
+      sessionId,
+      session,
+      config,
+      loadedMembers,
+      history,
+      userText,
+      mentionedEmployeeIds, coordination, participation, resume,
+      activeRun,
+    } = params;
+    const { signal } = activeRun.controller;
+    let maxRounds = params.maxRounds;
+    const membersById = new Map(loadedMembers.map((m) => [m.profile.id, m]));
+    const profiles = loadedMembers.map((m) => m.profile);
+    const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
+    const peerRoster = rosterLine(coordination ? coordination.roster.slice(0, maxTurns) : profiles);
+    const alreadySpokenIds: string[] = [...(resume?.alreadySpokenIds ?? [])];
+    const intended = new Set([...(coordination?.roster.map(m => m.id) ?? []), ...(resume?.intended ?? [])]);
+    const producedMessageIds: string[] = [];
+    let input: GroupInput | undefined;
+    let references: GroupReferences | undefined;
+    let handoffIds: string[] = [...(resume?.handoffIds ?? [])];
+    let closing = resume?.closing ?? false;
+    const cursor = new GroupResumeCursor(resume);
+    // Speakers already running finish; the ceiling only stops new starts.
+    const tokenCeiling = config.maxRunTokens;
+    const overTokenBudget = () => Boolean(tokenCeiling && (activeRun.state.tokensUsed ?? 0) >= tokenCeiling);
+    const spend = (usage: UiMessage["usage"] | undefined) => {
+      if (!tokenCeiling || !usage?.totalTokens || this.activeRuns.get(sessionId) !== activeRun) return;
+      this.updateRunState(activeRun, { tokensUsed: (activeRun.state.tokensUsed ?? 0) + usage.totalTokens });
+    };
+    const stopForTokens = () => {
+      if (!overTokenBudget()) return false;
+      this.updateRunState(activeRun, { notice: "tokenLimit", queuedSpeakerIds: [] });
+      return true;
+    };
+
+    const llmRouter: LightweightRouterFn = async (routerInput) => {
+      if (signal.aborted) return null;
+      const launch = await this.deps.resolveEmployeeLaunch({ sessionId, session });
+      if (signal.aborted) return null;
+      const context = routerContext(launch.provider, config, buildSupervisorPrompt(routerInput), routerInput.recentTranscript, routerInput.userText);
+      if (!context) return null;
+      // Routing spends the same budget as replies, even when it fails or is discarded.
+      const res = await meteredGroupCompletion(spend, (onUsage) => this.deps.completeTurn(launch.provider, context, "off",
+        { signal, maxOutputTokens: 220, sessionId: groupAffinitySessionId(sessionId, "__router__"), onUsage }));
+      return parseRouterJsonResponse(res.text);
+    };
+
+    try {
+      for (let round = cursor.firstRound; round <= maxRounds; round += 1) {
+        cursor.enter(round);
+        if (signal.aborted || stopForTokens()) break;
+        const remainingTurns = maxTurns - (activeRun.state.turnsStarted ?? 0);
+        if (remainingTurns <= 0) break;
+
+        const plan = await planGroupRound({
+          config,
+          members: profiles,
+          userText,
+          mentionedEmployeeIds,
+          coordination,
+          handoffIds,
+          recentTranscript: formatRecentTranscriptForRouter(history),
+          round,
+          maxRounds,
+          alreadySpokenIds,
+          participation,
+          remainingTurns, closing,
+          llmRouter: config.mode === "discuss" ? llmRouter : undefined,
+        });
+
+        if (signal.aborted) break;
+        if (!plan.speakers.length) {
+          if (plan.notice) this.updateRunState(activeRun, { notice: plan.notice });
+          cursor.exhausted = true;
+          break;
+        }
+        // A continued round asks only members that have not completed it; a task board tracks its own remaining work.
+        const unanswered = cursor.plan(plan.speakers);
+        const speakers = coordination?.board ? plan.speakers : unanswered;
+        if (!speakers.length) {
+          if (plan.doneAfterRound && !handoffIds.length) {
+            cursor.exhausted = true;
+            break;
+          }
+          continue;
+        }
+        if (!coordination) {
+          const wholeGroup = plan.routeKind === "broadcast" || (config.mode !== "discuss" && plan.routeKind !== "mention");
+          for (const id of plan.intendedIds ?? (wholeGroup ? config.memberIds : plan.speakers.map((m) => m.id))) intended.add(id);
+        }
+        const admitted = speakers.slice(0, remainingTurns);
+        const limited = admitted.length < speakers.length ||
+          (admitted.length === remainingTurns && !plan.doneAfterRound && round < maxRounds);
+        this.updateRunState(activeRun, {
+          round,
+          routeKind: plan.routeKind,
+          queuedSpeakerIds: admitted.map((s) => s.id),
+          notice: limited ? "turnLimit" : plan.notice,
+        });
+
+        const roundInput = input ??= await prepareGroupInput(host, this.deps.dataDir, session, history,
+          params.userMessage, params.prepared, userText, signal);
+        const roundReferences = references ??= await groupReferences(host, sessionId, config, userText);
+        if (signal.aborted) break;
+        const allowHandoff = Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
+
+        const runOne = async (emp: EmployeeProfile): Promise<UiMessage | null> => {
+          if (signal.aborted) return null;
+          const loaded = membersById.get(emp.id);
+          if (!loaded) return null;
+          const routeMeta: GroupRouteMeta = {
+            kind: plan.routeKind,
+            round,
+            maxRounds,
+            ...(plan.reason ? { reason: plan.reason } : {}),
+          };
+
+          const msg = await runEmployeeTurn(this.deps, {
+            host, sessionId, session, config, loaded, historySnapshot: [...history],
+            peerRoster, queryHint: userText, routeMeta, round, maxRounds, references: roundReferences,
+            instruction: plan.instructions?.[emp.id] ?? plan.instruction, replyText: plan.replyText, input: roundInput,
+            allowHandoff, run: { ...this.speakerRun(activeRun, emp.id), spend },
+          });
+          if (msg) {
+            const completed = new Set(activeRun.state.completedSpeakerIds);
+            const failed = new Set(activeRun.state.failedSpeakerIds);
+            completed.delete(emp.id);
+            failed.delete(emp.id);
+            (msg.status === "error" ? failed : completed).add(emp.id);
+            this.updateRunState(activeRun, { completedSpeakerIds: [...completed], failedSpeakerIds: [...failed] });
+            if (msg.status === "complete") cursor.completed(emp.id);
+          }
+          return msg;
+        };
+
+        // Keep one history snapshot for the entire round, including later batches.
+        const roundResults: Array<UiMessage | null> = [];
+        const width = plan.parallel ? MAX_GROUP_PARALLEL_SPEAKERS : 1;
+        let budgetCut = false;
+        for (let i = 0; i < admitted.length && !signal.aborted; i += width) {
+          if (stopForTokens()) {
+            budgetCut = true;
+            break;
+          }
+          const batch = admitted.slice(i, i + width);
+          roundResults.push(...await Promise.all(batch.map(runOne)));
+        }
+
+        const outcome = groupRoundOutcome({ config, coordinated: Boolean(coordination), routeKind: plan.routeKind, round,
+          maxRounds, results: roundResults, earlier: history.slice(history.indexOf(params.userMessage) + 1),
+          members: profiles, spokenIds: alreadySpokenIds });
+        for (const msg of roundResults) {
+          if (msg) {
+            history.push(msg);
+            producedMessageIds.push(msg.id);
+            if (msg.status === "complete" && msg.senderEmployeeId) alreadySpokenIds.push(msg.senderEmployeeId);
+          }
+        }
+
+        // A task is done only once its declared outputs exist; the board then sets the remaining rounds.
+        const board = coordination?.board && await settleTaskBoard(coordination.board, { results: roundResults,
+          awaiting: outcome.awaiting, projectPath: session.projectPath, intended });
+        if (board) this.updateRunState(activeRun, { tasks: board.tasks, maxRounds: (maxRounds = board.maxRounds) });
+        handoffIds = allowHandoff ? employeeHandoff(roundResults, profiles, config, alreadySpokenIds) : [];
+        if (signal.aborted) break;
+        if (outcome.awaiting.length) {
+          // Nobody else starts until the user answers; an unaddressed answer returns to whoever asked.
+          this.updateRunState(activeRun, { notice: "awaitingUser", awaitingSpeakerIds: outcome.awaiting });
+          cursor.exhausted = true;
+          break;
+        }
+        // A round the budget cut short still has members to ask.
+        if (limited || budgetCut) break;
+        if (outcome.stalled) {
+          // An echoing discussion closes with the leader's summary when a round is left for it.
+          this.updateRunState(activeRun, { notice: "repetitive" });
+          closing = outcome.summarize;
+          if (closing) continue;
+          cursor.exhausted = true;
+          break;
+        }
+        if (plan.doneAfterRound && !handoffIds.length) {
+          cursor.exhausted = true;
+          break;
+        }
+        if (outcome.needsReply && !roundResults.some((msg) => msg?.status === "complete")) {
+          cursor.exhausted = true;
+          break;
+        }
+      }
+      const attempted = new Set([...alreadySpokenIds, ...(activeRun.state.failedSpeakerIds ?? [])]);
+      const skippedSpeakerIds = [...intended].filter((id) => !config.mutedIds?.includes(id) && !attempted.has(id));
+      // Members not reached while one waits for the user are not unserved targets.
+      if (!signal.aborted && skippedSpeakerIds.length && activeRun.state.notice !== "awaitingUser") {
+        this.updateRunState(activeRun, { skippedSpeakerIds, notice: activeRun.state.notice ?? "skippedTargets" });
+      }
+      const resume = resumeAfterRun({ cursor, maxRounds, stopped: activeRun.stopReason === "stop", aborted: signal.aborted,
+        state: activeRun.state, request: activeRun.request, configKey: resumeConfigKey(config),
+        progress: { alreadySpokenIds: [...alreadySpokenIds], handoffIds: [...handoffIds], intended: [...intended], closing,
+          ...(coordination?.board ? { tasks: coordination.board.snapshot() } : {}) } });
+      if (resume) {
+        activeRun.state = resume.state;
+        this.resumes.set(sessionId, resume);
+      }
+    } catch (error) {
+      // Routing, input or lookup failures must end the run visibly, never as an unhandled rejection.
+      if (!signal.aborted && !isAbortError(error)) {
+        console.warn("Group run failed:", error instanceof Error ? error.message : String(error));
+        activeRun.state = { ...activeRun.state, notice: "runFailed" };
+      }
+    } finally {
+      this.finishRun(activeRun, producedMessageIds, "group-turn-complete");
+    }
+  }
+}

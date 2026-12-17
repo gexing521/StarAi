@@ -41,6 +41,119 @@ hooks.deregister();
 
 const noopLogger = { app: () => {} };
 
+test("mandatory Windows delivery stages only eligible installed builds until normal exit", async (t) => {
+  for (const [distribution, version, expected] of [
+    ["installed", "0.0.22", "staged"],
+    ["installed", "0.0.21", "staged"],
+    ["installed", "0.0.20", "failed"],
+    ["installed", "0.0.22-beta.1", "failed"],
+    ["zip", "0.0.22", "unsupported"],
+    ["portable", "0.0.22", "unsupported"],
+  ]) {
+    const engine = makeAutoUpdater();
+    let downloads = 0;
+    const installs = [];
+    engine.checkForUpdates = async () => {
+      engine.emit("update-available", { version });
+      assert.equal(engine.autoDownload, false, "the policy must validate the feed before download");
+      return { isUpdateAvailable: true, updateInfo: { version }, downloadPromise: null };
+    };
+    engine.downloadUpdate = async () => {
+      downloads++;
+      engine.emit("update-downloaded", { version });
+      assert.equal(engine.autoInstallOnAppQuit, true, "must be armed before NSIS registers its quit handler");
+      return ["StarAI-Setup.exe"];
+    };
+    engine.quitAndInstall = (...args) => installs.push(args);
+    const controller = new AppUpdaterController({
+      ...await profile(t, "provider: generic\n", { piDistribution: distribution }),
+      logger: noopLogger, send() {}, currentVersion: "0.0.19", platform: "win32", isPackaged: true,
+      autoUpdater: engine, readUpdateSettings: async () => ({ updatePreference: "manual", updateDismissedVersion: version }),
+    });
+    const count = opened.length;
+    assert.equal(await controller.stageRequiredUpdate("0.0.21"), expected);
+    assert.equal(opened.length, count);
+    assert.deepEqual(installs, []);
+    assert.equal(downloads, expected === "staged" ? 1 : 0);
+    if (expected === "staged") {
+      assert.equal(engine.autoInstallOnAppQuit, true);
+      assert.equal(await controller.stageRequiredUpdate("0.0.21"), "staged");
+      assert.equal(controller.getState().mode, "in-app");
+      assert.equal(downloads, 1);
+      controller.clearRequiredUpdate();
+      assert.equal(engine.autoInstallOnAppQuit, false);
+      assert.equal(controller.getState().mode, "manual");
+      assert.notEqual(controller.getState().status, "downloaded");
+    }
+    controller.dispose();
+  }
+});
+
+test("rollback disarms a late mandatory download and restores ordinary checks", async (t) => {
+  const engine = makeAutoUpdater();
+  const info = { version: "0.0.22" };
+  const started = Promise.withResolvers(), done = Promise.withResolvers();
+  engine.checkForUpdates = async () => {
+    engine.emit("update-available", info);
+    return { isUpdateAvailable: true, updateInfo: info };
+  };
+  engine.downloadUpdate = async () => {
+    started.resolve();
+    await done.promise;
+    engine.emit("update-downloaded", info);
+    return ["StarAI-Setup.exe"];
+  };
+  const controller = new AppUpdaterController({
+    ...await profile(t, "provider: generic\n", { piDistribution: "installed" }),
+    logger: noopLogger, send() {}, currentVersion: "0.0.19", platform: "win32", autoUpdater: engine,
+  });
+  const pending = controller.stageRequiredUpdate("0.0.21");
+  await started.promise;
+  controller.clearRequiredUpdate();
+  done.resolve();
+  assert.equal(await pending, "failed");
+  assert.equal(engine.autoInstallOnAppQuit, false);
+  assert.throws(() => controller.install(), /no downloaded update/);
+  await controller.check();
+  assert.equal(engine.autoDownload, true);
+  controller.dispose();
+});
+
+test("a higher floor disarms ordinary downloads; Settings retries without a browser", async (t) => {
+  const engine = makeAutoUpdater();
+  const controller = new AppUpdaterController({
+    ...await profile(t, "provider: generic\n", { piDistribution: "installed" }),
+    logger: noopLogger, send() {}, currentVersion: "0.0.19", platform: "win32", autoUpdater: engine,
+  });
+  let version = "0.0.20";
+  const installs = [];
+  engine.quitAndInstall = (...args) => installs.push(args);
+  engine.checkForUpdates = async () => {
+    engine.emit("update-available", { version });
+    return { isUpdateAvailable: true, updateInfo: { version } };
+  };
+  engine.downloadUpdate = async () => {
+    engine.emit("update-downloaded", { version });
+    return ["StarAI-Setup.exe"];
+  };
+  await controller.check();
+  engine.emit("update-downloaded", { version });
+  assert.equal(engine.autoInstallOnAppQuit, true);
+  const required = controller.stageRequiredUpdate("0.0.21");
+  assert.equal(engine.autoInstallOnAppQuit, false);
+  assert.equal(await required, "failed");
+  assert.throws(() => controller.install(), /no downloaded update/);
+  const count = opened.length;
+  await controller.openReleases();
+  assert.equal(opened.length, count);
+  version = "0.0.21";
+  assert.equal((await controller.check({ manual: true })).status, "downloaded");
+  assert.deepEqual(installs, []);
+  controller.install();
+  assert.deepEqual(installs, [[true, true]]);
+  controller.dispose();
+});
+
 test("StarAI repo metadata and feedback links point to gexing521/StarAi", () => {
   assert.equal(GITHUB_REPO, "gexing521/StarAi");
   assert.equal(RELEASES_URL, "https://starlinkaisite.com/download");

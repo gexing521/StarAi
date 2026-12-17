@@ -68,11 +68,18 @@ export type StarAiGroup = StarAiGroupInfo & {
   /** Resolved per-model capability overrides pushed by the relay for this group. */
   modelOverrides?: Record<string, StarAiModelCapabilityOverride>;
 };
+/** Display only. Never use these names as provider bindings or entitlements. */
+export type StarAiDirectoryStatus =
+  | { phase: "connecting" | "ready" | "failed" | "signedOut" }
+  | { phase: "syncing"; preview: string[] };
+
 export type StarAiCatalog = {
   account: { id: number; name: string } | null;
   groups: StarAiGroup[];
   selection: StarAiSelection | null;
   studioDefaults?: StarAiStudioDefaults;
+  videoModels?: import("../studio-video-models.js").StudioVideoModel[];
+  videoPreference?: string;
 };
 export type StarAiCurrencyDisplayType = "USD" | "CNY" | "TOKENS" | "CUSTOM";
 export type StarAiCurrencyConfig = {

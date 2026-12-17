@@ -42,6 +42,8 @@ export type ComposerDraftSnapshot = {
 
 export type ComposerPrefill = ComposerDraftSnapshot & {
   sessionId: string;
+  /** Insert a group mention without replacing a live draft or its attachments. */
+  appendMention?: boolean;
 };
 
 type AbortMessage = {

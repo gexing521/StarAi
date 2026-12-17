@@ -280,7 +280,12 @@ describe("completeOneShot OpenCode headers", () => {
         return streamFor(assistantOk());
       },
     });
-    expect(captured?.signal).toBe(controller.signal);
+    // The stream watchdog combines caller cancellation with its own timeout.
+    expect(captured?.signal?.aborted).toBe(false);
+    const reason = new Error("caller cancelled");
+    controller.abort(reason);
+    expect(captured?.signal?.aborted).toBe(true);
+    expect(captured?.signal?.reason).toBe(reason);
   });
 
   it("does not attach OpenCode headers to a generic Completions provider", async () => {

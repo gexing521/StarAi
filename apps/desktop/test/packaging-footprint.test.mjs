@@ -203,6 +203,10 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
     },
     // Built-in skills stay outside the asar so they read as plain files.
     {
+      from: "resources/employee-portraits",
+      to: "employee-portraits",
+    },
+    {
       from: "resources/skills",
       to: "skills",
     },

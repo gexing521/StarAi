@@ -878,6 +878,13 @@ against a live host, and replaying one after the final row would be wrong.
 - `agents.list` / `agents.active` / `agents.read` / `agents.create` /
   `agents.update` / `agents.remove` / `agents.setEnabled` /
   `agents.setScope` — user subagent documents (`SUBAGENT_INVALID`)
+  Creation never replaces a same-name file, including unreadable drafts.
+  Desktop startup may pass `subagent.ifUnchangedStarter` (the `updatedAt`
+  returned by `agents.read`) to `agents.update` for a default effort or
+  employee tool preset migration, passing the matching `tools` alongside
+  `permissionPreset`. Neither update changes session approval modes.
+  A changed revision, non-canonical document or symlink skips the update.
+  Ordinary editor updates do not pass this optional guard.
 - `mcp.list` / `mcp.active` / `mcp.upsert` / `mcp.remove` /
   `mcp.setEnabled` / `mcp.setScope` / `mcp.transfer` — user MCP server
   definitions (`MCP_INVALID`)
@@ -901,6 +908,17 @@ activation-scope filtering (`CAPABILITY_INVALID` for an unknown scope).
 
 ### Search, artifacts, keyboard
 - `search.query` — legacy indexed-message hits; existing response and limit remain compatible
+- `search.group({ sessionId, terms, decisions? }) -> { hits }` — internal
+  same-group FTS lookup, newest first. Consider at most ten literal terms
+  of 3–48 characters. Return up to 40 `{ messageId, role, createdAt, snippet }`
+  records with a 420-character excerpt budget, excluding deleted sessions,
+  errors and streaming rows. `decisions: true` restricts results to user
+  messages; otherwise include user and assistant text. Electron derives
+  explicit decisions locally and exposes only `{ messageId, text }[]` via
+  `pi-desktop/group/decisions`. Lookup failure does not block a group reply.
+  Optional `groupConfig` keys `contextBudget`, `groupMemory`, `autoMemory`,
+  `recallHistory` and `ignoredDecisions` use existing session persistence.
+  No new index, schema migration or remote summarization is required.
 - `search.sessions({ query, offset? }) -> { hits, nextOffset }` — global session
   discovery with title/project metadata and indexed user/assistant text. Trimmed
   literal queries have a 500-character limit (`INVALID_ARGUMENT` above it).

@@ -1,3 +1,4 @@
+import { employeesEn } from "../employees-catalog.js";
 export const en = {
   worktree: {
     menu: { group: "Git" },
@@ -241,6 +242,7 @@ export const en = {
     pluginMarket: "Plugin marketplace",
     home: "Home",
     newTask: "New task",
+    employees: "AI Employees",
     newProject: "New project",
     projects: "Projects",
     remoteProjects: "Remote",
@@ -1115,6 +1117,7 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     sidebarModules: "Sidebar modules",
     sidebarModule: {
       newTask: "New task",
+      employees: "AI Employees",
       scheduled: "Scheduled",
       pluginMarket: "Plugin marketplace",
       pinnedSessions: "Pinned sessions",
@@ -3523,6 +3526,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       dismiss: "Dismiss",
     },
   },
+  ...employeesEn,
 } as const;
 
 type DeepStringify<T> = {

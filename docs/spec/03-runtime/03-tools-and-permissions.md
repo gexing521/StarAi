@@ -1,5 +1,21 @@
 # 03. Tools and Permissions
 
+**Employee defaults.** `auto` is the default employee tool preset for new
+employees and all starters (Read, Glob, Grep, Edit, Write, Bash and BrowserPreview).
+It is not a Host permission mode override. Direct sessions retain Agent mode's
+usual tools and approval path; delegates use their declared tools and parent
+restrictions. Group employees get the intersection of their preset and tool
+list. Only a full local `auto` set offers the registered media tools. Remote,
+non-Agent or explicitly non-tool models remain discussion-only in groups.
+
+Serialize calls per group, reject competing same-round file edits and identical
+commands, and allow only one image batch and one video generation attempt per
+send, including failures. Video model discovery does not consume the attempt.
+Keep the Host authorization gate for both media tools and the existing local
+preview root checks. Never use a profile to override a session denial, scope,
+or OS restriction. Stop, interjection and shutdown abort queued calls and signal
+active commands, outstanding permission requests and local handlers.
+
 > Decisions applied: D003, D004, D006, D013, D015, D093, D114, D115, D181, D186, D636,
 > D189, D190, D195 (ADR 0057), D315, D384 (ADR 0211), ADR 0087
 

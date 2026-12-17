@@ -181,6 +181,15 @@ pub struct SessionSummary {
     /// session. Filled in by the list and single-summary reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::session_worktrees::lifecycle::WorktreeSummary>,
+    /// Direct conversation (`direct`), 1-on-1 employee chat (`employee`), or group chat (`group`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_kind: Option<String>,
+    /// Bound AI Employee ID when `session_kind` is `"employee"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub employee_id: Option<String>,
+    /// Group chat membership, collaboration mode, and guardrails when `session_kind` is `"group"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_config: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -324,6 +333,15 @@ pub struct UiMessage {
     /// Subagent definition name that produced the row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_name: Option<String>,
+    /// AI Employee ID that authored this row in an employee or group session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_employee_id: Option<String>,
+    /// Immutable display snapshot of the speaking employee at reply time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_snapshot: Option<Value>,
+    /// Group routing provenance and knowledge citations for this reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_meta: Option<Value>,
     /// Provider-hosted web search activity for this assistant turn. Persisted
     /// as an additive `hostedSearch` transcript block; no SQL migration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -526,6 +544,15 @@ pub(crate) fn ui_to_record(message: &UiMessage) -> (MessageRecord, Option<String
     if let Some(agent) = &message.agent_name {
         meta_obj.insert("agentName".into(), json!(agent));
     }
+    if let Some(sender_id) = &message.sender_employee_id {
+        meta_obj.insert("senderEmployeeId".into(), json!(sender_id));
+    }
+    if let Some(snapshot) = &message.sender_snapshot {
+        meta_obj.insert("senderSnapshot".into(), snapshot.clone());
+    }
+    if let Some(route_meta) = &message.route_meta {
+        meta_obj.insert("routeMeta".into(), route_meta.clone());
+    }
     let meta = if meta_obj.is_empty() {
         None
     } else {
@@ -718,6 +745,12 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
         .get("agentName")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
+    let sender_employee_id = meta
+        .get("senderEmployeeId")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let sender_snapshot = meta.get("senderSnapshot").cloned();
+    let route_meta = meta.get("routeMeta").cloned();
     let thinking = blocks
         .iter()
         .filter_map(|b| {
@@ -829,6 +862,9 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             parent_tool_call_id,
             nested_parent_tool_call_id,
             agent_name,
+            sender_employee_id: sender_employee_id.clone(),
+            sender_snapshot: sender_snapshot.clone(),
+            route_meta: route_meta.clone(),
             hosted_search: hosted_search.clone(),
             model_system: None,
             provider_replay: None,
@@ -878,6 +914,9 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             parent_tool_call_id,
             nested_parent_tool_call_id,
             agent_name,
+            sender_employee_id,
+            sender_snapshot,
+            route_meta,
             hosted_search,
             model_system,
             provider_replay,
@@ -1417,11 +1456,18 @@ const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.updated_at, s.created_at,
             EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run,
-            s.fast_mode
+            s.fast_mode, s.session_kind, s.employee_id, s.group_config_json
      FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
 
 pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary> {
+    let session_kind: Option<String> = row.get("session_kind").ok();
+    let employee_id: Option<String> = row.get("employee_id").ok().flatten();
+    let group_config: Option<Value> = row
+        .get::<_, Option<String>>("group_config_json")
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok());
     Ok(SessionSummary {
         id: row.get(0)?,
         title: row.get(1)?,
@@ -1439,6 +1485,9 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         scheduled_run: row.get("scheduled_run")?,
         fast_mode: row.get("fast_mode")?,
         worktree: None,
+        session_kind: session_kind.or_else(|| Some("direct".into())),
+        employee_id,
+        group_config,
     })
 }
 
@@ -1626,7 +1675,77 @@ pub fn create_session_with_mode_snapshot(
         scheduled_run: false,
         // A new or forked session starts without a worktree (ADR 0329).
         worktree: None,
+        session_kind: Some("direct".into()),
+        employee_id: None,
+        group_config: None,
     })
+}
+
+/// Bind a session's AI Employee or Group Chat identity (`session_kind`,
+/// `employee_id`, `group_config_json`) atomically.
+pub fn set_session_identity(
+    db: &Database,
+    id: &str,
+    session_kind: &str,
+    employee_id: Option<&str>,
+    group_config: Option<&Value>,
+) -> Result<Option<SessionSummary>> {
+    let kind = match session_kind {
+        "direct" | "employee" | "group" => session_kind,
+        other => return Err(anyhow!("invalid sessionKind: {other}")),
+    };
+    let employee_id = employee_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let group_json = group_config
+        .filter(|value| !value.is_null())
+        .map(serde_json::to_string)
+        .transpose()?;
+    let updated = db
+        .conn()
+        .prepare_cached(
+            "UPDATE sessions
+             SET session_kind = ?2, employee_id = ?3, group_config_json = ?4, updated_at = ?5
+             WHERE id = ?1 AND deleted_at IS NULL",
+        )?
+        .execute(params![id, kind, employee_id, group_json, now_ms()])?;
+    if updated == 0 {
+        return Ok(None);
+    }
+    session_summary(db, id)
+}
+
+/// Update `group_config_json` (and optional title) on an existing group session.
+pub fn update_session_group_config(
+    db: &Database,
+    id: &str,
+    group_config: &Value,
+    title: Option<&str>,
+) -> Result<Option<SessionSummary>> {
+    let group_json = serde_json::to_string(group_config)?;
+    let now = now_ms();
+    let updated = if let Some(raw_title) = title.map(str::trim).filter(|t| !t.is_empty()) {
+        let clipped: String = raw_title.chars().take(MAX_SESSION_TITLE_CHARS).collect();
+        db.conn()
+            .prepare_cached(
+                "UPDATE sessions
+                 SET session_kind = 'group', group_config_json = ?2, title = ?3, title_source = 'manual', updated_at = ?4
+                 WHERE id = ?1 AND deleted_at IS NULL",
+            )?
+            .execute(params![id, group_json, clipped, now])?
+    } else {
+        db.conn()
+            .prepare_cached(
+                "UPDATE sessions
+                 SET session_kind = 'group', group_config_json = ?2, updated_at = ?3
+                 WHERE id = ?1 AND deleted_at IS NULL",
+            )?
+            .execute(params![id, group_json, now])?
+    };
+    if updated == 0 {
+        return Ok(None);
+    }
+    session_summary(db, id)
 }
 
 /// The persisted per-session permission mode, or None for unknown sessions.
@@ -2011,6 +2130,9 @@ pub fn fork_session_through(
         scheduled_run: false,
         // A new or forked session starts without a worktree (ADR 0329).
         worktree: None,
+        session_kind: source.summary.session_kind,
+        employee_id: source.summary.employee_id,
+        group_config: source.summary.group_config,
     };
     let messages = records.into_iter().map(record_to_ui).collect();
     Ok(ForkSessionResult::Created(Box::new(SessionDetail {
@@ -3034,6 +3156,39 @@ fn dropped_revision_roots(
 /// regenerate family the rewrite would drop stored in full.
 pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage]) -> Result<()> {
     rewrite_transcript(db, session_id, messages, &[])
+}
+
+/// Replace one settled assistant reply in place, keeping its id and position.
+/// Group chat regenerates a single member's reply this way. An absent row, or
+/// a row that is not an assistant reply, is left untouched and reports false.
+pub fn replace_assistant_message(
+    db: &Database,
+    session_id: &str,
+    message: &UiMessage,
+) -> Result<bool> {
+    model_system::validate(message)?;
+    if message.role != "assistant" || message.status.as_deref() == Some("streaming") {
+        return Err(anyhow!(
+            "INVALID_PARAMS: only a settled assistant reply can replace another"
+        ));
+    }
+    let role: Option<String> = db
+        .conn()
+        .prepare_cached("SELECT role FROM messages WHERE id = ?1 AND session_id = ?2")?
+        .query_row(params![message.id, session_id], |row| row.get(0))
+        .optional()?;
+    if role.as_deref() != Some("assistant") {
+        return Ok(false);
+    }
+    let (record, text) = ui_to_record(message);
+    if !transcripts::update_message(db.data_dir(), session_id, &record)? {
+        return Ok(false);
+    }
+    db.conn().execute(
+        "UPDATE messages SET text = ?3, is_error = ?4, streaming = 0 WHERE session_id = ?1 AND id = ?2",
+        params![session_id, record.id, text, record.is_error],
+    )?;
+    Ok(true)
 }
 
 /// Rewrite the transcript and reseat the index rows.
@@ -4741,6 +4896,9 @@ mod tests {
             parent_tool_call_id: None,
             nested_parent_tool_call_id: None,
             agent_name: None,
+            sender_employee_id: None,
+            sender_snapshot: None,
+            route_meta: None,
             hosted_search: None,
             model_system: None,
             provider_replay: None,
@@ -5563,6 +5721,9 @@ mod tests {
             scheduled_run: false,
             fast_mode: false,
             worktree: None,
+            session_kind: Some("direct".into()),
+            employee_id: None,
+            group_config: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-02T00:00:00Z".into(),
         };
@@ -5617,6 +5778,9 @@ mod tests {
             scheduled_run: false,
             fast_mode: false,
             worktree: None,
+            session_kind: Some("direct".into()),
+            employee_id: None,
+            group_config: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };
@@ -5729,6 +5893,9 @@ mod tests {
             parent_tool_call_id: None,
             nested_parent_tool_call_id: None,
             agent_name: None,
+            sender_employee_id: None,
+            sender_snapshot: None,
+            route_meta: None,
             hosted_search: None,
             model_system: None,
             provider_replay: None,
@@ -6614,6 +6781,9 @@ mod tests {
             parent_tool_call_id: None,
             nested_parent_tool_call_id: None,
             agent_name: None,
+            sender_employee_id: None,
+            sender_snapshot: None,
+            route_meta: None,
             hosted_search: None,
             model_system: None,
             provider_replay: None,
@@ -6761,6 +6931,9 @@ mod tests {
             parent_tool_call_id: None,
             nested_parent_tool_call_id: None,
             agent_name: None,
+            sender_employee_id: None,
+            sender_snapshot: None,
+            route_meta: None,
             model_system: None,
             provider_replay: None,
             hosted_search: Some(json!({
@@ -6889,6 +7062,9 @@ mod tests {
             scheduled_run: false,
             fast_mode: false,
             worktree: None,
+            session_kind: Some("direct".into()),
+            employee_id: None,
+            group_config: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };

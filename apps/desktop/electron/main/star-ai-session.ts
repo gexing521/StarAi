@@ -3,6 +3,8 @@ import type { StarAiRequestObserver } from "./star-ai-request-capture.ts";
 import { readRelayFailure, type StarAiChatRoute } from "./star-ai-transport.ts";
 import {
   DEFAULT_STARAI_CURRENCY_CONFIG,
+  parseStudioVideoModels,
+  type StudioVideoModel,
   isSessionThinkingLevel,
   isStarAiChatModel,
   isStarAiService,
@@ -221,6 +223,7 @@ export type StarAiDirectorySnapshot = {
   groups: StarAiGroup[];
   defaultSelection?: StarAiDefaultSelection;
   studioDefaults?: StarAiStudioDefaults;
+  videoModels?: StudioVideoModel[];
 };
 
 async function observeChatResponse(
@@ -242,6 +245,7 @@ export class StarAiSession {
   private readonly hasCookie: () => Promise<boolean>;
   private readonly getInstallationId: () => Promise<string>;
   private readonly observeRequest?: StarAiRequestObserver;
+  private readonly clientVersion?: string;
   private unscopedSessionId = randomUUID();
 
   constructor(
@@ -249,12 +253,14 @@ export class StarAiSession {
     hasCookie: () => Promise<boolean>,
     getInstallationId?: () => Promise<string>,
     observeRequest?: StarAiRequestObserver,
+    clientVersion?: string,
   ) {
     this.fetch = fetch;
     this.hasCookie = hasCookie;
     const installationId = randomUUID();
     this.getInstallationId = getInstallationId ?? (() => Promise.resolve(installationId));
     this.observeRequest = observeRequest;
+    this.clientVersion = clientVersion;
   }
 
   forget() {
@@ -274,6 +280,7 @@ export class StarAiSession {
       if (!headers.has("User-Agent")) headers.set("User-Agent", STARAI_CLIENT_NAME);
       headers.set("X-StarAI-Client", STARAI_CLIENT_ID);
     }
+    if (this.clientVersion) headers.set("X-StarAI-Version", this.clientVersion);
     if (token) headers.set("Authorization", `Bearer ${token}`);
     return this.fetch(STARAI_ORIGIN + path, {
       ...init, headers, redirect: "error", cache: "no-store", credentials: "include",
@@ -313,6 +320,10 @@ export class StarAiSession {
 
   private async getEnvelope(path: string, session: AccountSession) {
     const response = await this.request(path, {}, session.token);
+    return this.readEnvelope(response, session);
+  }
+
+  private async readEnvelope(response: Response, session: AccountSession) {
     if (response.status === 401) {
       if (this.current === session) this.current = null;
       throw required();
@@ -330,17 +341,21 @@ export class StarAiSession {
     return [...new Set(data)].sort();
   }
 
-  private async marketplace(session: AccountSession) {
-    const directory = await this.getEnvelope("/api/pricing", session);
+  private marketplace(directory: RecordValue, visible?: object) {
     if (!Array.isArray(directory.data) || !Array.isArray(directory.vendors)) throw invalid();
     const vendors = new Map<number, string>();
     for (const entry of directory.vendors) {
       const { id, name } = record(entry);
+      if (visible && (!Number.isSafeInteger(id) || typeof name !== "string" || !name.trim())) throw invalid();
       if (typeof id === "number" && typeof name === "string" && name.trim()) vendors.set(id, name.trim());
     }
     const groups = new Map<string, Map<string, { vendor?: string; chat: boolean }>>();
     for (const entry of directory.data) {
       const { model_name: id, enable_groups, vendor_id, tags, supported_endpoint_types: endpoints } = record(entry);
+      if (visible && (!safeIdentifier(id) || !Array.isArray(enable_groups) || !enable_groups.length ||
+          !enable_groups.every(group => typeof group === "string" && Object.hasOwn(visible, group)) ||
+          (tags !== undefined && typeof tags !== "string") ||
+          (endpoints != null && (!Array.isArray(endpoints) || !endpoints.every(v => typeof v === "string"))))) throw invalid();
       if (typeof id !== "string" || !id || !Array.isArray(enable_groups)) continue;
       const vendor = typeof vendor_id === "number" ? vendors.get(vendor_id) : undefined;
       const media = typeof tags === "string" && tags.split(/[,;|\s]+/).some(tag =>
@@ -359,13 +374,37 @@ export class StarAiSession {
     return groups;
   }
 
-  async directory(session: AccountSession): Promise<StarAiDirectorySnapshot> {
-    const [groupsEnvelope, market] = await Promise.all([
-      this.getEnvelope("/api/user/self/groups", session), this.marketplace(session),
-    ]);
+  private async discover(session: AccountSession, timing?: (phase: string, ms: number) => void) {
+    const path = "/api/user/desktop/bootstrap";
+    const response = await this.request(path, {}, session.token);
+    if (response.status === 404) {
+      const error = record(record(await response.json()).error);
+      if (error.type !== "invalid_request_error" || error.message !== `Invalid URL (GET ${path})`) throw invalid();
+      const [groupsEnvelope, pricing] = await Promise.all([
+        this.getEnvelope("/api/user/self/groups", session), this.getEnvelope("/api/pricing", session),
+      ]);
+      return { groupsEnvelope, market: this.marketplace(pricing), legacy: true };
+    }
+    const server = response.headers.get("server-timing")?.match(/\bbootstrap;dur=(\d+(?:\.\d+)?)/);
+    if (server && Number.isFinite(Number(server[1]))) timing?.("server", Number(server[1]));
+    const groupsEnvelope = await this.readEnvelope(response, session);
+    const { data, version, account_id, studio_video_models, starai_config } = groupsEnvelope;
+    if (version !== 1 || account_id !== session.account.id || !data || record(data) !== data ||
+        !Array.isArray(studio_video_models) || (starai_config !== undefined && record(starai_config) !== starai_config) ||
+        Object.entries(data).some(([key, value]) => !safeIdentifier(key) || record(value) !== value)) throw invalid();
+    const market = this.marketplace({ data: groupsEnvelope.pricing, vendors: groupsEnvelope.vendors }, data);
+    return { groupsEnvelope, market, legacy: false };
+  }
+
+  async directory(session: AccountSession, timing?: (phase: string, ms: number) => void): Promise<StarAiDirectorySnapshot> {
+    const epoch = this.revision;
+    const started = performance.now();
+    const { groupsEnvelope, market, legacy } = await this.discover(session, timing);
     const { data } = groupsEnvelope;
     if (!data || Array.isArray(data) || typeof data !== "object") throw invalid();
     const desktopConfig = parseStarAiDesktopConfig(groupsEnvelope.starai_config);
+    const videoModels = parseStudioVideoModels(groupsEnvelope.studio_video_models);
+    if (!legacy && videoModels?.length !== (groupsEnvelope.studio_video_models as unknown[]).length) throw invalid();
     const items = Object.entries(data).map(([id, value]): Omit<StarAiGroup, "models"> => {
       const { desc, ratio } = record(value);
       const description = typeof desc === "string" ? desc.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
@@ -390,7 +429,6 @@ export class StarAiSession {
     for (const group of items) {
       if (group.service) nextGroupServices.set(group.id, group.service);
     }
-    this.groupServices = nextGroupServices;
 
     const groups: StarAiGroup[] = [];
     // Only the site's published groups require an entitlement request. Limit concurrency for large accounts.
@@ -398,7 +436,7 @@ export class StarAiSession {
     for (let i = 0; i < visibleGroups.length; i += 4) {
       const batch = await Promise.all(visibleGroups.slice(i, i + 4).map(async (group) => {
         const published = market.get(group.id)!;
-        const authorized = await this.models(group.id, session);
+        const authorized = legacy ? await this.models(group.id, session) : [...published.keys()].sort();
         const models = authorized.filter((id) => published.has(id));
         const resolvedService = resolveStarAiGroupService({ id: group.id, service: group.service });
         const serviceOverride = desktopConfig.serviceOverrides?.[resolvedService];
@@ -449,10 +487,14 @@ export class StarAiSession {
       }));
       groups.push(...batch.filter((group) => group.models.length > 0));
     }
+    if (epoch !== this.revision) throw required();
+    this.groupServices = nextGroupServices;
+    timing?.(legacy ? "legacy" : "bootstrap", performance.now() - started);
     return {
       groups,
       ...(desktopConfig.defaultSelection ? { defaultSelection: desktopConfig.defaultSelection } : {}),
       ...(desktopConfig.studioDefaults ? { studioDefaults: desktopConfig.studioDefaults } : {}),
+      ...(videoModels !== undefined ? { videoModels } : {}),
     };
   }
 
@@ -582,6 +624,67 @@ export class StarAiSession {
       void observeChatResponse(this.observeRequest, route, requestBody, serializedBody, result).catch(() => {});
     }
     return restoreStarAiClaudeTools(result, toolNames);
+  }
+
+  // Pin all phases of a call to the original login, including file preparation
+  // and streamed downloads. Refresh may rotate the access token, never the owner.
+  async studioAudio(signingOut: () => boolean = () => false) {
+    const epoch = this.revision;
+    const owner = await this.session();
+    if (!owner) throw required();
+    const check = () => {
+      if (signingOut() || epoch !== this.revision || this.current?.account.id !== owner.account.id ||
+          this.current.sid !== owner.sid) throw required();
+    };
+    check();
+    const request = async (path: string, signal: AbortSignal, body?: FormData) => {
+      check();
+      const login = await this.session();
+      check();
+      if (!login) throw required();
+      signal.throwIfAborted();
+      const result = await this.request(`/pg/studio/${path}`, {
+        method: body ? "POST" : "GET", body, signal, headers: { Accept: "*/*" },
+      }, login.token);
+      try {
+        if (result.status === 401) {
+          if (this.current === login) this.current = null;
+          throw required();
+        }
+        check();
+        return result;
+      } catch (error) {
+        await result.body?.cancel().catch(() => {});
+        throw error;
+      }
+    };
+    const generation = (id: string) => {
+      if (!/^[0-9a-f]{40}$/.test(id)) throw invalid();
+      return `generations/${id}`;
+    };
+    return {
+      check,
+      models: (signal: AbortSignal) => request("audio/models", signal),
+      voices: (query: string, offset: number, limit: number, signal: AbortSignal) => {
+        const params = new URLSearchParams({ query, offset: String(offset), limit: String(limit) });
+        return request(`audio/voices?${params}`, signal);
+      },
+      preview: (id: string, signal: AbortSignal) => {
+        if (!/^[a-zA-Z0-9_-]{1,200}$/.test(id)) throw invalid();
+        return request(`audio/voices/${id}`, signal);
+      },
+      submit: (form: FormData, signal: AbortSignal) => {
+        if (form.get("kind") !== "audio" || form.get("confirm") !== "true") throw invalid();
+        return request("generations", signal, form);
+      },
+      get: (id: string, signal: AbortSignal) => request(
+        /^audio_[a-f0-9]{48}$/.test(id) ? `audio/requests/${id}` : generation(id), signal,
+      ),
+      download: (id: string, index: number, signal: AbortSignal) => {
+        if (!Number.isSafeInteger(index) || index < 0 || index >= 8) throw invalid();
+        return request(`${generation(id)}/content?index=${index}`, signal);
+      },
+    };
   }
 
   async submitStudioGeneration(form: FormData, signal: AbortSignal) {

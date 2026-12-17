@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { GroupOrchestrator } from "../electron/main/services/group-orchestrator.ts";
+import {
+  GroupTaskBoard, parseTaskPlan, projectOutputCheck, renderTaskPlan, stripTaskPlan,
+} from "../electron/main/services/group-task-board.ts";
+
+const groupId = "sess-group-board";
+const NAMES = ["陈默", "林澈", "陆鸣", "苏禾"];
+const member = (displayName, i) => ({
+  id: `member-${i}`, name: `member-${i}`, displayName, role: "专家", category: "general",
+  avatarTone: "indigo", avatarGlyph: displayName[0], description: "", tools: ["Read"], permissionPreset: "readonly",
+  knowledgeSources: [], memoryEnabled: false, enabled: true, scope: "all", path: `/tmp/member-${i}.md`,
+  updatedAt: new Date().toISOString(),
+});
+const roster = NAMES.map(member);
+const fence = (tasks) => `\`\`\`group-tasks\n${JSON.stringify(tasks)}\n\`\`\``;
+const reply = (id, status = "complete") => ({ id: `r-${id}`, role: "assistant", content: "ok", status, senderEmployeeId: id });
+
+function project(t) {
+  const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-board-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function harness({ projectPath, completeTurn, maxTurns }) {
+  const persisted = [];
+  const events = [];
+  const states = [];
+  const session = {
+    projectPath, id: groupId, title: "Board", mode: "agent", sessionKind: "group",
+    groupConfig: { memberIds: roster.map((m) => m.id), leaderId: roster[0].id, mode: "discuss", maxRounds: 4, mutedIds: [],
+      ...(maxTurns ? { maxTurns } : {}) },
+    messages: persisted, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  const host = {
+    async call(method, params) {
+      if (method === "search.group") return { hits: [] };
+      if (method === "session.get") return { session: { ...session, messages: [...persisted] } };
+      if (method === "session.appendMessage") {
+        persisted.push(params.message);
+        return { ok: true };
+      }
+      if (method === "agents.read") {
+        const record = roster.find((m) => m.id === params.id);
+        return record ? { subagent: record, body: "" } : { subagent: null };
+      }
+      if (method === "employee.knowledgeIndex") return { entries: [] };
+      if (method === "employee.knowledgeSearch") return { hits: [] };
+      return {};
+    },
+  };
+  const orchestrator = new GroupOrchestrator({
+    dataDir: projectPath, getHost: () => host,
+    emitAgentEvent: (env) => events.push(env), emitGroupState: (st) => states.push(st),
+    resolveEmployeeLaunch: async () => ({
+      provider: { id: "starai", name: "StarAI", modelId: "claude-sonnet-4-6", apiKey: "test" },
+      providerId: "starai", modelId: "claude-sonnet-4-6", thinkingLevel: "off",
+    }),
+    completeTurn, retryDelaysMs: [],
+  });
+  return { orchestrator, persisted, events, states };
+}
+
+const speaker = (context) => NAMES.find((name) => context.systemPrompt.includes(`姓名：${name}`));
+const taskOf = (context) => /You own task (t\d+)/u.exec(JSON.stringify(context))?.[1];
+const replies = (persisted) => persisted.filter((m) => m.role === "assistant");
+
+async function settled(orchestrator) {
+  for (let i = 0; i < 1000 && orchestrator.isRunning(groupId); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(orchestrator.isRunning(groupId), false);
+}
+
+test("a coordinator plan is parsed strictly and rejected as a whole when anything is doubtful", () => {
+  const plan = [
+    { id: "t1", title: "API draft", assignee: "member-1", outputs: ["api.md"] },
+    { id: "t2", title: "UI draft", assignee: "@陆鸣" },
+    { id: "t3", title: "Notes", assignee: "{苏禾}", dependsOn: ["t1", "t2", "t1"], outputs: ["docs/notes.md"] },
+  ];
+  const tasks = parseTaskPlan(`brief\n${fence(plan)}`, roster);
+  assert.deepEqual(tasks.map((t) => [t.id, t.assigneeId, t.dependsOn, t.outputs, t.status]), [
+    ["t1", "member-1", [], ["api.md"], "pending"],
+    ["t2", "member-2", [], [], "pending"],
+    ["t3", "member-3", ["t1", "t2"], ["docs/notes.md"], "pending"],
+  ]);
+  assert.equal(parseTaskPlan(fence({ tasks: plan }), roster).length, 3);
+  for (const bad of [
+    [{ ...plan[0], dependsOn: ["t2"] }, { ...plan[1], dependsOn: ["t1"] }],
+    [{ ...plan[0], assignee: "nobody" }],
+    [{ ...plan[0], dependsOn: ["t9"] }],
+    [{ ...plan[0], dependsOn: ["t1"] }],
+    [plan[0], plan[0]],
+    [{ ...plan[0], title: "  " }],
+    Array.from({ length: 13 }, (_, i) => ({ ...plan[1], id: `x${i}` })),
+  ]) assert.equal(parseTaskPlan(fence(bad), roster), null, JSON.stringify(bad));
+  assert.equal(parseTaskPlan("```group-tasks\n[not json\n```", roster), null);
+  assert.equal(parseTaskPlan("no plan here", roster), null);
+  assert.equal(parseTaskPlan(fence(plan), [...roster, { ...roster[2], id: "dup" }])?.length, undefined);
+
+  // A streaming or stored reply never shows the raw block.
+  assert.equal(stripTaskPlan("brief\n```group-tasks\n[{\"id\":"), "brief");
+  const shown = renderTaskPlan(`brief\n${fence(plan)}\nthanks`, tasks, roster);
+  assert.doesNotMatch(shown, /group-tasks/);
+  assert.match(shown, /\*\*t3\*\* Notes → @苏禾 ⟵ t1, t2 · `docs\/notes.md`/);
+});
+
+test("the board runs independent tasks together, waits for inputs and blocks what a failure feeds", async () => {
+  const tasks = parseTaskPlan(fence([
+    { id: "t1", title: "A", assignee: "member-1", outputs: ["a.md"] },
+    { id: "t2", title: "B", assignee: "member-2" },
+    { id: "t3", title: "C", assignee: "member-1", dependsOn: ["t1"] },
+    { id: "t4", title: "D", assignee: "member-3", dependsOn: ["t2"] },
+  ]), roster);
+  const board = new GroupTaskBoard(tasks, roster[0], roster);
+  const present = async () => "present";
+  let round = board.plan(12);
+  assert.deepEqual(round.speakers.map((m) => m.id), ["member-1", "member-2"]);
+  assert.equal(round.parallel, true);
+  assert.match(round.instructions["member-1"], /task t1.*a\.md/su);
+  await board.settle([reply("member-1"), reply("member-2", "error")], [], present);
+  assert.deepEqual(board.snapshot().map((t) => [t.id, t.status, t.note]),
+    [["t1", "done", undefined], ["t2", "failed", "failed"], ["t3", "pending", undefined], ["t4", "blocked", "upstream"]]);
+  assert.equal(board.involves("member-3"), false);
+  round = board.plan(12);
+  assert.deepEqual(round.speakers.map((m) => m.id), ["member-1"]);
+  assert.match(round.instructions["member-1"], /inputs are done: t1/u);
+  await board.settle([reply("member-1")], [], present);
+  round = board.plan(12);
+  assert.equal(round.routeKind, "summary");
+  assert.match(round.instruction, /t2 \[failed: failed\][\s\S]*t4 \[blocked: upstream\]/u);
+  assert.deepEqual(board.plan(12).speakers, []);
+
+  // A missing declared output fails the task; a stopped reply leaves it to run again.
+  const strict = new GroupTaskBoard(tasks.slice(0, 1), roster[0], roster);
+  strict.plan(1);
+  await strict.settle([reply("member-1", "aborted")], [], present);
+  assert.equal(strict.snapshot()[0].status, "pending");
+  strict.plan(1);
+  await strict.settle([reply("member-1")], [], async () => "missing");
+  assert.deepEqual(strict.snapshot()[0].missingOutputs, ["a.md"]);
+});
+
+test("declared outputs are checked inside the project only", async (t) => {
+  const dir = project(t);
+  writeFileSync(join(dir, "full.md"), "x");
+  writeFileSync(join(dir, "empty.md"), "");
+  mkdirSync(join(dir, "out"));
+  const check = projectOutputCheck(dir);
+  assert.equal(await check("full.md"), "present");
+  assert.equal(await check(join(dir, "out")), "present");
+  assert.equal(await check("empty.md"), "missing");
+  assert.equal(await check("absent.md"), "missing");
+  assert.equal(await check("../outside.md"), "unverified");
+  assert.equal(await check("/etc/hosts"), "unverified");
+  assert.equal(await projectOutputCheck(undefined)("full.md"), "unverified");
+});
+
+const PLAN = [
+  { id: "t1", title: "API draft", assignee: "member-0", outputs: ["api.md"] },
+  { id: "t2", title: "UI draft", assignee: "member-2", outputs: ["ui.md"] },
+  { id: "t3", title: "Release notes", assignee: "member-3", dependsOn: ["t1", "t2"], outputs: ["notes.md"] },
+];
+const OUTPUT = { t1: "api.md", t2: "ui.md", t3: "notes.md" };
+
+test("a coordinator's task board drives the crew: parallel work, dependency order, output checks and a review", async (t) => {
+  const dir = project(t);
+  const contexts = [];
+  let active = 0;
+  let peak = 0;
+  const h = harness({ projectPath: dir, completeTurn: async (_p, context) => {
+    contexts.push(context);
+    const task = taskOf(context);
+    if (!task) return { text: contexts.length === 1 ? `Goal: ship it.\n${fence(PLAN)}` : "Review: all three tasks are done." };
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise((r) => setTimeout(r, 20));
+    writeFileSync(join(dir, OUTPUT[task]), `${task} content`);
+    active--;
+    return { text: `${task} written` };
+  } });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@林澈 你来统筹调度，完成发布方案" });
+
+  const rows = replies(h.persisted);
+  assert.deepEqual(rows.map((m) => [m.senderEmployeeId, m.routeMeta.round]),
+    [["member-1", 1], ["member-0", 2], ["member-2", 2], ["member-3", 3], ["member-1", 4]]);
+  assert.equal(rows.at(-1).routeMeta.kind, "summary");
+  assert.equal(peak, 2);
+  // The dependent task saw both inputs' actual replies.
+  const notes = contexts.find((c) => taskOf(c) === "t3");
+  assert.match(JSON.stringify(notes.messages), /t1 written[\s\S]*t2 written|t2 written[\s\S]*t1 written/u);
+  // Stored and streamed text show a readable list, never the raw plan.
+  assert.doesNotMatch(rows[0].content, /group-tasks/);
+  assert.match(rows[0].content, /\*\*t3\*\* Release notes → @苏禾/);
+  assert.ok(h.events.every((e) => !JSON.stringify(e).includes("```group-tasks")));
+  const final = h.states.at(-1);
+  assert.deepEqual(final.tasks.map((task) => [task.id, task.status]), [["t1", "done"], ["t2", "done"], ["t3", "done"]]);
+  assert.equal(final.maxRounds, 6);
+  assert.equal(final.skippedSpeakerIds, undefined);
+  assert.ok(!final.resumable);
+  assert.match(JSON.stringify(contexts.at(-1)), /Task board:/);
+});
+
+test("a missing output fails its task, blocks dependents and is reported in the review", async (t) => {
+  const dir = project(t);
+  const asked = [];
+  const contexts = [];
+  const h = harness({ projectPath: dir, completeTurn: async (_p, context) => {
+    contexts.push(context);
+    asked.push(speaker(context));
+    const task = taskOf(context);
+    if (!task) return { text: asked.length === 1 ? `Plan:\n${fence(PLAN)}` : "Review done." };
+    if (task !== "t2") writeFileSync(join(dir, OUTPUT[task]), "x");
+    return { text: `${task} reported` };
+  } });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@林澈 你来统筹调度，完成发布方案" });
+  // The notes owner never starts: its UI input is missing.
+  assert.deepEqual(asked.sort(), ["林澈", "林澈", "陆鸣", "陈默"].sort());
+  assert.ok(!existsSync(join(dir, "notes.md")));
+  const final = h.states.at(-1);
+  assert.deepEqual(final.tasks.map((task) => [task.id, task.status, task.note ?? null]),
+    [["t1", "done", null], ["t2", "failed", "missingOutput"], ["t3", "blocked", "upstream"]]);
+  assert.deepEqual(final.tasks[1].missingOutputs, ["ui.md"]);
+  assert.match(JSON.stringify(contexts.at(-1)), /t2 \[failed: missingOutput\][^\n]*missing: ui\.md/u);
+  // A member blocked upstream is not an unserved recipient.
+  assert.equal(final.skippedSpeakerIds, undefined);
+});
+
+test("a stopped board continues with only its unfinished tasks", { timeout: 8000 }, async (t) => {
+  const dir = project(t);
+  const asked = [];
+  let hang = true;
+  const h = harness({ projectPath: dir, completeTurn: async (_p, context, _thinking, opts) => {
+    const task = taskOf(context);
+    asked.push(task ?? speaker(context));
+    if (!task) return { text: asked.length === 1 ? `Plan:\n${fence(PLAN)}` : "Review done." };
+    if (task === "t3" && hang) {
+      return new Promise((_resolve, reject) => opts.signal.addEventListener("abort",
+        () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+    }
+    writeFileSync(join(dir, OUTPUT[task]), "x");
+    return { text: `${task} reported` };
+  } });
+  await h.orchestrator.send({ sessionId: groupId, text: "@林澈 你来统筹调度，完成发布方案" });
+  for (let i = 0; i < 400 && !asked.includes("t3"); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(h.orchestrator.stop(groupId), true);
+  await settled(h.orchestrator);
+  let state = h.states.at(-1);
+  assert.equal(state.resumable, true);
+  assert.deepEqual(state.tasks.map((task) => task.status), ["done", "done", "pending"]);
+
+  hang = false;
+  asked.length = 0;
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(asked, ["t3", "林澈"]);
+  state = h.states.at(-1);
+  assert.deepEqual(state.tasks.map((task) => task.status), ["done", "done", "done"]);
+  assert.ok(!state.resumable);
+  assert.equal(h.persisted.filter((m) => m.role === "user").length, 1);
+});
+
+test("without a valid plan the coordinator keeps the fixed crew schedule", async (t) => {
+  const dir = project(t);
+  const asked = [];
+  const cyclic = [{ ...PLAN[0], dependsOn: ["t3"] }, PLAN[1], PLAN[2]];
+  const h = harness({ projectPath: dir, completeTurn: async (_p, context) => {
+    asked.push(speaker(context));
+    return { text: asked.length === 1 ? `Plan:\n${fence(cyclic)}` : "contribution" };
+  } });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@林澈 你来统筹调度，完成发布方案" });
+  assert.equal(asked[0], "林澈");
+  assert.equal(asked.at(-1), "林澈");
+  assert.deepEqual(new Set(asked.slice(1, -1)), new Set(["陈默", "陆鸣", "苏禾"]));
+  assert.equal(h.states.at(-1).tasks, undefined);
+  // An invalid plan block is still hidden from the stored brief.
+  assert.doesNotMatch(replies(h.persisted)[0].content, /group-tasks/);
+});

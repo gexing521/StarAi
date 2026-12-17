@@ -17,8 +17,10 @@ if (hasSingleInstanceLock) {
   });
   void prepareStorage(defaultDataDir, !singleInstanceRequired)
     .then(async () => {
-      if (app.isPackaged && !(await checkInstalledStarAiVersion())) {
-        app.quit();
+      const admission = !app.isPackaged || await checkInstalledStarAiVersion();
+      if (admission !== true) {
+        // On successful handoff electron-updater emits before-quit-for-update and quits.
+        if (admission !== "installing") app.quit();
         return;
       }
       // No business windows, IPC or activation handlers exist before admission.

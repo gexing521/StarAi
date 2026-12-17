@@ -1,3 +1,4 @@
+import { employeesZhCN } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const zhCN = {
@@ -236,6 +237,7 @@ export const zhCN = {
     pluginMarket: "插件市场",
     home: "首页",
     newTask: "新建任务",
+    employees: "AI 员工",
     newProject: "新建项目",
     projects: "项目",
     remoteProjects: "远程",
@@ -1108,6 +1110,7 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
     sidebarModules: "侧边栏模块",
     sidebarModule: {
       newTask: "新任务",
+      employees: "AI 员工",
       scheduled: "定时任务",
       pluginMarket: "插件市场",
       pinnedSessions: "置顶会话",
@@ -3454,6 +3457,7 @@ sklm: {
       dismiss: "关闭",
     },
   },
+  ...employeesZhCN,
 } satisfies EnglishCatalog;
 
 export default zhCN;

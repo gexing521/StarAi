@@ -104,6 +104,18 @@ test("a replayed copy still travels for the path the prompt names", async (t) =>
   assert.ok(text.includes(prepared.fallbackPath));
 });
 
+test("a mixed group prepares both image bytes and a scoped replay path from the same saved blob", async (t) => {
+  const { data, path } = await fixture(t);
+  const image = { path, name: "saved.png", kind: "image", mimeType: "image/png" };
+  const [original] = await preparePromptAttachments(data, sessionId, null, [image], true, "look");
+  await rm(path);
+  const [mixed] = await preparePromptAttachments(data, sessionId, null,
+    [{ ...image, path: original.message.ref }], "mixed", "look");
+  assert.equal(mixed.inlineData, png.toString("base64"));
+  assert.ok(mixed.fallbackPath.startsWith(join(data, "scratch", sessionId, "replayed")));
+  assert.equal(appendPromptFallbackPaths("look", [mixed]), "look");
+});
+
 test("line ranges stay deferred and cannot escape the session project", async (t) => {
   const { data, path: outside } = await fixture(t);
   const project = join(dirname(data), "project");

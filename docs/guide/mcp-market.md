@@ -12,6 +12,12 @@ The sidebar footer shows the app version. The steps below match v0.15.2 and late
 
 [中文版本](/zh-CN/guide/mcp-market)
 
+## StarAI Audio
+
+Sign in to StarAI and ask in chat: “Preview 团子 2.0, then tell me what narrating my script would cost.” Voice previews are free. After you confirm the price, generation uses your account balance. Play or save the results in chat. If interrupted, ask to check the original task.
+
+Audio is built in like video. No market installation or API key is needed. Saved MCP servers keep their own credentials. See the [audio guide](https://starlinkaisite.com/docs#audio-mcp) for older and third-party clients.
+
 ## Three lists
 
 **Market** merges three lists. Built-in rows stay on screen when a remote source fails.

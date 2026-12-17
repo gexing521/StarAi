@@ -51,6 +51,28 @@ test("parseVideoGenerationInput defaults to minimax_h3_768p and validates fields
   assert.throws(() => parseVideoGenerationInput({ prompt: "ok", seconds: 99 }));
 });
 
+for (const [kind, minutes] of [["video", 60], ["image", 3]]) {
+  test(`Studio ${kind} generation times out at ${minutes} minutes`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let requestSignal;
+    const studio = {
+      submit: (_form, signal) => {
+        requestSignal = signal;
+        return new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      },
+    };
+    const result = runStarAiStudioGeneration(studio, { kind, prompt: "Red boat" }, new AbortController().signal);
+    const timedOut = assert.rejects(result, { errorCode: "MEDIA_TIMEOUT" });
+    t.mock.timers.tick(minutes * 60_000 - 1);
+    assert.equal(requestSignal.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(requestSignal.aborted, true);
+    await timedOut;
+  });
+}
+
 test("runStarAiStudioGeneration submits, polls until completed, and downloads media", async () => {
   const submittedFields = {};
   let polls = 0;
@@ -229,4 +251,67 @@ test("GenerateVideo guides minimax_h3_768p without images and generates video wi
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
+});
+
+test("a future Studio model is discoverable without a charge and accepts local mixed references", async () => {
+  const { parseStudioVideoModels } = await import("@pi-desktop/shared");
+  const profile = { model: "future", min_seconds: 2, max_seconds: 45, default_seconds: 5, min_images: 0, max_images: 50, max_audio: 10, max_videos: 10, resolutions: ["720p"], ratios: ["16:9"], billing_mode: "per-second", prices: { "720p": 0.3 } };
+  assert.deepEqual(parseStudioVideoModels([{ ...profile, max_seconds: 999 }]), []);
+  assert.deepEqual(parseStudioVideoModels([]), []);
+  const models = parseStudioVideoModels([profile]);
+  assert.equal(models[0].model, "future");
+  const dataDir = await mkdtemp(join(tmpdir(), "starai-wan-"));
+  const path = join(dataDir, "scratch", "s");
+  let submits = 0;
+  const tool = createVideoGenerationTool({ dataDir,
+    getHost: () => ({ call: async (method) => method === "session.getScratchPath" ? { path } : { session: {} } }),
+    getStarAi: () => ({ isSignedIn: async () => true, studioDefaults: () => ({ videoModel: "future" }), videoModels: () => models,
+      studioMedia: { submit: async (form) => {
+        submits++;
+        assert.equal(form.get("model"), "future");
+        assert.equal(form.get("seconds"), "45");
+        assert.equal(form.get("resolution"), "720p");
+        assert.equal(form.getAll("video[]").length, 2);
+        assert.equal(form.getAll("image[]").length, 50);
+        assert.equal(form.getAll("audio[]").length, 1);
+        return Response.json({ success: true, data: { id: "t", status: "completed", result_urls: ["/pg/studio/generations/t/content?index=0"] } });
+      }, download: async () => new Response(MP4_BYTES, { headers: { "content-type": "video/mp4" } }) },
+    }),
+  });
+  const call = (args) => tool({ sessionId: "s", args, signal: new AbortController().signal });
+  try {
+    assert.equal((await call({ listModels: true })).content.models[0].model, "future");
+    models.push({ ...profile, model: "vidu-q4", min_images: 1, max_images: 10, max_videos: 0,
+      max_seconds: 16, max_audio: 3, resolutions: ["1080p"], billing_mode: "per-request", prices: { "1080p": 1.2 } });
+    const missingImage = await call({ prompt: "x", model: "vidu-q4" });
+    assert.equal(missingImage.errorCode, "INVALID_ARGUMENT");
+    assert.match(missingImage.content.message, /requires 1 or more images/);
+    assert.equal((await call({ prompt: "x", model: "retired" })).ok, false);
+    assert.equal((await call({ prompt: "x", resolution: "480p" })).ok, false);
+    await (await import("node:fs/promises")).mkdir(path, { recursive: true });
+    await writeFile(join(path, "clip.mov"), MP4_BYTES);
+    await writeFile(join(path, "frame.png"), PNG_BYTES);
+    await writeFile(join(path, "track.wav"), Buffer.from("RIFFxxxxWAVE"));
+    assert.equal((await call({ prompt: "x", videos: [join(path, "frame.png")] })).ok, false);
+    assert.equal(submits, 0);
+    const result = await call({ prompt: "x", seconds: 45, images: Array(50).fill("frame.png"), audio: ["track.wav"], videos: ["clip.mov", "clip.mov"] });
+    assert.equal(result.ok, true, JSON.stringify(result.content));
+    assert.equal(submits, 1);
+  } finally { await rm(dataDir, { recursive: true, force: true }); }
+});
+
+test("an empty video catalog never restores the legacy default or starts a paid request", async () => {
+  const tool = createVideoGenerationTool({
+    dataDir: "unused",
+    getHost: () => assert.fail("unexpected host access"),
+    getStarAi: () => ({ isSignedIn: async () => true, videoModels: () => [],
+      studioDefaults: () => ({ videoModel: "retired" }) }),
+  });
+  const call = (args) => tool({ sessionId: "s", args, signal: new AbortController().signal });
+  const { content } = await call({ listModels: true });
+  assert.equal(content.defaultModel, null);
+  assert.deepEqual(content.models, []);
+  assert.equal(content.legacy, false);
+  assert.equal((await call({ prompt: "test" })).errorCode, "INVALID_ARGUMENT");
+  assert.equal((await call({ prompt: "test", model: "grok-imagine-video-1.5" })).errorCode, "INVALID_ARGUMENT");
 });

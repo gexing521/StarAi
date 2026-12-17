@@ -60,6 +60,55 @@ fn register_contains(db: &Database) -> Result<()> {
     Ok(())
 }
 
+/// Only the local group orchestrator uses this lookup. The transcript's existing
+/// FTS triggers also invalidate recall on edit, truncation and session deletion.
+pub fn group_matches(
+    db: &Database,
+    id: &str,
+    terms: &[String],
+    decisions: bool,
+) -> Result<Vec<MessageMatch>> {
+    let terms: Vec<_> = terms
+        .iter()
+        .take(10)
+        .map(|s| s.trim())
+        .filter(|s| (3..=48).contains(&s.chars().count()) && !s.contains('\0'))
+        .collect();
+    if terms.is_empty() || id.is_empty() {
+        return Ok(Vec::new());
+    }
+    let query = terms
+        .iter()
+        .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    let mut stmt = db.conn().prepare_cached(
+        "SELECT m.id, m.role, m.created_at, m.text FROM messages_fts
+         JOIN messages m ON m.mid = messages_fts.rowid
+         JOIN sessions s ON s.id = m.session_id
+         WHERE messages_fts MATCH ?1 AND m.session_id = ?2 AND s.session_kind = 'group' AND s.deleted_at IS NULL
+           AND (m.role = 'user' OR (?3 = 0 AND m.role = 'assistant'))
+           AND m.is_error = 0 AND COALESCE(m.streaming, 0) = 0
+         ORDER BY messages_fts.rowid DESC LIMIT 40",
+    )?;
+    let rows = stmt.query_map(params![query, id, decisions], |row| {
+        let text: String = row.get(3)?;
+        let lower = text.to_lowercase();
+        let term = terms
+            .iter()
+            .find(|t| lower.contains(&t.to_lowercase()))
+            .copied()
+            .unwrap_or(terms[0]);
+        Ok(MessageMatch {
+            message_id: row.get(0)?,
+            role: row.get(1)?,
+            created_at: ms_to_ts(row.get(2)?),
+            snippet: excerpt(&text, term, 420),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// FTS is a prefilter for ASCII and uncased text such as CJK. Non-ASCII
 /// case mappings use a literal scan to avoid the FTS tokenizer's older Unicode
 /// tables dropping characters handled by the host/renderer lowercase rules.
@@ -108,7 +157,7 @@ pub fn search(db: &Database, query: &str, offset: i64, limit: i64) -> Result<Sea
                 (pi_search_contains(s.title, ?1) OR pi_search_contains(p.name, ?1)
                  OR pi_search_contains(p.path, ?1)) AS metadata_match,
                 EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run,
-                s.fast_mode
+                s.fast_mode, s.session_kind, s.employee_id, s.group_config_json
          FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
          LEFT JOIN matched ON matched.session_id = s.id
          WHERE s.deleted_at IS NULL AND (matched.count > 0 OR metadata_match)
@@ -365,6 +414,62 @@ mod tests {
         serde_json::from_value(json!({ "id": id, "role": "user", "content": text,
             "createdAt": "2026-09-13T00:00:00Z" }))
         .unwrap()
+    }
+
+    #[test]
+    fn group_recall_is_scoped_and_survives_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.sqlite");
+        let db = Database::open(&path).unwrap();
+        let a = sessions::create_session(&db, None, None, None, None, None).unwrap();
+        let b = sessions::create_session(&db, None, None, None, None, None).unwrap();
+        for group in [&a, &b] {
+            sessions::set_session_identity(
+                &db,
+                &group.id,
+                "group",
+                None,
+                Some(&json!({"contextBudget":12000})),
+            )
+            .unwrap();
+            sessions::append_message(
+                &db,
+                &group.id,
+                &message(&group.id, "决定：采用 Ocean Blue"),
+                None,
+            )
+            .unwrap();
+        }
+        let mut reply = message("other", "决定：Ocean draft");
+        reply.role = "assistant".into();
+        sessions::append_message(&db, &a.id, &reply, None).unwrap();
+        drop(db);
+        let db = Database::open(&path).unwrap();
+        let session = sessions::get_session(&db, &a.id).unwrap().unwrap();
+        assert_eq!(
+            session.summary.group_config.unwrap()["contextBudget"],
+            12000
+        );
+        let hits = group_matches(&db, &a.id, &["决定：".into()], true).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].message_id, a.id);
+        assert_eq!(
+            group_matches(&db, &a.id, &["ocean".into()], false)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(group_matches(&db, "missing", &["ocean".into()], false)
+            .unwrap()
+            .is_empty());
+        sessions::delete_session(&db, &b.id).unwrap();
+        assert!(group_matches(&db, &b.id, &["ocean".into()], false)
+            .unwrap()
+            .is_empty());
+        sessions::truncate_from(&db, &a.id, Some(&a.id), None).unwrap();
+        assert!(group_matches(&db, &a.id, &["ocean".into()], false)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

@@ -1350,12 +1350,11 @@ pub async fn execute_tool_with_file_lease(
         }
     }
     let result: Result<Value, hashline::ToolError> = match tool_name {
-        // Authorize the desktop-owned image request through the normal host gate.
-        // Only the trusted desktop runner performs the external call.
-        // Both run in Electron main after the host authorises them:
-        // image generation needs a provider SDK, and computer use needs
-        // a provider plus Chromium capture (ADR 0342).
-        "GenerateImages" | "GenerateVideo" | "Computer" => Ok(serde_json::json!({ "authorized": true })),
+        // Only authorize here. The trusted desktop runner performs media
+        // generation and computer use (ADR 0342) after the host gate.
+        "GenerateImages" | "GenerateVideo" | "GenerateAudio" | "Computer" => {
+            Ok(serde_json::json!({ "authorized": true }))
+        }
         "Read" | "Glob" | "Grep" | "Write" | "Edit" => {
             run_file_tool(
                 FileToolPaths {
@@ -3671,6 +3670,14 @@ mod tests {
 
     fn plain_read(content: &str) -> String {
         hashline::strip_write_markup(content)
+    }
+
+    #[tokio::test]
+    async fn audio_generation_only_authorizes_the_desktop_runner() {
+        let args = serde_json::json!({ "listModels": true });
+        let result = execute_tool(None, None, "GenerateAudio", &args, 5_000).await;
+        assert!(result.ok);
+        assert_eq!(result.content, serde_json::json!({ "authorized": true }));
     }
 
     #[test]

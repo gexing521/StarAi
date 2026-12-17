@@ -161,6 +161,20 @@ function resolvePromptPath(
   return undefined;
 }
 
+/** Replay only a verified content-addressed image, never its original path. */
+export async function replayPromptImage(dataRoot: string, sessionId: string, image: PreparedPromptAttachment["message"], budget: number) {
+  if (image.kind !== "image" || !/^attachments\/[a-f0-9]{64}$/.test(image.ref) ||
+      !IMAGE_MIME_TYPES.has(image.mimeType ?? "") || isSvgAttachment(image.mimeType, image.ref, image.name)) return;
+  const source = resolvePromptPath(dataRoot, sessionId, null, image.ref);
+  if (source?.root !== "attachment" || source.absolute !== resolve(dataRoot, image.ref)) return;
+  if (statSync(source.absolute).size > Math.min(budget, MAX_INLINE_IMAGE_BYTES)) return;
+  const bytes = await readFile(source.absolute);
+  if (!bytes.length || bytes.length > Math.min(budget, MAX_INLINE_IMAGE_BYTES) ||
+      `attachments/${createHash("sha256").update(bytes).digest("hex")}` !== image.ref ||
+      imageExceedsInlineDimensions(probeImageDimensions(bytes))) return;
+  return bytes;
+}
+
 function displayPromptPath(
   promptPath: PromptPath,
   projectPath: string | null | undefined,
@@ -251,7 +265,8 @@ export async function preparePromptAttachments(
   sessionId: string,
   projectPath: string | null | undefined,
   attachments: readonly AgentPromptAttachment[],
-  supportsVision: boolean,
+  /** Mixed group launches need both inline bytes and a usable path for text-only peers. */
+  supportsVision: boolean | "mixed",
   /**
    * The prompt text this input carries, with the attachment chips the Composer
    * left inline. An image named there keeps that text on the durable message and
@@ -332,6 +347,7 @@ export async function preparePromptAttachments(
           kind: "file",
           name,
           ref: attachment.path,
+          ...(supportsVision === "mixed" && inlineSpans[index] ? { inlinePath: promptContent.slice(inlineSpans[index].start, inlineSpans[index].end) } : {}),
           ...(mimeType !== "application/octet-stream" ? { mimeType } : {}),
           ...(Number.isFinite(attachment.size) ? { size: attachment.size } : {}),
         },
@@ -363,7 +379,7 @@ export async function preparePromptAttachments(
     // image there.
     const span = inlineSpans[index];
     const inlinePath = span ? promptContent.slice(span.start, span.end) : undefined;
-    const fallbackPath = inline
+    const fallbackPath = inline && supportsVision !== "mixed"
       ? displayPromptPath(source, projectPath)
       : await fallbackPathForStoredAttachment(
           dataRoot,

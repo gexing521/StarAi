@@ -10,6 +10,7 @@ import {
   getCurrentSystemMessage,
   normalizeContext,
   toToolDeclaration,
+  validateToolArguments,
   type AssistantMessage,
   type Message,
   type Models,
@@ -144,6 +145,33 @@ import type {
   SubagentDefinition,
   UiMessage,
 } from "@pi-desktop/shared";
+
+/** Consecutive automatic re-runs a silent reply gets before it becomes visible. */
+const SILENT_TURN_MAX_RERUNS = PROVIDER_TRANSIENT_MAX_RETRIES;
+
+/**
+ * Consecutive silent-turn re-runs back off on timers (1s, 2s, 4s, then 8s).
+ * Drive a run that exhausts them on fake timers instead of waiting.
+ */
+async function driveSilentReruns<T>(run: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers();
+  try {
+    let settled = false;
+    const observed = run().then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error }),
+    );
+    void observed.then(() => { settled = true; });
+    for (let tick = 0; tick < 600 && !settled; tick++) {
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    const result = await observed;
+    if (!result.ok) throw result.error;
+    return result.value;
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 const provider: RuntimeProviderConfig = {
   id: "local",
@@ -4091,6 +4119,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Grep",
       "GenerateImages",
       "GenerateVideo",
+      "GenerateAudio",
       "asktool",
       "Skill",
       // Goal runs as a staged mode the user selects; EnterGoalMode is gone.
@@ -4118,6 +4147,61 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(prompt).not.toMatch(/^- Skill:/m);
 
     await runtime.dispose();
+  });
+
+  it("pauses audio only after repeated argument errors until the next user message", async () => {
+    const content = { kind: "audio-generation-error", errorCode: "INVALID_ARGUMENT", message: "Invalid parameters" };
+    const call = vi.fn().mockResolvedValue({ ok: false, isError: true, content });
+    const runtime = createRuntime({ host: { call } });
+    try {
+      const tool = runtimeTool(runtime, "GenerateAudio");
+      const failure = async (id: string) => ({
+        ...await tool.execute(id, { listModels: true, prompt: "conflict" }),
+        role: "toolResult" as const, toolName: tool.name, toolCallId: id, timestamp: 1, isError: true,
+      });
+      const a = await failure("a");
+      const b = await failure("b");
+      const user = { role: "user" as const, content: "List audio models", timestamp: 2 };
+      const available = (...messages: (typeof a | typeof user)[]) => runtime["prepareToolDeclarations"]({
+        messages,
+      }).context?.tools?.map(entry => entry.name);
+      expect(available(user, a)).toContain(tool.name);
+      expect(available(user, a, b)).not.toContain(tool.name);
+      expect(available(user, a, b)).toContain("GenerateVideo");
+      expect(available(user, a, b, user)).toContain(tool.name);
+      expect(available(user, a, { ...b, isError: false }, b)).toContain(tool.name);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("routes free audio discovery, approved generation and resume through the host", async () => {
+    const call = vi.fn().mockResolvedValue({ ok: true, content: "done" });
+    const runtime = createRuntime({ host: { call } });
+    try {
+      const tool = runtimeTool(runtime, "GenerateAudio");
+      const validate = (args: Parameters<typeof validateToolArguments>[1]["arguments"]) => validateToolArguments(tool, {
+        type: "toolCall", id: "audio", name: tool.name, arguments: args,
+      });
+      const requests: Parameters<typeof validate>[0][] = [
+        { listModels: true },
+        { searchVoices: "", offset: 0, limit: 5 },
+        { previewVoice: "voice-1" },
+        { model: "starai-music", prompt: "Piano BGM", instrumental: true, confirm: true },
+        { taskId: "task-1" },
+      ];
+      for (const [i, args] of requests.entries()) {
+        await tool.execute(`audio-${i}`, validate(args));
+      }
+      const dispatched = call.mock.calls.filter(([method]) => method === "tools.execute");
+      expect(dispatched.map(([, request]) => request)).toEqual(requests.map((args, i) =>
+        expect.objectContaining({ toolName: "GenerateAudio", toolCallId: `audio-${i}`, mode: "agent", args }),
+      ));
+      expect(() => validate({ model: "unknown" })).toThrow();
+      expect(() => validate({ voiceIds: Array(7).fill("voice") })).toThrow();
+    } finally {
+      await runtime.dispose();
+    }
   });
 
   it("pauses asktool until the renderer resolves every question", async () => {
@@ -4278,6 +4362,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(names).not.toContain("plugin_demo_run");
     expect(names).not.toContain("PluginScaffold");
     expect(names).not.toContain("PluginPack");
+    expect(names).not.toContain("GenerateAudio");
 
     await runtime.dispose();
   });
@@ -5784,8 +5869,8 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
       expect(agent.state.messages.filter((message: { role: string }) => message.role !== "system").some((message: { role: string }) => message.role === "assistant")).toBe(false);
       expect(buildSessionContext((runtime as any).fullEntries).messages).toEqual([]);
       onEvent.mockClear();
-      await runtime.prompt("Please answer", "human-user", "human-turn");
-      expect(agent.continue).toHaveBeenCalledOnce();
+      await driveSilentReruns(() => runtime.prompt("Please answer", "human-user", "human-turn"));
+      expect(agent.continue).toHaveBeenCalledTimes(SILENT_TURN_MAX_RERUNS);
       expect(eventsOf(onEvent)).toContainEqual(emptyModelResponse);
     } finally {
       await runtime.dispose();
@@ -5831,9 +5916,9 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
       };
       if (kind === "unlinked") delete origin.replyToMessageId;
       try {
-        await runtime.prompt(kind === "text-only" ? formatSessionMessage("Task completed", origin)
-          : { text: "Task completed", sessionMessage: origin }, "user", "notice-turn");
-        expect(agent.continue).toHaveBeenCalledOnce();
+        await driveSilentReruns(() => runtime.prompt(kind === "text-only" ? formatSessionMessage("Task completed", origin)
+          : { text: "Task completed", sessionMessage: origin }, "user", "notice-turn"));
+        expect(agent.continue).toHaveBeenCalledTimes(SILENT_TURN_MAX_RERUNS);
         expect(eventsOf(onEvent)).toContainEqual(emptyModelResponse);
       } finally { await runtime.dispose(); }
     },
@@ -5867,9 +5952,9 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     try {
-      await runtime.prompt({ text: "Task completed", sessionMessage: completionOrigin }, "notice-user", "notice-turn");
+      await driveSilentReruns(() => runtime.prompt({ text: "Task completed", sessionMessage: completionOrigin }, "notice-user", "notice-turn"));
       // The model did work and then said nothing about it: D193 applies.
-      expect(agent.continue).toHaveBeenCalledOnce();
+      expect(agent.continue).toHaveBeenCalledTimes(SILENT_TURN_MAX_RERUNS);
       expect(eventsOf(onEvent)).toContainEqual(emptyModelResponse);
     } finally { await runtime.dispose(); }
   });
@@ -5950,10 +6035,10 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     try {
-      await runtime.prompt({ text: "Task completed", sessionMessage: completionOrigin }, "notice-user", "notice-turn");
+      await driveSilentReruns(() => runtime.prompt({ text: "Task completed", sessionMessage: completionOrigin }, "notice-user", "notice-turn"));
       // The notice reply spent the exception silently; the reply to the user
-      // still gets its one re-run and then the visible error.
-      expect(agent.continue).toHaveBeenCalledOnce();
+      // still gets its automatic re-runs and then the visible error.
+      expect(agent.continue).toHaveBeenCalledTimes(SILENT_TURN_MAX_RERUNS);
       expect(eventsOf(onEvent)).toContainEqual(emptyModelResponse);
     } finally { await runtime.dispose(); }
   });
@@ -7558,11 +7643,12 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       await handleAgentEvent({ type: "agent_end", messages: [] });
     });
 
-    await runtime.prompt("continue", "user-1");
+    await driveSilentReruns(() => runtime.prompt("continue", "user-1"));
 
     const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
-    // Exactly one re-run, then the failure becomes visible instead of looping.
-    expect(agent.continue).toHaveBeenCalledOnce();
+    // Every consecutive re-run stays silent: the bounded streak ends in a
+    // visible failure instead of looping forever.
+    expect(agent.continue).toHaveBeenCalledTimes(SILENT_TURN_MAX_RERUNS);
     expect(events).toContainEqual(
       expect.objectContaining({
         type: "message_end",
@@ -13738,7 +13824,9 @@ describe("context estimate calibration", () => {
 
   it("ignores a failed attempt, a missing report, and a consumed park", async () => {
     const runtime = createRuntime();
-    const raw = (runtime as any).contextBudget(messages).tokens;
+    // Use the parked message estimate, not the growing tool schema budget:
+    // this tests sample eligibility, not saturation at the overhead cap.
+    const raw = estimateAgentContextTokens(messages).tokens;
     const parked = {
       tokens: raw,
       usageTokens: 0,

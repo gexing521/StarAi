@@ -139,7 +139,7 @@
   flex: 0 0 auto;
   align-items: center;
   gap: var(--ds-work-panel-control-gap);
-  background: var(--ds-bg-dock-raised);
+  background: var(--ds-bg-topbar);
   /* Keep the fixed work-panel toggle in its own hit-target lane. The reserve is
      spent from the toggle's size/inset tokens plus the header's own control
      gap, so the last panel control ends exactly one button gap before the
@@ -161,7 +161,7 @@
 
 .app-shell.work-panel-maximized .work-panel-main {
   background: linear-gradient(
-    var(--ds-bg-dock-raised) 0 var(--ds-toolbar-height),
+    var(--ds-bg-topbar) 0 var(--ds-toolbar-height),
     transparent var(--ds-toolbar-height)
   );
 }
@@ -356,6 +356,7 @@
 
 
 .work-panel-body {
+  border-top: 1px solid var(--ds-chrome-border);
   position: relative;
   display: flex;
   min-height: 0;

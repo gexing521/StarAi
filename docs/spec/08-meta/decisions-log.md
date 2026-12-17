@@ -466,6 +466,7 @@ section mirrors only marketplace/catalog items still blocking nothing.
 | D166 | Settings directory split into AI and Shortcuts destinations | **The Settings rail grows from five to seven destinations in order: Basics (`SlidersHorizontal`), 全局 AI/AI (`Sparkles`, new), Shortcuts (`Keyboard`, new), Model configuration (`Bot`), Import (`Download`), Project archive (`Archive`), Info (`Info`). Permissions and Context management move from Basics to the new AI destination; Keyboard shortcuts moves from Basics to the new Shortcuts destination; Developer moves from Basics to Info. Basics keeps only Appearance and Defaults. This supersedes the five-destination count/order of D133 and the five-icon set of D143 (adding `Sparkles` and `Keyboard`) without changing any setting's semantics, the full-page shell, or rail metrics.** | Basics accumulated six unrelated cards, burying global AI behavior (permission mode, context compaction) and shortcut configuration alongside look-and-feel; splitting them gives each concern a scannable home while keeping provider/connection config separate in Model configuration. |
 | D684 | One settings destination owns one subject | **Amend D143 / D166 / D678: the Settings rail is fifteen single-subject destinations in four clusters, retiring `general` and `ai` into Appearance, Conversation, Behavior, and System.** | Two destinations had become mixed landing places. See ADR 0345. |
 | D685 | Composer model picker: text rail and segmented reasoning | **Amend D458: the reasoning control in the combined Composer model menu is a segmented track with a raised pill under the selected level, placed in the menu footer, instead of a rail with track dots. The native range input, its column geometry, latest-wins commits and keyboard ownership are unchanged. The model list uses a text-only source rail with one sliding marker; Escape clears a typed search before closing the menu. Renderer only. See `04-ux/08-component-spec.md` and E2E-050.** | The dot rail and colored source tiles read heavy next to compact model rows; a segmented pill and a text rail match the rest of the menu chrome. |
+| D686 | Shared conversation and work-panel titlebar | **Amend D419: use the same topbar material for the outer work-panel header and the conversation titlebar, including stock macOS shell chrome. Retain the dock tokens for the body and inner viewer strips.** | A continuous window titlebar should not change color where the work panel begins. |
 
 ## R. Decision rules going forward
 
@@ -5426,3 +5427,11 @@ See ADR 0344.
 - Enable only generated session titles on first use. Keep next-message
   suggestions, prompt enhancement, and AI memory opt-in. Preserve explicit
   settings and keep the deterministic fallback and manual-title protections.
+
+## 2026-12-16 — Continue the conversation titlebar across the work panel (D686)
+
+- D419 still owns the work-panel body and viewer surfaces. Its raised dock
+  material no longer applies to the workspace's outer titlebar or window controls.
+- Use the shared topbar token, or let the same macOS shell gradient show through
+  on built-in themes. Keep the separation below the header, not between the
+  two halves of the titlebar. Verify both themes with the work panel open.

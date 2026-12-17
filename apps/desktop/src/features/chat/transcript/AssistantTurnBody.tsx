@@ -17,6 +17,8 @@ import { useAppStore } from "../../../stores/app-store";
 import { ReviewChangeCard } from "../../../components/ReviewChangeCard";
 import { GeneratedImages } from "./GeneratedImages";
 import { GeneratedVideos } from "./GeneratedVideos";
+import { GeneratedAudios } from "./GeneratedAudios";
+import { visibleAudioResults } from "./generated-audio";
 import { ToolRow } from "./ToolRow";
 import { AssistantTurnParts } from "./AssistantTurnParts";
 import { TurnProcess } from "./TurnProcess";
@@ -121,6 +123,10 @@ export const AssistantTurnBody = memo(function AssistantTurnBody({
   const generatedVideos = useMemo(() => tools
     .filter((message) => message.toolName === "GenerateVideo")
     .map((message) => <GeneratedVideos key={message.id} message={message} />), [tools]);
+  const generatedAudios = useMemo(() => visibleAudioResults(
+    tools.filter((message) => message.toolName === "GenerateAudio"),
+  )
+    .map((message) => <GeneratedAudios key={message.id} message={message} />), [tools]);
   const partContext = { isActive, activePart, runtimeActivity, turnDelegationStatuses, turnDelegationTimings };
   return (
     <>
@@ -152,6 +158,7 @@ export const AssistantTurnBody = memo(function AssistantTurnBody({
       </TurnWrittenFiles.Provider>
       {generatedImages}
       {generatedVideos}
+      {generatedAudios}
     </>
   );
 });

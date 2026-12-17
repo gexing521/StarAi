@@ -62,7 +62,15 @@ export function latestTurnContextInspector(
     }
   }
   if (!latestUsageMessage?.usage) return undefined;
-  const latestUsage = latestUsageMessage.usage;
+  // A group employee's tool loop settles as one row with an ordered ledger.
+  // Only its final request occupies the window; the capsule keeps the sum.
+  const rowUsage = latestUsageMessage.usage;
+  const sender = latestUsageMessage.senderSnapshot;
+  const groupReply = Boolean(sender || latestUsageMessage.senderEmployeeId);
+  const latestUsage = groupReply ? rowUsage.operations?.at(-1) ?? rowUsage : rowUsage;
+  const requestModel = groupReply && latestUsage.providerId && latestUsage.modelId
+    ? latestUsage
+    : sender?.providerId && sender.modelId ? sender : latestUsageMessage;
   const snapshot = getSessionMessageSnapshot(messages);
   // Failed or stopped replies can report usage without entering model history.
   // Their UI row then follows the checkpoint anchor even if /compact ran later.
@@ -82,8 +90,8 @@ export function latestTurnContextInspector(
       ? compaction
       : currentModel?.providerId && currentModel.modelId
         ? currentModel
-        : latestUsageMessage
-    : latestUsageMessage;
+        : requestModel
+    : requestModel;
   const knownContextWindow = resolveKnownContextWindow(
     windowModel?.providerId, windowModel?.modelId, providerModels, providers,
   );
@@ -102,7 +110,7 @@ export function latestTurnContextInspector(
   }
   const result: LatestTurnContextInspector = {
     usage: latestUsage,
-    turnUsage: latestTurn?.usage ?? latestUsage,
+    turnUsage: latestTurn?.usage ?? rowUsage,
     contextWindow: knownContextWindow ?? DEFAULT_CONTEXT_WINDOW,
     ...(knownContextWindow === undefined ? { contextWindowEstimated: true } : {}),
     tools: latestTurn?.tools ?? [],

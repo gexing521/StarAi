@@ -30,6 +30,7 @@ type DragState = {
   frame: number;
 };
 
+/** Width follows the chat column even when a sibling inspector is open. */
 function surfaceOf(host: HTMLDivElement | null): HTMLElement | null {
   return host?.parentElement ?? null;
 }
@@ -43,10 +44,10 @@ function applyPreferredWidth(surface: HTMLElement | null, width: number) {
   // rows stay frozen at the `.main-pane` default (760px) while the band it
   // sits in widens (the bug this fixes: content no longer scales with it).
   surface.style.setProperty("--chat-prose-max-width", px);
-
 }
 
-function setResizing(surface: HTMLElement | null, on: boolean) {
+function setResizing(column: HTMLElement | null, on: boolean) {
+  const surface = column?.closest<HTMLElement>(".chat-surface");
   if (!surface) return;
   if (on) {
     surface.dataset.chatResizing = "true";
@@ -83,18 +84,15 @@ export function ConversationWidthHandles() {
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(surface);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(
-    () => () => {
+    return () => {
+      observer.disconnect();
       const drag = dragRef.current;
-      if (drag?.frame) cancelAnimationFrame(drag.frame);
+      if (!drag) return;
+      if (drag.frame) cancelAnimationFrame(drag.frame);
       dragRef.current = null;
-      setResizing(surfaceOf(hostRef.current), false);
-    },
-    [],
-  );
+      setResizing(surface, false);
+    };
+  }, []);
 
   const persistWidth = useCallback(async (next: number) => {
     const settings = useAppStore.getState().settings;

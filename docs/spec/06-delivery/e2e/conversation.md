@@ -1,5 +1,166 @@
 # E2E Scenarios: Conversation and Sessions
 
+## E2E-EMPLOYEES-creative-crews
+
+Boot a fresh isolated profile offline without visiting AI Employees. Verify
+all sixteen staff are already available with no install action on opening
+the page. Upgrade a partial roster, preserving disabled and customized staff
+and unrecognized same-name files. Remove a starter, restart, verify it stays
+removed, then restore manually. With an authorized simulated directory check
+individual sessions, group speakers and delegates choose GPT top, Claude
+Quick, Gemini stable and the highest numeric domestic multiplier respectively.
+Verify xhigh clamping, manual overrides and revocation. For recovery, start
+with missing staff and simulate a persistent write failure. Verify starter card
+images decode. Fail one member installation: show the error, create no group,
+then retry without overwriting existing staff. Start both creative teams and
+verify seven ordered members apiece, ten unique staff, director first and
+editor last. Install the remaining presets and check sixteen portraits.
+Verify a missing personal photo falls back to the starter portrait on the
+employee card. Preserve a custom prompt; upgrade only untouched old text.
+Test a shared team import with a renamed starter and verify the bundled image.
+
+## E2E-GROUP-employee-tools
+
+Check all starters and the New employee editor default to `auto`. Lower a
+permission, restart, and verify the choice survives; verify original defaults
+upgrade once without restoring deleted employees or replacing pinned models.
+With an isolated Host, scripted provider and local workspace, have the lead
+read and write a draft, a peer edit and run a command, and the lead read back
+the actual file. Probe a synthetic MP3, mux an MP4 beside it and verify audio
+and video streams when FFmpeg is available. Deny and allow individual actions;
+interrupt a pending approval, a running command and a simulated media job.
+Check cancellation, duplicate suppression, privacy and failed-response replay.
+No live generation. Coverage: `group-tools.test.mjs`, `group-employee.test.ts`,
+`employee-session-launch.test.mjs`, `creative-crew-user-path.test.mjs`.
+
+## E2E-GROUP-workspace
+
+Open New group chat next to AI Employees. Check the member guidance, minimum
+selection, first-member leadership, default title and optional avatar. Create
+the group and verify one identity across the session badge, header and empty
+view. Change the photo and restore the default in settings. Also check the
+employee-page entry retains selected members and its existing export action.
+
+With a simulated image provider, generate a group icon before creation. Check
+the cost hint, pending lock, single request, draft and saved filename. Blank
+names must not send member names. In settings verify a title-only request,
+preservation of an intervening topic edit, failure without replacement or
+automatic retry, manual replacement and reset, and dismissal before completion.
+Check the controls in English, Simplified Chinese and Traditional Chinese.
+
+With twelve members, open `@`, select a project file and check the inline
+chip. No slash commands should appear. Resize the chat beside the work panel.
+Verify the last message, member menu, mention row, editor and drawer controls
+are reachable. On narrow layouts close the full-width inspector and resume the
+draft. Compare the titlebar on both sides of the panel in light and dark mode.
+Check localized fallback, missing-vision, failure and unserved-member notices.
+Coverage: `group-workspace.test.mjs`, `group-chat-ui.test.mjs`, `sidebar-height.test.mjs`.
+
+## E2E-GROUP-memory
+
+Open group settings, expand memory, switch from the default 24K to 12K,
+save a note, reject an oversized draft, ignore and restore a decision, then
+disable each automatic source. Right-click a selection and a multi-paragraph
+message to pin and remove each. Confirm existing participation settings and
+avatar actions still work. With simulated speakers check the final projected
+input against the smaller model window, including images. A required request
+that does not fit fails before speaker completion. Oversized supervisor input
+falls back to local routing. Verify one shared lookup per enabled source per
+run, newer decisions winning, and pinned notes surviving unavailable search.
+Reopen the host database and check isolation, truncation and soft deletion.
+Coverage: `group-workspace.test.mjs`, `group-participation-user-path.test.mjs`,
+`group-orchestrator.test.mjs`, `group-chat.test.ts`, `session_search`.
+
+## E2E-GROUP-participation
+
+In a three-member free discussion send a collective greeting. Expect three
+distinct first-round cards and no supervisor call. Mention two members, then
+ask for other opinions: only the third should answer. Mute that member and
+mention them alone; check that the message remains visible with an explanation
+and nobody else replies. In Mentions only mode, send unaddressed text and
+then use the collective mention. Verify the token preserves the existing draft.
+
+Use a member avatar to request a reply or summary. Check that invitations are
+disabled during a run, statuses settle independently and the draft is preserved.
+Set one round with more than three members, including employees with write
+permissions in individual chats. No more than three run at once; remaining
+members still run unless stopped or capped. Limit two explicit targets to a
+single speaker; only the other target should be named as skipped.
+Switch back to Smart selection. With a simulated supervisor verify the second
+speaker sees the first reply and the host can end early or request a summary.
+Verify a final explicit handoff can invite a fresh peer but cannot override
+user targeting or loop. Run six members through each structured mode, repeat
+with a short budget and verify rotation. Check a two-person debate ends with
+one review. Simulate a failed model pin, an empty response and a rate limit;
+preserve requested thinking and keep raw provider errors out of the transcript.
+
+Attach a readable LRC and an unavailable MP3 before `@洛音 你来统筹调度吧`
+in the seven-member MV crew. With eight or more speaker starts expect the
+director, six specialists in roster order, then the director's review. In
+five-round discussion verify widths 1/2/2/2/1. Check the brief and earlier
+contributions reach later rounds, the lyrics and file warning remain visible,
+and no routing request or unverified export is implied. With two
+starts verify only the director and first peer run. Fail the director, fail
+one peer, stop mid-batch and send a new targeted question during a run.
+Verify no queued or stale work leaks into the new response. Repeat with
+ordinary, quoted, ambiguous, muted, unknown and Mentions only requests:
+none may widen the recipients. Test stable IDs and a non-leader coordinator.
+
+Run a three-stage handoff with one speaker start. After the first stage the
+status offers Continue; it adds no user row, runs the second stage only and
+offers Continue again until the last stage, after which it disappears. In
+parallel mode stop while one proposal is still streaming: Continue asks only
+that member, then the leader summary. Reload the renderer mid-run and while
+Continue is offered: Stop, progress and Continue return. Change the mode or
+send a new message and confirm the old request can no longer continue.
+While Continue is offered, move a member down in group settings: the offer
+disappears at once, before anyone presses it. With a simulated supervisor,
+make the second speaker echo the first reply with different punctuation: the
+leader closes with a summary under the repetition notice and no Continue; with
+no round left the discussion simply ends. Ask for a summary right after the
+leader replied: the leader still summarizes. Hover the route label of a routed
+reply to read the supervisor's reason.
+
+Have a member end its reply with `@用户 <question>`. The bubble and copied
+reply show the question without the routing prefix, including after reload.
+Mentions of actual group members remain visible. Nobody else starts, the
+status names who is waiting and no Continue or skipped notice appears. Answer
+without a mention: only the asker replies, with no routing request. In a
+handoff pipeline the answer resumes at the asking stage and earlier stages are
+neither repeated nor reported as skipped. A mention still reaches the named
+member while someone waits.
+
+With a scripted coordinator plan in a project, verify independent tasks run
+together, a dependent task waits for its inputs, a missing declared output
+fails its task and blocks dependents, and the board in the composer bar shows
+progress, owners, dependencies and the missing path. Stop mid-board and
+Continue: only unfinished tasks run. An invalid plan keeps the fixed schedule.
+
+Coverage: `group-orchestrator.test.mjs`, `group-task-board.test.mjs`,
+`group-participation-user-path.test.mjs`.
+
+## E2E-GROUP-image-input
+
+Attach a temporary PNG in a group, mention only the designer and ask for a
+review. Check that only the targeted vision-capable model receives the PNG
+with its original bytes, MIME type and position. No base64 should appear in
+persisted messages or UI events. Move the source, retry, edit the caption,
+then remove the attachment: replay must use the saved blob until removal.
+An invalid attachment must not discard the original turn.
+
+Send an image-only message to a mixed group. Confirm text-only and unknown
+models get file references and the supervisor never receives pixels. Check
+that repeated image chips, quoting a path in prior history, another round,
+transient provider retry and oversize fallback preserve position and scope.
+Follow up without reattaching, including after an image-only turn. Verify
+replay uses the saved copy and missing or over-budget images are reported.
+Attach a project file and a line selection; check only permitted Host Read
+excerpts reach the employees, once per source, never in the stored messages.
+Test an ordinary typed path, a denied read, a same-project conversation link
+and a cross-project link. Do not use real user conversations or providers.
+Coverage: `group-participation-user-path.test.mjs`, `group-image-ipc.test.mjs`,
+`group-orchestrator.test.mjs`, `prompt-inline-attachments.test.mjs`.
+
 ## E2E-SUBAGENT-composer-presence
 
 Start delegates in a local session with the default **In transcript** style.
@@ -2441,6 +2602,10 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 ## E2E-060d: Assistant meta chips, compact context summary, and retry action
 
+- **Group variant**: Open a group where one employee reply totals 512,633
+  tokens over five calls, ending at 119,602 on a 1M model. While the next
+  reply streams without usage, verify the capsule still shows 512.6K and
+  the composer shows 12% used, including after reopening the group.
 - **Preconditions**: A completed visual turn includes modelId and token usage
   across more than one assistant message; another completed assistant message
   has content but no usage. The selected model has a published 1m-class context
@@ -5073,3 +5238,7 @@ Build two actual runtimes with identical configuration and different scratch dir
 - With a side-question plugin, verify the quote preview can be removed
   atomically and the first explicitly sent prompt contains only the excerpt
   and the new question. The main conversation and its input remain intact.
+
+## StarAI dynamic Studio video
+
+In an isolated account fixture, select a relay-provided video model, verify the chat default is unchanged, refresh and sign out. Discover a future model with `listModels` without submitting anything. Reject retired IDs and invalid files, then send a 45-second request with mixed local media to a mock Studio endpoint. Check ordered multipart references, one submission, result download and native playback URL. On an older relay, verify MiniMax keyframe guidance and Grok's explicit ratio and resolution.

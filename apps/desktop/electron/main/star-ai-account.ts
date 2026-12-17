@@ -25,6 +25,7 @@ type Directory = {
   groups: Route[];
   selection: StarAiSelection | null;
   studioDefaults?: StarAiStudioDefaults;
+  videoPreference?: string;
 };
 type Legacy = { accountId: string; group: string; model: string; models: string[] };
 const signedOut: StarAiCatalog = { account: null, selection: null, groups: [] };
@@ -53,26 +54,36 @@ export function createStarAiAccount(
     ensureCatalogLoaded?: () => Promise<unknown>;
     resolveModelReleaseDate?: (modelId: string) => string | undefined;
     observeRequest?: StarAiRequestObserver;
+    clientVersion?: string;
     onDirectoryRecovered?: (catalog: StarAiCatalog) => void;
+    onDirectoryStatus?: (status: import("@pi-desktop/shared").StarAiDirectoryStatus) => void;
+    timing?: (phase: string, ms: number) => void;
   },
 ) {
   const partition = starAiPartition();
   const getInstallationId = createInstallationIdentity((method, params) => host().call(method, params));
   const account = new StarAiSession(
     (url, init) => partition.fetch(url, init), () => hasStarAiCookie(partition),
-    getInstallationId, options?.observeRequest,
+    getInstallationId, options?.observeRequest, options?.clientVersion,
   );
   const makeTransport = () => createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));
   type Bound = { accountId: string; route: Route; transport: ReturnType<typeof makeTransport>; baseUrl: string; secretValue: string };
   let active = new Map<string, Bound>();
   let latestStudioDefaults: StarAiStudioDefaults | undefined;
+  let latestVideoModels: StarAiCatalog["videoModels"];
   const host = () => {
     const current = getHost();
     if (!current) throw starAiError("HOST_UNAVAILABLE", "Host unavailable.");
     return current;
   };
   const saved = async () => normalizeSaved((await host().call<{ selection: Directory | Legacy | null }>("providers.starAiSelection", {})).selection);
-  const close = () => { closeStarAiTopUp(); for (const binding of active.values()) binding.transport.close(); active.clear(); };
+  const close = () => {
+    latestVideoModels = undefined;
+    latestStudioDefaults = undefined;
+    closeStarAiTopUp();
+    for (const binding of active.values()) binding.transport.close();
+    active.clear();
+  };
   const disconnect = async () => { close(); latestStudioDefaults = undefined; await host().call("providers.starAiDisconnect", {}); };
   const suspend = async () => { close(); await host().call("providers.starAiSuspend", {}); };
   let tail: Promise<unknown> = Promise.resolve();
@@ -85,6 +96,7 @@ export function createStarAiAccount(
   async function configure(directory: Directory, forceDefault: boolean) {
     const next = new Map<string, Bound>();
     const prepared: { transport: ReturnType<typeof makeTransport>; commit: () => void }[] = [];
+    const started = performance.now();
     try {
       for (const route of directory.groups) {
         const old = active.get(route.providerId);
@@ -99,10 +111,15 @@ export function createStarAiAccount(
         prepared.push({ transport, commit: binding.commit });
         next.set(route.providerId, { accountId: directory.accountId, route, transport, baseUrl: binding.baseUrl, secretValue: binding.secretValue });
       }
+      const bound = performance.now();
+      options?.timing?.("bind", bound - started);
+      if (signingOut) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
       await host().call("providers.starAiConfigure", {
         ...directory, forceDefault,
         groups: [...next.values()].map(({ route, baseUrl, secretValue }) => ({ ...route, baseUrl, secretValue })),
       });
+      options?.timing?.("host", performance.now() - bound);
+      if (signingOut) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
       for (const binding of prepared) binding.commit();
       for (const [id, binding] of active) if (next.get(id)?.transport !== binding.transport) binding.transport.close();
       active = next;
@@ -112,16 +129,64 @@ export function createStarAiAccount(
     }
   }
 
-  async function catalog(choice?: Choice): Promise<StarAiCatalog> {
-    const session = await account.session().catch(async (error) => { await suspend(); throw error; });
+  // Suspension deletes the host catalog. Retain only display text in memory, never bindings.
+  let preview: { accountId: string; names: string[] } | undefined;
+  const status = options?.onDirectoryStatus;
+  const timing = options?.timing;
+  let signingOut = false;
+  async function catalog(choice?: Choice, video?: { accountId: number; model: string }): Promise<StarAiCatalog> {
+    if (signingOut) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
+    const start = performance.now();
+    if (!active.size) status?.({ phase: "connecting" });
+    try {
+      const result = await loadDirectory(choice, video);
+      if (signingOut) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
+      status?.({ phase: result.account ? "ready" : "signedOut" });
+      return result;
+    } catch (error) {
+      if (!signingOut) {
+        if ((error as { errorCode?: string })?.errorCode === "STARAI_MODEL_UNAVAILABLE") {
+          status?.({ phase: "ready" });
+        } else {
+          try { await suspend(); } finally { status?.({ phase: "failed" }); }
+        }
+      }
+      throw error;
+    } finally {
+      preview = undefined;
+      timing?.("total", performance.now() - start);
+    }
+  }
+
+  async function loadDirectory(choice?: Choice, video?: { accountId: number; model: string }): Promise<StarAiCatalog> {
+    const start = performance.now();
+    const session = await account.session().finally(() => timing?.("auth", performance.now() - start));
+    const confirmed = performance.now();
     let previous = await saved();
     if (!session) {
       if (previous || active.size) await disconnect();
       return signedOut;
     }
     const accountId = String(session.account.id);
-    if (previous && previous.accountId !== accountId) { await disconnect(); previous = null; }
-    const { groups: rawGroups, defaultSelection, studioDefaults } = await account.directory(session).catch(async (error) => { await suspend(); throw error; });
+    if ((previous && previous.accountId !== accountId) || [...active.values()].some(row => row.accountId !== accountId)) {
+      await disconnect();
+      previous = null;
+      status?.({ phase: "signedOut" });
+    }
+    if (signingOut) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
+    if (!active.size) {
+      const names = previous && preview?.accountId === accountId ? preview.names : [];
+      status?.({ phase: "syncing", preview: names });
+      timing?.("preview", performance.now() - confirmed);
+    }
+    const { groups: rawGroups, defaultSelection, studioDefaults, videoModels } = await account.directory(session, timing);
+    const available = (id?: string) => videoModels?.some((entry) => entry.model === id);
+    if (video && (video.accountId !== session.account.id || (video.model && !available(video.model)))) {
+      throw starAiError("STARAI_MODEL_UNAVAILABLE", "Refresh the StarAI video catalog.");
+    }
+    const requested = video?.model ?? previous?.videoPreference;
+    const videoPreference = requested && available(requested) ? requested : undefined;
+    const effective = videoPreference ?? studioDefaults?.videoModel;
     await options?.ensureCatalogLoaded?.().catch(() => {});
     const sortOptions = options?.resolveModelReleaseDate
       ? { getReleaseDate: options.resolveModelReleaseDate }
@@ -182,11 +247,13 @@ export function createStarAiAccount(
     for (const group of [byGroup(previous?.selection?.group), defaultGptGroup, byGroup("default"), ...routes]) {
       selection ??= find(group, group?.chatModels?.[0]);
     }
-    await configure({ accountId, groups: routes, selection, ...(studioDefaults ? { studioDefaults } : {}) }, choiceAvailable)
-      .catch(async (error) => { await suspend(); throw error; });
-    latestStudioDefaults = studioDefaults;
+    if (signingOut) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
+    await configure({ accountId, groups: routes, selection, ...(videoPreference ? { videoPreference } : {}), ...(studioDefaults ? { studioDefaults } : {}) }, choiceAvailable);
+    latestStudioDefaults = effective ? { ...studioDefaults, videoModel: effective } : studioDefaults;
+    latestVideoModels = videoModels;
     if (choice && !choiceAvailable) throw starAiError("STARAI_MODEL_UNAVAILABLE", "This chat model is unavailable in this group.");
-    return { account: session.account, groups, selection, ...(studioDefaults ? { studioDefaults } : {}) };
+    return { account: session.account, groups, selection, ...(studioDefaults ? { studioDefaults } : {}),
+      ...(videoModels ? { videoModels } : {}), ...(videoPreference ? { videoPreference } : {}) };
   }
 
   let directorySync: Promise<StarAiCatalog> | undefined;
@@ -242,6 +309,13 @@ export function createStarAiAccount(
         throw error;
       }
     },
+    setVideoModel: (input: unknown) => serial(async () => {
+      const value = input as { accountId?: unknown; model?: unknown } | null;
+      if (typeof value?.accountId !== "number" || !Number.isSafeInteger(value.accountId) || typeof value.model !== "string" || value.model.length > 128) {
+        throw starAiError("INVALID_ARGUMENT", "Select an account video model.");
+      }
+      return catalog(undefined, { accountId: value.accountId, model: value.model });
+    }),
     activate: (input: unknown) => serial(async () => {
       const choice = input as Partial<Choice> | null;
       if (typeof choice?.group !== "string" || !choice.group || typeof choice.model !== "string" || !choice.model) {
@@ -260,18 +334,26 @@ export function createStarAiAccount(
       // Withdraw it before the first renderer/agent can load providers. Startup sync
       // republishes only after the current account and marketplace both answer.
       await suspend();
+      const names = previous.groups.flatMap(group => group.chatModels ?? group.models);
+      preview = { accountId: previous.accountId, names: [...new Set(names.filter(name =>
+        typeof name === "string" && name.length > 0 && name.length <= 256 && !/\p{Cc}/u.test(name)))].slice(0, 200) };
     }),
-    logout: () => serial(async () => {
+    logout: () => {
+      signingOut = true;
+      preview = undefined;
+      status?.({ phase: "signedOut" });
       close();
-      latestStudioDefaults = undefined;
-      try { await account.revoke().catch(() => {}); }
-      finally {
-        account.forget();
-        try { await partition.clearStorageData(); await partition.cookies.flushStore(); }
-        finally { await host().call("providers.starAiDisconnect", {}); }
-      }
-      return { ok: true };
-    }),
+      return serial(async () => {
+        close();
+        try { await account.revoke().catch(() => {}); }
+        finally {
+          account.forget();
+          try { await partition.clearStorageData(); await partition.cookies.flushStore(); }
+          finally { await host().call("providers.starAiDisconnect", {}); }
+        }
+        return { ok: true };
+      }).finally(() => { signingOut = false; });
+    },
     isSignedIn: async () => Boolean(await account.session().catch(() => null)),
     balance: () => account.balance(),
     topUp: async () => {
@@ -282,6 +364,11 @@ export function createStarAiAccount(
       return { ok: true, balance };
     },
     studioDefaults: () => latestStudioDefaults,
+    videoModels: () => latestVideoModels,
+    studioAudio: () => {
+      if (signingOut) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
+      return account.studioAudio(() => signingOut);
+    },
     studioMedia: {
       submit: (form: FormData, signal: AbortSignal) => account.submitStudioGeneration(form, signal),
       get: (id: string, signal: AbortSignal) => account.getStudioGeneration(id, signal),

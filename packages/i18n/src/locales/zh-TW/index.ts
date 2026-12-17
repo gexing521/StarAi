@@ -1,3 +1,4 @@
+import { employeesZhTW } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const zhTW = {
@@ -236,6 +237,7 @@ export const zhTW = {
     pluginMarket: "外掛市集",
     home: "首頁",
     newTask: "新建任務",
+    employees: "AI 員工",
     newProject: "新建專案",
     projects: "專案",
     remoteProjects: "遠端",
@@ -1108,6 +1110,7 @@ deleteRunningSessionBlocked: "請先停止執行中的會話，再刪除它。",
     sidebarModules: "側邊欄模組",
     sidebarModule: {
       newTask: "新任務",
+      employees: "AI 員工",
       scheduled: "排程任務",
       pluginMarket: "外掛市集",
       pinnedSessions: "置頂會話",
@@ -3403,6 +3406,7 @@ sklm: {
       dismiss: "關閉",
     },
   },
+  ...employeesZhTW,
 } satisfies EnglishCatalog;
 
 export default zhTW;

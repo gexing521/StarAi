@@ -48,7 +48,7 @@ test("the account picker opens on the top-tier GPT default, switches the same mo
     });
     const result = stdout.split("\n").find(line => line.startsWith("STARAI_PROBE "));
     assert.deepEqual(JSON.parse(result.slice("STARAI_PROBE ".length)), [
-      "login", { group: "gpt ultra fast", model: "gpt-6.2-astra" }, "logout",
+      "login", { group: "gpt ultra fast", model: "gpt-6.2-astra" }, "logout", "login",
     ]);
   } finally {
     await rm(dir, { recursive: true, force: true });

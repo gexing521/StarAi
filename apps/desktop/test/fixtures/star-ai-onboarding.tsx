@@ -5,6 +5,7 @@ import { flattenCatalog } from "@pi-desktop/i18n/locale-info";
 import { en } from "@pi-desktop/i18n/locales/en";
 import { IPC, type StarAiCatalog } from "@pi-desktop/shared";
 import { StartupGuideDialog } from "../../src/features/startup/StartupGuideDialog";
+import { DirectoryNotice } from "../../src/features/chat/composer/ComposerModelList";
 import { starAiEn } from "../../src/locales/star-ai";
 import { useAppStore } from "../../src/stores/app-store";
 import "../../src/styles/tokens.css";
@@ -31,6 +32,7 @@ Object.assign(window, { piDesktop: {
       case IPC.invoke.starAiLogin:
         calls.push("login");
         catalog = { account: { id: 1, name: "Test account" }, groups: grants,
+          videoModels: [{ model: "happywan-1", description: "Video", billing_mode: "per-second", prices: { "720p": 0.3 }, resolutions: ["720p"], ratios: ["16:9"], min_seconds: 2, max_seconds: 45, default_seconds: 5, min_images: 0, max_images: 50, max_videos: 10, max_audio: 10 }],
           selection: { group: grants[0].id, model: "gpt-6.2-astra", providerId: "starai-managed-base" } };
         Object.assign(settings, { defaultProviderId: "starai-managed-base", defaultModelId: "gpt-6.2-astra" });
         return { ok: true, data: catalog };
@@ -39,6 +41,9 @@ Object.assign(window, { piDesktop: {
           failNextCatalog = false;
           return { ok: false, error: { code: "STARAI_UNAVAILABLE", message: "Marketplace unavailable" } };
         }
+        return { ok: true, data: catalog };
+      case IPC.invoke.starAiSetVideoModel:
+        catalog = { ...catalog, videoPreference: input.model };
         return { ok: true, data: catalog };
       case IPC.invoke.starAiActivate: {
         calls.push(input);
@@ -74,7 +79,8 @@ async function until<T>(read: () => T | null | undefined | false): Promise<T> {
 async function click(selector: string, text?: string) {
   const button = await until(() => [...document.querySelectorAll<HTMLButtonElement>(selector)].find(
     (entry) => !entry.disabled && (text == null || entry.innerText.trim() === text),
-  ));
+  )).catch(() => { throw new Error(`Missing ${selector} ${text ?? ""}`); });
+  button.scrollIntoView({ block: "nearest", behavior: "instant" });
   button.click();
 }
 
@@ -99,6 +105,10 @@ async function probe() {
   if (!selectedService || !selectedGroup?.textContent?.includes("gpt顶级渠道")) {
     throw new Error("Sign-in must restore the catalog's GPT service and top-tier group");
   }
+  await click('button[aria-label="Video generation"]');
+  await click('[role="option"]', 'happywan-1');
+  await until(() => document.querySelector('button[aria-label="Video generation"]')?.textContent === "happywan-1");
+  if (settings.defaultModelId !== "gpt-6.2-astra") throw new Error("Video preference replaced chat default");
   await click('button[aria-label="Model group"]');
   if ([...document.querySelectorAll('[role="option"]')].some((entry) => entry.textContent?.includes("视频生成组"))) {
     throw new Error("GPT service contains a media group");
@@ -127,6 +137,24 @@ async function probe() {
   await until(() => document.querySelector('button[aria-label="Model"]')?.textContent === "gpt-6.2-astra");
   await click("button", "Sign out");
   await until(() => [...document.querySelectorAll("button")].some((entry) => !entry.disabled && entry.innerText === "Sign in to StarAI"));
+  const area = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(area);
+  const { receiveStarAiDirectory } = useAppStore.getState();
+  receiveStarAiDirectory({ phase: "connecting" });
+  root.render(<DirectoryNotice t={i18n.t} query="" empty />);
+  await until(() => area.textContent?.includes(starAiEn.connecting));
+  receiveStarAiDirectory({ phase: "syncing", preview: ["preview-only"] });
+  await until(() => area.textContent?.includes("preview-only"));
+  if (area.querySelector("button,[data-model-index],[tabindex]") || !area.querySelector('[aria-disabled="true"]')) throw new Error("Selectable preview");
+  receiveStarAiDirectory({ phase: "failed" });
+  await until(() => area.querySelector("button"));
+  area.querySelector("button")!.click();
+  await until(() => calls.length === 4 && calls.at(-1) === "login");
+  receiveStarAiDirectory({ phase: "ready" });
+  await until(() => area.textContent === starAiEn.emptyDirectory);
+  root.render(<DirectoryNotice t={i18n.t} query="missing" empty />);
+  await until(() => area.textContent === i18n.t("chat.noModelResults"));
+  root.unmount();
   return calls;
 }
 Object.assign(window, { probe });

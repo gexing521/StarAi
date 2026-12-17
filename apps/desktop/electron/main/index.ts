@@ -48,6 +48,7 @@ import {
 } from "./models-dev-catalog";
 import { VendorOAuth } from "./oauth";
 import { AppUpdaterController } from "./updater";
+import { bindRequiredUpdater } from "./windows-required-update.ts";
 import {
   WINDOW_MIN_HEIGHT,
   WINDOW_MIN_WIDTH,
@@ -257,8 +258,7 @@ const inflightCheckpointer = new InflightCheckpointer(async (checkpoint) => {
 const updater = new AppUpdaterController({
   logger,
   send: sendToRenderer,
-  currentVersion: APP_VERSION,
-  isPackaged: !isDevelopmentBuild,
+  currentVersion: APP_VERSION, isPackaged: !isDevelopmentBuild,
   getLocale: () => mainState.updaterLocale,
   readUpdateSettings: async () => {
     const host = getHost();
@@ -279,7 +279,7 @@ const updater = new AppUpdaterController({
     await host.call("settings.set", { updateDismissedVersion: version });
   },
 });
-
+bindRequiredUpdater(updater);
 /**
  * Vendor-account logins. Holds the pi-ai credential plumbing so tokens stay in
  * this process; the renderer sees progress events and the sidecar sees only
@@ -392,6 +392,7 @@ const {
   listRuntimeProviders,
 } = providerCatalogRuntime;
 
+const employeeMemorySessions = new Map<string, string>();
 const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   getPendingStarAiSync: () => starAi?.pendingDirectorySync(),
   recoverStarAiDirectory: () => starAi?.recoverDirectory(),
@@ -402,6 +403,7 @@ const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   userMcp,
   plugins,
   sessionProjects,
+  employeeMemorySessions,
   dataDir,
   vendorOAuth,
   modelsDevCatalog,
@@ -871,6 +873,7 @@ const sidecarRuntime = createSidecarRuntime({
   pluginActiveInProject,
   currentNetworkProxy,
   getStarAi: () => starAi,
+  employeeMemorySessions,
   computerCursorOverlay,
   publishComputerGrant,
   requestComputerConsent: computerConsentBroker.request,
@@ -993,7 +996,9 @@ let starAi: StarAiAccount | undefined;
 function registerIpc() {
   const publishCatalog = (catalog: StarAiCatalog | null) => sendToRenderer(IPC.event.starAiSetupRequired, catalog);
   const account = createStarAiAccount(getHost, getMainWindow, {
-    onDirectoryRecovered: publishCatalog,
+    onDirectoryRecovered: publishCatalog, clientVersion: app.getVersion(),
+    onDirectoryStatus: status => sendToRenderer(IPC.event.starAiDirectoryStatus, status),
+    timing: (phase, ms) => logger.app("provider", "info", `StarAI directory ${phase}: ${Math.round(ms)} ms`),
     observeRequest: createStarAiRequestCapture(dataDir),
     ensureCatalogLoaded: () => modelsDevCatalog.ensureLoaded(),
     resolveModelReleaseDate: (modelId) => {
@@ -1004,12 +1009,10 @@ function registerIpc() {
   starAi = account;
   const checkStartup = createStarAiStartupCheck(account,
     (window) => !mainState.quitting && getMainWindow() === window && mainState.menuRendererReadyGate?.ready === true,
-    publishCatalog,
-    () => logger.app("provider", "warn", "StarAI startup setup unavailable"),
-  );
+    publishCatalog, () => logger.app("provider", "warn", "StarAI startup setup unavailable"));
   return registerIpcHandlers({
-    starAi,
-    modeServices,
+    starAi, modeServices,
+    activeToolCalls, activeToolCallKey,
     restartForStorage: () => {
       shutdownState.quitConfirmed = true;
       app.relaunch({ args: [...process.argv.slice(1).filter((arg) => arg !== "--pi-managed-storage"), "--pi-managed-storage"] });

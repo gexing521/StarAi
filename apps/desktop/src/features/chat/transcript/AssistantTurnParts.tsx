@@ -1,6 +1,10 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import type { AgentActivity, UiMessage } from "@pi-desktop/shared";
+import {
+  stripEmployeeMemoryTags,
+  type AgentActivity,
+  type UiMessage,
+} from "@pi-desktop/shared";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import type { SubagentOutcome, SubagentTiming } from "../../../lib/subagent-topology";
 import { useAppStore } from "../../../stores/app-store";
@@ -26,7 +30,10 @@ const SmoothMessageBubble = memo(function SmoothMessageBubble({ message, streami
   const prefersReducedMotion = typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const enabled = smoothStreaming && !prefersReducedMotion;
-  const displayContent = useSmoothText(message.content || "", streaming, enabled);
+  const sanitizedContent = stripEmployeeMemoryTags(message.content || "", {
+    stripIncompleteTail: streaming,
+  });
+  const displayContent = useSmoothText(sanitizedContent, streaming, enabled);
   const showCursor = streaming && enabled && Boolean(displayContent);
   const genUi = useGenUiSplit(displayContent, streaming, inlineVisualizations);
   // Cards load the pane session's own copy, never the session a path names.

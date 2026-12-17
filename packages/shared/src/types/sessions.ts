@@ -6,6 +6,7 @@ import type { PermissionMode } from "./permissions.js";
 import type { UiMessage } from "./messages.js";
 import type { PlanHistoryEntry, PlanningState } from "./plans.js";
 import type { SessionWorktreeSummary } from "./worktree.js";
+import type { GroupChatConfig, SessionKind } from "../group-chat.js";
 
 /**
  * Which authority owns a session's transcript.
@@ -80,6 +81,12 @@ export type SessionSummary = {
    * git worktree. Older hosts and ordinary sessions omit it.
    */
   worktree?: SessionWorktreeSummary;
+  /** Direct conversation (default), 1-on-1 employee chat, or multi-employee group chat. */
+  sessionKind?: SessionKind;
+  /** Bound AI employee ID for `sessionKind === "employee"`. */
+  employeeId?: string;
+  /** Group chat membership, orchestration mode, and guardrails for `sessionKind === "group"`. */
+  groupConfig?: GroupChatConfig;
   updatedAt: string;
   createdAt: string;
 };

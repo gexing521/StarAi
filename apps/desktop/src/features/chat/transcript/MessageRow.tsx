@@ -321,6 +321,7 @@ export const MessageRow = memo(function MessageRow({
         onActivateRevision: (index) =>
           void activateMessageRevision(message.id, index),
       }),
+      groupMemoryText: editing ? undefined : message.content,
     });
   };
   const target = useContext(TranscriptSearchContext);

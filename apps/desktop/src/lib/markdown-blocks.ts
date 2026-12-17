@@ -34,6 +34,11 @@ import { beginRenderDiagnostic } from "./render-diagnostics.ts";
 export const markdownRemarkPlugins = [remarkGfm, remarkCjkFriendly, remarkMath];
 const parser = unified().use(remarkParse).use(markdownRemarkPlugins);
 
+/** A routing line must be prose, not part of a code block, quote or list. */
+export function endsInMarkdownParagraph(source: string): boolean {
+  return parser.parse(source).children.at(-1)?.type === "paragraph";
+}
+
 export type MarkdownBlockSplit = {
   /** Source slices that concatenate back to the input. */
   blocks: string[];

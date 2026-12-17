@@ -16,6 +16,39 @@ import { providerDisplayName } from "../../../lib/provider-display";
 import { StarAiServiceCards } from "../../../components/settings/StarAiServiceCards";
 import type { ComposerModelGroup, ComposerModelSection } from "./model-sections";
 import { starAiGroupRatioLabel } from "../../../lib/star-ai-group-ratio";
+import { useAppStore } from "../../../stores/app-store";
+import { api } from "../../../lib/api";
+
+export function DirectoryNotice({ t, empty, query }: { t: TFunction; empty: boolean; query: string }) {
+  const status = useAppStore(state => state.starAiDirectory);
+  const search = query.trim().toLowerCase();
+  const retry = async () => {
+    const { receiveStarAiDirectory } = useAppStore.getState();
+    receiveStarAiDirectory({ phase: "connecting" });
+    try { await api.starAiLogin(); }
+    catch {
+      if (useAppStore.getState().starAiDirectory?.phase === "connecting") receiveStarAiDirectory({ phase: "failed" });
+    }
+  };
+  if (status?.phase === "failed") return (
+    <div className="composer-model-empty" role="alert">
+      <Button variant="ghost" size="sm" onClick={() => void retry()}>{t("starAi:syncRetry")}</Button>
+    </div>
+  );
+  if (status?.phase === "connecting" || status?.phase === "syncing") {
+    const names = status.phase === "syncing" ? status.preview.filter(id => id.toLowerCase().includes(search)) : [];
+    return <>
+      <div className="composer-model-empty" role="status">
+        {t(status.phase === "connecting" ? "starAi:connecting" : "starAi:syncing")}
+        {names.length > 0 && <div>{t("starAi:preview")}</div>}
+      </div>
+      {names.map(name => <div key={name} aria-disabled="true" className="composer-model-option composer-model-view-only">
+        <span className="composer-model-label">{name}</span>
+      </div>)}
+    </>;
+  }
+  return empty ? <div className="composer-model-empty">{t(search ? "chat.noModelResults" : "starAi:emptyDirectory")}</div> : null;
+}
 
 type ModelRowProps = {
   t: TFunction;
@@ -315,9 +348,7 @@ export function ComposerModelList({
               </div>
             );
           })}
-          {flatCount === 0 && (searching || !serviceGroups.length) ? (
-            <div className="composer-model-empty">{t("chat.noModelResults")}</div>
-          ) : null}
+          <DirectoryNotice t={t} query={query} empty={flatCount === 0 && (searching || !serviceGroups.length)} />
         </div>
       </div>
     </div>

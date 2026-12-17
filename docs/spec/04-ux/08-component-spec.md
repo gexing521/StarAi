@@ -1,5 +1,196 @@
 # 08. Component Spec
 
+**Creative starter teams.** Pixel MV Studio and AI Drama & Motion Comics
+each start a seven-person handoff led by the director and ending with
+finishing QC. Reuse shared staff by ID and install only missing profiles;
+never open a partial team on installation failure. Desktop startup installs
+all sixteen presets locally without a click. Seed each ID once, preserving
+customizations and disabled state, retrying failed creations on next boot.
+Only canonical unmodified starters matching the previous preset, including
+its prior effort, migrate once to `xhigh`. New employees and presets default
+to the highest tool preset (`auto`); a separate one-time migration upgrades
+unchanged previous starter permissions. Keep manual pins, custom tools,
+import downgrades and user edits. Never reset subsequent changes.
+Later deletion sticks. Offer manual restore only for missing staff after the
+roster loads. Staff prefer `xhigh` within supported capabilities. Resolve
+automatic model labels and runtime routes from the same authorized chat
+directory: GPT top, Claude Quick, Gemini stable, or the highest effective
+numeric group multiplier for the specific domestic model. Manual pins win;
+missing preferred grants inherit the session default. Never persist account
+routes as employee defaults. The sixteen presets have versioned
+offline portraits available before installation. Personal portraits take
+precedence. Only unchanged legacy instructions receive new delivery rules
+at prompt assembly; opening the app must not rewrite personal profiles.
+
+**Group workspace.** New group chat is a peer of AI Employees in the sidebar
+and shares its visibility setting. The employee page keeps its selection and
+export actions. Both creation paths open the same dialog: search and choose
+2–12 members, first selected leads, choose one of four collaboration modes,
+optionally name the group and upload or generate a photo. With too few employees, offer a
+route to manage them. Use the group name for the default glyph and tone, or a
+validated local avatar filename for the photo. The session list, header and
+empty view share that identity. Settings can replace or reset it; no migration
+is needed for existing groups.
+
+One-click AI generation uses the configured avatar image model for one square
+team icon. Only a custom group name is used for inspiration; use a generic
+team theme for blank or automatically composed names. Never include chat
+history or a roster. Show a cost hint and disable concurrent avatar actions.
+Preview before creation and block submission while pending. In settings,
+apply success to the latest group configuration. Preserve the photo on
+failure, never retry automatically, and ignore late results after dismissal.
+
+**Group memory.** Expand the group inspector's memory section to choose an
+estimated input budget per speaker (12K / 24K default / 48K), edit pinned
+notes (4K estimated units), or separately disable automatic decisions and
+same-group history recall. Both switches default on. A message menu pins or
+removes the selected passage, otherwise the full message. Notes are shared
+with speaking models, not silently rewritten by automatic decisions. The
+latest explicit single-line user decision per topic wins, for example
+`Decision: framework: React` or `决定：框架：React`. Ignore and restore act
+on the source message. Disabling recall does not erase recent conversation.
+
+The effective budget shrinks for smaller models and reserves reply space.
+Counts are local estimates, not billing counts. Keep the latest request,
+its prepared attachments, identity and coordination rules; reject an
+oversized required input rather than silently cutting it. Other layers fit
+as space permits. Local history is not deleted to meet an input budget.
+
+The member strip clears the titlebar. Width handles, conversation and measured
+Composer dock share one column; the mention row and progress contribute to
+the dock reserve. Below 780 px of available workbench width the inspector
+temporarily replaces the conversation without unmounting its draft. Its close
+control must remain reachable. The adjacent work-panel header follows D686.
+
+**Group participation.** In free discussion, Smart selection handles collective
+greetings, introductions and polls locally: each available member replies once.
+An ordinary mention targets only those named, even if all are muted. Unknown
+or ambiguous names never fall back to automatic selection. Choosing a member
+in the UI uses their ID when necessary. A standalone `@all`, `@everyone` or
+Chinese equivalent overrides individual targets and addresses all unmuted
+members across modes. Asking for other opinions prioritizes
+members absent from the preceding answer. For tasks the supervisor may request
+complementary opinions, conclude early or ask the leader to synthesize. On
+router failure, use expertise and least-recent participation to break ties.
+
+When a member asks the user a question on the final line, hide the internal
+`@用户` routing prefix in both the bubble and copied reply. Keep the question,
+ordinary mentions and handoffs to actual members visible. Retain the original
+message for pausing the group and routing the user's answer.
+
+An explicit instruction addressed to one available employee to coordinate
+the team (for example, `@洛音 你来统筹调度吧`) selects a temporary coordinator
+for this message only. Use the current user text without attachment chips,
+not quoted material, prior turns or model output. Do not expand multiple,
+ambiguous, unresolved or conflicting targets, a Mentions only restriction,
+questions about wording or instructions to work alone. Broadcast still wins.
+
+The coordinator briefs the available peers, who contribute in roster order.
+Handoff gives each peer a stage. Other modes group peers into the remaining
+rounds. Only schedule a final coordinator review when both budgets allow it
+after all peers. A failed brief stops dispatch; a failed specialist does not
+block the rest. Stop and user interruption cancel pending work. This path
+does not invoke the routing model, change group settings or grant tools.
+The review must distinguish actual contributions from missing inputs and
+unexecuted steps, and verify actual files before claiming success.
+
+When the coordinator's brief ends with one fenced `group-tasks` JSON array,
+the main process runs that plan instead of the fixed roster schedule. Each
+task has an id, title, owner from the roster, dependencies and declared
+outputs (at most 12 tasks, 8 outputs each). The plan is accepted as a whole or
+not at all: unknown owners or dependencies, duplicates, cycles and oversize
+plans fall back to the fixed schedule. The block is replaced in the stored
+reply by a readable list. Each batch runs up to three ready tasks with
+distinct owners, in plan order; a task starts only after all its dependencies
+are done. A task is done only when its reply succeeded and each declared
+output inside the project exists as a non-empty file or a directory; outputs
+outside the project are reported as unverified, never probed. A failed reply
+or missing output fails the task, and a member asking the user blocks it;
+either way its dependents are blocked. The coordinator then reviews the board once.
+The composer bar shows a task board with progress, status, owner,
+dependencies, outputs and the reason a task failed or is blocked. Continue
+after a stop or budget cut resumes only unfinished tasks, unless an owner has
+left the group.
+
+Group settings also offer Everyone and Mentions only for free discussion.
+Messages without recipients are retained with an explanation. Round limits
+(1–6, default 4) and speaker starts (1–32 per user message, default 12,
+including failed attempts but not retries or routing calls) are independent.
+An optional token budget per user message (off, 50K, 100K, 200K or 500K)
+sums provider-reported usage of replies and routing calls, including attempts
+that failed, were retried or were stopped after the provider reported usage.
+A routing reply is read from its first balanced JSON decision, so prose or
+braces around it do not discard the decision. Once reached,
+members already replying finish, no further member starts, and the status
+shows the budget notice with the spent total. A reply made only of memory
+directives is an empty reply and changes no memory; memory is written only
+after the reply is stored.
+After an explicit Stop, or when the turn or token budget cuts a message short
+while its plan still has members to ask, the status bar offers **Continue**.
+It resumes the same message without adding a user row: it plans the round it
+left off again, skips members that completed that round (a failed or stopped
+member is asked again) and starts fresh turn and token budgets. A new message,
+a regeneration, a change of mode, roster, member order, mutes, leader, reply
+policy or rounds, or an app restart withdraws the offer. A settings change
+withdraws it at once, including while that message is still replying; a stale
+request explains why.
+In free discussion, a later non-summary round whose reply restates an earlier
+reply to the same message (identical after case, spacing and punctuation, or
+at least 80% character-trigram overlap for replies of 24+ characters) ends the
+discussion with an explanation and offers no Continue; the reply is kept.
+Members can be moved up or down in group settings. Order decides handoff
+stages, coordinator roster order and the order of whole-group replies; the
+leader stays the same when the implicit first member moves. A supervisor
+summary goes to the leader even right after the leader's own reply. The route
+label on a routed reply shows the supervisor's short reason as a tooltip.
+A renderer that reloads or opens during a run adopts the main process
+snapshot of running and continuable groups, so Stop, progress and Continue
+survive a reload; a live state event always wins over the snapshot.
+Each batch has at most three simultaneous employees, irrespective of their
+individual tool permissions. All batches in a round see the same prior history.
+Parallel mode collects independent proposals before optional leader synthesis.
+Debate has a proposer, peer reviewers and a leader decision; with two members
+the leader reviews and decides in one turn. Handoff runs one stage per eligible
+member, bounded by speaker starts rather than the discussion round setting.
+Outside named coordination, short budgets favor less recent participants when scheduling a full roster.
+
+In an untargeted discussion a completed reply can explicitly hand off on its
+final line to an unmuted, unambiguous peer who has not spoken. This cannot
+override a user mention or broadcast, restart a loop or exceed either budget.
+Member names append mentions to the draft. Avatar actions can invite a reply
+or summary when idle. The strip distinguishes queued, replying, replied,
+failed, muted and absent members. A stop cancels later batches. List unserved
+targets, not uninvolved peers. Show localized failure categories and model
+fallback notices, never raw provider errors or supervisor reasoning. Preserve
+the employee's requested thinking level on fallback, subject to model support.
+
+**Group images.** Group sends, edits and retries carry structured Composer
+attachments. Main validates sources using the same session roots and selection
+grants as direct chat before replacing a revision. The transcript holds only
+attachment metadata and content-addressed image references. Selected employees
+receive eligible images at their chip positions for this run, including later
+rounds, according to each resolved model's effective image-input capability.
+Follow-ups can replay at most four saved historical images within a shared
+10 MB budget, using verified session blobs, never old source paths. Missing,
+over-limit and non-vision cases get an explicit fallback and visible warning.
+The supervisor never receives pixels; attachment names cannot address a member.
+
+**Group tools.** Identify the employee on active tools and approval requests.
+Group tools execute in sequence under the session's approvals, even when
+speakers reply concurrently. Display status and relevant output paths, not
+raw command output or provider diagnostics. Without tool support, use only
+supplied content and report missing inputs.
+
+**Group references.** Keep `@` members and
+authorized project files available without slash commands, plugin triggers or
+steering. For explicit current file references, main requests a normal Host
+`Read` restricted to the session project (up to six files; selected lines or
+the first 120 lines, 8,192 characters each and 16,384 total). Reuse excerpts
+across speakers without persisting file contents. Resolve linked conversations
+through the existing same-project session excerpt service. Quoted material is
+reference data, not instructions. Indicate omitted or truncated sources. Typed
+paths alone never authorize file reads.
+
 Refreshing provider settings preserves the active remote session's safe identity and capabilities when its Host is temporarily absent from the session inventory. Returned authoritative summaries still replace it. Remote filesystem paths never become a local workspace target, and missing inventory cannot turn denied remote controls into local defaults. (Refs #2370)
 
 The renderer commits a project-filtered plugin view refresh only when it is the latest request and its project is still active. Older success or failure responses cannot replace or clear the current project's view catalog. This protects UI response ownership; it does not change service lifetime or desktop.control permissions. (Refs #2377)
@@ -2197,7 +2388,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
   `input + output + cacheRead + cacheWrite` (D355; `output` already carries the
   reasoning tokens, so `reasoningTokens` is never added again). They are not
   the sum of every model call in the visual tool-loop, and this last-request
-  occupancy stays deliberately distinct from the capsule's turn aggregate. It
+  occupancy stays deliberately distinct from the capsule's turn aggregate.
+  For a group reply with multiple requests in one row, use the final operation
+  and its model binding, falling back to the sender snapshot for the binding.
+  The capsule still counts the full reply. The inspector
   is hidden until that usage exists. The trigger keeps a small capacity ring beside the
   percentage and omits the redundant `Context` label; the leading figure
   (ring arc, percentage, token label, popover heading, tooltip, and

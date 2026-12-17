@@ -65,6 +65,7 @@ import { useComposerModelMenu } from "../features/chat/composer/hooks/useCompose
 import { useVoiceInput } from "../features/voice/useVoiceInput";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
 import { ComposerStatus } from "../features/chat/composer/ComposerStatus";
+import { GroupComposerBar } from "../features/chat/group/GroupComposerBar";
 
 const EMPTY_QUEUED_PROMPTS: QueuedPrompt[] = [];
 
@@ -108,15 +109,16 @@ export function Composer({
     (session) => session.id === activeSessionId,
   );
   const capabilitySession = activeSessionSummary ?? (activeSessionId?.startsWith("remote:") ? { id: activeSessionId } : undefined);
+  const groupSession = activeSessionSummary?.sessionKind === "group";
+  const localToolsAllowed = !groupSession && sessionAllows(capabilitySession, "canUseLocalTools");
   const composerTransforms = useMemo(
     () =>
-      (sessionAllows(capabilitySession, "canUseLocalTools") ? plugins : [])
+      (localToolsAllowed ? plugins : [])
         .filter((plugin) => plugin.enabled && plugin.status === "ready")
         .flatMap((plugin) => plugin.composerTransforms ?? []),
-    [plugins, activeSessionSummary, activeSessionId],
+    [plugins, localToolsAllowed],
   );
   const remoteSession = isRemoteSession(capabilitySession);
-  const localToolsAllowed = sessionAllows(capabilitySession, "canUseLocalTools");
   const attachmentsAllowed = sessionAllows(capabilitySession, "canAttach");
   const promptAllowed = sessionAllows(capabilitySession, "canPrompt");
   const nativeSession = activeSessionSummary?.source === "pi-native";
@@ -473,7 +475,7 @@ export function Composer({
     invalidateComposerTransforms,
     sendBlocked,
     localCommandsAllowed: localToolsAllowed,
-    steeringAllowed: sessionAllows(capabilitySession, "canSteer"),
+    steeringAllowed: !groupSession && sessionAllows(capabilitySession, "canSteer"),
     pasting,
     activeFileReferences,
     t,
@@ -518,7 +520,8 @@ export function Composer({
     value,
     cursor,
     composing,
-    enabled: !inputBlocked && localToolsAllowed,
+    enabled: !inputBlocked && (localToolsAllowed || (groupSession && !remoteSession)),
+    pluginsEnabled: localToolsAllowed,
     agentsEnabled: mode !== "plan" && mode !== "goal",
     agentMode: mode,
     referenceSessionId,
@@ -589,6 +592,9 @@ export function Composer({
           <div className="composer-status" role="status">
             Native Pi session is read-only: {activeSessionSummary?.readOnlyReason ?? "continuation unavailable"}.
           </div>
+        ) : null}
+        {activeSessionSummary?.sessionKind === "group" ? (
+          <GroupComposerBar session={activeSessionSummary} />
         ) : null}
         <ComposerStatus
           t={t}

@@ -352,7 +352,8 @@ export function useAppShellRuntime() {
   }, []);
 
   useEffect(() => {
-    const pageHidesWorkPanel = page === "plugins" || page === "scheduled";
+    const pageHidesWorkPanel =
+      page === "plugins" || page === "scheduled" || page === "employees";
     const shouldPresent =
       ready && !pageHidesWorkPanel && workPanelOpen;
     const request = ++workPanelReservationRequest.current;
@@ -649,13 +650,11 @@ export function useAppShellRuntime() {
     );
   }, [settings?.fontScale, settings?.fontSize]);
 
-  // Subscribe before the ready handshake so a restored account can populate
-  // the chat picker even on the first render.
+  // Subscribe before the renderer-ready handshake.
+  useEffect(() => api.onStarAiDirectoryStatus(useAppStore.getState().receiveStarAiDirectory), []);
   useEffect(() => api.onStarAiSetupRequired((catalog) => {
-    if (!catalog?.selection) useStartupGuideRequest.getState().setStarAiSetup({ catalog });
-    void useAppStore.getState().refreshProviders().catch(() => {
-      showToast(t("starAi:updateError"), { variant: "error" });
-    });
+    if (catalog && !catalog.selection) useStartupGuideRequest.getState().setStarAiSetup({ catalog });
+    if (!catalog) showToast(t("starAi:updateError"), { variant: "error" });
   }), [showToast, t]);
 
   useEffect(() => {

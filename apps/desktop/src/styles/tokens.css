@@ -38,10 +38,26 @@
   --ds-bg-primary: var(--gray-900);
   --ds-settings-rail-bg: var(--ds-bg-under);
   --ds-bg-sidebar: var(--ds-settings-rail-bg, var(--ds-bg-under));
-  --ds-sidebar-card-bg: var(--gray-900);
+  --ds-bg-topbar: color-mix(in oklab, #1c2736 72%, var(--ds-bg-under));
+  --ds-chrome-gradient:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.045) 0%,
+      transparent 44%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(22, 33, 48, 0.74) 0%,
+      rgba(24, 32, 45, 0.72) 14%,
+      rgba(27, 27, 36, 0.70) 40%,
+      rgba(32, 25, 32, 0.70) 72%,
+      rgba(26, 23, 31, 0.74) 100%
+    );
+  --ds-chrome-border: color-mix(in oklab, var(--gray-0) 9%, transparent);
+  --ds-sidebar-card-bg: var(--ds-bg-topbar);
   --ds-sidebar-card-border: color-mix(in oklab, var(--gray-0) 8%, transparent);
   --ds-sidebar-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
-  --ds-sidebar-active-bg: #2a2a2c;
+  --ds-sidebar-active-bg: color-mix(in oklab, var(--gray-0) 11%, transparent);
   --ds-sidebar-active-fg: #ffffff;
   --ds-sidebar-active-muted: color-mix(in oklab, #ffffff 62%, transparent);
   --ds-sidebar-active-hover-bg: color-mix(in oklab, #ffffff 10%, transparent);
@@ -71,6 +87,21 @@
   --ds-icon-amber: #d97706;
   --ds-icon-emerald: #059669;
   --ds-icon-teal: #0d9488;
+  /* AI Employee Aurora identity surface/border/foreground tokens (light). */
+  --ds-emp-cyan-bg: color-mix(in oklab, var(--ds-icon-cyan) 10%, transparent);
+  --ds-emp-cyan-border: color-mix(in oklab, var(--ds-icon-cyan) 24%, transparent);
+  --ds-emp-indigo-bg: color-mix(in oklab, var(--ds-icon-indigo) 10%, transparent);
+  --ds-emp-indigo-border: color-mix(in oklab, var(--ds-icon-indigo) 24%, transparent);
+  --ds-emp-violet-bg: color-mix(in oklab, var(--ds-icon-violet) 10%, transparent);
+  --ds-emp-violet-border: color-mix(in oklab, var(--ds-icon-violet) 24%, transparent);
+  --ds-emp-emerald-bg: color-mix(in oklab, var(--ds-icon-emerald) 10%, transparent);
+  --ds-emp-emerald-border: color-mix(in oklab, var(--ds-icon-emerald) 24%, transparent);
+  --ds-emp-amber-bg: color-mix(in oklab, var(--ds-icon-amber) 11%, transparent);
+  --ds-emp-amber-border: color-mix(in oklab, var(--ds-icon-amber) 25%, transparent);
+  --ds-emp-rose-bg: color-mix(in oklab, var(--ds-icon-rose) 10%, transparent);
+  --ds-emp-rose-border: color-mix(in oklab, var(--ds-icon-rose) 24%, transparent);
+  --ds-emp-teal-bg: color-mix(in oklab, var(--ds-icon-teal) 10%, transparent);
+  --ds-emp-teal-border: color-mix(in oklab, var(--ds-icon-teal) 24%, transparent);
   --ds-win-shell-inset: 6px;
   --ds-win-pane-radius: var(--radius-md-plus);
   --ds-win-frame-radius: var(--radius-xs);
@@ -82,6 +113,28 @@
   --ds-icon-amber: #fbbf24;
   --ds-icon-emerald: #34d399;
   --ds-icon-teal: #2dd4bf;
+  /* AI Employee Aurora identity surface/border/foreground tokens (dark). */
+  --ds-emp-cyan-fg: var(--ds-icon-cyan);
+  --ds-emp-cyan-bg: color-mix(in oklab, var(--ds-icon-cyan) 15%, transparent);
+  --ds-emp-cyan-border: color-mix(in oklab, var(--ds-icon-cyan) 32%, transparent);
+  --ds-emp-indigo-fg: var(--ds-icon-indigo);
+  --ds-emp-indigo-bg: color-mix(in oklab, var(--ds-icon-indigo) 16%, transparent);
+  --ds-emp-indigo-border: color-mix(in oklab, var(--ds-icon-indigo) 34%, transparent);
+  --ds-emp-violet-fg: var(--ds-icon-violet);
+  --ds-emp-violet-bg: color-mix(in oklab, var(--ds-icon-violet) 15%, transparent);
+  --ds-emp-violet-border: color-mix(in oklab, var(--ds-icon-violet) 32%, transparent);
+  --ds-emp-emerald-fg: var(--ds-icon-emerald);
+  --ds-emp-emerald-bg: color-mix(in oklab, var(--ds-icon-emerald) 15%, transparent);
+  --ds-emp-emerald-border: color-mix(in oklab, var(--ds-icon-emerald) 32%, transparent);
+  --ds-emp-amber-fg: var(--ds-icon-amber);
+  --ds-emp-amber-bg: color-mix(in oklab, var(--ds-icon-amber) 15%, transparent);
+  --ds-emp-amber-border: color-mix(in oklab, var(--ds-icon-amber) 32%, transparent);
+  --ds-emp-rose-fg: var(--ds-icon-rose);
+  --ds-emp-rose-bg: color-mix(in oklab, var(--ds-icon-rose) 15%, transparent);
+  --ds-emp-rose-border: color-mix(in oklab, var(--ds-icon-rose) 32%, transparent);
+  --ds-emp-teal-fg: var(--ds-icon-teal);
+  --ds-emp-teal-bg: color-mix(in oklab, var(--ds-icon-teal) 15%, transparent);
+  --ds-emp-teal-border: color-mix(in oklab, var(--ds-icon-teal) 32%, transparent);
   --ds-thinking-high-chip-bg: linear-gradient(
     115deg,
     rgba(251, 113, 133, 0.3) 0%,
@@ -286,22 +339,41 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  /* Codex electron-light */
+  /* Light theme chrome: frosted translucent ice-blue to soft lilac L-shaped
+   * sidebar + topbar framing the crisp white reading canvas. */
   --ds-bg-primary: #ffffff;
-  --ds-settings-rail-bg: #f3f3f3;
-  --ds-bg-sidebar: var(--ds-settings-rail-bg, #f3f3f3);
-  --ds-sidebar-card-bg: #ffffff;
+  --ds-settings-rail-bg: #dce8f2;
+  --ds-bg-sidebar: var(--ds-settings-rail-bg, #dce8f2);
+  --ds-bg-topbar: var(--ds-bg-sidebar);
+  --ds-chrome-gradient:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0) 40%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(198, 220, 239, 0.74) 0%,
+      rgba(206, 224, 240, 0.72) 14%,
+      rgba(218, 218, 230, 0.71) 34%,
+      rgba(229, 217, 222, 0.71) 68%,
+      rgba(217, 207, 218, 0.74) 100%
+    );
+  --ds-chrome-border: color-mix(in oklab, #1a1c1f 9%, transparent);
+  --ds-sidebar-card-bg: var(--ds-bg-sidebar);
   --ds-sidebar-card-border: color-mix(in oklab, #1a1c1f 6%, transparent);
   --ds-sidebar-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
-  --ds-sidebar-active-bg: #ededee;
+  --ds-sidebar-active-bg: color-mix(in oklab, #1a1c1f 8%, transparent);
   --ds-sidebar-active-fg: #111111;
   --ds-sidebar-active-muted: #5d5d5d;
   --ds-sidebar-active-hover-bg: color-mix(in oklab, #111111 8%, transparent);
-  --ds-win-shell-bg: #f2f3f6;
-  --ds-win-shell-sheen: radial-gradient(
-    120% 90% at 0% 0%,
-    color-mix(in oklab, #ffffff 78%, transparent),
-    transparent 60%
+  --ds-win-shell-bg: #dce8f2;
+  --ds-win-shell-sheen: linear-gradient(
+    180deg,
+    rgba(202, 222, 240, 0.6) 0%,
+    rgba(219, 219, 230, 0.56) 36%,
+    rgba(229, 218, 222, 0.56) 72%,
+    rgba(218, 208, 218, 0.62) 100%
   );
   --ds-win-pane-border: color-mix(in oklab, #1a1c1f 7.5%, transparent);
   --ds-win-pane-highlight: color-mix(in oklab, #ffffff 90%, transparent);
@@ -324,6 +396,21 @@
   --ds-icon-amber: #d97706;
   --ds-icon-emerald: #059669;
   --ds-icon-teal: #0d9488;
+  /* AI Employee Aurora identity surface/border/foreground tokens (light). */
+  --ds-emp-cyan-bg: color-mix(in oklab, var(--ds-icon-cyan) 10%, transparent);
+  --ds-emp-cyan-border: color-mix(in oklab, var(--ds-icon-cyan) 24%, transparent);
+  --ds-emp-indigo-bg: color-mix(in oklab, var(--ds-icon-indigo) 10%, transparent);
+  --ds-emp-indigo-border: color-mix(in oklab, var(--ds-icon-indigo) 24%, transparent);
+  --ds-emp-violet-bg: color-mix(in oklab, var(--ds-icon-violet) 10%, transparent);
+  --ds-emp-violet-border: color-mix(in oklab, var(--ds-icon-violet) 24%, transparent);
+  --ds-emp-emerald-bg: color-mix(in oklab, var(--ds-icon-emerald) 10%, transparent);
+  --ds-emp-emerald-border: color-mix(in oklab, var(--ds-icon-emerald) 24%, transparent);
+  --ds-emp-amber-bg: color-mix(in oklab, var(--ds-icon-amber) 11%, transparent);
+  --ds-emp-amber-border: color-mix(in oklab, var(--ds-icon-amber) 25%, transparent);
+  --ds-emp-rose-bg: color-mix(in oklab, var(--ds-icon-rose) 10%, transparent);
+  --ds-emp-rose-border: color-mix(in oklab, var(--ds-icon-rose) 24%, transparent);
+  --ds-emp-teal-bg: color-mix(in oklab, var(--ds-icon-teal) 10%, transparent);
+  --ds-emp-teal-border: color-mix(in oklab, var(--ds-icon-teal) 24%, transparent);
   --ds-thinking-high-chip-bg: linear-gradient(
     115deg,
     rgba(251, 113, 133, 0.24) 0%,
@@ -351,9 +438,9 @@
   --ds-bg-hover: color-mix(in oklab, #1a1c1f 5%, transparent);
   --ds-bg-active: color-mix(in oklab, #1a1c1f 8%, transparent);
   --ds-bg-composer: #ffffff;
-  --ds-sidebar-glass-tint: color-mix(in oklab, var(--ds-bg-sidebar) 55%, transparent);
-  --ds-sidebar-glass-sheen-top: color-mix(in oklab, #ffffff 45%, transparent);
-  --ds-sidebar-glass-sheen-bottom: color-mix(in oklab, #ffffff 30%, transparent);
+  --ds-sidebar-glass-tint: color-mix(in oklab, var(--ds-bg-sidebar) 60%, transparent);
+  --ds-sidebar-glass-sheen-top: color-mix(in oklab, #ffffff 8%, transparent);
+  --ds-sidebar-glass-sheen-bottom: color-mix(in oklab, #ffffff 5%, transparent);
   --ds-bg-chip: color-mix(in oklab, #1a1c1f 4%, transparent);
   --ds-text-primary: #1a1c1f;
   --ds-text-secondary: color-mix(in oklab, #1a1c1f 74%, transparent);

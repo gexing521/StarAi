@@ -1,0 +1,1478 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { EMPLOYEE_STARTER_PRESETS, STARTER_EMPLOYEE_TEAMS, asksGroupUser, formatPromptPathText } from "@pi-desktop/shared";
+import { completeOneShot, genericModelConfig, modelConfigWithBinding } from "@pi-desktop/agent-runtime";
+import { createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
+import { referenceComposerFiles } from "../electron/main/composer-file-references.ts";
+
+import { getEmployeeMemory } from "../electron/main/services/employee-knowledge-service.ts";
+import { boundedGroupContext, contextCost, inputBudget, routerContext } from "../electron/main/services/group-context.ts";
+import {
+  GroupOrchestrator,
+  groupAffinitySessionId,
+  isRetriableGroupTurnError,
+} from "../electron/main/services/group-orchestrator.ts";
+import { GROUP_REPETITION_SIMILARITY, replySimilarity } from "../electron/main/services/group-repetition.ts";
+import { parseRouterJsonResponse } from "../electron/main/services/group-router.ts";
+
+function makeSubagent(overrides) {
+  return {
+    id: overrides.id,
+    name: overrides.id,
+    displayName: overrides.displayName,
+    role: overrides.role ?? "专家",
+    category: overrides.category ?? "general",
+    avatarTone: overrides.avatarTone ?? "indigo",
+    avatarGlyph: overrides.avatarGlyph ?? overrides.displayName[0],
+    description: overrides.description ?? "测试员工",
+    tools: overrides.tools ?? ["Read", "Grep", "Glob"],
+    permissionPreset: overrides.permissionPreset ?? "readonly",
+    model: overrides.model,
+    thinkingLevel: overrides.thinkingLevel,
+    knowledgeSources: overrides.knowledgeSources ?? [],
+    memoryEnabled: overrides.memoryEnabled ?? false,
+    enabled: true,
+    scope: "all",
+    path: `/tmp/${overrides.id}.md`,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function makeMockHarness({
+  mode = "discuss",
+  maxRounds = 4,
+  preferences = {},
+  members,
+  mutedIds = [],
+  completeTurn,
+  memoryBaseDir,
+  dataDir,
+  modelFor = () => undefined,
+  projectPath, read, referenced, resolveLaunch, searchGroup,
+  retryDelaysMs = [],
+}) {
+  const persisted = [];
+  const events = [];
+  const states = [];
+  const truncateCalls = [];
+  const subagentsById = new Map(members.map((m) => [m.record.id, m]));
+
+  const session = {
+    projectPath,
+    id: "sess-group-1",
+    title: "产品研发铁三角",
+    mode: "agent",
+    sessionKind: "group",
+    groupConfig: {
+      memberIds: members.map((m) => m.record.id),
+      leaderId: members[0].record.id,
+      mode,
+      maxRounds,
+      mutedIds,
+      topic: "评审 AI 员工与群聊上线方案",
+      ...preferences,
+    },
+    messages: persisted,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const host = {
+    async call(method, params) {
+      if (method === "search.group") return { hits: await searchGroup?.(params) ?? [] };
+      if (method === "tools.execute") return read?.(params);
+      if (method === "session.get" && params.id !== session.id) return { session: referenced?.[params.id] };
+      if (method === "session.get") return { session: { ...session, messages: [...persisted] } };
+      if (method === "session.appendMessage") {
+        persisted.push(params.message);
+        return { ok: true };
+      }
+      if (method === "session.truncateFrom") {
+        truncateCalls.push(params);
+        const idx = persisted.findIndex((m) => m.id === params.fromMessageId);
+        if (idx >= 0) persisted.splice(idx);
+        return {
+          ok: true,
+          revision: {
+            rootUserId: params.fromMessageId,
+            revisionCount: 2,
+            activeRevision: 2,
+          },
+        };
+      }
+      if (method === "agents.read") {
+        const entry = subagentsById.get(params.id);
+        return entry ? { subagent: entry.record, body: entry.body } : { subagent: null };
+      }
+      if (method === "employee.knowledgeIndex") return { entries: [] };
+      if (method === "employee.knowledgeSearch") return { hits: [] };
+      return {};
+    },
+  };
+
+  const orchestrator = new GroupOrchestrator({
+    dataDir,
+    getHost: () => host,
+    emitAgentEvent: (env) => events.push(env),
+    emitGroupState: (st) => states.push(st),
+    resolveEmployeeLaunch: resolveLaunch ?? (async ({ overridePin, employee }) => ({
+      provider: { id: overridePin?.providerId ?? "starai", name: "StarAI", modelId: overridePin?.modelId ?? "claude-sonnet-4-6", apiKey: "test",
+        modelConfig: modelFor(employee?.id) },
+      providerId: overridePin?.providerId ?? "starai",
+      modelId: overridePin?.modelId ?? "claude-sonnet-4-6",
+      thinkingLevel: "off",
+    })),
+    completeTurn,
+    retryDelaysMs,
+    ...(memoryBaseDir ? { memoryBaseDir } : {}),
+  });
+
+  return { orchestrator, persisted, events, states, truncateCalls, session };
+}
+
+test("bounded group input keeps the latest request, shared note and transcript", async () => {
+  const h = discussion({ preferences: { contextBudget: 12000, groupMemory: "Use ocean blue" } });
+  for (let i = 0; i < 60; i++) h.persisted.push({ id: `old-${i}`, role: "user", content: "历史".repeat(2000), status: "complete" });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@林澈 review final palette" });
+  assert.equal(h.calls.length, 1);
+  const request = JSON.stringify(h.calls[0]);
+  assert.ok(contextCost(h.calls[0]) <= 12000);
+  assert.ok(request.length < 30000, `request grew to ${request.length}`);
+  assert.match(request, /review final palette/);
+  assert.match(request, /Use ocean blue/);
+  assert.equal(h.persisted[0].content.length, 4000);
+});
+
+test("a request too large for this member fails before completion instead of truncating", async () => {
+  const h = discussion({ modelFor: () => ({ input: ["text"], contextWindow: 4096 }) });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `@林澈 ${"文".repeat(9000)}` });
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.persisted.at(-1).routeMeta.failure, "context");
+});
+
+test("explicit @mention bypasses router and only dispatches targeted employee", async () => {
+  const seenPrompts = [];
+  const members = [
+    { record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", role: "产品总监" }), body: "关注需求边界。" },
+    { record: makeSubagent({ id: "luming-arch", displayName: "陆鸣", role: "系统架构师", avatarTone: "cyan" }), body: "关注并发安全。" },
+  ];
+
+  const { orchestrator, persisted } = makeMockHarness({
+    mode: "discuss",
+    members,
+    completeTurn: async (_provider, context) => {
+      seenPrompts.push(context.systemPrompt);
+      return { text: "这是架构师陆鸣的回复：建议写操作加串行锁。" };
+    },
+  });
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "@陆鸣 请评估写锁并发风险",
+  });
+
+  // 1 user message + 1 assistant reply (router was NOT called!)
+  assert.equal(seenPrompts.length, 1);
+  assert.ok(seenPrompts[0].includes("陆鸣"));
+  assert.equal(persisted.length, 2);
+  assert.equal(persisted[1].senderEmployeeId, "luming-arch");
+  assert.equal(persisted[1].routeMeta.kind, "mention");
+});
+
+test("named MV coordinator starts the crew with LRC and unreadable MP3, then reviews their actual work", async t => {
+  const team = STARTER_EMPLOYEE_TEAMS.find(row => row.leaderPresetId === "luoyin-mv");
+  const members = team.memberPresetIds.map(id => {
+    const p = EMPLOYEE_STARTER_PRESETS.find(row => row.id === id);
+    return { record: makeSubagent(p), body: p.body };
+  });
+  const { dataDir } = screenshot(t);
+  const paths = ["test song.lrc", "test song.mp3"].map(name => {
+    const path = join(dataDir, name);
+    writeFileSync(path, name.endsWith(".lrc") ? "[00:10]example" : Buffer.from([0, 255]));
+    return path;
+  });
+  const attachments = await referenceComposerFiles(dataDir, groupId, dataDir, paths);
+  const chips = attachments.map(file => formatPromptPathText(file.path)).join(" ");
+  for (const mode of ["handoff", "discuss"]) {
+    const calls = [];
+    const h = makeMockHarness({ mode, members, dataDir, projectPath: dataDir, maxRounds: 5,
+      read: req => req.args.path.endsWith(".lrc") ? { ok: true, content: { content: "[00:10]example" } } : { ok: false },
+      completeTurn: async (_p, ctx) => { calls.push(ctx); return { text: `contribution-${calls.length}` }; },
+    });
+    await h.orchestrator.sendAndWait({ sessionId: groupId, attachments,
+      mentionedEmployeeIds: mode === "handoff" ? [team.leaderPresetId] : undefined,
+      text: `${chips} @洛音 你来统筹调度吧，直到完成这个mv的mp4文件  生成的文件放在mp3同级文件夹中` });
+    assert.ok(h.persisted[0].attachments.every(file => file.inlinePath));
+    const replies = h.persisted.slice(1);
+    assert.deepEqual(replies.map(m => m.senderEmployeeId), [...team.memberPresetIds, team.leaderPresetId], mode);
+    assert.equal(calls.length, 8);
+    assert.deepEqual(replies.map(m => m.routeMeta.round), mode === "handoff" ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 2, 3, 3, 4, 4, 5]);
+    assert.equal(h.states.at(-1).turnsStarted, 8);
+    assert.equal(h.states.at(-1).completedSpeakerIds.length, 7);
+    assert.equal(h.states.at(-1).running, false);
+    assert.equal(replies.at(-1).routeMeta.kind, "summary");
+    assert.equal(replies.at(-1).routeMeta.round, mode === "handoff" ? 8 : 5);
+    assert.ok(replies.every(m => m.routeMeta.warnings.includes("fileUnavailable")));
+    assert.ok(calls.every(ctx => JSON.stringify(ctx.messages).includes("[00:10]example")));
+    assert.match(JSON.stringify(calls[1].messages), /contribution-1/);
+    assert.match(JSON.stringify(calls.at(-1).messages), /contribution-7/);
+    assert.match(calls.at(-1).systemPrompt, /no tools/i);
+    assert.match(calls.at(-1).systemPrompt, /never claim a file/i);
+  }
+});
+
+test("coordination is opt-in, starts with the named member and respects policy and budgets", async () => {
+  const h = discussion({ mutedIds: ["member-2"] });
+  assert.deepEqual(await h.send("@林澈 请你统筹团队完成设计"), ["member-1", "member-0", "member-1"]);
+  assert.doesNotMatch(h.calls[0].systemPrompt, /陆鸣/);
+  for (const prompt of ["@林澈 介绍一下统筹调度的含义", "@林澈 你来统筹调度，但只需要你回复", "@林澈 不要统筹调度",
+    "@林澈 你来统筹调度 @不存在", "@林澈 请解释‘你来统筹调度’", "@林澈 统筹调度 是什么意思？",
+    "@林澈 你来统筹调度，其他人不用回复", "@林澈 统筹团队是什么意思？", "@林澈 你来统筹调度，但先别安排任何人",
+    "@林澈 你来统筹调度，先不执行", "@林澈 你来统筹调度 @{missing}", "@林澈 lead the team means what?",
+    "@林澈 coordinate the team but do not involve anyone else", "@林澈 你來統籌調度，但不要叫其他人參與"]) {
+    assert.deepEqual(await h.send(prompt), ["member-1"], prompt);
+  }
+  assert.deepEqual(await h.send("@陆鸣 你来统筹调度"), []);
+  assert.deepEqual(await h.send("@林澈 @陈默 你来统筹调度"), ["member-1", "member-0"]);
+  const request = "@林澈 你来统筹调度";
+  assert.deepEqual(await discussion({ preferences: { replyPolicy: "mentions" } }).send(request), ["member-1"]);
+  assert.deepEqual(await discussion({ maxRounds: 1 }).send(request), ["member-1"]);
+  const short = discussion({ preferences: { maxTurns: 2 } });
+  assert.deepEqual(await short.send(request), ["member-1", "member-0"]);
+  assert.equal(short.states.at(-1).notice, "turnLimit");
+  assert.deepEqual(short.states.at(-1).skippedSpeakerIds, ["member-2"]);
+  assert.doesNotMatch(short.calls[0].systemPrompt, /陆鸣/);
+  assert.deepEqual(await discussion({ mode: "handoff", preferences: { maxTurns: 3 } }).send(request), ["member-1", "member-0", "member-2"]);
+});
+
+test("coordination requires a single available lead and cannot be triggered by quoted material", async t => {
+  const h = discussion({ names: ["小林", "小林", "陆鸣"] });
+  assert.deepEqual(await h.send("@小林 你来统筹调度"), []);
+  assert.deepEqual(await h.send("@{missing} 你来统筹调度"), []);
+  for (const text of ["@{member-1} 請你來統籌調度", "@member-1 please lead the team", "@member-1 请调度其他员工"]) {
+    assert.deepEqual(await h.send(text), ["member-1", "member-0", "member-2", "member-1"], text);
+  }
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@陆鸣 你来统筹调度", mentionedEmployeeIds: ["member-1"] });
+  assert.deepEqual(h.states.at(-1).completedSpeakerIds.sort(), ["member-1", "member-2"]);
+  assert.deepEqual(await h.send("@陆鸣 你来统筹调度 @everyone"), ["member-0", "member-1", "member-2"]);
+  const members = ["陈默", "林澈", "陆鸣"].map((displayName, i) => ({
+    record: { ...makeSubagent({ id: `m${i}`, displayName }), enabled: i !== 0 }, body: "",
+  }));
+  const { dataDir } = screenshot(t);
+  const files = discussion({ members, dataDir, projectPath: dataDir,
+    read: () => ({ ok: true, content: { content: "@林澈 你来统筹调度" } }),
+  });
+  assert.deepEqual(await files.send("@陈默 你来统筹调度"), []);
+  assert.deepEqual(await files.send("@林澈 你来统筹调度"), ["m1", "m2", "m1"]);
+  assert.equal(files.states.at(-1).skippedSpeakerIds, undefined);
+  const name = "@陆鸣 你来统筹调度 .txt";
+  const path = join(dataDir, name);
+  writeFileSync(path, "@林澈 你来统筹调度");
+  await files.orchestrator.sendAndWait({ sessionId: groupId, text: `${formatPromptPathText(path)} @林澈 请评价这句话`,
+    attachments: [{ kind: "file", path, name }] });
+  assert.deepEqual(files.states.at(-1).completedSpeakerIds, ["m1"]);
+  assert.match(JSON.stringify(files.calls.at(-1).messages), /Quoted file/);
+});
+
+test("a failed coordinator stops dispatch, a failed peer does not erase other work", async () => {
+  for (const failAt of [1, 2]) {
+    const contexts = [];
+    const h = discussion({ completeTurn: async (_p, context) => {
+      contexts.push(context);
+      if (contexts.length === failAt) throw new Error("private provider error");
+      return { text: `work-${contexts.length}\n@陆鸣 接棒` };
+    } });
+    const ids = await h.send("@林澈 你来统筹调度");
+    assert.deepEqual(ids, failAt === 1 ? ["member-1"] : ["member-1", "member-0", "member-2", "member-1"]);
+    assert.deepEqual(h.states.at(-1).failedSpeakerIds, [ids[failAt - 1]]);
+    assert.equal(h.states.at(-1).turnsStarted, ids.length);
+    if (failAt === 1) assert.deepEqual(h.states.at(-1).skippedSpeakerIds, ["member-0", "member-2"]);
+    else assert.match(JSON.stringify(contexts.at(-1).messages), /work-3/);
+    assert.doesNotMatch(JSON.stringify([contexts, h.persisted]), /private provider error/);
+  }
+});
+
+test("stop or a new user message cancels queued specialists and the coordinator review", { timeout: 5000 }, async () => {
+  for (const interject of [false, true]) {
+    const started = Promise.withResolvers();
+    const provider = Promise.withResolvers();
+    let count = 0;
+    const h = discussion({ names: ["A", "B", "C", "D", "E", "F"], maxRounds: 3, completeTurn: async () => {
+      count++;
+      if (count === 1) return { text: "brief" };
+      if (count === 4) started.resolve();
+      if (count > 4) return { text: "new answer" };
+      return provider.promise;
+    } });
+    await h.orchestrator.send({ sessionId: groupId, text: "@A coordinate the team" });
+    await started.promise;
+    assert.equal(h.states.at(-1).activeSpeakerIds.length, 3);
+    assert.deepEqual(h.states.at(-1).queuedSpeakerIds, ["member-4", "member-5"]);
+    if (interject) assert.deepEqual(await h.send("@F new question"), ["member-5"]);
+    else assert.equal(h.orchestrator.stop(groupId), true);
+    provider.resolve({ text: "obsolete response" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(count, interject ? 5 : 4);
+    assert.deepEqual(h.persisted.filter(m => m.role === "assistant").map(m => m.content), interject ? ["brief", "new answer"] : ["brief"]);
+    assert.equal(h.states.at(-1).notice, interject ? undefined : "stopped");
+    assert.equal(h.states.at(-1).running, false);
+    assert.deepEqual(h.states.at(-1).queuedSpeakerIds, []);
+    assert.equal(h.orchestrator.isRunning(groupId), false);
+  }
+});
+
+test("handoff mode runs sequentially, projects peer turns as user, and respects the turn budget", async () => {
+  const calls = [];
+  const members = [
+    { record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", role: "产品总监" }), body: "拆解需求。" },
+    { record: makeSubagent({ id: "luming-arch", displayName: "陆鸣", role: "架构师" }), body: "设计架构。" },
+    { record: makeSubagent({ id: "chenmo-eng", displayName: "陈默", role: "工程师" }), body: "落地代码。" },
+  ];
+
+  const { orchestrator, persisted } = makeMockHarness({
+    mode: "handoff",
+    preferences: { maxTurns: 2 },
+    members,
+    completeTurn: async (_provider, context) => {
+      calls.push({ system: context.systemPrompt, messages: context.messages });
+      if (context.systemPrompt.includes("姓名：苏禾")) {
+        return { text: "需求结论：先做 3-tab 员工编辑器。" };
+      }
+      return { text: "架构承接：SQLite v35 + 主进程编排器。" };
+    },
+  });
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "请规划员工功能第一期",
+  });
+
+  // A two-start budget admits only the first two stages.
+  assert.equal(calls.length, 2);
+  assert.equal(persisted.length, 3);
+  assert.equal(persisted[1].senderEmployeeId, "suhe-pm");
+  assert.equal(persisted[2].senderEmployeeId, "luming-arch");
+
+  // Luming must see Suhe's reply projected as a user turn with [苏禾 · 产品总监] prefix!
+  const lumingUserMsg = calls[1].messages.map((m) => `${m.role}:${m.content}`).join("\n");
+  assert.ok(lumingUserMsg.includes("[苏禾 · 产品总监]:\n需求结论：先做 3-tab 员工编辑器。"));
+});
+
+test("parallel mode isolates sibling errors and lets leader synthesize in round 2", async () => {
+  const members = [
+    { record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", role: "产品总监" }), body: "产品视角。" },
+    { record: makeSubagent({ id: "luming-arch", displayName: "陆鸣", role: "架构师" }), body: "架构视角。" },
+  ];
+
+  let lumingCalls = 0;
+  const { orchestrator, persisted } = makeMockHarness({
+    mode: "parallel",
+    maxRounds: 2,
+    members,
+    completeTurn: async (_provider, context) => {
+      if (context.systemPrompt.includes("姓名：陆鸣")) {
+        lumingCalls += 1;
+        throw new Error("Simulated provider 429 rate limit");
+      }
+      if (context.systemPrompt.includes("汇总并行方案")) {
+        return { text: "最终汇总：采用稳健方案推进。" };
+      }
+      return { text: "苏禾独立方案：优先保证首屏质感。" };
+    },
+  });
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "给出两套 UI 方案并收敛",
+  });
+
+  assert.equal(lumingCalls, 1);
+  const assistantMsgs = persisted.filter((m) => m.role === "assistant");
+  assert.equal(assistantMsgs.length, 3);
+  const errMsg = assistantMsgs.find((m) => m.senderEmployeeId === "luming-arch");
+  assert.equal(errMsg.status, "error");
+  assert.equal(errMsg.routeMeta.failure, "failed");
+  assert.doesNotMatch(JSON.stringify(errMsg), /Simulated provider/);
+  const summaryMsg = assistantMsgs.find((m) => m.routeMeta?.kind === "summary");
+  assert.ok(summaryMsg);
+  assert.equal(summaryMsg.senderEmployeeId, "suhe-pm");
+});
+
+test("employee permissions do not serialize independent tool-free proposals", async () => {
+  const members = Array.from({ length: 5 }, (_, i) => ({ record: makeSubagent({
+    id: `m${i}`, displayName: `M${i}`, permissionPreset: "full", tools: ["Read", "Write"],
+  }), body: "" }));
+  const h = discussion({ members });
+  assert.equal((await h.send("@everyone hello")).length, 5);
+  assert.equal(Math.max(...h.states.map((state) => state.activeSpeakerIds.length)), 3);
+});
+
+test("stop() aborts an in-flight group run immediately", async () => {
+  const members = [
+    { record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", role: "产品总监" }), body: "产品。" },
+    { record: makeSubagent({ id: "luming-arch", displayName: "陆鸣", role: "架构师" }), body: "架构。" },
+  ];
+
+  let startedResolve;
+  const started = new Promise((r) => { startedResolve = r; });
+
+  const { orchestrator, persisted } = makeMockHarness({
+    mode: "handoff",
+    maxRounds: 2,
+    members,
+    completeTurn: async (_provider, _context, _thinking, opts) => {
+      startedResolve();
+      return new Promise((_resolve, reject) => {
+        opts?.signal?.addEventListener("abort", () => {
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+        });
+      });
+    },
+  });
+
+  const sendPromise = orchestrator.send({
+    sessionId: "sess-group-1",
+    text: "请依次分析",
+  });
+  await sendPromise;
+  await started;
+  assert.equal(orchestrator.isRunning("sess-group-1"), true);
+  assert.equal(orchestrator.stop("sess-group-1"), true);
+
+  // Wait briefly for cleanup.
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(orchestrator.isRunning("sess-group-1"), false);
+  // Only the user message was persisted; aborted reply did not continue to round 2.
+  assert.equal(persisted.length, 1);
+});
+
+test("group employee auto-iterates isolated memory with zero extra calls and strips memory tags from transcript", async () => {
+  const memoryDir = mkdtempSync(join(tmpdir(), "starai-group-mem-"));
+  try {
+    const members = [
+      {
+        record: makeSubagent({
+          id: "suhe-pm",
+          displayName: "苏禾",
+          role: "产品总监",
+          memoryEnabled: true,
+        }),
+        body: "你是苏禾。",
+      },
+      {
+        record: makeSubagent({
+          id: "luming-arch",
+          displayName: "陆鸣",
+          role: "架构师",
+          memoryEnabled: false,
+        }),
+        body: "你是陆鸣。",
+      },
+    ];
+
+    const seenSystemPrompts = [];
+    const { orchestrator, persisted } = makeMockHarness({
+      mode: "discuss",
+      maxRounds: 2,
+      members,
+      memoryBaseDir: memoryDir,
+      completeTurn: async (_provider, context) => {
+        seenSystemPrompts.push(context.systemPrompt ?? "");
+        if (seenSystemPrompts.length === 1) {
+          return {
+            text: "收到，后续方案都会先给结论再列风险。\n\n<employee_memory>\n- 用户要求所有评审结论先行，再补充风险项\n</employee_memory>",
+          };
+        }
+        return { text: "已按你偏好的结论先行格式整理完毕。" };
+      },
+    });
+
+    await orchestrator.sendAndWait({
+      sessionId: "sess-group-1",
+      text: "@苏禾 以后评审都要结论先行",
+    });
+
+    // Tag is stripped from persisted transcript, while MEMORY.md is updated automatically
+    const firstReply = persisted.find((m) => m.role === "assistant" && m.senderEmployeeId === "suhe-pm");
+    assert.ok(firstReply);
+    assert.equal(firstReply.content, "收到，后续方案都会先给结论再列风险。");
+    assert.ok(!firstReply.content.includes("<employee_memory>"));
+
+    const savedMemory = getEmployeeMemory("suhe-pm", memoryDir);
+    assert.ok(savedMemory.content.includes("用户要求所有评审结论先行，再补充风险项"));
+
+    // Next turn automatically sees the newly persisted memory in systemPrompt
+    await orchestrator.sendAndWait({
+      sessionId: "sess-group-1",
+      text: "@苏禾 再看下这个方案",
+    });
+    assert.equal(seenSystemPrompts.length, 2);
+    assert.ok(seenSystemPrompts[1].includes("用户要求所有评审结论先行，再补充风险项"));
+  } finally {
+    rmSync(memoryDir, { recursive: true, force: true });
+  }
+});
+
+test("groupAffinitySessionId isolates employees and router with valid deterministic UUIDs", () => {
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const routerId = groupAffinitySessionId("sess-group-1", "__router__");
+  const chenmoId = groupAffinitySessionId("sess-group-1", "chenmo-engineer");
+  const lumingId = groupAffinitySessionId("sess-group-1", "luming-architect");
+  assert.match(routerId, uuidRe);
+  assert.match(chenmoId, uuidRe);
+  assert.match(lumingId, uuidRe);
+  assert.equal(chenmoId, groupAffinitySessionId("sess-group-1", "chenmo-engineer"));
+  assert.notEqual(routerId, chenmoId);
+  assert.notEqual(chenmoId, lumingId);
+  assert.notEqual(routerId, lumingId);
+});
+
+test("executeEmployeeTurn retries transient relay stream errors and isolates session affinity per member", async () => {
+  const members = [
+    { record: makeSubagent({ id: "chenmo-engineer", displayName: "陈默", role: "全栈工程师" }), body: "你是陈默。" },
+    { record: makeSubagent({ id: "luming-architect", displayName: "陆鸣", role: "系统架构师" }), body: "你是陆鸣。" },
+  ];
+
+  let chenmoAttempts = 0;
+  const seenAffinityIds = new Map();
+  const { orchestrator, persisted, events } = makeMockHarness({
+    mode: "handoff",
+    maxRounds: 2,
+    members,
+    retryDelaysMs: [1, 1],
+    completeTurn: async (_provider, context, _thinking, opts) => {
+      const sys = context.systemPrompt ?? "";
+      if (sys.includes("你是陈默")) {
+        chenmoAttempts += 1;
+        seenAffinityIds.set("chenmo", opts?.sessionId);
+        if (chenmoAttempts === 1) {
+          throw Object.assign(
+            new Error("站点出错了，请稍后重试；多次出现请联系管理员。（请求ID：c1ecbee7-6e03-4dca-a77c-ca7819256c50）"),
+            { errorCode: "PROVIDER_ERROR", data: { retriable: true } },
+          );
+        }
+        return { text: "陈默已恢复并完成回复。" };
+      }
+      seenAffinityIds.set("luming", opts?.sessionId);
+      return { text: "陆鸣已接力完成。" };
+    },
+  });
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "你们好",
+  });
+
+  assert.equal(chenmoAttempts, 2);
+  assert.notEqual(seenAffinityIds.get("chenmo"), seenAffinityIds.get("luming"));
+  const chenmoReply = persisted.find((m) => m.senderEmployeeId === "chenmo-engineer");
+  assert.equal(chenmoReply?.status, "complete");
+  assert.equal(chenmoReply?.content, "陈默已恢复并完成回复。");
+  assert.ok(events.some((e) => e.event.type === "agent_end"));
+
+  // Non-retriable errors must not retry.
+  assert.equal(
+    isRetriableGroupTurnError(
+      Object.assign(new Error("invalid api key"), { errorCode: "PROVIDER_UNAUTHORIZED" }),
+    ),
+    false,
+  );
+  assert.equal(
+    isRetriableGroupTurnError(
+      new Error("站点出错了，请稍后重试；多次出现请联系管理员。（请求ID：abc）"),
+    ),
+    true,
+  );
+});
+
+test("group send with truncateFromMessageId truncates previous turn and attaches revision metadata", async () => {
+  const members = [
+    { record: makeSubagent({ id: "chenmo-engineer", displayName: "陈默", role: "全栈工程师" }), body: "你是陈默。" },
+    { record: makeSubagent({ id: "luming-architect", displayName: "陆鸣", role: "系统架构师" }), body: "你是陆鸣。" },
+  ];
+
+  const { orchestrator, persisted, truncateCalls } = makeMockHarness({
+    mode: "discuss",
+    maxRounds: 1,
+    members,
+    completeTurn: async () => ({ text: "重新生成的群回复。" }),
+  });
+
+  const first = await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "@陈默 看看情况",
+  });
+  assert.equal(persisted.length, 2);
+
+  await orchestrator.sendAndWait({
+    sessionId: "sess-group-1",
+    text: "@陈默 看看情况",
+    truncateFromMessageId: first.userMessageId,
+  });
+
+  assert.equal(truncateCalls.length, 1);
+  assert.equal(truncateCalls[0].fromMessageId, first.userMessageId);
+  assert.equal(persisted.length, 2);
+  assert.equal(persisted[0].revisionRootId, first.userMessageId);
+  assert.equal(persisted[0].revisionCount, 2);
+  assert.equal(persisted[0].activeRevision, 2);
+  assert.equal(persisted[1].senderEmployeeId, "chenmo-engineer");
+});
+
+const groupId = "sess-group-1";
+function discussion({ names = ["陈默", "林澈", "陆鸣"], ...options } = {}) {
+  const calls = [];
+  const harness = makeMockHarness({
+    members: names.map((displayName, index) => ({
+      record: makeSubagent({ id: `member-${index}`, displayName, role: ["工程师", "体验设计师", "系统架构师"][index] }),
+      body: "",
+    })),
+    completeTurn: async (_provider, context, _thinking, opts) => {
+      calls.push(context);
+      return { text: opts.maxOutputTokens ? "invalid router output" : "Hello" };
+    },
+    ...options,
+  });
+  return {
+    ...harness, calls,
+    send: async (text) => {
+      const start = harness.persisted.length;
+      await harness.orchestrator.sendAndWait({ sessionId: groupId, text });
+      return harness.persisted.slice(start + 1).map((msg) => msg.senderEmployeeId);
+    },
+  };
+}
+
+test("collective greetings, introductions and polls reach the whole group once without a routing call", async () => {
+  const { send, calls, persisted, states } = discussion();
+  const prompts = [
+    "你们好", "大家在吗？", "你们分别介绍一下自己", "大家怎么看？", "每个人都说说自己的观点",
+    "Hello everyone!", "你們好", "請大家自我介紹一下", "大家有什麼建議？",
+  ];
+  for (const text of prompts) {
+    assert.deepEqual(await send(text), ["member-0", "member-1", "member-2"], text);
+    assert.equal(persisted.at(-1).routeMeta.kind, "broadcast");
+    assert.equal(persisted.at(-1).routeMeta.round, 1);
+  }
+  assert.equal(calls.length, 3 * prompts.length);
+  assert.equal(states.at(-1).running, false);
+  assert.equal(states.at(-1).completedSpeakerIds.length, 3);
+});
+
+test("precise mentions and muted-only targets never leak to other employees", async () => {
+  const { send, calls, states } = discussion({ mutedIds: ["member-2"] });
+  assert.deepEqual(await send("@陆鸣 你们好"), []);
+  assert.equal(states.at(-1).notice, "noTargets");
+  assert.deepEqual(await send("@林澈 @林澈 @陆鸣 大家怎么看？"), ["member-1"]);
+  assert.deepEqual(await send("@所有人 大家好"), ["member-0", "member-1"]);
+  assert.equal(calls.length, 3);
+});
+
+test("broadcast and explicit mentions are not truncated to the concurrency limit", async () => {
+  const names = ["甲", "乙", "丙", "丁", "戊", "己", "庚"];
+  const { send, states } = discussion({ names, maxRounds: 1 });
+  for (const text of ["@all check", names.map((name) => `@${name}`).join(" ")]) {
+    assert.deepEqual(await send(text), names.map((_, i) => `member-${i}`));
+  }
+  assert.equal(Math.max(...states.map((s) => s.activeSpeakerIds.length)), 3);
+  assert.ok(states.some((s) => s.queuedSpeakerIds.includes("member-6")));
+});
+
+test("other opinions only solicit missing speakers; inconclusive fallback rotates across user messages", async () => {
+  const { send } = discussion();
+  assert.deepEqual(await send("@陈默 @林澈 请回答"), ["member-0", "member-1"]);
+  assert.deepEqual(await send("其他人还有意见吗？"), ["member-2"]);
+  const ids = new Set();
+  for (let i = 0; i < 3; i++) {
+    const replies = await send("聊聊近况");
+    assert.equal(replies.length, 1);
+    ids.add(replies[0]);
+  }
+  assert.equal(ids.size, 3);
+  assert.deepEqual(await send("帮我设计一个首页"), ["member-1"]);
+});
+
+test("mention-only and everyone policies respect explicit targeting and a hard turn budget", async () => {
+  const only = discussion({ preferences: { replyPolicy: "mentions" } });
+  assert.deepEqual(await only.send("大家好"), []);
+  assert.equal(only.states.at(-1).notice, "mentionRequired");
+  assert.deepEqual(await only.send("@陆鸣 补充一下"), ["member-2"]);
+  assert.deepEqual(await only.send("@所有人 hi"), ["member-0", "member-1", "member-2"]);
+  const all = discussion({ preferences: { replyPolicy: "everyone", maxTurns: 2 } });
+  assert.deepEqual(await all.send("修改文案"), ["member-0", "member-1"]);
+  assert.equal(all.states.at(-1).notice, "turnLimit");
+  assert.deepEqual(await all.send("@陆鸣 你好"), ["member-2"]);
+});
+
+test("a short budget lists only the unserved targets, not uninvolved peers", async () => {
+  for (const mode of ["discuss", "parallel"]) {
+    const run = discussion({ mode, preferences: { maxTurns: 1 } });
+    assert.deepEqual(await run.send("@林澈 @陆鸣 你们好"), ["member-1"]);
+    assert.deepEqual(run.states.at(-1).skippedSpeakerIds, ["member-2"]);
+    assert.equal(run.states.at(-1).notice, "turnLimit");
+    assert.equal((await run.send("@all hi")).length, 1);
+    assert.equal(run.states.at(-1).skippedSpeakerIds.length, 2);
+  }
+});
+
+test("supervisor deduplicates valid speakers, sees previous rounds and stops within budget", async () => {
+  const decisions = [];
+  const { send, states } = discussion({
+    preferences: { maxTurns: 2 },
+    completeTurn: async (_provider, context, _thinking, opts) => {
+      if (!opts.maxOutputTokens) return { text: "peer opinion" };
+      decisions.push(context);
+      return { text: JSON.stringify({ nextSpeakers: decisions.length === 1
+        ? ["ghost", "member-1", "member-1"] : ["member-1", "member-2", "member-0"], done: false }) };
+    },
+  });
+  assert.deepEqual(await send("请讨论一下交付风险"), ["member-1", "member-2"]);
+  assert.equal(decisions.length, 2);
+  assert.match(JSON.stringify(decisions[1].messages), /peer opinion/);
+  assert.equal(states.at(-1).round, 2);
+  assert.equal(states.at(-1).notice, "turnLimit");
+});
+
+test("a greeting before a task is not a collective request", async () => {
+  const { send, calls } = discussion();
+  assert.deepEqual(await send("大家好，帮我设计首页"), ["member-1"]);
+  assert.match(JSON.stringify(calls[0].messages), /大家好，帮我设计首页/);
+});
+
+test("unknown and ambiguous handles never choose an unrelated employee", async () => {
+  const { send, states, calls } = discussion({ names: ["小林", "小林", "陆鸣"] });
+  for (const text of ["@小林 请发言", "@不存在 你们好"]) {
+    assert.deepEqual(await send(text), [], text);
+    assert.equal(states.at(-1).notice, "noTargets");
+  }
+  assert.deepEqual(await send("@member-1、@陆鸣 请说说"), ["member-1", "member-2"]);
+  assert.deepEqual(await send("@小林 @陆鸣 请说说"), ["member-2"]);
+  assert.equal(states.at(-1).notice, "skippedTargets");
+  assert.deepEqual(await send("@member-1 @所有人 注意"), ["member-0", "member-1", "member-2"]);
+  assert.equal(calls.length, 6);
+});
+
+test("stopping a batch ignores late provider replies and does not start queued speakers", { timeout: 5000 }, async () => {
+  const started = Promise.withResolvers();
+  const provider = Promise.withResolvers();
+  let count = 0;
+  const { send, orchestrator, states, persisted, events } = discussion({
+    names: ["A", "B", "C", "D"],
+    completeTurn: async () => {
+      if (++count === 3) started.resolve();
+      return provider.promise;
+    },
+  });
+  const pending = send("你们好");
+  await started.promise;
+  assert.deepEqual(states.at(-1).queuedSpeakerIds, ["member-3"]);
+  assert.equal(orchestrator.stop(groupId), true);
+  provider.resolve({ text: "too late" });
+  assert.deepEqual(await pending, []);
+  assert.equal(count, 3);
+  assert.equal(persisted.length, 1);
+  assert.equal(states.at(-1).notice, "stopped");
+  assert.equal(states.at(-1).running, false);
+  assert.deepEqual(states.at(-1).queuedSpeakerIds, []);
+  assert.equal(events.filter(({ event }) => event.type === "agent_end").length, 1);
+});
+
+test("the supervisor can close early or ask the leader to synthesize actual replies", async () => {
+  for (const summarize of [false, true]) {
+    let routes = 0;
+    const contexts = [];
+    const { send, persisted } = discussion({
+      completeTurn: async (_provider, context, _thinking, opts) => {
+        if (opts.maxOutputTokens) {
+          const decision = [
+            { nextSpeakers: ["member-1"], done: false },
+            { nextSpeakers: ["member-2"], done: false },
+            { nextSpeakers: [], done: true, summarize },
+          ][routes++];
+          return { text: JSON.stringify(decision) };
+        }
+        contexts.push(JSON.stringify(context.messages));
+        return { text: "point-" + contexts.length };
+      },
+    });
+    const ids = await send("讨论一下项目风险");
+    assert.deepEqual(ids, summarize ? ["member-1", "member-2", "member-0"] : ["member-1", "member-2"]);
+    assert.equal(routes, 3);
+    assert.match(contexts[1], /point-1/);
+    if (summarize) {
+      assert.match(contexts[2], /point-1.*point-2/);
+      assert.equal(persisted.at(-1).routeMeta.kind, "summary");
+    }
+  }
+});
+
+test("later batches stay independent and only successful responders count for follow-ups", async () => {
+  const contexts = [];
+  const { send, states } = discussion({
+    names: ["A", "B", "C", "D"],
+    completeTurn: async (_provider, context) => {
+      contexts.push(JSON.stringify(context.messages));
+      if (contexts.length === 2) throw new Error("unavailable");
+      return { text: "batch response" };
+    },
+  });
+  await send("大家好");
+  assert.deepEqual(states.at(-1).failedSpeakerIds, ["member-1"]);
+  assert.equal(states.at(-1).completedSpeakerIds.length, 3);
+  assert.equal(states.at(-1).turnsStarted, 4);
+  assert.doesNotMatch(contexts[3], /batch response/);
+  assert.deepEqual(await send("其他人呢？"), ["member-1"]);
+  assert.match(contexts[4], /batch response/);
+  assert.doesNotMatch(contexts[4], /unavailable/);
+});
+
+test("traditional Chinese follow-ups invite only missing members", async () => {
+  const { send, states } = discussion();
+  assert.deepEqual(await send("@陈默 @林澈 請發言"), ["member-0", "member-1"]);
+  assert.deepEqual(await send("其他人還有意見嗎？"), ["member-2"]);
+  await send("@全體成員，請回答");
+  assert.deepEqual(await send("其他人呢？"), []);
+  assert.equal(states.at(-1).notice, "allSpoken");
+});
+
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+const vision = { input: ["text", "image"] };
+const imageBlocks = (context) => context.messages.flatMap((message) =>
+  Array.isArray(message.content) ? message.content.filter((part) => part.type === "image") : []);
+
+function screenshot(t, name = "image.png") {
+  const dataDir = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-image-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const scratch = join(dataDir, "scratch", groupId);
+  mkdirSync(scratch, { recursive: true });
+  const path = join(scratch, name);
+  writeFileSync(path, pixel);
+  return { dataDir, chip: formatPromptPathText(path), image: { path, name, kind: "image", mimeType: "image/png" } };
+}
+
+test("a mentioned designer receives real image bytes at the chip and retries from the saved blob", async (t) => {
+  const { dataDir, chip, image } = screenshot(t, "page preview.png");
+  const h = discussion({ dataDir, modelFor: () => vision });
+  const text = `${chip} @林澈 看下这个页面有哪些问题`;
+  const first = await h.orchestrator.sendAndWait({ sessionId: groupId, text, attachments: [image] });
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.persisted[1].senderEmployeeId, "member-1");
+  const block = { type: "image", data: pixel.toString("base64"), mimeType: "image/png" };
+  assert.deepEqual(imageBlocks(h.calls[0]), [block]);
+  assert.deepEqual(h.calls[0].messages.at(-1).content, [
+    { type: "text", text: "[用户]:\n" }, block, { type: "text", text: " @林澈 看下这个页面有哪些问题" },
+  ]);
+  const [saved] = h.persisted[0].attachments;
+  assert.match(saved.ref, /^attachments\/[a-f0-9]{64}$/);
+  assert.equal(saved.inlinePath, chip);
+  assert.deepEqual(readFileSync(join(dataDir, saved.ref)), pixel);
+  assert.equal(JSON.stringify([h.persisted, h.events, h.states]).includes(block.data), false);
+  rmSync(image.path);
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `@林澈 再看 ${chip} 这里`,
+    truncateFromMessageId: first.userMessageId, attachments: [{ ...image, path: saved.ref, inlinePath: saved.inlinePath }] });
+  assert.equal(h.persisted.length, 2);
+  assert.deepEqual(imageBlocks(h.calls[1]), [block]);
+  assert.equal(h.calls[1].messages[0].content[1].type, "image");
+  assert.equal(h.persisted[0].revisionRootId, first.userMessageId);
+  await h.send("@陆鸣 另一个问题");
+  assert.deepEqual(imageBlocks(h.calls.at(-1)), [block]);
+});
+
+test("an image-only broadcast uses each employee's resolved capabilities and no router images", async (t) => {
+  const { dataDir, image } = screenshot(t);
+  const h = discussion({ dataDir, preferences: { replyPolicy: "everyone" },
+    modelFor: (id) => id === "member-1" ? { input: ["text"], modalities: { input: ["text", "image"] } }
+      : id === "member-2" ? { input: ["text"] } : undefined });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "", attachments: [image] });
+  assert.equal(h.calls.length, 3);
+  for (const call of h.calls) {
+    const seesImage = call.systemPrompt.includes("姓名：林澈");
+    assert.equal(imageBlocks(call).length, seesImage ? 1 : 0);
+    if (!seesImage) assert.match(call.messages.at(-1).content, /image\.png/);
+  }
+  assert.equal(h.persisted[0].content, "");
+  await assert.rejects(h.orchestrator.send({ sessionId: groupId, text: " ", attachments: [] }));
+});
+
+test("images stay on the current input across supervisor rounds, repeated chips and a transient retry", async (t) => {
+  const { dataDir, image, chip } = screenshot(t);
+  const router = [], employees = [];
+  const h = discussion({ dataDir, modelFor: () => vision, maxRounds: 2, retryDelaysMs: [0],
+    completeTurn: async (_provider, ctx, _thinking, options) => {
+      if (options.maxOutputTokens) {
+        router.push(ctx);
+        return { text: JSON.stringify({ nextSpeakers: [`member-${router.length - 1}`], done: false }) };
+      }
+      employees.push(ctx);
+      if (employees.length === 1) throw new Error("503 service unavailable");
+      return { text: `peer reply ${chip}` };
+    } });
+  h.persisted.push({ role: "user", id: "older", content: `old marker ${chip}` });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `Compare ${chip} to ${chip} now`, attachments: [image, image] });
+  assert.equal(router.length, 2);
+  assert.ok(router.every((call) => imageBlocks(call).length === 0));
+  assert.equal(employees.length, 3);
+  for (const call of employees) {
+    assert.equal(imageBlocks(call).length, 2);
+    const content = call.messages[0].content;
+    assert.ok(content[0].text.includes(`old marker ${chip}`));
+    assert.equal(content[2].text, " to ");
+  }
+  assert.ok(employees.at(-1).messages[0].content.at(-1).text.includes(`peer reply ${chip}`));
+});
+
+test("group images respect session roots and invalid retries do not truncate a turn", async (t) => {
+  const { dataDir, image } = screenshot(t);
+  const h = discussion({ dataDir, modelFor: () => vision });
+  const outside = join(dataDir, "outside.png");
+  writeFileSync(outside, pixel);
+  await h.send(`@林澈 ${formatPromptPathText(outside)}`);
+  assert.deepEqual(imageBlocks(h.calls[0]), []);
+  await assert.rejects(h.orchestrator.send({ sessionId: groupId, text: "@林澈 retry",
+    truncateFromMessageId: h.persisted[0].id, attachments: [{ ...image, path: outside }] }),
+    { errorCode: "PATH_OUTSIDE_WORKSPACE" });
+  assert.deepEqual(h.truncateCalls, []);
+  assert.equal(h.persisted.length, 2);
+  assert.equal(h.calls.length, 1);
+});
+
+test("oversized image dimensions fall back even for a vision employee", async (t) => {
+  const { dataDir, image, chip } = screenshot(t);
+  const oversized = Buffer.from(pixel);
+  oversized.writeUInt32BE(50000, 16);
+  writeFileSync(image.path, oversized);
+  const h = discussion({ dataDir, modelFor: () => vision });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `@林澈 ${chip}`, attachments: [image] });
+  assert.deepEqual(imageBlocks(h.calls[0]), []);
+  assert.equal(h.calls[0].messages[0].content.split(chip).length, 2);
+  assert.equal(h.persisted[0].attachments?.[0].size, oversized.length);
+});
+
+test("the one-shot provider stream sees a selected image, while a handle in its filename cannot broadcast it", async (t) => {
+  const { dataDir } = screenshot(t);
+  const outside = join(dataDir, "mockup @everyone preview.png");
+  writeFileSync(outside, pixel);
+  const [selected] = await referenceComposerFiles(dataDir, groupId, null, [outside]);
+  assert.ok(selected.localReference);
+  const baseUrl = "https://example.invalid/v1";
+  const model = modelConfigWithBinding(genericModelConfig("fixture", baseUrl), {
+    thinkingLevels: ["off"], supportsImages: true,
+  });
+  const seen = [];
+  const faux = createFauxCore({ api: "openai-responses", provider: "fixture" });
+  faux.setResponses([fauxAssistantMessage([{ type: "text", text: "reviewed" }])]);
+  const h = discussion({ dataDir, modelFor: () => model,
+    completeTurn: (provider, context, thinking, options) => completeOneShot({
+      ...provider, id: "fixture", modelId: "fixture", baseUrl, apiStyle: "responses", authKind: "none",
+      supportsReasoning: false, supportedThinkingLevels: ["off"],
+    }, context, thinking, {
+      ...options,
+      stream: (resolved, input, streamOptions) => {
+        const normalized = normalizeContext(input);
+        seen.push({ resolved, normalized });
+        return faux.streamSimple(resolved, normalized, streamOptions);
+      },
+    }),
+  });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: `${formatPromptPathText(selected.path)} @林澈 review`, attachments: [selected] });
+  assert.equal(h.persisted[1].content, "reviewed");
+  assert.equal(h.persisted[1].senderEmployeeId, "member-1");
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0].resolved.input.includes("image"));
+  assert.deepEqual(imageBlocks(seen[0].normalized), [{ type: "image", mimeType: "image/png", data: pixel.toString("base64") }]);
+  assert.ok(!JSON.stringify(seen[0].normalized).includes(selected.path));
+  assert.equal(h.persisted[0].attachments[0].localReference, undefined);
+});
+
+test("image-only routing has a safe summary; history replays only bounded stored images", async (t) => {
+  const { dataDir, image } = screenshot(t, "@everyone.png");
+  const h = discussion({ dataDir, modelFor: () => vision });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "", attachments: [image] });
+  assert.match(h.calls[0].messages[0].content, /image/i);
+  assert.doesNotMatch(h.calls[0].messages[0].content, /@everyone/);
+  assert.equal(h.persisted[1].senderEmployeeId, "member-1");
+  rmSync(image.path);
+  await h.send("@林澈 继续分析");
+  assert.deepEqual(h.calls.at(-1).messages.map((m) => m.role), ["user", "assistant", "user"]);
+  assert.equal(imageBlocks(h.calls.at(-1)).length, 1);
+  h.persisted[0].attachments = Array(9).fill(h.persisted[0].attachments[0]);
+  await h.send("@陈默 看图");
+  assert.equal(imageBlocks(h.calls.at(-1)).length, 4);
+  rmSync(join(dataDir, h.persisted[0].attachments[0].ref));
+  await h.send("@陆鸣 再看看");
+  assert.equal(imageBlocks(h.calls.at(-1)).length, 0);
+  assert.ok(h.persisted.at(-1).routeMeta.warnings.includes("imageUnavailable"));
+  assert.equal(JSON.stringify([h.persisted, h.events, h.states]).includes(pixel.toString("base64")), false);
+});
+
+test("workspace excerpts require explicit chips and successful scoped host reads; linked sessions stay in project", async (t) => {
+  const { dataDir } = screenshot(t);
+  const path = join(dataDir, "note.md");
+  writeFileSync(path, "MUST_NOT_READ_DISK_DIRECTLY");
+  const reads = [];
+  const h = discussion({ dataDir, projectPath: dataDir, read: (req) => {
+    reads.push(req);
+    if (req.args.offset === 0) return { ok: false, isError: true, content: { content: "DENIED_DETAIL" } };
+    return { ok: true, content: { content: "selected code only" } };
+  }, referenced: {
+    local: { id: "local", projectPath: dataDir, messages: [{ role: "user", content: "linked goal" }] },
+    foreign: { id: "foreign", projectPath: "/other", messages: [{ role: "user", content: "OUT_OF_SCOPE" }] },
+  } });
+  await h.send(`@陈默 ${path}`);
+  assert.equal(reads.length, 0);
+  const file = { kind: "file", name: "note.md", path };
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@所有人 pi-desktop://session/local pi-desktop://session/foreign",
+    attachments: [file, { ...file, lineRange: { start: 3, end: 5 } }] });
+  assert.equal(reads.length, 2);
+  assert.ok(reads.every((r) => r.sessionId === groupId && r.toolName === "Read" && r.workspaceOnly === true));
+  assert.deepEqual(reads[1].args, { path, offset: 2, limit: 3 });
+  for (const ctx of h.calls.slice(-3)) {
+    assert.match(ctx.systemPrompt, /no tools/i);
+    assert.match(JSON.stringify(ctx.messages), /selected code only/);
+    assert.match(JSON.stringify(ctx.messages), /linked goal/);
+    assert.doesNotMatch(JSON.stringify(ctx), /DENIED_DETAIL|OUT_OF_SCOPE|MUST_NOT_READ_DISK_DIRECTLY|normal tool permissions/);
+  }
+  assert.doesNotMatch(JSON.stringify([h.persisted, h.events]), /selected code only/);
+  assert.ok(h.persisted.at(-1).routeMeta.warnings.includes("fileUnavailable"));
+});
+
+test("a final explicit handoff can extend a simple task once but cannot loop or override user targeting", async () => {
+  const completeTurn = async (_p, ctx, _level, opts) => ({ text: opts.maxOutputTokens
+    ? '{"nextSpeakers":["member-0"],"done":true}'
+    : ctx.systemPrompt.includes("姓名：陈默") ? `${"x".repeat(300)}\n@陆鸣 接棒` : "@陈默 接棒" });
+  const h = discussion({ completeTurn });
+  assert.deepEqual(await h.send("检查下设计"), ["member-0", "member-2"]);
+  assert.equal(h.persisted.at(-1).routeMeta.kind, "handoff");
+  assert.deepEqual(await h.send("@陈默 检查"), ["member-0"]);
+  assert.deepEqual(await discussion({ completeTurn, mutedIds: ["member-2"] }).send("检查"), ["member-0"]);
+  assert.deepEqual(await discussion({ completeTurn, preferences: { maxTurns: 1 } }).send("检查"), ["member-0"]);
+});
+
+test("structured modes cover large rosters, rotate short budgets and keep provider roles valid", async () => {
+  const names = ["A", "B", "C", "D", "E", "F"];
+  for (const mode of ["parallel", "debate", "handoff"]) {
+    const h = discussion({ mode, names });
+    const ids = await h.send("plan");
+    assert.equal(new Set(ids).size, 6, mode);
+    assert.ok(h.calls.every((ctx) => ctx.messages[0].role === "user" && ctx.messages.at(-1).role === "user"));
+    const limited = discussion({ mode, names, preferences: { maxTurns: 2 } });
+    const first = await limited.send("plan");
+    assert.equal(limited.states.at(-1).notice, "turnLimit");
+    const second = await limited.send("plan again");
+    assert.equal(new Set([...first, ...second]).size, 4, mode);
+  }
+  assert.deepEqual(await discussion({ mode: "debate", names: names.slice(0, 2) }).send("plan"), ["member-1", "member-0"]);
+});
+
+test("fallback preserves thinking, reports the change and handles empty completions without leaking raw provider text", async () => {
+  const h = discussion({ members: [{ record: makeSubagent({ id: "a", displayName: "Amy", model: "vendor/model", thinkingLevel: "high" }), body: "" }],
+    resolveLaunch: async ({ overridePin, overrideThinking }) => {
+      if (overridePin) throw new Error("not available");
+      return { provider: {}, providerId: "default", modelId: "other", thinkingLevel: overrideThinking };
+    }, completeTurn: async (_p, _c, level) => {
+      assert.equal(level, "high");
+      throw Object.assign(new Error("Private provider text"), { errorCode: "EMPTY_COMPLETION" });
+    } });
+  await h.send("@Amy hello");
+  assert.equal(h.persisted.at(-1).routeMeta.failure, "empty");
+  assert.ok(h.persisted.at(-1).routeMeta.warnings.includes("modelFallback"));
+  assert.doesNotMatch(JSON.stringify([h.persisted, h.events]), /Private provider text/);
+});
+
+test("a group shares one lookup per run, keeps only latest explicit decisions and respects exclusions", async () => {
+  const lookups = [];
+  const h = discussion({ preferences: { ignoredDecisions: ["ignored"] }, searchGroup: (params) => {
+    lookups.push(params);
+    const hit = (messageId, snippet) => ({ messageId, snippet, role: "user", createdAt: "2026-01-01" });
+    return params.decisions ? [hit("new", "决定：框架：React"), hit("old", "决定：框架：Vue"), hit("ignored", "记住：hidden"), hit("key", "记住：password=example")]
+      : [hit("source", "Ocean palette from last month"), hit("old", "决定：框架：Vue"), hit("ignored", "记住：hidden")];
+  } });
+  await h.send("@所有人 Ocean palette");
+  assert.equal(lookups.length, 2);
+  assert.ok(lookups.every((call) => call.sessionId === groupId));
+  assert.equal(h.calls.length, 3);
+  for (const ctx of h.calls) {
+    const text = JSON.stringify(ctx.messages);
+    assert.match(text, /React/);
+    assert.match(text, /Ocean palette from last month/);
+    assert.doesNotMatch(text, /Vue|password|hidden/);
+  }
+  const disabled = discussion({ preferences: { autoMemory: false, recallHistory: false }, searchGroup: () => lookups.push(1) });
+  await disabled.send("@林澈 Ocean palette");
+  assert.equal(lookups.length, 2);
+});
+
+test("model windows cap the actual projected input, including images, and the router can fall back", () => {
+  const provider = { modelConfig: { input: ["text", "image"], contextWindow: 128000, catalogContextWindow: 8192 } };
+  const config = { contextBudget: 48000, groupMemory: "蓝".repeat(1200) };
+  const limit = inputBudget(provider, config);
+  assert.equal(limit, 8192 - 2048 - 410);
+  assert.equal(inputBudget({}, {}), 24000);
+  assert.equal(routerContext(provider, config, "sys", "", "文".repeat(4000)), null);
+  assert.equal(routerContext({}, config, "sys", "", "x".repeat(18500)), null);
+  const image = { kind: "image", name: "image.png", mimeType: "image/png" };
+  const request = { id: "latest", role: "user", content: "keep this request", attachments: [image] };
+  const sources = new Map([[request, [{ message: image, inlineData: "YWJj" }]]]);
+  const history = [{ id: "old", role: "assistant", senderEmployeeId: "a", content: "previous answer" }, request];
+  const ctx = boundedGroupContext({ systemPrompt: "optional".repeat(600), requiredPrompt: "identity and rules" },
+    history, "a", { sources }, { provider }, undefined, config, { decisions: [], matches: [] }, "designer");
+  assert.ok(contextCost(ctx) <= limit);
+  assert.equal(ctx.systemPrompt, "identity and rules");
+  assert.equal(ctx.messages[0].role, "user");
+  assert.match(JSON.stringify(ctx.messages), /keep this request/);
+  assert.match(JSON.stringify(ctx.messages), /蓝{1200}/);
+  assert.ok(ctx.messages[0].content.some((part) => part.type === "image" && part.data === "YWJj"));
+});
+
+test("missing group search does not lose pinned notes or send an oversized routing request", async () => {
+  const h = discussion({ preferences: { groupMemory: "remember Ocean" }, searchGroup: () => { throw new Error("offline"); } });
+  const text = "Ocean " + "x".repeat(19000);
+  await h.send(text);
+  assert.ok(h.calls.length > 0);
+  for (const ctx of h.calls) {
+    assert.ok(JSON.stringify(ctx.messages).includes(text));
+    assert.match(JSON.stringify(ctx.messages), /remember Ocean/);
+    assert.ok(contextCost(ctx) <= 24000);
+  }
+});
+
+test("a run token budget stops new speakers once provider usage reaches it", async () => {
+  const usage = (totalTokens) => ({ inputTokens: totalTokens, outputTokens: 0, totalTokens });
+  const h = discussion({ mode: "handoff", preferences: { maxRunTokens: 50_000 },
+    completeTurn: async () => ({ text: "stage done", usage: usage(30_000) }) });
+  assert.deepEqual(await h.send("ship the release plan"), ["member-0", "member-1"]);
+  const last = h.states.at(-1);
+  assert.equal(last.notice, "tokenLimit");
+  assert.equal(last.tokensUsed, 60_000);
+  assert.equal(last.maxRunTokens, 50_000);
+  assert.equal(last.running, false);
+
+  const unlimited = discussion({ mode: "handoff",
+    completeTurn: async () => ({ text: "stage done", usage: usage(30_000) }) });
+  assert.equal((await unlimited.send("ship the release plan")).length, 3);
+  assert.equal(unlimited.states.at(-1).tokensUsed, undefined);
+  assert.notEqual(unlimited.states.at(-1).notice, "tokenLimit");
+});
+
+test("routing calls spend the run token budget", async () => {
+  let routes = 0;
+  const usage = (totalTokens) => ({ inputTokens: totalTokens, outputTokens: 0, totalTokens });
+  const h = discussion({ preferences: { maxRunTokens: 50_000 }, completeTurn: async (_p, _c, _t, opts) => {
+    if (!opts.maxOutputTokens) return { text: "risk review", usage: usage(40_000) };
+    routes++;
+    return { text: '{"nextSpeakers":["member-1"],"done":false}', usage: usage(20_000) };
+  } });
+  assert.deepEqual(await h.send("评估下这个方案的风险"), ["member-1"]);
+  assert.equal(routes, 1);
+  assert.equal(h.states.at(-1).tokensUsed, 60_000);
+  assert.equal(h.states.at(-1).notice, "tokenLimit");
+});
+
+test("failed and retried attempts still spend the run token budget", async () => {
+  const usage = (totalTokens) => ({ inputTokens: totalTokens, outputTokens: 0, totalTokens });
+  const replies = [];
+  const h = discussion({ mode: "handoff", preferences: { maxRunTokens: 50_000 }, retryDelaysMs: [0],
+    completeTurn: async (_p, context, _t, opts) => {
+      const speaker = context.systemPrompt.includes("陈默") ? "member-0" : "other";
+      replies.push(speaker);
+      if (speaker === "member-0") {
+        // The provider billed this attempt before the stream failed.
+        opts.onUsage?.(usage(30_000));
+        throw new Error("upstream rejected the reply");
+      }
+      return { text: "stage done", usage: usage(30_000) };
+    } });
+  const senders = await h.send("ship the release plan");
+  assert.equal(senders[0], "member-0");
+  assert.equal(h.persisted.find((msg) => msg.senderEmployeeId === "member-0").status, "error");
+  assert.equal(senders.length, 2, "the failed attempt's usage stops the third stage");
+  assert.equal(h.states.at(-1).tokensUsed, 60_000);
+  assert.equal(h.states.at(-1).notice, "tokenLimit");
+  assert.equal(replies.length, 2);
+});
+
+test("a routing call that fails after billing still spends the run token budget", async () => {
+  const usage = (totalTokens) => ({ inputTokens: totalTokens, outputTokens: 0, totalTokens });
+  const h = discussion({ preferences: { maxRunTokens: 50_000 }, completeTurn: async (_p, _c, _t, opts) => {
+    if (!opts.maxOutputTokens) return { text: "risk review", usage: usage(30_000) };
+    opts.onUsage?.(usage(25_000));
+    throw new Error("router stream reset");
+  } });
+  await h.send("评估下这个方案的风险");
+  assert.ok(h.states.at(-1).tokensUsed >= 55_000, `tokensUsed=${h.states.at(-1).tokensUsed}`);
+});
+
+test("the router decision survives prose, fences and braces around the JSON", () => {
+  const decision = { nextSpeakers: ["member-1"], reason: "架构问题", done: false, summarize: false };
+  assert.deepEqual(parseRouterJsonResponse(`${JSON.stringify(decision)}\n备注：参考 {上一轮} 的讨论`), decision);
+  assert.deepEqual(parseRouterJsonResponse(`说明 {草稿}\n\`\`\`json\n${JSON.stringify(decision)}\n\`\`\``), decision);
+  assert.deepEqual(parseRouterJsonResponse('{"nextSpeakers":["member-1"],"reason":"用 } 和 { 分隔","done":true}'),
+    { nextSpeakers: ["member-1"], reason: "用 } 和 { 分隔", done: true, summarize: false });
+  assert.equal(parseRouterJsonResponse("{not json} {\"other\":1}"), null);
+  assert.equal(parseRouterJsonResponse("no decision"), null);
+});
+
+test("a reply made only of memory directives fails without changing memory", async () => {
+  const memoryDir = mkdtempSync(join(tmpdir(), "starai-group-mem-"));
+  try {
+    const h = makeMockHarness({
+      members: [{ record: makeSubagent({ id: "suhe-pm", displayName: "苏禾", memoryEnabled: true }), body: "" }],
+      memoryBaseDir: memoryDir,
+      completeTurn: async () => ({ text: "<employee_memory>\n- 不该被记住的内容\n</employee_memory>" }),
+    });
+    await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@苏禾 记一下" });
+    const reply = h.persisted.find((m) => m.role === "assistant");
+    assert.equal(reply?.status, "error");
+    assert.ok(!reply.content.includes("employee_memory"));
+    assert.ok(!(getEmployeeMemory("suhe-pm", memoryDir).content ?? "").includes("不该被记住的内容"));
+  } finally {
+    rmSync(memoryDir, { recursive: true, force: true });
+  }
+});
+
+async function settled(orchestrator, id = groupId) {
+  for (let i = 0; i < 1000 && orchestrator.isRunning(id); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(orchestrator.isRunning(id), false);
+}
+const userRows = (persisted) => persisted.filter((m) => m.role === "user").length;
+
+test("a turn-limited handoff continues at the next stage without a new message", async () => {
+  const h = discussion({ mode: "handoff", preferences: { maxTurns: 1 } });
+  assert.deepEqual(await h.send("ship the release plan"), ["member-0"]);
+  assert.equal(h.states.at(-1).notice, "turnLimit");
+  assert.equal(h.states.at(-1).resumable, true);
+  // A renderer that reloads now still finds the offer.
+  assert.deepEqual(h.orchestrator.runStates().map((s) => [s.sessionId, s.running, s.resumable]), [[groupId, false, true]]);
+
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  // A fresh one-turn budget admits the next stage only; the request is not repeated.
+  assert.deepEqual(h.persisted.slice(1).map((m) => m.senderEmployeeId), ["member-0", "member-1"]);
+  assert.equal(userRows(h.persisted), 1);
+  assert.equal(h.persisted[2].routeMeta.round, 2);
+  assert.equal(h.states.at(-1).resumable, true);
+
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.persisted.slice(1).map((m) => m.senderEmployeeId), ["member-0", "member-1", "member-2"]);
+  // Every stage spoke: nothing is left to continue.
+  assert.ok(!h.states.at(-1).resumable);
+  assert.deepEqual(h.orchestrator.runStates(), []);
+  await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), { errorCode: "INVALID_ARGUMENT" });
+});
+
+test("a stopped round continues with only the members that did not finish, then the summary", { timeout: 5000 }, async () => {
+  const names = ["陈默", "林澈", "陆鸣"];
+  const asked = [];
+  let hang = true;
+  const h = discussion({ mode: "parallel", maxRounds: 2, completeTurn: async (_p, context, _t, opts) => {
+    const who = names.find((name) => context.systemPrompt.includes(`姓名：${name}`));
+    asked.push(who);
+    if (who === "陆鸣" && hang) {
+      return new Promise((_resolve, reject) => opts.signal.addEventListener("abort",
+        () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+    }
+    return { text: `${who} proposal` };
+  } });
+  await h.orchestrator.send({ sessionId: groupId, text: "各自出一个方案" });
+  for (let i = 0; i < 400 && h.persisted.length < 3; i++) await new Promise((r) => setTimeout(r, 5));
+  // A reloaded renderer sees the run that is still replying.
+  assert.deepEqual(h.orchestrator.runStates().map((s) => [s.running, s.activeSpeakerIds]), [[true, ["member-2"]]]);
+  assert.equal(h.orchestrator.stop(groupId), true);
+  await settled(h.orchestrator);
+  assert.equal(h.states.at(-1).notice, "stopped");
+  assert.equal(h.states.at(-1).resumable, true);
+
+  hang = false;
+  asked.length = 0;
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  // The two finished proposals are not asked again; the lead then synthesizes all three.
+  assert.deepEqual(asked, ["陆鸣", "陈默"]);
+  const replies = h.persisted.filter((m) => m.role === "assistant");
+  assert.deepEqual(replies.map((m) => m.routeMeta.kind), ["parallel", "parallel", "parallel", "summary"]);
+  assert.equal(userRows(h.persisted), 1);
+  assert.ok(!h.states.at(-1).resumable);
+});
+
+test("a new message, a changed mode or a regeneration discards the continuation", async () => {
+  const h = discussion({ mode: "handoff", preferences: { maxTurns: 1 } });
+  await h.send("ship the release plan");
+  assert.equal(h.states.at(-1).resumable, true);
+  h.session.groupConfig.mode = "parallel";
+  await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), { errorCode: "INVALID_ARGUMENT" });
+  assert.deepEqual(h.orchestrator.runStates(), []);
+  // Every renderer learns the offer was withdrawn.
+  assert.equal(h.states.at(-1).resumable, false);
+  assert.equal(h.states.at(-1).running, false);
+
+  h.session.groupConfig.mode = "handoff";
+  await h.send("ship the release plan");
+  assert.equal(h.orchestrator.runStates().length, 1);
+  await h.send("another request");
+  // Only the latest request can continue.
+  assert.equal(h.orchestrator.runStates().length, 1);
+  const latest = h.persisted.findLast((m) => m.role === "user");
+  assert.equal(latest.content, "another request");
+
+  const reply = h.persisted.findLast((m) => m.role === "assistant");
+  await h.orchestrator.regenerate({ sessionId: groupId, messageId: reply.id });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.orchestrator.runStates(), []);
+});
+
+test("replies that only restate earlier ones end a free discussion early, without a Continue", async () => {
+  // Spacing, case and punctuation do not make a reply new; short acknowledgements count only when identical.
+  const point = "我们应该先把发布计划拆成三个阶段，并且每个阶段都配上回滚方案和明确的负责人。";
+  assert.equal(replySimilarity(point, ` ${point.replaceAll("，", ", ")}!`), 1);
+  assert.ok(replySimilarity(point, "数据库迁移要提前演练，确认备份能在十分钟内完整恢复。") < GROUP_REPETITION_SIMILARITY);
+  assert.equal(replySimilarity("同意", "同意。"), 1);
+  assert.equal(replySimilarity("同意这个方案", "同意"), 0);
+
+  let routes = 0;
+  const { send, states, persisted } = discussion({
+    completeTurn: async (_provider, _context, _thinking, opts) => {
+      if (opts.maxOutputTokens) {
+        routes++;
+        return { text: JSON.stringify({ nextSpeakers: [["member-1"], ["member-2"], ["member-0"]][routes - 1] ?? [], done: false }) };
+      }
+      return { text: routes === 1 ? point : `${point.replaceAll("，", ",")}\n` };
+    },
+  });
+  // The second member only echoed the first: the leader closes instead of a third routed round.
+  assert.deepEqual(await send("讨论一下项目风险"), ["member-1", "member-2", "member-0"]);
+  assert.equal(routes, 2);
+  assert.equal(persisted.at(-1).routeMeta.kind, "summary");
+  assert.equal(states.at(-1).notice, "repetitive");
+  assert.ok(!states.at(-1).resumable);
+
+  // Without a round left for it, an echoing discussion simply ends.
+  let late = 0;
+  const short = discussion({
+    maxRounds: 2,
+    completeTurn: async (_provider, _context, _thinking, opts) => {
+      if (opts.maxOutputTokens) return { text: JSON.stringify({ nextSpeakers: [["member-1"], ["member-2"]][late++] ?? [] }) };
+      return { text: point };
+    },
+  });
+  assert.deepEqual(await short.send("讨论一下项目风险"), ["member-1", "member-2"]);
+  assert.equal(short.states.at(-1).notice, "repetitive");
+});
+
+test("a member that asks the user pauses the group, and an unaddressed answer goes back to that member", async () => {
+  assert.ok(asksGroupUser("需要确认平台。\n@用户 先支持 iOS 还是 Android？"));
+  assert.ok(asksGroupUser("Need a decision.\n@User, which platform first?"));
+  assert.ok(!asksGroupUser("@用户 先回答这个\n然后我们继续"));
+  assert.ok(!asksGroupUser("@用户名 你好"));
+  // A member actually called 用户 receives a handoff instead.
+  assert.ok(!asksGroupUser("@用户 接着做", [{ id: "m", name: "m", displayName: "用户" }]));
+
+  let routes = 0;
+  let asked = false;
+  const { send, states, persisted } = discussion({
+    completeTurn: async (_provider, context, _thinking, opts) => {
+      if (opts.maxOutputTokens) {
+        routes++;
+        return { text: JSON.stringify({ nextSpeakers: ["member-1"], done: false }) };
+      }
+      if (context.systemPrompt.includes("姓名：林澈") && !asked) {
+        asked = true;
+        return { text: "目标平台决定了排期。\n@用户 先支持 iOS 还是 Android？" };
+      }
+      return { text: `reply-${persisted.length}` };
+    },
+  });
+  // Nobody else is routed after the question, and nothing is offered to continue.
+  assert.deepEqual(await send("帮我排一下移动端的开发计划"), ["member-1"]);
+  assert.equal(routes, 1);
+  assert.equal(states.at(-1).notice, "awaitingUser");
+  assert.deepEqual(states.at(-1).awaitingSpeakerIds, ["member-1"]);
+  assert.ok(!states.at(-1).resumable);
+  assert.ok(!states.at(-1).skippedSpeakerIds?.length);
+
+  // The answer returns to the asker without a routing call.
+  assert.deepEqual(await send("先做 iOS"), ["member-1"]);
+  assert.equal(routes, 1);
+  assert.notEqual(states.at(-1).notice, "awaitingUser");
+
+  // Once answered, the next request is routed normally again.
+  await send("再评估一下测试工作量");
+  assert.ok(routes >= 2);
+
+  // A mention still reaches whoever was named, even while someone waits.
+  asked = false;
+  await send("那桌面端呢");
+  assert.equal(states.at(-1).notice, "awaitingUser");
+  assert.deepEqual(await send("@陈默 你怎么看"), ["member-0"]);
+});
+
+test("a handoff pipeline paused by a question resumes at the asking stage", async () => {
+  let asked = false;
+  const { send, states } = discussion({
+    mode: "handoff",
+    completeTurn: async (_provider, context) => {
+      if (context.systemPrompt.includes("姓名：林澈") && !asked) {
+        asked = true;
+        return { text: "需要确认上线日期。\n@用户 计划哪天发布？" };
+      }
+      return { text: "stage done" };
+    },
+  });
+  assert.deepEqual(await send("制定发布计划"), ["member-0", "member-1"]);
+  assert.equal(states.at(-1).notice, "awaitingUser");
+  assert.ok(!states.at(-1).skippedSpeakerIds?.length);
+
+  // The first stage is not repeated, and earlier stages are not reported as skipped.
+  assert.deepEqual(await send("两周后"), ["member-1", "member-2"]);
+  assert.ok(!states.at(-1).skippedSpeakerIds?.length);
+  assert.equal(states.at(-1).notice, undefined);
+});
+
+test("the leader summarizes even right after its own reply", async () => {
+  let routes = 0;
+  const { send, persisted } = discussion({
+    completeTurn: async (_provider, _context, _thinking, opts) => {
+      if (opts.maxOutputTokens) {
+        const decision = [{ nextSpeakers: ["member-1"] }, { nextSpeakers: ["member-0"] },
+          { nextSpeakers: [], done: true, summarize: true }][routes++];
+        return { text: JSON.stringify(decision) };
+      }
+      return { text: `point-${persisted.length}` };
+    },
+  });
+  assert.deepEqual(await send("讨论一下项目风险"), ["member-1", "member-0", "member-0"]);
+  assert.equal(persisted.at(-1).routeMeta.kind, "summary");
+});
+
+test("a settings change withdraws a stale Continue at once; an unrelated one keeps it", async () => {
+  const h = discussion({ mode: "handoff", preferences: { maxTurns: 1 } });
+  await h.send("ship the release plan");
+  assert.equal(h.states.at(-1).resumable, true);
+  const config = h.session.groupConfig;
+  h.orchestrator.configChanged(groupId, { ...config, topic: "Release" });
+  assert.equal(h.orchestrator.runStates().length, 1);
+  // A new member order changes every later handoff stage.
+  h.orchestrator.configChanged(groupId, { ...config, memberIds: [...config.memberIds].reverse() });
+  assert.deepEqual(h.orchestrator.runStates(), []);
+  assert.equal(h.states.at(-1).resumable, false);
+  assert.equal(h.states.at(-1).running, false);
+
+  // A change while the request is still replying means it offers no Continue once cut short.
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const g = discussion({ mode: "handoff", preferences: { maxTurns: 1 }, completeTurn: async () => {
+    await gate;
+    return { text: "first stage" };
+  } });
+  const job = g.send("ship the release plan");
+  for (let i = 0; i < 400 && !g.states.some((s) => s.activeSpeakerIds.length); i++) await new Promise((r) => setTimeout(r, 5));
+  g.orchestrator.configChanged(groupId, { ...g.session.groupConfig, mode: "parallel" });
+  release();
+  await job;
+  assert.equal(g.states.at(-1).notice, "turnLimit");
+  assert.ok(!g.states.at(-1).resumable);
+  assert.deepEqual(g.orchestrator.runStates(), []);
+});

@@ -2,9 +2,11 @@ import { join } from "node:path";
 import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
 import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
+import { groupEmployeeOverrides } from "../runtime/session-employee";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
+import { assertTaskAdmission } from "../star-ai-task-admission.ts";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { readNpmPath, writeNpmPath } from "../npm-preferences";
 import { registerAgentIpc } from "./agent-ipc";
@@ -34,6 +36,10 @@ import { registerStorageIpc } from "../storage/ipc";
 import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
+import { registerEmployeesIpc } from "./employees-ipc";
+import { relaxedNetworkPolicyEnabled } from "../endpoint-policy";
+import { completeOneShot, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
+import { GroupOrchestrator } from "../services/group-orchestrator";
 import { registerAgentImportIpc } from "./agent-import-ipc";
 import { registerRemoteHostIpc } from "./remote-host-ipc";
 import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
@@ -50,6 +56,7 @@ import type { LiveVoiceWidget } from "../live-voice/widget-window";
 import type { IpcRegistrar } from "./types";
 import type { createTraySessions } from "../tray-sessions";
 import type { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
+import { onConfirmedQuit } from "../bootstrap/confirmed-quit";
 
 export type RegisterIpcDependencies = {
   starAi?: StarAiAccount;
@@ -67,6 +74,8 @@ export type RegisterIpcDependencies = {
   traySessions: ReturnType<typeof createTraySessions>;
   taskbarUnreadBadge: ReturnType<typeof createTaskbarUnreadBadge>;
   getSidecar: () => AgentSidecar | null;
+  activeToolCalls: Map<string, { toolName: string; args: unknown; agentName?: string; createdAt: string; turnId?: string }>;
+  activeToolCallKey: (sessionId: string, toolCallId: string) => string;
   getAgentHostBridge: () => AgentHostBridge | null;
   /**
    * Resolves the remote backend router once it exists. Renderer IPC calls whose
@@ -224,6 +233,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   const ipcHandlers = new Map<string, (...args: any[]) => Promise<any>>();
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
     const handler = async (...args: any[]) => {
+      assertTaskAdmission(channel);
       const result = await fn(...args);
       traySessions.observeInvoke(channel);
       taskbarUnreadBadge.observeInvoke(channel);
@@ -236,6 +246,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     // runs the existing local handler byte-for-byte unchanged.
     ipcMain.handle(channel, async (_event, ...args) =>
       wrap(async () => {
+        assertTaskAdmission(channel);
         const router = getBackendRouter?.();
         if (router) {
           const outcome = await router.route(channel, args);
@@ -250,7 +261,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     fn: (event: IpcMainInvokeEvent, ...args: any[]) => Promise<any>,
   ) => {
     ipcMain.handle(channel, async (event, ...args) =>
-      wrap(() => fn(event, ...args)),
+      wrap(async () => {
+        assertTaskAdmission(channel);
+        return fn(event, ...args);
+      }),
     );
   };
   const assertMainWindowSender = (event: IpcMainInvokeEvent): void => {
@@ -540,6 +554,90 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     stripWinLongPrefix,
     sendToRenderer,
     logger,
+  });
+
+  const groupOrchestrator = new GroupOrchestrator({
+    getHost,
+    dataDir,
+    // Group runs are owned by GroupOrchestrator (turnId = group-run:*), not by
+    // sidecar's activeTurns map; forward directly so agent_end is never dropped
+    // by sidecar's isStaleTerminalEvent guard.
+    emitAgentEvent: (envelope) => {
+      const { event, sessionId, turnId, agentName, ts } = envelope;
+      if (event.type === "tool_start") {
+        dependencies.activeToolCalls.set(dependencies.activeToolCallKey(sessionId, event.toolCallId), {
+          toolName: event.toolName, args: event.args, createdAt: new Date(ts).toISOString(), turnId, agentName,
+        });
+      } else if (event.type === "tool_end") {
+        dependencies.activeToolCalls.delete(dependencies.activeToolCallKey(sessionId, event.toolCallId));
+      }
+      sendToRenderer(IPC.event.agentMessage, envelope);
+    },
+    emitGroupState: (state) => sendToRenderer(IPC.event.groupStateChanged, state),
+    emitSessionsChanged: (payload) => sendToRenderer(IPC.event.sessionsChanged, payload),
+    completeTurn: completeOneShot,
+    executeTool: async (params, signal) => {
+      const sidecar = getSidecar();
+      if (!sidecar) throw new Error("Group tools unavailable");
+      return sidecar.executeGroupTool(params, signal);
+    },
+    resolveEmployeeLaunch: async (input) => {
+      const host = getHost();
+      if (!host) throw new Error("Host process is unavailable");
+      const settings = await host.call<any>("settings.get");
+      const launch = await resolveAgentRuntimeLaunch(input.sessionId, input.session, settings, groupEmployeeOverrides(input));
+      const provider = {
+        ...launch.sidecarParams.provider,
+        ...(launch.sidecarParams.provider.authKind === "oauth"
+          ? { resolveAuth: () => vendorOAuth.resolveAuth(launch.providerId) }
+          : {}),
+      } as RuntimeProviderConfig;
+      return {
+        provider,
+        providerId: launch.providerId,
+        modelId: launch.modelId,
+        thinkingLevel: launch.sidecarParams.thinkingLevel ?? "off",
+        commandShell: launch.sidecarParams.commandShell,
+      };
+    },
+  });
+
+  // `before-quit` also fires for a quit the user then cancels; stop group runs
+  // only once the quit is committed (issue #2048).
+  onConfirmedQuit(() => groupOrchestrator.stopAll());
+  registerEmployeesIpc({
+    registrar,
+    getHost,
+    getMainWindow,
+    sendToRenderer,
+    groupOrchestrator,
+    starAi: dependencies.starAi,
+    resolveAuth: (providerId) => vendorOAuth.resolveAuth(providerId),
+    resolveImageModel: async (provider, modelId) => {
+      await modelsDevCatalog.ensureLoaded();
+      return modelsDevCatalog.findModelOfType("image", {
+        providerId: provider.id,
+        vendorKey: provider.vendorKey,
+        baseUrl: provider.baseUrl,
+        modelId,
+      });
+    },
+    allowFakeIp: () => relaxedNetworkPolicyEnabled(),
+    listAvailableModels: async () => {
+      const { providers } = await sessionCapabilityContext();
+      const out: Array<{ providerId: string; modelId: string }> = [];
+      for (const provider of providers ?? []) {
+        const models = Array.isArray((provider as { models?: unknown[] }).models)
+          ? ((provider as { models?: Array<{ id?: string }> }).models ?? [])
+          : [];
+        for (const model of models) {
+          if (typeof model?.id === "string" && model.id.trim()) {
+            out.push({ providerId: String(provider.id), modelId: model.id.trim() });
+          }
+        }
+      }
+      return out;
+    },
   });
 
 

@@ -1,5 +1,11 @@
 # 01. Plugin System
 
+**Bundled drama director.** `pi-desktop/manju-laoli` is enabled by default
+and follows the built-in skill toggle. The local Markdown adaptation covers
+script development, assets, shot breakdowns, prompts and continuity review.
+It includes upstream attribution and MIT terms, not external installers,
+scripts or service integrations. Loading the skill does not submit jobs.
+
 ## 0. Frozen implementation defaults
 
 - Plugin tool exposed names use forced prefix `plugin_<pluginIdSafe>_<toolName>` (D015)

@@ -1,10 +1,15 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { ComposerCommand } from "@pi-desktop/shared";
+import {
+  defaultEmployeeAvatarGlyph,
+  defaultEmployeeAvatarTone,
+  type ComposerCommand,
+} from "@pi-desktop/shared";
 import type {
   CompletionController,
   CompletionItem,
 } from "../features/chat/composer/hooks/useComposerCompletions";
+import { EmployeeAvatar } from "./employees/EmployeeAvatar";
 import {
   IconBookOpen,
   IconBot,
@@ -15,6 +20,7 @@ import {
   IconSparkles,
 } from "./icons";
 import { AnchoredMenu } from "./settings/AnchoredMenu";
+import { cx } from "./ui";
 
 /**
  * Composer autocomplete panel (D123–D125, spec 08 §11.8): full composer
@@ -89,11 +95,13 @@ export function ComposerAutocomplete({
       key:
         item.kind === "command"
           ? `c:${item.command.kind}:${item.command.name}`
-          : item.kind === "agent"
-            ? `a:${item.agent.name}`
-            : item.kind === "plugin"
-              ? `pl:${item.pluginId}:${index}`
-              : `p:${item.entry.path}`,
+          : item.kind === "employee"
+            ? `e:${item.employee.id}`
+            : item.kind === "agent"
+              ? `a:${item.agent.name}`
+              : item.kind === "plugin"
+                ? `pl:${item.pluginId}:${index}`
+                : `p:${item.entry.path}`,
       type: "button" as const,
       role: "option" as const,
       "aria-selected": active,
@@ -127,7 +135,81 @@ export function ComposerAutocomplete({
         </button>
       );
     }
+    if (item.kind === "employee") {
+      const emp = item.employee;
+      return (
+        <button
+          {...commonProps}
+          aria-label={`@${emp.displayName}`}
+          title={emp.description || emp.role || emp.displayName}
+        >
+          <span className="composer-ac-icon composer-ac-avatar">
+            <EmployeeAvatar
+              tone={emp.avatarTone}
+              glyph={emp.avatarGlyph}
+              image={emp.avatarImage}
+              size="xs"
+            />
+          </span>
+          <span className="composer-ac-name composer-ac-employee-name">
+            @<Highlighted text={emp.displayName} ranges={item.nameRanges} />
+          </span>
+          {emp.role ? (
+            <span className={cx("emp-role-pill composer-ac-role", `emp-tone-${emp.avatarTone}`)}>
+              <Highlighted text={emp.role} ranges={item.roleRanges} />
+            </span>
+          ) : null}
+          {emp.isLeader ? (
+            <span className="composer-ac-tag">{t("groupChat.inspector.leader")}</span>
+          ) : null}
+          {emp.muted ? (
+            <span className="composer-ac-tag composer-ac-tag--muted">
+              {t("groupChat.inspector.muted")}
+            </span>
+          ) : null}
+          {emp.description ? (
+            <span className="composer-ac-desc">{emp.description}</span>
+          ) : null}
+        </button>
+      );
+    }
     if (item.kind === "agent") {
+      if (item.agent.displayName) {
+        const tone = item.agent.avatarTone ?? defaultEmployeeAvatarTone(item.agent.name);
+        const glyph =
+          item.agent.avatarGlyph ??
+          defaultEmployeeAvatarGlyph(item.agent.displayName, item.agent.name);
+        return (
+          <button
+            {...commonProps}
+            aria-label={`@${item.agent.name}`}
+            title={item.agent.description || item.agent.role || item.agent.displayName}
+          >
+            <span className="composer-ac-icon composer-ac-avatar">
+              <EmployeeAvatar
+                tone={tone}
+                glyph={glyph}
+                image={item.agent.avatarImage}
+                size="xs"
+              />
+            </span>
+            <span className="composer-ac-name composer-ac-employee-name">
+              @<Highlighted text={item.agent.displayName} ranges={item.displayNameRanges ?? []} />
+            </span>
+            {item.agent.role ? (
+              <span className={cx("emp-role-pill composer-ac-role", `emp-tone-${tone}`)}>
+                <Highlighted text={item.agent.role} ranges={item.roleRanges ?? []} />
+              </span>
+            ) : null}
+            <span className="composer-ac-hint">
+              @<Highlighted text={item.agent.name} ranges={item.match.ranges} />
+            </span>
+            {item.agent.description ? (
+              <span className="composer-ac-desc">{item.agent.description}</span>
+            ) : null}
+          </button>
+        );
+      }
       return (
         <button {...commonProps} aria-label={`@${item.agent.name}`} title={item.agent.description}>
           <span className="composer-ac-icon">
@@ -173,15 +255,28 @@ export function ComposerAutocomplete({
 
   const rows: React.ReactNode[] = [];
   let lastGroup: string | null = null;
-  // Files carry a heading only beside an Agents group (ADR 0346); a plain
+  // Files carry a heading only beside a People/Agents group (ADR 0346); a plain
   // `@` file list stays as it was.
-  const hasAgents = ac.items.some((item) => item.kind === "agent");
+  const hasPeopleOrAgents = ac.items.some(
+    (item) => item.kind === "agent" || item.kind === "employee",
+  );
   ac.items.forEach((item, index) => {
-    if ((item.kind === "agent" || (item.kind === "path" && hasAgents)) && lastGroup !== item.kind) {
+    if (
+      (item.kind === "employee" ||
+        item.kind === "agent" ||
+        (item.kind === "path" && hasPeopleOrAgents)) &&
+      lastGroup !== item.kind
+    ) {
       lastGroup = item.kind;
+      const groupLabelKey =
+        item.kind === "employee"
+          ? "groupChat.composer.mentionGroupMembers"
+          : item.kind === "agent"
+            ? "chat.mentionGroupAgents"
+            : "chat.mentionGroupFiles";
       rows.push(
         <div key={`g:${item.kind}`} className="composer-model-group-label">
-          {t(item.kind === "agent" ? "chat.mentionGroupAgents" : "chat.mentionGroupFiles")}
+          {t(groupLabelKey)}
         </div>,
       );
     } else if (item.kind === "command") {

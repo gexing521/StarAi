@@ -29,6 +29,7 @@ export type StudioGenerationRequest = {
   seconds?: number;
   images?: StudioMediaFile[];
   audio?: StudioMediaFile[];
+  videos?: StudioMediaFile[];
 };
 
 export type StudioGenerationOutcome = {
@@ -185,6 +186,9 @@ export async function runStarAiStudioGeneration(
       );
     });
 
+    request.videos?.forEach((video, index) => {
+      form.append("video[]", new Blob([new Uint8Array(video.bytes)], { type: video.mimeType }), `video-${index}.${video.extension}`);
+    });
     const submitted = await transport.submit(form, combined);
     let dto = await parseStudioEnvelope(submitted);
     const id = typeof dto.id === "string" && dto.id.trim() ? dto.id.trim() : "";

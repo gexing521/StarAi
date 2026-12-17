@@ -1,5 +1,16 @@
 # E2E Scenarios: Providers and Models
 
+## E2E-StarAI-Studio-audio-filled-arguments
+
+With a schema-filling provider, list prices, search all voices and preview one. Verify no generation POST. Approve one generation at a time: text, reference with a preset voice, sync with local MP4 and video return, and music. Verify one submission per approved request, correct model-specific fields and playable local results. Resume a task with blank search fields and verify no additional submission. Reject real mixed operations and unconfirmed prompts before upload. Use fixtures unless live spending is explicitly approved.
+
+## E2E-StarAI-Studio-video-timeout
+
+With a controlled clock and a local Studio transport, keep a video request
+pending beyond ten minutes. Verify it can still complete and return a playable
+file. Leave a separate request pending for 60 minutes; expect `MEDIA_TIMEOUT`
+without a second submission. An image request still times out at three minutes.
+
 ## E2E-StarAI-managed-image-input
 
 Open a cached StarAI group with a chat binding that lacks an image override.
@@ -2639,3 +2650,9 @@ Image-model marking explains chat/default-menu exclusion and distinguishes gener
 - **Automation**: Host `star_ai_context_windows_replace_seed_and_cache_for_existing_groups`,
   shared thinking-level tests, and `star-ai-first-chat-launch.test.mjs` cover
   persistence refresh, default resolution, and launch-to-request serialization.
+
+### StarAI post-login model sync
+
+- Hold authentication on restart: show connecting without old model names. Confirm the same identity and hold bootstrap: preview rows are read-only and cannot be selected by keyboard or pointer. Switching accounts never previews the former account.
+- Return a valid snapshot with twelve groups. Expect one directory request, unchanged manual defaults and thinking overrides, and selectable providers before delayed session history. A live empty snapshot removes prior grants. Only a nonempty search shows no matches.
+- Disable pricing, return malformed data or fail the request: no legacy fallback or active cached provider. Retry from the picker; a valid session does not require another prompt. Sign out during a pending refresh and verify late results cannot restore providers. A legacy unknown-URL response still loads the original directory.

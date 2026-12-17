@@ -67,6 +67,7 @@ export function useComposerCompletions({
   cursor,
   composing,
   enabled,
+  pluginsEnabled = true,
   agentsEnabled = false,
   agentMode,
   referenceSessionId,
@@ -79,6 +80,8 @@ export function useComposerCompletions({
   cursor: number;
   composing: boolean;
   enabled: boolean;
+  /** Group chats offer member and file references without invoking plugins. */
+  pluginsEnabled?: boolean;
   /** Whether the `@` menu offers subagents (Agent mode only, ADR 0346). */
   agentsEnabled?: boolean;
   agentMode?: string;
@@ -103,12 +106,12 @@ export function useComposerCompletions({
 
   const liveMatch = useMemo(
     () =>
-      enabled && value === typedValue
+      enabled && pluginsEnabled && value === typedValue
         ? detectPluginTrigger(value, cursor, new Set(triggers.map((entry) => entry.trigger)))
         : null,
-    [enabled, value, typedValue, cursor, triggers],
+    [enabled, pluginsEnabled, value, typedValue, cursor, triggers],
   );
-  const match = composing ? frozenRef.current : liveMatch;
+  const match = enabled && pluginsEnabled && composing ? frozenRef.current : liveMatch;
   useEffect(() => {
     if (!composing) frozenRef.current = liveMatch;
   }, [composing, liveMatch]);

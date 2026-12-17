@@ -444,3 +444,7 @@ Write `bird.html` in a temporary conversation and click a final-answer link
 that differs only in its scratch session ID. When the linked file is missing,
 the preview must open this turn's recorded file. Without a corresponding write,
 or with only a same-named file in another directory, report the missing link.
+
+### StarAI audio discovery and retry limits
+
+In Agent chat with a stub Studio endpoint, request model prices with defaults in all optional fields. Repeat with `none` for both IDs and the prompt/path pairs `listModels`/`no` and `list`/`/dev/null`. Verify each request makes only one bodyless model-list GET. Send two conflicting model lookups with a real generation prompt: no submission, one localized notice, both calls in details, and no further audio declaration until the next user message. Reopen a historical turn with repeated failures and two completed tracks: keep one notice and both players.

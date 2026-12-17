@@ -901,6 +901,10 @@ system while preserving their different data ownership:
   only that destination, so an entry in another level can still be installed
   here. Project installation requires a selected project and never falls back
   to Global.
+  First-party audio is a native chat tool, not a built-in market entry.
+  Sign-in uses the existing StarAI account under Models. Never request a
+  model key, modify a saved `starai-audio` server or automatically enable one.
+  External sources may independently list the key-based service.
   MCP Market offers Retry after a failed query or partial source failure. It
   repeats the current search through the existing market request path and
   announces loading while the request runs. After a successful load, a later

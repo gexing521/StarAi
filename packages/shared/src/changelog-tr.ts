@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.21",
+    highlights: [
+      "Kendi bilgisi ve belleği olan yapay zekâ ekip arkadaşları oluşturun veya piksel sanatı tarzında müzik klipleri ya da kısa diziler için hazır bir ekiple başlayın.",
+      "Grup sohbetlerinde ekip arkadaşlarınızı etiketleyin, görsel paylaşın ve görev dağılımını takip edin. Duraklattığınız işe kaldığınız yerden devam edin.",
+      "Sohbette ses örneklerini dinleyin, anlatım ve müzik üretin veya videolara ses ekleyin. StarAI, ücretli üretimden önce tutarı onaylamanızı ister.",
+      "Video üretiminde farklı referansları birleştirin. Uzun süren işler için 60 dakikaya kadar bekleyebilirsiniz.",
+    ],
+  },
+  {
     version: "0.0.20",
     highlights: [
       "StarAI artık güncel model bağlam sınırlarını, varsayılan Studio görsel ve video modellerini ve önerilen modelleri doğrudan aktarıcıdan alır. Gemini grupları varsayılan olarak 1M bağlam penceresi kullanır ve önerilen modeller model listesinde alev simgesiyle üstte sabitlenir.",

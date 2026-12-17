@@ -1,3 +1,4 @@
+export * from "./studio-video-models.js";
 /** Shared contracts for StarAI default media generation (images & videos). */
 
 export const STARAI_DEFAULT_IMAGE_MODEL = "gpt-image-2.6-sunburst" as const;
@@ -34,7 +35,7 @@ export const STARAI_STUDIO_ASPECT_RATIOS = [
   "9:16",
 ] as const;
 
-export const VIDEO_GENERATION_TIMEOUT_MS = 600_000;
+export const VIDEO_GENERATION_TIMEOUT_MS = 60 * 60_000;
 export const GENERATED_MEDIA_SCHEME = "pi-media" as const;
 export const GENERATED_MEDIA_MAX_BYTES = 200 * 1024 * 1024;
 
@@ -42,6 +43,7 @@ export type VideoGenerationInput = {
   prompt: string;
   model: string;
   images?: string[];
+  videos?: string[];
   audio?: string[];
   aspectRatio?: string;
   resolution?: string;
@@ -93,8 +95,9 @@ export function parseVideoGenerationInput(
     const paths = (raw as string[]).map((entry) => entry.trim());
     return paths.length ? paths : undefined;
   };
-  const images = parsePaths(record.images, "images", 9);
-  const audio = parsePaths(record.audio, "audio", 3);
+  const images = parsePaths(record.images, "images", 50);
+  const audio = parsePaths(record.audio, "audio", 10);
+  const videos = parsePaths(record.videos, "videos", 10);
   const aspectRatio =
     typeof record.aspectRatio === "string" && record.aspectRatio.trim()
       ? record.aspectRatio.trim()
@@ -111,15 +114,16 @@ export function parseVideoGenerationInput(
       typeof record.seconds !== "number" ||
       !Number.isInteger(record.seconds) ||
       record.seconds < 1 ||
-      record.seconds > 15
+      record.seconds > 45
     ) {
-      invalid("seconds must be an integer from 1 to 15");
+      invalid("seconds must be an integer from 1 to 45");
     }
     seconds = record.seconds;
   }
   return {
     prompt,
     model,
+    ...(videos ? { videos } : {}),
     ...(images ? { images } : {}),
     ...(audio ? { audio } : {}),
     ...(aspectRatio ? { aspectRatio } : {}),

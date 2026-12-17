@@ -40,7 +40,8 @@ test("every launch resolves the subagent catalog and its pinned models", () => {
     sessionLaunchSource,
     /const localInstructionRoot = remoteWorkspace \? undefined : projectPath/,
   );
-  assert.match(sessionLaunchSource, /sessionSubagents\(policy, async \(\) => loadSubagentDefinitions\(root,/);
+  assert.match(sessionLaunchSource, /sessionSubagents\(policy, async \(\) => \{\s*const catalog = await loadSubagentDefinitions\(root,/);
+  assert.match(sessionLaunchSource, /catalog\.definitions\.map\(role => employeeDelegate\(role, providers\.providers\)\)/);
   assert.match(sessionLaunchSource, /userDocuments: await activeUserSubagentDocuments\(root\)/);
   assert.match(sessionLaunchSource, /await catalogFor\(bundle, projectPath, mode\)/);
   assert.match(sessionLaunchSource, /await resolveSubagentProviders\(\{/);

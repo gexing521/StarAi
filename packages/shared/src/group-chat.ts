@@ -1,0 +1,436 @@
+import { normalizeEmployeeAvatarImage, type EmployeeAvatarTone } from "./employee-profile.js";
+
+export const SESSION_KINDS = ["direct", "employee", "group"] as const;
+export type SessionKind = (typeof SESSION_KINDS)[number];
+
+export const GROUP_COLLABORATION_MODES = [
+  "discuss",
+  "handoff",
+  "parallel",
+  "debate",
+] as const;
+export type GroupCollaborationMode = (typeof GROUP_COLLABORATION_MODES)[number];
+
+export const DEFAULT_GROUP_MAX_ROUNDS = 4;
+export const MIN_GROUP_MAX_ROUNDS = 1;
+export const MAX_GROUP_MAX_ROUNDS = 6;
+export const MIN_GROUP_MEMBERS = 2;
+/** Existing groups may remove members down to 1 so users can freely swap members. */
+export const MIN_ACTIVE_GROUP_MEMBERS = 1;
+export const MAX_GROUP_MEMBERS = 12;
+export const MAX_GROUP_PARALLEL_SPEAKERS = 3;
+export const DEFAULT_GROUP_MAX_TURNS = 12;
+export const MAX_GROUP_MAX_TURNS = 32;
+export const GROUP_REPLY_POLICIES = ["smart", "everyone", "mentions"] as const;
+export type GroupReplyPolicy = (typeof GROUP_REPLY_POLICIES)[number];
+
+export const GROUP_CONTEXT_BUDGETS = [12000, 24000, 48000] as const;
+/** Selectable per-message token ceilings for a group run; 0 means no ceiling. */
+export const GROUP_RUN_TOKEN_BUDGETS = [0, 50_000, 100_000, 200_000, 500_000] as const;
+export const GROUP_MEMORY_LIMIT = 4000;
+
+/** Conservative local estimate, not a vendor tokenizer or a billing counter. */
+export function groupTextCost(text: string): number {
+  let units = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    units += code < 128 ? 1 : code > 0xffff ? 9 : 5;
+  }
+  return Math.ceil(units / 3);
+}
+
+export type GroupDecision = { messageId: string; text: string };
+
+export type GroupChatConfig = {
+  contextBudget?: (typeof GROUP_CONTEXT_BUDGETS)[number];
+  groupMemory?: string;
+  autoMemory?: boolean;
+  recallHistory?: boolean;
+  ignoredDecisions?: string[];
+  /** Local avatar asset filename, never a URL, absolute path or image payload. */
+  avatarImage?: string;
+  /** Ordered employee IDs in the group. */
+  memberIds: string[];
+  /** Optional designated leader/host employee ID (defaults to first member). */
+  leaderId?: string;
+  /** Active collaboration mode controlling auto-routing & multi-speaker order. */
+  mode: GroupCollaborationMode;
+  /** Employees temporarily muted from auto-routing (explicit @mention still warns/skips). */
+  mutedIds?: string[];
+  /** Round count includes the initial responses. */
+  maxRounds?: number;
+  /** Total speaker starts per user message, independent of concurrency. */
+  maxTurns?: number;
+  /**
+   * Provider-reported tokens one user message may spend across all speakers
+   * before no further speaker starts. Omitted means no ceiling.
+   */
+  maxRunTokens?: number;
+  /** Applies only to unaddressed messages in free discussion. */
+  replyPolicy?: GroupReplyPolicy;
+  /** Local files/directories shared across every employee in this group. */
+  sharedKnowledgePaths?: string[];
+  /** Optional pinned group brief / announcement. */
+  topic?: string;
+};
+
+export type GroupSenderSnapshot = {
+  employeeId: string;
+  displayName: string;
+  role?: string;
+  avatarTone: EmployeeAvatarTone;
+  avatarGlyph: string;
+  avatarImage?: string;
+  modelId?: string;
+  providerId?: string;
+};
+
+export type GroupKnowledgeCitation = {
+  path: string;
+  label: string;
+  locator?: string;
+};
+
+export type GroupRouteKind =
+  | "mention"
+  | "broadcast"
+  | "router"
+  | "handoff"
+  | "parallel"
+  | "debate"
+  | "summary"
+  | "direct";
+
+export type GroupDeliveryWarning = "imageUnavailable" | "noVision" | "fileUnavailable" | "sessionUnavailable" | "excerptLimited" | "modelFallback";
+export type GroupTurnFailure = "empty" | "unavailable" | "rateLimit" | "context" | "failed";
+
+export type GroupRouteMeta = {
+  kind: GroupRouteKind;
+  round?: number;
+  maxRounds?: number;
+  reason?: string;
+  warnings?: GroupDeliveryWarning[];
+  failure?: GroupTurnFailure;
+  citations?: GroupKnowledgeCitation[];
+};
+
+export type GroupRunState = {
+  sessionId: string;
+  running: boolean;
+  activeSpeakerIds: string[];
+  queuedSpeakerIds: string[];
+  completedSpeakerIds?: string[];
+  failedSpeakerIds?: string[];
+  turnsStarted?: number;
+  maxTurns?: number;
+  /** Provider-reported tokens spent by this run; present only when a ceiling is set. */
+  tokensUsed?: number;
+  maxRunTokens?: number;
+  notice?: "noTargets" | "mentionRequired" | "turnLimit" | "tokenLimit" | "allSpoken" | "stopped" | "skippedTargets"
+    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser";
+  /** Members whose latest reply asked the user something; set with the `awaitingUser` notice. */
+  awaitingSpeakerIds?: string[];
+  routeKind?: GroupRouteKind;
+  skippedSpeakerIds?: string[];
+  /**
+   * A stopped or budget-limited run that can pick up its own request again
+   * without a new user message. Only ever set on a settled state.
+   */
+  resumable?: boolean;
+  /** A coordinator's dependency-ordered task board for this request, when it planned one. */
+  tasks?: GroupTask[];
+  round: number;
+  maxRounds: number;
+};
+
+/** Tasks one coordinator plan may hold; a longer plan falls back to the fixed crew schedule. */
+export const MAX_GROUP_TASKS = 12;
+/** Declared outputs per task the coordinator checks before dependents start. */
+export const MAX_GROUP_TASK_OUTPUTS = 8;
+
+export type GroupTaskStatus = "pending" | "running" | "done" | "failed" | "blocked";
+/**
+ * Why a task ended where it did: its reply failed, a declared output was
+ * missing, an upstream task failed, its owner asked the user, or its outputs
+ * lie outside the project and could not be checked.
+ */
+export type GroupTaskNote = "failed" | "missingOutput" | "upstream" | "awaitingUser" | "unverified";
+
+export type GroupTask = {
+  id: string;
+  title: string;
+  assigneeId: string;
+  /** Task ids that must be done before this one starts. */
+  dependsOn: string[];
+  /** Paths the owner must produce, relative to the project or absolute inside it. */
+  outputs: string[];
+  status: GroupTaskStatus;
+  note?: GroupTaskNote;
+  missingOutputs?: string[];
+};
+
+export type ProjectedHistoryMessage = {
+  role: "user" | "assistant";
+  content: string;
+  /** Current user body only, excluding labels and neighboring peer turns. */
+  inputRange?: { start: number; end: number };
+  /** User bodies carrying attachments; offsets exclude neighboring peer quotes. */
+  attachmentRanges?: Array<{ start: number; end: number; index: number }>;
+};
+
+export type GroupHistoryInputMessage = {
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  attachments?: readonly unknown[];
+  senderEmployeeId?: string;
+  senderSnapshot?: Pick<GroupSenderSnapshot, "displayName" | "role">;
+  status?: "streaming" | "complete" | "error" | "aborted";
+};
+
+export function isSessionKind(value: unknown): value is SessionKind {
+  return (
+    typeof value === "string" &&
+    (SESSION_KINDS as readonly string[]).includes(value)
+  );
+}
+
+export function isGroupCollaborationMode(
+  value: unknown,
+): value is GroupCollaborationMode {
+  return (
+    typeof value === "string" &&
+    (GROUP_COLLABORATION_MODES as readonly string[]).includes(value)
+  );
+}
+
+export function clampGroupMaxRounds(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return DEFAULT_GROUP_MAX_ROUNDS;
+  }
+  const rounded = Math.round(value);
+  return Math.min(MAX_GROUP_MAX_ROUNDS, Math.max(MIN_GROUP_MAX_ROUNDS, rounded));
+}
+
+/** A positive, selectable run token ceiling. */
+export function isGroupRunTokenBudget(value: unknown): value is number {
+  return typeof value === "number" && value > 0 &&
+    (GROUP_RUN_TOKEN_BUDGETS as readonly number[]).includes(value);
+}
+
+export function normalizeGroupChatConfig(
+  raw: Partial<GroupChatConfig> | null | undefined,
+): GroupChatConfig {
+  const memberIds: string[] = [];
+  const seen = new Set<string>();
+  for (const id of raw?.memberIds ?? []) {
+    const trimmed = typeof id === "string" ? id.trim() : "";
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    memberIds.push(trimmed);
+    if (memberIds.length >= MAX_GROUP_MEMBERS) break;
+  }
+
+  const leaderId =
+    raw?.leaderId && seen.has(raw.leaderId.trim())
+      ? raw.leaderId.trim()
+      : memberIds[0];
+
+  const mutedIds = Array.from(
+    new Set(
+      (raw?.mutedIds ?? [])
+        .map((id) => (typeof id === "string" ? id.trim() : ""))
+        .filter((id) => id && seen.has(id)),
+    ),
+  );
+
+  const sharedKnowledgePaths = Array.from(
+    new Set(
+      (raw?.sharedKnowledgePaths ?? [])
+        .map((p) => (typeof p === "string" ? p.trim() : ""))
+        .filter((p) => p && !p.includes("\0")),
+    ),
+  ).slice(0, 32);
+
+  const mode = isGroupCollaborationMode(raw?.mode) ? raw.mode : "discuss";
+  const avatarImage = normalizeEmployeeAvatarImage(raw?.avatarImage);
+  const notes = typeof raw?.groupMemory === "string" ? raw.groupMemory.trim() : "";
+  const ignored = Array.isArray(raw?.ignoredDecisions)
+    ? raw.ignoredDecisions.filter((id) => typeof id === "string" && id.length <= 128).slice(-64) : [];
+  const topic =
+    typeof raw?.topic === "string" && raw.topic.trim()
+      ? raw.topic.trim().slice(0, 500)
+      : undefined;
+
+  return {
+    memberIds,
+    ...(avatarImage ? { avatarImage } : {}),
+    ...(raw?.contextBudget && GROUP_CONTEXT_BUDGETS.includes(raw.contextBudget) ? { contextBudget: raw.contextBudget } : {}),
+    ...(notes && notes.length <= 12000 && groupTextCost(notes) <= GROUP_MEMORY_LIMIT ? { groupMemory: notes } : {}),
+    ...(raw?.autoMemory === false ? { autoMemory: false } : {}),
+    ...(raw?.recallHistory === false ? { recallHistory: false } : {}),
+    ...(ignored.length ? { ignoredDecisions: ignored } : {}),
+    ...(leaderId ? { leaderId } : {}),
+    mode,
+    ...(mutedIds.length ? { mutedIds } : {}),
+    maxRounds: clampGroupMaxRounds(raw?.maxRounds),
+    maxTurns: typeof raw?.maxTurns === "number" && Number.isFinite(raw.maxTurns)
+      ? Math.max(1, Math.min(MAX_GROUP_MAX_TURNS, Math.round(raw.maxTurns)))
+      : DEFAULT_GROUP_MAX_TURNS,
+    ...(isGroupRunTokenBudget(raw?.maxRunTokens) ? { maxRunTokens: raw.maxRunTokens } : {}),
+    replyPolicy: raw?.replyPolicy === "everyone" || raw?.replyPolicy === "mentions"
+      ? raw.replyPolicy : "smart",
+    ...(sharedKnowledgePaths.length ? { sharedKnowledgePaths } : {}),
+    ...(topic ? { topic } : {}),
+  };
+}
+
+/**
+ * Move one member a step earlier (-1) or later (+1). Order decides handoff
+ * stages, crew order and broadcast order. The leader is pinned explicitly, so
+ * a group that relied on its first member as the implicit leader keeps it.
+ */
+export function moveGroupMember(config: GroupChatConfig, id: string, offset: -1 | 1): GroupChatConfig {
+  const from = config.memberIds.indexOf(id);
+  const to = from + offset;
+  if (from < 0 || to < 0 || to >= config.memberIds.length) return config;
+  const memberIds = [...config.memberIds];
+  [memberIds[from], memberIds[to]] = [memberIds[to]!, memberIds[from]!];
+  return { ...config, memberIds, leaderId: config.leaderId ?? config.memberIds[0] };
+}
+
+/**
+ * Perspective projection for multi-employee group chat:
+ * - Replies authored by `targetEmployeeId` stay `assistant`.
+ * - User messages and other employees' replies become labeled `user` messages.
+ * - Adjacent `user` messages are merged cleanly with blank lines so strict
+ *   alternating-role providers (Anthropic, Gemini) accept the transcript.
+ */
+export function projectGroupHistoryForEmployee(
+  messages: readonly GroupHistoryInputMessage[],
+  targetEmployeeId: string,
+  /** The message object from `messages` whose attachment positions must survive merging. */
+  currentInput?: GroupHistoryInputMessage,
+): ProjectedHistoryMessage[] {
+  const projected: ProjectedHistoryMessage[] = [];
+
+  const pushMessage = (role: "user" | "assistant", text: string) => {
+    const prev = projected[projected.length - 1];
+    if (prev && prev.role === role) {
+      prev.content = `${prev.content}\n\n${text}`;
+      return prev;
+    }
+    const turn: ProjectedHistoryMessage = { role, content: text };
+    projected.push(turn);
+    return turn;
+  };
+
+  for (const [index, msg] of messages.entries()) {
+    if (msg.role === "system" || msg.role === "tool") continue;
+    if (msg.status && msg.status !== "complete") continue;
+    const body = (msg.content ?? "").trim();
+    if (!body && !(msg.role === "user" && (msg === currentInput || msg.attachments?.length))) continue;
+
+    if (msg.role === "assistant" && msg.senderEmployeeId === targetEmployeeId) {
+      pushMessage("assistant", body);
+      continue;
+    }
+
+    if (msg.role === "assistant") {
+      const name =
+        msg.senderSnapshot?.displayName?.trim() ||
+        msg.senderEmployeeId ||
+        "Assistant";
+      const roleSuffix = msg.senderSnapshot?.role?.trim()
+        ? ` · ${msg.senderSnapshot.role.trim()}`
+        : "";
+      pushMessage("user", `[${name}${roleSuffix}]:\n${body}`);
+      continue;
+    }
+
+    const turn = pushMessage("user", `[用户]:\n${body}`);
+    if (msg.attachments?.length) {
+      const end = turn.content.length;
+      (turn.attachmentRanges ??= []).push({ start: end - body.length, end, index });
+    }
+    if (msg === currentInput) {
+      const end = turn.content.length;
+      turn.inputRange = { start: end - body.length, end };
+    }
+  }
+
+  return projected;
+}
+
+type GroupMentionMember = { id: string; displayName: string; name?: string };
+
+/** Keep names readable unless they would select another member or the whole group. */
+export function groupMentionHandle(member: GroupMentionMember, roster: readonly GroupMentionMember[]): string {
+  const name = member.displayName.trim();
+  const ambiguous = roster.some((other) => other.id !== member.id &&
+    [other.id, other.name, other.displayName].some((alias) => alias?.trim().toLowerCase() === name.toLowerCase()));
+  if (name && !ambiguous && !/[@{}]/.test(name) && !hasGroupBroadcastMention(`@${name}`)) return name;
+  return hasGroupBroadcastMention(`@${member.id}`) ? `{${member.id}}` : member.id;
+}
+
+/** Track unresolved handles separately so a failed mention never becomes an open question. */
+export function resolveGroupMentions(text: string, members: readonly GroupMentionMember[]) {
+  const aliases = new Map<string, string | null>();
+  for (const member of members) {
+    for (const label of [member.displayName, member.name]) {
+      const key = label?.trim().toLowerCase();
+      if (!key) continue;
+      const existing = aliases.get(key);
+      aliases.set(key, existing === undefined || existing === member.id ? member.id : null);
+    }
+  }
+  // Stable identifiers always win over display aliases, including reserved broadcast names.
+  for (const { id } of members) {
+    aliases.set(id.toLowerCase(), id);
+    aliases.set(`{${id.toLowerCase()}}`, id);
+  }
+  const candidates = [...aliases.keys()].sort((a, b) => b.length - a.length);
+  const ids = new Set<string>();
+  let unresolved = false;
+  for (let i = text.indexOf("@"); i !== -1; i = text.indexOf("@", i + 1)) {
+    if (i > 0 && /[A-Za-z0-9._%+@-]/.test(text[i - 1]!)) continue;
+    const rest = text.slice(i + 1);
+    const key = candidates.find((alias) => rest.slice(0, alias.length).toLowerCase() === alias &&
+      /^(?:$|[\s,，、。!！?？:：;；)）\]】]|\.(?![\w-]))/u.test(rest.slice(alias.length)));
+    if (key) {
+      const id = aliases.get(key);
+      if (id) ids.add(id);
+      else unresolved = true;
+      i += key.length;
+    } else if (/^(?:[\p{L}\p{N}_-]+|\{[\p{L}\p{N}_.-]+\})(?:$|[\s,，、。!！?？:：;；)）\]】]|\.(?![\w-]))/u.test(rest)) {
+      // Ignore paths, scoped packages and file references, e.g. @docs/guide.md.
+      unresolved = true;
+    }
+  }
+  return { ids: [...ids], unresolved };
+}
+
+export function extractGroupMentions(text: string, members: readonly GroupMentionMember[]): string[] {
+  return resolveGroupMentions(text, members).ids;
+}
+
+/** Only an explicit, standalone handle can override targeted routing. */
+export function hasGroupBroadcastMention(text: string): boolean {
+  return /(?:^|[\s,，、。!！?？:：;；(（])@(?:所有人|全[体體](?:成[员員])?|all|everyone)(?=$|[\s,，、。!！?？:：;；)）]|\.(?![\w-]))/iu.test(text);
+}
+
+/** Handles a member uses on its final line to ask the user, never a member's name. */
+export const GROUP_USER_HANDLES = ["用户", "用戶", "user"] as const;
+
+/**
+ * Whether a reply ends with a separate final line that asks the user, e.g.
+ * `@用户 要先支持哪个平台？`. A handle that is also a member's name is a
+ * handoff to that member instead.
+ */
+export function asksGroupUser(text: string, members: readonly GroupMentionMember[] = []): boolean {
+  const tail = text.trimEnd().split("\n").at(-1)?.trim() ?? "";
+  const handle = GROUP_USER_HANDLES.find((name) => tail.slice(1, name.length + 1).toLowerCase() === name &&
+    /^(?:$|[\s,，、:：])/u.test(tail.slice(name.length + 1)));
+  if (!tail.startsWith("@") || !handle) return false;
+  return !members.some((member) => [member.id, member.name, member.displayName]
+    .some((alias) => alias?.trim().toLowerCase() === handle));
+}

@@ -40,6 +40,8 @@ import {
   PROVIDER_RATE_LIMIT_MAX_RETRIES,
   PROVIDER_TRANSIENT_MAX_RETRIES,
   isTransientProviderRetryCode,
+  streamIdleTimeoutMs,
+  withStreamIdleAttempt,
 } from "./provider-retry.js";
 
 export type OneShotCompleteStream = (
@@ -62,6 +64,19 @@ export type OneShotCompleteOptions = {
    * caller can write the ledger even when a later attempt fails.
    */
   onUsage?: (usage: MessageUsage) => void;
+  /**
+   * Observe the cumulative visible text of the current request as it streams.
+   * Each physical request starts again from its own text, so a caller must
+   * treat a value that does not extend the previous one as a replacement.
+   */
+  onText?: (text: string) => void;
+  /**
+   * Zero-event idle budget per network attempt. Defaults to the shared stream
+   * watchdog (`PI_DESKTOP_STREAM_IDLE_TIMEOUT_MS`); `0` disables it.
+   */
+  idleTimeoutMs?: number;
+  /** Test hook for the retry backoff; production waits on an abortable timer. */
+  retrySleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
 
 export type OneShotCompleteResult = {
@@ -81,16 +96,13 @@ function completeError(
   });
 }
 
-/**
- * Run one independent completion with the caller's context and no tools.
- * Provider setup retries follow the same controller as the agent runtime.
- */
-export async function completeOneShot(
+/** Single provider exchange. Only the bounded employee loop may dispatch its calls. */
+export async function requestCompletion(
   provider: RuntimeProviderConfig,
   context: Context,
   thinkingLevel: ThinkingLevel,
   options: OneShotCompleteOptions = {},
-): Promise<OneShotCompleteResult> {
+) {
   const model = buildProviderModel(provider);
   const models = createProviderModels(provider, model);
   const streamSimple =
@@ -151,13 +163,16 @@ export async function completeOneShot(
     model,
     context,
     sessionOptions,
-    (retryOptions) => accountModelStream(model, () => streamSimple(model, context, retryOptions), {
-      providerId: provider.id, nativeCost: provider.modelConfig?.nativeCost,
-      onUsage: attemptUsage => {
-        usage = addUsage(usage, attemptUsage);
-        options.onUsage?.(attemptUsage);
-      },
-    }),
+    // A connection the provider never closes must not hang the caller: a
+    // silent attempt ends as a retriable stream failure, as in a session turn.
+    (retryOptions) => withStreamIdleAttempt(model, retryOptions, options.idleTimeoutMs ?? streamIdleTimeoutMs(),
+      (timedOptions) => accountModelStream(model, () => streamSimple(model, context, timedOptions), {
+        providerId: provider.id, nativeCost: provider.modelConfig?.nativeCost,
+        onUsage: attemptUsage => {
+          usage = addUsage(usage, attemptUsage);
+          options.onUsage?.(attemptUsage);
+        },
+      })),
     {
       claim: (error, phase) => {
         if (phase !== "request" || !error.retriable) return undefined;
@@ -178,8 +193,16 @@ export async function completeOneShot(
       headers: () => providerHeaders,
       status: () => providerStatus,
       failure: () => providerFailure,
+      ...(options.retrySleep ? { sleep: options.retrySleep } : {}),
     },
   );
+  if (options.onText) {
+    const onText = options.onText;
+    for await (const event of stream) {
+      if (event.type !== "text_delta" && event.type !== "text_end") continue;
+      try { onText(assistantContent(event.partial.content).text); } catch { /* Observers never fail a request. */ }
+    }
+  }
   const result = await stream.result();
 
   if (result.stopReason === "aborted") {
@@ -198,6 +221,17 @@ export async function completeOneShot(
     );
   }
 
+  return { result, usage: usage ?? usageFromPi(result.usage) };
+}
+
+export async function completeOneShot(
+  provider: RuntimeProviderConfig,
+  context: Context,
+  thinkingLevel: ThinkingLevel,
+  options: OneShotCompleteOptions = {},
+): Promise<OneShotCompleteResult> {
+  const { result, usage } = await requestCompletion(provider,
+    context.tools?.length ? { ...context, tools: [] } : context, thinkingLevel, options);
   const text = assistantContent(result.content).text.trim();
   if (!text) {
     throw completeError(
@@ -205,5 +239,5 @@ export async function completeOneShot(
       options.emptyErrorMessage ?? "The model returned no text.",
     );
   }
-  return { text, usage: usage ?? usageFromPi(result.usage) };
+  return { text, usage };
 }

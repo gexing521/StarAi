@@ -197,7 +197,7 @@ export type AppState = {
   toasts: ToastItem[];
   notifications: AppNotification[];
   unreadNotificationCount: number;
-  page: "chat" | "scheduled" | "plugins";
+  page: "chat" | "scheduled" | "plugins" | "employees";
   /**
    * Settings is a modal dialog over the current page, not a route. The dialog
    * may still wait behind higher-priority startup overlays (guide, notice).
@@ -355,6 +355,8 @@ export type AppState = {
   }) => SessionSummary[];
   getSortedProjects: () => ProjectWorkspace[];
   refreshProviders: () => Promise<void>;
+  starAiDirectory?: import("@pi-desktop/shared").StarAiDirectoryStatus;
+  receiveStarAiDirectory: (status: import("@pi-desktop/shared").StarAiDirectoryStatus) => void;
   /** Load a provider's model list into the cache (no-op when cached). */
   loadProviderModels: (providerId: string) => Promise<void>;
   refreshPlugins: () => Promise<void>;
