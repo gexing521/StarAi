@@ -13,3 +13,9 @@ Matching configured titles avoids rewriting existing profiles. Unknown titles de
 Resuming every question at its author can send confirmed implementation work back to a designer. Main binds the proposed recipient to the settled question in optional route metadata and validates it against the live roster when the user answers. Legacy rows can still use the final question. A rejected cross-job write ends the tool loop locally rather than asking the model to diagnose a policy decision. The next specialist receives neither the denied payload nor additional permissions.
 
 Explicit addressing, decisions and job boundaries stay local. For unresolved intermediate stages and Smart discussion, a tool-free Flash decision can avoid unnecessary replies at the cost of one bounded request. Select the authorized high-concurrency grant separately from worker defaults, never persist its account route and keep roster fallback available. A model can suggest an eligible owner or closure, not authorize a tool or override a pending question.
+
+## Supervised handoff checkpoints
+
+Peer-selected owners used to terminate a relay even when the visible brief still had work. Review the settled stage rather than asking another model only when no name was supplied. This costs a bounded tool-free decision, but keeps the execution plan separate from conversational suggestions. A structured decision can populate the existing dependency board; the local scheduler alone admits work and checks files. Log only round, phase and decision category. The board and implicit waiting owner are transient, not a second durable job queue.
+
+Keep transport recovery inside the same employee turn and share a one-recovery allowance with missing-output repair. Never replay a dispatched employee turn. A stopped, superseded or budget-limited run cannot be restarted by a late decision. A definitive user question takes precedence over the supervisor.

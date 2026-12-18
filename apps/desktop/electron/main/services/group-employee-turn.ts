@@ -19,7 +19,7 @@ import { boundedGroupContext, inputBudget } from "./group-context.ts";
 import { groupTurnFailure, isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
 import type { GroupInput } from "./group-input.ts";
 import type { GroupReferences } from "./group-memory.ts";
-import type { GroupOrchestratorDeps, ResolvedGroupLaunch } from "./group-orchestrator.ts";
+import type { GroupOrchestratorDeps, ResolvedGroupLaunch } from "./group-deps.ts";
 import { groupTextStream } from "./group-stream.ts";
 import { safeGroupText, type GroupToolRun } from "./group-tools.ts";
 import { meteredGroupCompletion } from "./group-usage.ts";
@@ -41,6 +41,9 @@ export type EmployeeTurnRun = {
   onEnd: () => void;
   /** Charge reported usage to the run's per-message token budget; absent when the run has none. */
   spend?: (usage: UiMessage["usage"]) => void;
+  overTokenBudget?: () => boolean;
+  /** A single supervised transport recovery, before dispatch only. */
+  recover?: (failure: string) => Promise<"retry" | "finish" | undefined>;
 };
 
 export type EmployeeTurnParams = {
@@ -255,6 +258,7 @@ export async function runEmployeeTurn(
     const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
     const retryDelays = deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
     let completion;
+    let supervisedRetry = false;
     for (let attempt = 0; ; attempt++) {
       try {
         // Every attempt spends the run's token budget, including one that fails or is stopped.
@@ -264,10 +268,27 @@ export async function runEmployeeTurn(
           })
           : deps.completeTurn(launched.provider, piContext, launched.thinkingLevel,
             { signal, sessionId: affinitySessionId, onText, onUsage }));
+        if (!completion.text.trim()) throw Object.assign(new Error("Empty group reply"), { errorCode: "EMPTY_COMPLETION" });
         break;
       } catch (err) {
         const delay = retryDelays[attempt];
-        if (worker?.canRetry() === false || delay === undefined || signal.aborted || !isRetriableGroupTurnError(err)) throw err;
+        if (worker?.canRetry() === false || signal.aborted || run.overTokenBudget?.() || supervisedRetry) throw err;
+        const failure = isAbortError(err) ? "interrupted" : groupTurnFailure(err);
+        if (delay === undefined || !isRetriableGroupTurnError(err)) {
+          if (!run.recover || !["interrupted", "timeout", "empty"].includes(failure) ||
+              (err as { data?: { retriable?: boolean } })?.data?.retriable === false) throw err;
+          const action = await run.recover(failure);
+          if (!action) throw err;
+          if (action === "finish") {
+            stream.close();
+            emit({ type: "message_end", message: settled("", "aborted") });
+            return null;
+          }
+          signal.throwIfAborted();
+          supervisedRetry = true;
+          onText("");
+          continue;
+        }
         await delayWithAbort(delay, signal);
         signal.throwIfAborted();
       }
@@ -312,14 +333,16 @@ export async function runEmployeeTurn(
       throw error;
     }
 
-    if (isAbortError(error) || signal.aborted) {
+    if (signal.aborted || (isAbortError(error) && !run.recover)) {
       const stopped = settled(run.keepPartial() ? partial : "", "aborted");
       if (stopped.content) await persistQuietly(stopped);
       emit({ type: "message_end", message: stopped });
       return stopped.content ? stopped : null;
     }
 
-    const errorMsg = settled("⚠️", "error", { ...settledMeta(), failure: groupTurnFailure(error) });
+    // An upstream abort without a local Stop is a failed attempt, not a pending board task to replay.
+    const failure = isAbortError(error) ? "interrupted" : groupTurnFailure(error);
+    const errorMsg = settled("⚠️", "error", { ...settledMeta(), failure });
     await persistQuietly(errorMsg);
     emit({ type: "message_end", message: errorMsg });
     return errorMsg;

@@ -394,6 +394,9 @@ test("concurrent speakers cannot overwrite a peer, repeat commands, or leak prov
     return worker.complete({ tools: worker.tools, messages: [{ role: "user", content: "work", timestamp: 1 }] }, id, 12000);
   };
   const results = await Promise.all([employee("lead", "./draft"), employee("peer", "draft")]);
+  assert.equal(run.canRepair(1, "lead"), false);
+  assert.equal(run.canRepair(1, "peer"), false);
+  assert.equal(run.canRepair(2, "lead"), true);
   assert.equal(executions.filter(n => n === "Write").length, 1);
   assert.equal(executions.filter(n => n === "Bash").length, 1);
   assert.equal(executions.filter(n => n === "Read").length, 2);

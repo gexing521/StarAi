@@ -8,7 +8,7 @@ import type { AgentSidecar, LocalToolResult } from "@pi-desktop/host-runtime";
 import { toolsForEmployeePermissionPreset, type AgentEventEnvelope, type EmployeeProfile, type SessionDetail } from "@pi-desktop/shared";
 import { redactCredentials } from "../logger.ts";
 import { jobAllowsTool, outputDiscipline, type groupStage } from "./employee-scope.ts";
-import type { GroupOrchestratorDeps, ResolvedGroupLaunch } from "./group-orchestrator.ts";
+import type { GroupOrchestratorDeps, ResolvedGroupLaunch } from "./group-deps.ts";
 
 export type GroupToolDeps = {
   executeTool?: AgentSidecar["executeGroupTool"];
@@ -99,8 +99,13 @@ export class GroupToolRun {
   private readonly writers = new Map<string, string>();
   private readonly commands = new Set<string>();
   private readonly receipts: string[] = [];
+  private readonly unsafeToRepeat = new Set<string>();
   private readonly queue: GroupToolQueue;
   constructor(queue: GroupToolQueue) { this.queue = queue; }
+
+  canRepair(round: number, employee: string) {
+    return !this.unsafeToRepeat.has(`${round}:${employee}`);
+  }
 
   forEmployee(input: ToolInvocation) {
     const { session, profile, signal, launch, deps } = input;
@@ -133,6 +138,8 @@ export class GroupToolRun {
         const completion = await completeGroupEmployee(launch.provider, context, launch.thinkingLevel, {
           sessionId, inputBudget, signal, stream: deps.employeeStream, ...observe,
           execute: (name, args) => {
+            // Even a denied or indeterminate effect must not be resubmitted by the supervisor.
+            if (!["Read", "Glob", "Grep"].includes(name)) this.unsafeToRepeat.add(`${input.round}:${profile.id}`);
             if (!tools.some(t => t.name === name) || !jobAllowsTool(profile, input.stage, name, args)) {
               const discipline = (name === "Write" || name === "Edit") && typeof args.path === "string"
                 ? outputDiscipline(args.path) : undefined;

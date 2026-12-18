@@ -117,7 +117,6 @@ export async function planGroupRound(params: {
   mentionedEmployeeIds?: readonly string[];
   coordination?: GroupCoordination | null;
   handoffIds?: readonly string[];
-  lastCompleted?: boolean;
   recentTranscript: string;
   round: number;
   maxRounds: number;
@@ -195,8 +194,7 @@ export async function planGroupRound(params: {
   if (config.mode === "handoff") {
     const directed = directedHandoff(ordered, userText, participation, round, params.handoffIds);
     if (directed) return directed;
-    return nextHandoff({ ordered, askers, participation, userText, recentTranscript, alreadySpokenIds,
-      remainingTurns, round, maxRounds, topic: config.topic, llmRouter, lastCompleted: params.lastCompleted });
+    return nextHandoff({ ordered, askers, alreadySpokenIds, round });
   }
   if (config.mode === "debate") {
     const peers = active.filter((m) => m.id !== leader.id).sort(byRecency);

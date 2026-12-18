@@ -576,6 +576,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     },
     emitGroupState: (state) => sendToRenderer(IPC.event.groupStateChanged, state),
     emitSessionsChanged: (payload) => sendToRenderer(IPC.event.sessionsChanged, payload),
+    recordDecision: (sessionId, data) => logger.app("session", "info", "Group handoff supervision", {
+      event: "group.handoff.decision", sessionId, data,
+    }),
     completeTurn: completeOneShot,
     executeTool: async (params, signal) => {
       const sidecar = getSidecar();

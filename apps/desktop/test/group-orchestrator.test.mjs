@@ -730,6 +730,177 @@ function discussion({ names = ["陈默", "林澈", "陆鸣"], ...options } = {})
   };
 }
 
+function supervisedHandoff({ decide, respond, ...options }) {
+  const reviews = [];
+  const h = discussion({ mode: "handoff", names: ["洛音", "江律", "唐粒", "陈默"],
+    resolveDecisionPin: async () => ({ providerId: "starai-managed-test", modelId: "deepseek-v4.1-flash" }),
+    completeTurn: async (provider, ctx, _thinking, opts) => {
+      if (!opts.maxOutputTokens) return respond(ctx, opts);
+      reviews.push({ model: provider.modelId, ctx });
+      return { text: JSON.stringify(await decide(reviews.length, ctx, opts)) };
+    }, ...options });
+  return { ...h, reviews };
+}
+
+test("Flash reviews peer suggestions and can recover an unfinished directed stage without a baton", async () => {
+  const replies = ["Plan: verify timing first.\n@唐粒 接棒", "Timing is blocked on analysis.", "Analysis delivered."];
+  const h = supervisedHandoff({ respond: async () => ({ text: replies.shift() }),
+    decide: n => [{ action: "continue", next: "member-1" }, { action: "recover", next: "member-3" }, { action: "done" }][n - 1] });
+  assert.deepEqual(await h.send("制作并核对时间轴"), ["member-0", "member-1", "member-3"]);
+  assert.equal(h.reviews.length, 3);
+  assert.ok(h.reviews.every(r => r.model === "deepseek-v4.1-flash" && !r.ctx.tools?.length));
+  assert.match(JSON.stringify(h.reviews[0].ctx.messages), /member-2/);
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.equal(h.persisted.length, 4);
+});
+
+test("Flash converts a prose brief to parallel dependencies, returns work to the owner and ends silently", async () => {
+  const tasks = [
+    { id: "sound", title: "Cue sheet", assignee: "member-1" },
+    { id: "art", title: "References", assignee: "member-2" },
+    { id: "tech", title: "Measure audio", assignee: "member-3", dependsOn: ["sound"] },
+    { id: "check", title: "Verify timing", assignee: "member-1", dependsOn: ["art", "tech"] },
+  ];
+  const h = supervisedHandoff({ respond: async ctx => ({ text: /You own task/u.test(ctx.systemPrompt) ? "Delivered" : "Sound and art in parallel; measure then verify.\n@江律 接棒" }),
+    decide: n => n === 1 ? { action: "plan", tasks } : { action: "done" } });
+  await h.send("按分工制作");
+  assert.deepEqual(h.persisted.slice(1).map(m => [m.senderEmployeeId, m.routeMeta.round]),
+    [["member-0", 1], ["member-1", 2], ["member-2", 2], ["member-3", 3], ["member-1", 4]]);
+  assert.deepEqual(h.states.at(-1).tasks.map(t => t.status), tasks.map(() => "done"));
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.doesNotMatch(JSON.stringify(h.persisted), /"action"|__router__/);
+});
+
+test("Flash wait and done add no messages; explicit questions, direct mentions and Stop outrank it", async () => {
+  for (const action of ["wait", "done", "stop"]) {
+    const h = supervisedHandoff({ respond: async () => ({ text: "Next step recorded.\n@江律 接棒" }),
+      decide: () => {
+        if (action === "stop") h.orchestrator.stop(groupId);
+        return action === "stop" ? { action: "continue", next: "member-1" } : { action };
+      } });
+    assert.deepEqual(await h.send("只需提供分工表"), ["member-0"]);
+    assert.equal(h.states.at(-1).notice, action === "wait" ? "awaitingUser" : action === "stop" ? "stopped" : undefined);
+    assert.equal(h.persisted.length, 2);
+  }
+  const h = supervisedHandoff({ respond: async () => ({ text: "@用户 请选择格式？" }), decide: () => ({ action: "recover", next: "member-2" }) });
+  assert.deepEqual(await h.send("开始制作"), ["member-0"]);
+  assert.equal(h.states.at(-1).notice, "awaitingUser");
+  assert.deepEqual(await h.send("@陈默 继续"), ["member-3"]);
+  assert.equal(h.reviews.length, 0);
+});
+
+test("Flash can recover a transport interruption once without persisting a failed or duplicate worker", async () => {
+  let attempts = 0;
+  const h = supervisedHandoff({ respond: async () => {
+    if (++attempts === 1) throw Object.assign(new Error("private provider detail"), { errorCode: "STREAM_FAILED" });
+    return { text: "Brief only as requested." };
+  }, decide: n => n === 1 ? { action: "recover", next: "member-0" } : { action: "done" } });
+  assert.deepEqual(await h.send("只需提供分工表"), ["member-0"]);
+  assert.equal(attempts, 2);
+  assert.equal(h.persisted[1].status, "complete");
+  assert.doesNotMatch(JSON.stringify(h.reviews), /private provider detail/);
+  assert.equal(h.states.at(-1).turnsStarted, 1);
+});
+
+test("a supervised wait binds the answer to the worker and a missing-grant fallback respects a baton", async () => {
+  const h = supervisedHandoff({ respond: async () => ({ text: "Need your color selection before proceeding." }),
+    decide: n => n === 1 ? { action: "continue", next: "member-2" } : { action: "wait" } });
+  assert.deepEqual(await h.send("制作配色表"), ["member-0", "member-2"]);
+  assert.deepEqual(h.states.at(-1).awaitingSpeakerIds, ["member-2"]);
+  assert.deepEqual(await h.send("蓝色"), ["member-2"]);
+  assert.equal(h.reviews.length, 2);
+  for (const verdict of [null, { action: "continue", next: "member-0" }, { action: "done", next: "member-2" },
+    { action: "plan", tasks: [{ id: "t", title: "Art", assignee: "member-2", outputs: ["../bad"] }] }]) {
+    const replies = ["Brief\n@陈默 接棒", "Delivered"];
+    const f = supervisedHandoff({ respond: async () => ({ text: replies.shift() }), decide: () => verdict,
+      ...(verdict === null ? { resolveDecisionPin: async () => undefined } : {}) });
+    assert.deepEqual(await f.send("按分工制作"), ["member-0", "member-3"]);
+  }
+});
+
+test("a missing deliverable can be repaired once, without repeating a sibling or unlocking inputs early", async t => {
+  const projectPath = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-repair-"));
+  t.after(() => rmSync(projectPath, { recursive: true, force: true }));
+  const tasks = [
+    { id: "timing", title: "Measurements", assignee: "member-1", outputs: ["timing.json"] },
+    { id: "art", title: "Art", assignee: "member-2" },
+    { id: "check", title: "Verify", assignee: "member-1", dependsOn: ["timing"] },
+  ];
+  const h = supervisedHandoff({ projectPath, respond: async ctx => {
+    if (ctx.systemPrompt.includes("姓名：陈默")) writeFileSync(join(projectPath, "timing.json"), "{}");
+    if (ctx.systemPrompt.includes("You own task check")) assert.equal(readFileSync(join(projectPath, "timing.json"), "utf8"), "{}");
+    return { text: "Report" };
+  }, decide: n => n === 1 ? { action: "plan", tasks } : n === 2 ? { action: "recover", task: "timing", next: "member-3" } : { action: "done" } });
+  assert.deepEqual(await h.send("制作素材"), ["member-0", "member-1", "member-2", "member-3", "member-1"]);
+  assert.deepEqual(h.states.at(-1).tasks.map(t => t.status), ["done", "done", "done"]);
+});
+
+test("a supervised board survives a turn cut and only schedules unfinished tasks on Continue", async () => {
+  const tasks = [
+    { id: "a", title: "A", assignee: "member-2" },
+    { id: "b", title: "B", assignee: "member-3", dependsOn: ["a"] },
+  ];
+  const h = supervisedHandoff({ preferences: { maxTurns: 2 }, respond: async () => ({ text: "Completed stage" }),
+    decide: n => n === 1 ? { action: "plan", tasks } : { action: "done" } });
+  assert.deepEqual(await h.send("按计划分工"), ["member-0", "member-2"]);
+  assert.ok(h.states.at(-1).resumable);
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.persisted.slice(1).map(m => m.senderEmployeeId), ["member-0", "member-2", "member-3"]);
+  assert.deepEqual(h.states.at(-1).tasks.map(t => t.status), ["done", "done"]);
+});
+
+test("an interrupted stage can settle silently on prior evidence, but cannot silently lose the first reply", async () => {
+  for (const action of ["wait", "done"]) {
+    let calls = 0;
+    const h = supervisedHandoff({ respond: async () => {
+      if (++calls === 1) return { text: "Prior delivery" };
+      throw Object.assign(new Error("transport"), { errorCode: "NETWORK_ERROR" });
+    }, decide: n => n === 1 ? { action: "continue", next: "member-1" } : { action } });
+    assert.deepEqual(await h.send("核对已有交付"), ["member-0"]);
+    assert.equal(h.states.at(-1).notice, action === "wait" ? "awaitingUser" : undefined);
+    assert.equal(calls, 2);
+  }
+  for (const action of ["recover", "done"]) {
+    let calls = 0;
+    const h = supervisedHandoff({ respond: async () => {
+      calls++;
+      throw Object.assign(new Error("transport"), { errorCode: "TIMEOUT" });
+    }, decide: () => action === "recover" ? { action, next: "member-3" } : { action } });
+    assert.deepEqual(await h.send("@陈默 继续"), ["member-3"]);
+    assert.equal(calls, action === "recover" ? 2 : 1);
+    assert.equal(h.persisted.at(-1).status, "error");
+    assert.equal(h.reviews.length, 1);
+  }
+});
+
+test("a read-only brief cannot deliver a production request and a stale decision cannot start a peer", async () => {
+  for (const changed of [false, true]) {
+    const replies = ["Brief only.\n@陈默 接棒", "Delivered."];
+    const h = supervisedHandoff({ respond: async () => ({ text: replies.shift() }), decide: () => {
+      if (changed) h.orchestrator.configChanged(groupId, { ...h.session.groupConfig, mutedIds: ["member-3"] });
+      return changed ? { action: "continue", next: "member-3" } : { action: "done" };
+    } });
+    assert.deepEqual(await h.send("按提示词开始制作"), changed ? ["member-0"] : ["member-0", "member-3"]);
+  }
+});
+
+test("unexpected upstream cancellation is not a user Stop or an unbounded pending board task", async () => {
+  const tasks = [{ id: "a", title: "A", assignee: "member-2" }];
+  let failures = 0;
+  const h = supervisedHandoff({ respond: async ctx => {
+    if (ctx.systemPrompt.includes("You own task a")) {
+      failures++;
+      throw Object.assign(new Error("lost stream"), { name: "AbortError" });
+    }
+    return { text: "Brief or review" };
+  }, decide: n => n === 1 ? { action: "plan", tasks } : { action: "recover", next: "member-2" } });
+  await h.send("开始制作");
+  assert.equal(failures, 2);
+  assert.equal(h.states.at(-1).tasks[0].status, "failed");
+  assert.equal(h.persisted[2].routeMeta.failure, "interrupted");
+});
+
 test("collective greetings, introductions and polls reach the whole group once without a routing call", async () => {
   const { send, calls, persisted, states } = discussion();
   const prompts = [

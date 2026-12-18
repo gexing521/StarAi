@@ -68,6 +68,11 @@ export function parseTaskPlan(text: string, roster: readonly EmployeeProfile[]):
   } catch {
     return null;
   }
+  return validateGroupTasks(raw, roster);
+}
+
+/** Both a fenced crew plan and a tool-free scheduling decision must pass the same checks. */
+export function validateGroupTasks(raw: unknown, roster: readonly EmployeeProfile[]): GroupTask[] | null {
   const items = Array.isArray(raw) ? raw
     : raw && typeof raw === "object" && Array.isArray((raw as { tasks?: unknown }).tasks) ? (raw as { tasks: unknown[] }).tasks : null;
   if (!items?.length || items.length > MAX_GROUP_TASKS) return null;
@@ -142,6 +147,7 @@ export class GroupTaskBoard {
   /** Owner → task scheduled in the batch being run. */
   private planned = new Map<string, string>();
   private reviewed = false;
+  private readonly missingThisBatch = new Set<string>();
 
   constructor(tasks: readonly GroupTask[], lead: EmployeeProfile, roster: readonly EmployeeProfile[]) {
     this.tasks = tasks.map(copy);
@@ -163,6 +169,28 @@ export class GroupTaskBoard {
 
   snapshot(): GroupTask[] {
     return this.tasks.map(copy);
+  }
+
+  justFailed(id: string): boolean { return this.missingThisBatch.has(id); }
+
+  /** Only the missing, untouched task may be repaired. Re-evaluate its blocked descendants, not completed siblings. */
+  repair(id: string, ownerId: string): boolean {
+    const task = this.task(id);
+    const owner = this.roster.find(m => m.id === ownerId && m.id !== this.lead.id && m.enabled !== false);
+    if (!this.justFailed(id) || !owner || !task || task.status !== "failed" || task.note !== "missingOutput" ||
+        task.missingOutputs?.length !== task.outputs.length || !taskFitsJob(owner, task.title, task.outputs)) return false;
+    this.missingThisBatch.delete(id);
+    task.assigneeId = owner.id;
+    task.status = "pending";
+    delete task.note;
+    delete task.missingOutputs;
+    for (const downstream of this.tasks) {
+      if (downstream.note !== "upstream") continue;
+      downstream.status = "pending";
+      delete downstream.note;
+    }
+    this.propagateBlocks();
+    return true;
   }
 
   /** Members the plan still involves: the coordinator and owners of work not blocked upstream. */
@@ -226,6 +254,7 @@ export class GroupTaskBoard {
 
   /** Settle the batch from its replies: done only when every declared output exists. */
   async settle(results: readonly (UiMessage | null)[], awaiting: readonly string[], check: OutputCheck): Promise<void> {
+    this.missingThisBatch.clear();
     for (const [owner, id] of this.planned) {
       const task = this.task(id);
       const reply = results.find((m) => m?.senderEmployeeId === owner);
@@ -243,8 +272,10 @@ export class GroupTaskBoard {
       else {
         const checks = await Promise.all(task.outputs.map((path) => check(path)));
         const missing = task.outputs.filter((_, i) => checks[i] === "missing");
-        if (missing.length) mark("failed", "missingOutput", missing);
-        else mark("done", checks.includes("unverified") ? "unverified" : undefined);
+        if (missing.length) {
+          mark("failed", "missingOutput", missing);
+          this.missingThisBatch.add(id);
+        } else mark("done", checks.includes("unverified") ? "unverified" : undefined);
       }
     }
     this.planned.clear();

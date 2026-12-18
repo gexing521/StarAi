@@ -22,6 +22,8 @@ export type GroupResume = {
   closing?: boolean;
   /** The coordinator's task board as it stood, so a continuation runs only unfinished tasks. */
   tasks?: GroupTask[];
+  /** An ordinary handoff promoted to a dependency board, not a user-named coordination. */
+  supervisedLeadId?: string;
   /** The settled state that offered the continuation, for a renderer that reloads. */
   state: GroupRunState;
 };
@@ -110,7 +112,7 @@ export function resumeAfterRun(params: {
   state: GroupRunState;
   request?: { id: string; mentionedEmployeeIds: readonly string[]; configKey: string };
   configKey: string;
-  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing" | "tasks">;
+  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing" | "tasks" | "supervisedLeadId">;
 }): GroupResume | null {
   const { request, state } = params;
   const next = params.cursor.next(params.maxRounds);

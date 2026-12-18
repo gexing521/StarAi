@@ -4,7 +4,7 @@ import {
 } from "@pi-desktop/shared";
 import { employeeScope, requestedDiscipline } from "./employee-scope.ts";
 import type { GroupParticipationHistory } from "./group-discussion.ts";
-import type { GroupRoundPlan, LightweightRouterFn } from "./group-router.ts";
+import type { GroupRoundPlan } from "./group-router.ts";
 
 const approval = /^(?:[开開]始吧?|可以|好[的啊]?|[继繼][续續]吧?|就[这這][样樣]做|同意|[确確][认認]|行|ok(?:ay)?|yes|go ahead|proceed|continue)[。.!！]*$/iu;
 
@@ -48,39 +48,21 @@ export function directedHandoff(
   if (specialist) return owned(specialist, "Handle this request directly within your professional scope and verify the result.");
 }
 
-/** Ask the optional fast supervisor only between completed, untargeted stages. */
-export async function nextHandoff(input: {
-  ordered: EmployeeProfile[]; askers: EmployeeProfile[]; participation: GroupParticipationHistory;
-  userText: string; recentTranscript: string; alreadySpokenIds: readonly string[]; remainingTurns: number;
-  round: number; maxRounds: number; topic?: string; llmRouter?: LightweightRouterFn; lastCompleted?: boolean;
-}): Promise<GroupRoundPlan> {
-  const { ordered, askers, round, alreadySpokenIds, llmRouter } = input;
+/** Deterministic order when the previous stage did not yield a supervised assignment. */
+export function nextHandoff(input: {
+  ordered: EmployeeProfile[]; askers: EmployeeProfile[]; alreadySpokenIds: readonly string[]; round: number;
+}): GroupRoundPlan {
+  const { ordered, askers, round, alreadySpokenIds } = input;
   const start = Math.max(0, ordered.findIndex(m => m.id === askers[0]?.id));
   const pipeline = ordered.slice(start);
   // A failed stage also consumed a turn. Do not pick it again as a fresh candidate.
   const candidates = pipeline.filter(m => !alreadySpokenIds.includes(m.id));
   const stage = start + round - 1;
-  let next = candidates[0];
-  let reason: string | undefined;
-  if (round > 1 && llmRouter && !askers.length && input.lastCompleted && candidates.length) {
-    const decision = await llmRouter({ userText: input.userText, recentTranscript: input.recentTranscript,
-      activeMembers: candidates, alreadySpokenIds, recentSpeakerIds: input.participation.recent,
-      remainingTurns: input.remainingTurns, round, maxRounds: input.maxRounds, topic: input.topic }).catch(() => null);
-    if (decision && !decision.summarize && !decision.nextSpeakers.length && decision.done && round > 2) {
-      return { speakers: [], routeKind: "handoff", parallel: false, doneAfterRound: true, directed: true };
-    }
-    const pick = decision?.nextSpeakers.length === 1 && !decision.summarize
-      ? candidates.find(m => m.id === decision.nextSpeakers[0]) : undefined;
-    if (pick && decision) {
-      reason = decision.reason;
-      if (decision.done) return { ...owned(pick, "Complete the outstanding work in your role. Verify results before reporting."), reason };
-      next = pick;
-    }
-  }
+  const next = candidates[0];
   const instruction = round > 1 ? "Build on the previous contributions from your professional perspective without repeating them."
     : askers.length ? "The user answered your question. Continue from their answer without repeating it."
       : "Break down the goal and provide a structured starting point for your peers.";
-  return { speakers: next ? [next] : [], routeKind: "handoff", parallel: false, instruction, reason,
+  return { speakers: next ? [next] : [], routeKind: "handoff", parallel: false, instruction,
     doneAfterRound: stage + 1 >= ordered.length, brief: stage === 0 && ordered.length > 1,
     ...(start ? { intendedIds: pipeline.map(m => m.id) } : {}) };
 }

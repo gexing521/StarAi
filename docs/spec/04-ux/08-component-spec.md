@@ -109,8 +109,8 @@ The coordinator briefs the available peers, who contribute in roster order.
 Handoff gives each peer a stage. Other modes group peers into the remaining
 rounds. Only schedule a final coordinator review when both budgets allow it
 after all peers. A failed brief stops dispatch; a failed specialist does not
-block the rest. Stop and user interruption cancel pending work. This path
-does not invoke the routing model, change group settings or grant tools.
+block the rest. Stop and user interruption cancel pending work. Only Handoff
+can request a supervised progress check here; it cannot grant tools or change settings.
 The review must distinguish actual contributions from missing inputs and
 unexecuted steps, and verify actual files before claiming success.
 
@@ -133,7 +133,8 @@ are done. A task is done only when its reply succeeded and each declared
 output inside the project exists as a non-empty file or a directory; outputs
 outside the project are reported as unverified, never probed. A failed reply
 or missing output fails the task, and a member asking the user blocks it;
-either way its dependents are blocked. The coordinator then reviews the board once.
+either way its dependents are blocked. The coordinator reviews the board once
+unless the Handoff supervisor can already close it on verified completion.
 The composer bar shows a task board with progress, status, owner,
 dependencies, outputs and the reason a task failed or is blocked. Continue
 after a stop or budget cut resumes only unfinished tasks, unless an owner has
@@ -177,15 +178,23 @@ Each batch has at most three simultaneous employees, irrespective of their
 individual tool permissions. All batches in a round see the same prior history.
 Parallel mode collects independent proposals before optional leader synthesis.
 Debate has a proposer, peer reviewers and a leader decision; with two members
-the leader reviews and decides in one turn. Handoff allows at most one stage
-per eligible member, bounded by speaker starts rather than the discussion
-round setting. A clear single-discipline production task, explicit final baton
-or confirmed transfer can go directly to its owner. A peer who receives a
-baton may explicitly pass it on to a fresh eligible specialist. Without a
-new baton, the directed stage ends the relay. Between unresolved stages
-the optional fast supervisor may choose one remaining specialist or conclude
-after a worker has answered. Never treat the opening brief as delivery. A
-directed completion does not mark uninvolved members as skipped.
+the leader reviews and decides in one turn. Outside a task board, Handoff
+uses fresh eligible members within the speaker budget. Direct user targets,
+confirmed transfers and explicit questions are resolved locally. An employee's
+baton is advisory: a tool-free high-concurrency Flash call can check the
+brief and later progress, including an otherwise terminal directed stage.
+It can turn a prose brief into a validated board, choose the next specialist,
+or detect a dropped handoff. A board may return to the same worker on a
+different dependent task. Unavailable or invalid decisions retain the local
+schedule. A plan is not delivery unless that is all the user requested.
+
+Done and waiting add no chat rows or reminders. A waiting state identifies
+the owner for an unaddressed answer in the same session. A missing output
+or unfinished dependency cannot be declared delivered. One additional safe
+recovery per run can retry an interrupted model turn before tool dispatch
+or repair a just-failed, wholly missing output without repeating effects.
+Stop, changed routing settings and token limits invalidate pending decisions.
+Do not resume historical work on startup or replay a payment or tool action.
 Outside named coordination, short budgets favor less recent participants when scheduling a full roster.
 
 In an untargeted discussion a completed reply can explicitly hand off on its

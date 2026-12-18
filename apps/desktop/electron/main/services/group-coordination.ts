@@ -51,6 +51,8 @@ export type GroupCoordination = {
   rounds: GroupRoundPlan[];
   /** Set once the coordinator's reply carries a valid task plan; it then schedules every later round. */
   board?: GroupTaskBoard | null;
+  /** Only a board inferred from an ordinary handoff needs its lead across Continue. */
+  supervisedLeadId?: string;
 };
 
 const TASK_PLAN_INSTRUCTION = [

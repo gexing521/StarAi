@@ -176,6 +176,15 @@ timeout for tool-free decisions in Smart discussion and Handoff,
 untouched worker models, no decision for a confirmed transfer, no routing of
 custom-provider sessions to Flash, and local fallback on invalid selection,
 missing grant or failure. Stop and budget exhaustion prevent the next start.
+Give the lead a prose plan ending in a peer baton. Have Flash return a
+dependency board: run sound and art together, measure after sound, then send
+verification back to sound. Stop and Continue without recreating done tasks.
+Reject cycles, unknown owners, missing outputs marked done, and a second repair.
+Simulate an implicit wait and answer without a mention; only the owner reacts.
+Force a pre-tool transport error, recover once inside the same turn, and
+verify no error bubble on success. A stalled directed turn can transfer to a
+fresh eligible peer. Done and wait never add supervisor messages. Verify no
+automatic replay of writes, commands or media after a lost reply.
 Coverage: `employee-routing.test.mjs`, `group-orchestrator.test.mjs`,
 `group-tools.test.mjs`, `group-employee.test.ts`, `group-chat.test.ts`.
 
