@@ -2012,7 +2012,13 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   regular-file copy with the corresponding extension in a private directory
   for each explicit handoff. Edits must not replace the attachment or an
   earlier copy. Named files still open at their real path.
-- `fs/resolveRef({ref, sessionId?, allowDirectory?, literalPath?})` → `FsChatRefResolveResult`.
+- `fs/resolveRef({ref, sessionId?, allowDirectory?, literalPath?, evidence?, search?})` → `FsChatRefResolveResult`.
+  Local `evidence` contains at most 32 same-turn tool paths matching the complete
+  clicked suffix. These are untrusted hints, not additional roots. Recheck each
+  real file inside the answering project folder or owning scratch directory.
+  `search: "snapshot"` limits speculative checks to cached listings; the default
+  shares the bounded deep listing. `"extended"` retries an incomplete search
+  on user request. Neither option is sent to a remote host.
   Renderer paths use `literalPath: true`: leading `@` and trailing `#L12` in
   the path are filename data; any source position was already separated. Omit
   it for raw chat-token parsing. Root checks and search priority are identical.
@@ -2023,7 +2029,7 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   checkout is rebased onto the same relative path in the worktree when that
   file exists, so the branch copy opens instead of reporting
   `outside-allowed-roots`)
-  (`{ match: FsChatRefMatch | null, reason?: "outside-allowed-roots" }`, the match naming the answering `root`
+  (`{ match: FsChatRefMatch | null, reason?: "outside-allowed-roots" | "ambiguous" | "incomplete", candidates?: FsChatRefMatch[] }`, the match naming the answering `root`
   (`workspace` / `scratch` / `attachments` / `external`), the `relativePath`
   relative to that root (the file name for `external`), optional `sessionScratch: true` for the current session's own scratch
   (not the wider read-only scratch containment store), the absolute
@@ -2045,7 +2051,9 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   and the match names the folder that answered. Inside one root an exact path
   beats a shorthand; a shorthand matches only when its complete supplied suffix
   identifies one safe file. It never degrades to a shorter suffix, and an
-  ambiguous match returns `match: null`. Relative and indexed candidates must
+  ambiguous or unfinished search returns `match: null` with up to 12 checked
+  choices, not a definitive miss. Within each root, exact paths precede matching
+  turn evidence, then a complete suffix search. Relative and indexed candidates must
   resolve to regular files whose real paths remain inside their answering root; an exact path through an
   escaping or dangling link cannot fall back to a same-name indexed file. The
   files-panel ignore set applies. An absolute reference may also name a store

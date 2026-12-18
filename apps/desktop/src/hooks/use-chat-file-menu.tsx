@@ -13,6 +13,7 @@
  * opening a second surface.
  */
 import { useCallback, type MouseEvent as ReactMouseEvent } from "react";
+import { safeOutputPath } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
 import { useContextMenu, type ContextMenuItem } from "../components/ContextMenu";
 import {
@@ -79,6 +80,14 @@ export function useChatFileMenuItems() {
                   }),
               },
             ],
+          }]
+        : []),
+      ...(nativeFilesAllowed && !isHtmlFilePath(path) && safeOutputPath(path.split(/[\\/]/).at(-1) ?? "")
+        ? [{
+            id: "open-with-default-application",
+            label: t("chat.openFile"),
+            icon: <IconExternal size={14} />,
+            onSelect: () => openFileRef(path, baseDir, undefined, { destination: "default-application" }),
           }]
         : []),
       ...(nativeFilesAllowed

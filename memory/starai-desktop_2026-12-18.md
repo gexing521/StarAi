@@ -43,3 +43,10 @@
 - Removed group-specific client headers, prompt and metadata injection, and tool name translation from the desktop session. Local diagnostics and OAuth identity storage remain separate.
 - Removed the managed Claude tool image override in provider binding. Updated provider specs and regression coverage for group parity, restart and streamed tool replay.
 - Passed 110 StarAI desktop tests and 116 targeted runtime tests with local fixtures.
+
+## Recover chat file references outside the composer snapshot
+
+- Rebuild file hints from persisted tool events, verify full suffixes in managed roots, and use the deeper workspace listing for clicks. Ambiguous or partial results require user selection or an explicit extended search. Keep speculative basename checks conservative.
+- Added optional foreground shell output receipts, document/media OS actions, and stale-owner and symlink checks. No history migration or automatic command replay. Replayed an older shell-edit turn with an absolute preview and confirmed the current file by digest.
+- On master base `40bf503d6`, validated the desktop build, typecheck, lint, isolated Electron document and chat journeys, and scanner benchmark. Across the relevant suites 2,614 tests passed; one Windows-only test skipped. The separate architecture audit still reports three unchanged oversized Rust computer-use files.
+- Re-linked existing dependencies offline from the frozen lockfile after a temporary source snapshot redirected local command shims. Confirmed no transient bin paths remained before the final desktop build.

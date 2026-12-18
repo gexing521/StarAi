@@ -48,3 +48,50 @@ test("multiple outputs match by unique name, never by order or label", () => {
     assert.deepEqual(turnFiles(pair, text).outputs, []);
   }
 });
+
+test("replays successful tool paths even for inline references without a matching review", () => {
+  const ref = "docs/plans/技术评审.md";
+  const full = `/project/subproject/${ref}`;
+  const tools = [
+    { ...preview, toolStatus: "error", toolArgs: { path: `/project/wrong/${ref}` } },
+    { ...preview, toolArgs: { path: full } },
+    { role: "tool", toolName: "Bash", toolStatus: "success", toolArgs: { command: "ignored" },
+      toolResult: { details: { stdout: `/project/ignore/${ref}` } } },
+    write({ path: "helper.css" }),
+  ];
+  const files = turnFiles(tools, `Updated \`${ref}\``);
+  assert.deepEqual(files.evidenceFor(ref), [full]);
+  assert.deepEqual(files.evidenceFor("wrong/技术评审.md"), []);
+  assert.deepEqual(files.evidenceFor("../技术评审.md"), []);
+  assert.deepEqual(files.outputs, []);
+});
+
+test("file evidence is scoped to the turn and drops deleted, rolled back or failed entries", () => {
+  const read = { ...preview, toolName: "Read", toolArgs: { path: "nested/actual.html" },
+    toolResult: { details: { path: "nested/actual.html", root: "workspace" } } };
+  const tools = [read, write({ path: "nested/code.ts" }),
+    { ...read, toolStatus: "denied", toolArgs: { path: "other/actual.html" } }];
+  const files = turnFiles(tools, "");
+  assert.deepEqual(files.evidenceFor("actual.html"), ["nested/actual.html"]);
+  assert.deepEqual(files.evidenceFor("code.ts"), [`${root}/nested/code.ts`]);
+  for (const change of [{ state: "rolledBack" }, { status: "deleted" }]) {
+    assert.deepEqual(turnFiles([...tools, write({ path: "nested/code.ts", ...change })], "").evidenceFor("code.ts"), []);
+  }
+  assert.deepEqual(turnFiles([], "").evidenceFor("actual.html"), []);
+});
+
+test("media and structured output records locate only successful files", () => {
+  const tools = [
+    ["GenerateImages", { kind: "generated-images", results: [{ status: "succeeded", path: "assets/out.png" }, { status: "failed", path: "bad/out.png" }] }],
+    ["GenerateVideo", { kind: "generated-video", result: { status: "succeeded", path: "assets/out.mp4" } }],
+    ["GenerateAudio", { kind: "generated-audio", files: [{ path: "assets/out.mp3" }] }],
+    ["Bash", { exitCode: 0, outputFiles: ["assets/out.zip"] }],
+    ["Bash", { exitCode: 1, outputFiles: ["bad/out.zip"] }],
+    ["plugin_export", { outputFiles: [{ path: "assets/out.csv" }] }],
+  ].map(([toolName, details]) => ({ role: "tool", toolStatus: "success", toolName, toolResult: { details } }));
+  const files = turnFiles(tools, "");
+  assert.equal(files.hasDeliveries, true);
+  for (const ext of ["png", "mp4", "mp3", "zip", "csv"]) assert.deepEqual(files.evidenceFor(`out.${ext}`), [`assets/out.${ext}`]);
+  assert.equal(turnFiles([preview], "").hasDeliveries, false);
+  assert.deepEqual(turnFiles([{ ...preview, parentToolCallId: "child" }], "").evidenceFor(path), []);
+});

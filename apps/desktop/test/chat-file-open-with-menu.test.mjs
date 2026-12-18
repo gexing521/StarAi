@@ -168,6 +168,7 @@ const { useChatFileMenu, useChatFileMenuItems } = loadModule(
       IconFolderOpen: () => null,
       IconGlobe: () => null,
     },
+    "@pi-desktop/shared": sharedPackage,
     "../lib/chat-links": {
       isHtmlFilePath: (path) => /\.html?$/i.test(path),
     },
@@ -325,7 +326,7 @@ test("the HTML menu exposes three open destinations as one submenu", () => {
   );
 });
 
-test("non-HTML references offer Show in folder and copy actions without an open-with submenu", () => {
+test("only supported non-executable deliveries offer the default application action", () => {
   reset(projectMatch());
   let openFileMenu = null;
   function Harness() {
@@ -333,12 +334,17 @@ test("non-HTML references offer Show in folder and copy actions without an open-
     return null;
   }
   renderToStaticMarkup(React.createElement(Harness));
-  openFileMenu({}, { path: "src/dir/a.ts" });
+  openFileMenu({}, { path: "docs/案 例.pdf" });
   assert.deepEqual(calls.menus[0].items.map((item) => item.id), [
+    "open-with-default-application",
     "reveal-in-folder",
     "copy-full-path",
     "copy-relative-path",
   ]);
+  for (const path of ["src/script.sh", "cmd.exe", "src/a.ts", "project/dir"]) {
+    openFileMenu({}, { path });
+    assert.deepEqual(calls.menus.at(-1).items.map(item => item.id), ["reveal-in-folder", "copy-full-path", "copy-relative-path"]);
+  }
 });
 
 test("the File Manager opens the resolved project or scratch path", async () => {
@@ -701,5 +707,34 @@ test("a directory reference without a loadable file manager reports and never op
     assert.deepEqual(calls.toasts.map(([message]) => message), ["chat.fileManagerUnavailable:"]);
   } finally {
     state.pluginViews = viewsBefore;
+  }
+});
+
+test("incomplete lookup requires an explicit extension and cannot open the first hit", async () => {
+  const match = projectMatch({ relativePath: "lib/report.pdf", absolutePath: "C:/project/lib/report.pdf", matchedBy: "path-suffix" });
+  reset(() => calls.resolved.length === 1 ? { match: null, reason: "incomplete", candidates: [match] } : { match });
+  await openWithDestination("report.pdf", "default-application");
+  assert.deepEqual(calls.defaultBrowsers, []);
+  assert.equal(state.chatFileChoice.canExtend, true);
+  state.chatFileChoice.respond("extend");
+  await flush();
+  assert.equal(calls.resolveOptions[1].search, "extended");
+  assert.deepEqual(calls.defaultBrowsers, [[match.absolutePath, undefined, state.activeSessionId]]);
+});
+
+test("a candidate cannot be substituted after a file disappears, changes root or the session changes", async () => {
+  const picked = projectMatch({ relativePath: "docs/a.pdf", absolutePath: "C:/project/docs/a.pdf" });
+  const other = projectMatch({ relativePath: "other/a.pdf", absolutePath: "C:/project/other/a.pdf" });
+  for (const replacement of [null, { ...other, matchedBy: "exact-absolute" }, { ...picked, root: "external", matchedBy: "exact-absolute" }, "switch"]) {
+    reset(ref => ref === "a.pdf" ? { match: null, reason: "ambiguous", candidates: [picked, other] } : { match: replacement });
+    await openWithDestination("a.pdf", "default-application");
+    const owner = state.activeSessionId;
+    if (replacement === "switch") state.activeSessionId = "elsewhere";
+    state.chatFileChoice.respond(0);
+    await flush();
+    state.activeSessionId = owner;
+    assert.equal(state.chatFileChoice, undefined);
+    assert.deepEqual(calls.defaultBrowsers, []);
+    assert.equal(calls.resolved.length, replacement === "switch" ? 1 : 2);
   }
 });

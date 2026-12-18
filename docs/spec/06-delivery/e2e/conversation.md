@@ -4066,7 +4066,15 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
     scratch store holds a file with that same leaf name: the project is
     searched to exhaustion before the scratch store is considered at all.
   - `dir/a.ts` matches both `src/dir/a.ts` and
-    `packages/app/dir/a.ts`, so the shorthand is ambiguous and opens nothing.
+    `packages/app/dir/a.ts`, so a local click offers both paths. Cancel opens
+    nothing. Pick one and verify the selected file is checked again. Remove it
+    before confirming and verify a different match cannot silently replace it.
+  - Repeat with more than 8,000 shallow entries, a unique nested suffix and
+    a duplicate outside the snapshot. An incomplete search cannot auto-open
+    the first hit. Continue the search or select a verified file.
+  - Reload a turn with a successful absolute preview and a shell edit, but no
+    review for that path. Its inline relative suffix opens the same project file
+    even if another folder holds a namesake. Failed previews are not evidence.
     The exact reference `src/dir/a.ts` opens that path.
   - A reference the project cannot answer resolves in the session scratch
     store; one that neither answers resolves in the attachment store, and an

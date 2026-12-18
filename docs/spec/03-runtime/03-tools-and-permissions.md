@@ -691,6 +691,14 @@ Host execution baseline:
   `TaskStop` after handoff to stop it. No continuation is registered. Gates,
   patch commands, delegated calls, earlier calls in a batch, and native remote
   workspaces keep waiting for completion.
+- Local parent Agent Bash calls may declare up to 16 `outputFiles` (workspace
+  paths or absolute paths under the worktree/project or owning scratch root).
+  Only after a successful foreground exit, record declared regular files with
+  recent modification times and checked containment in the result. This is
+  location evidence, not proof of authorship or a new permission. Do not parse
+  shell text or stdout as delivery records. A background job is not a delivery.
+  If verification is inconclusive, ask the agent to check the file instead of
+  rerunning the operation automatically.
 - `runInBackground: true` detaches the command from the turn: the call returns
   `backgroundTaskId` as soon as the shell starts, no timeout applies, and the
   process survives `tools.abort` and `agent.abort`. The host owns the process

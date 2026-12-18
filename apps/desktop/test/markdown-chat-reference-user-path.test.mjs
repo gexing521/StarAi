@@ -18,6 +18,12 @@ test("Chromium file click, reveal and missing link keep the Markdown destination
   const dir = await mkdtemp(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), "chat-destination-"));
   try {
     await mkdir(join(dir, "docs"));
+    for (const prefix of ["client", "vendor"]) {
+      await mkdir(join(dir, prefix, "docs/plans"), { recursive: true });
+      await mkdir(join(dir, prefix, "cases"));
+      await writeFile(join(dir, prefix, "docs/plans/design.html"), "<!doctype html><title>Review</title>");
+      await writeFile(join(dir, prefix, "cases/report.pdf"), "%PDF-1.4\n");
+    }
     await mkdir(join(dir, "profile"));
     const scratch = join(dir, "scratch", "chat-fixture");
     await mkdir(scratch, { recursive: true });
@@ -33,10 +39,11 @@ test("Chromium file click, reveal and missing link keep the Markdown destination
     await build({
       entryPoints: [join(appDir, "test/fixtures/markdown-chat-reference.jsx")],
       outfile: join(dir, "renderer.js"), bundle: true, format: "esm", platform: "browser", jsx: "automatic",
-      define: { FIXTURE_SCRATCH: JSON.stringify(scratch), "import.meta.env.DEV": "false", "process.env.NODE_ENV": '"production"' },
+      define: { FIXTURE_PROJECT: JSON.stringify(dir.replaceAll("\\", "/")), FIXTURE_SCRATCH: JSON.stringify(scratch),
+        "import.meta.env.DEV": "false", "process.env.NODE_ENV": '"production"' },
       loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
     });
-    await writeFile(join(dir, "index.html"), `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'"><div id="root"></div><script type="module" src="renderer.js"></script>`);
+    await writeFile(join(dir, "index.html"), `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'"><link rel="stylesheet" href="renderer.css"><div id="root"></div><script type="module" src="renderer.js"></script>`);
     const env = { ...process.env, PI_CHAT_FIXTURE: dir };
     delete env.ELECTRON_RUN_AS_NODE;
     const { stdout } = await promisify(execFile)(electronBinary, [join(appDir, "test/fixtures/markdown-chat-reference-runner.mjs")], { env, timeout: 60_000 });

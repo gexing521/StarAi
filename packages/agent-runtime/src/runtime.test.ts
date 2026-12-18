@@ -3066,6 +3066,39 @@ describe("DesktopAgentRuntime configuration matching", () => {
     }
   });
 
+  it("records only changed, contained foreground shell outputs after a successful command", async () => {
+    const root = await mkdtemp(join(tmpdir(), "shell-delivery-"));
+    const workspace = join(root, "project");
+    const scratch = join(root, "scratch");
+    const outside = join(root, "elsewhere");
+    await Promise.all([workspace, scratch, outside].map(dir => mkdir(dir)));
+    await writeFile(join(workspace, "unchanged.txt"), "old");
+    const { utimes } = await import("node:fs/promises");
+    await utimes(join(workspace, "unchanged.txt"), 1234, 1234);
+    await symlink(outside, join(workspace, "link"), process.platform === "win32" ? "junction" : "dir");
+    const host = { call: vi.fn(async (): Promise<{ ok: boolean; content: Record<string, unknown> }> => {
+      await Promise.all([join(workspace, "doc.pdf"), join(scratch, "data.csv"), join(outside, "secret.txt")]
+        .map(path => writeFile(path, "sample")));
+      return { ok: true, content: { exitCode: 0, stdout: "untrusted.md", stderr: "" } };
+    }) };
+    const runtime = createRuntime({ host, projectPath: workspace, scratchDir: scratch });
+    try {
+      const bash = (Reflect.get(runtime, "agent") as Agent).state.tools.find(tool => tool.name === "Bash")!;
+      const args = { command: "export files", outputFiles: ["doc.pdf", "doc.pdf", join(scratch, "data.csv"),
+        "unchanged.txt", "missing.md", "link/secret.txt", "../elsewhere/secret.txt", outside] };
+      const result = await bash.execute("deliver", args);
+      expect(result.details).toMatchObject({ outputFiles: [join(workspace, "doc.pdf"), join(scratch, "data.csv")] });
+      expect(result.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("doc.pdf") });
+      for (const content of [{ exitCode: 1 }, { backgroundTaskId: "job" }]) {
+        host.call.mockResolvedValueOnce({ ok: true, content });
+        expect((await bash.execute("not-done", args)).details).not.toHaveProperty("outputFiles");
+      }
+    } finally {
+      await runtime.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("opts into background Bash without changing foreground timeout forwarding", async () => {
     const host = { call: vi.fn().mockResolvedValue({ ok: true, content: "done" }) };
     const runtime = createRuntime({ host });

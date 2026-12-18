@@ -839,6 +839,46 @@
     transform: translateY(0) scale(1);
   }
 }
+.chat-file-choice {
+  width: min(100%, 580px);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.chat-file-choice h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-heading);
+}
+
+.chat-file-choice > bdi {
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm-plus);
+}
+
+.chat-file-choices {
+  display: grid;
+  overflow-y: auto;
+  gap: 4px;
+}
+
+.chat-file-choices button {
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
+  height: auto;
+  padding: 10px;
+}
+
+.chat-file-choice-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .lifecycle-confirmation-overlay {
   z-index: 65;
 }

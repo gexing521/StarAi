@@ -117,7 +117,8 @@ async function walkFiles(
     let dirents;
     try {
       dirents = await readdir(join(root, rel), { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") exhausted = true;
       continue;
     }
     for (const dirent of dirents) {
@@ -228,6 +229,49 @@ export async function getWorkspaceFileIndex(root: string): Promise<FsIndexResult
   return (await slotFor(root)).index;
 }
 
+/** Unlike the composer snapshot, suffix lookup needs *all* matches, not the
+ * best N fuzzy hits. Share the same deep walk and expose its completeness. */
+export async function workspaceSearchListing(root: string, snapshotOnly = false): Promise<Listing> {
+  const slot = await slotFor(root);
+  if (snapshotOnly) return { entries: slot.index.entries, complete: !slot.index.truncated };
+  if (!slot.walked || slot.listing.complete) return slot.listing;
+  return slot.deeper ??= walkListing(root, FS_SEARCH_MAX_ENTRIES, Date.now() + SEARCH_WALK_TIMEOUT_MS);
+}
+
+/** Explicit retries stream matching names only, not a second unbounded index.
+ * A truncated Git result must still respect Git's ignore rules. */
+export async function extendedWorkspaceMatches(root: string, matches: (path: string) => boolean) {
+  const slot = await slotFor(root);
+  if (!slot.walked) {
+    const files = await gitListFiles(root);
+    if (!files) return { files: [], complete: false };
+    return { files: files.filter(file => !hasIgnoredSegment(file) && matches(file)), complete: true };
+  }
+  const deadline = Date.now() + 15_000;
+  const files: string[] = [];
+  const queue = [""];
+  let complete = true;
+  for (let next = 0; next < queue.length;) {
+    if (Date.now() > deadline || queue.length > FS_SEARCH_MAX_ENTRIES || files.length >= 64) return { files, complete: false };
+    const batch = queue.slice(next, next + 12);
+    next += batch.length;
+    await Promise.all(batch.map(async dir => {
+      try {
+        for (const entry of await readdir(join(root, dir), { withFileTypes: true })) {
+          if (files.length >= 64 || queue.length > FS_SEARCH_MAX_ENTRIES) { complete = false; break; }
+          if (isIgnoredName(entry.name)) continue;
+          const path = dir ? `${dir}/${entry.name}` : entry.name;
+          if (entry.isDirectory()) queue.push(path);
+          else if (entry.isFile() && matches(path)) files.push(path);
+        }
+      } catch {
+        complete = false;
+      }
+    }));
+  }
+  return { files, complete };
+}
+
 /**
  * The best `limit` entries for an "@" query over the whole listing, ranked
  * like the renderer ranks the snapshot. A truncated snapshot keeps the
@@ -241,15 +285,7 @@ export async function searchWorkspaceFiles(
 ): Promise<FsIndexResult> {
   const needle = query.trim().slice(0, FS_SEARCH_MAX_QUERY);
   if (!needle) return { entries: [], truncated: false };
-  const slot = await slotFor(root);
-  const listing =
-    slot.walked && !slot.listing.complete
-      ? await (slot.deeper ??= walkListing(
-          root,
-          FS_SEARCH_MAX_ENTRIES,
-          Date.now() + SEARCH_WALK_TIMEOUT_MS,
-        ))
-      : slot.listing;
+  const listing = await workspaceSearchListing(root);
   const best = selectBestMatches(matchEntries(listing.entries, needle), limit, (hit) => ({
     score: hit.score,
     text: hit.entry.path,

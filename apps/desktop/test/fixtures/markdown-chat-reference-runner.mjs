@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, ipcMain } from "electron";
-import { resolveChatFileRef } from "@pi-desktop/host-runtime";
+import { resolveChatFileRefResult } from "@pi-desktop/host-runtime";
 import { IPC } from "@pi-desktop/shared/protocol";
 
 const dir = await realpath(process.env.PI_CHAT_FIXTURE);
@@ -15,7 +15,7 @@ const requests = [], reveals = [], urls = [], nativeNavigations = [];
 const listen = (channel, fn) => ipcMain.handle(channel, async (_event, input) => ({ ok: true, data: await fn(input) }));
 listen(IPC.invoke.fsResolveRef, async input => {
   requests.push(input);
-  return { match: await resolveChatFileRef(input.ref, roots, input) };
+  return resolveChatFileRefResult(input.ref, roots, input);
 });
 listen(IPC.invoke.fsReveal, input => reveals.push(input.path));
 listen(IPC.invoke.browserOpenExternal, input => urls.push(input.url));
@@ -57,7 +57,7 @@ async function run() {
   const { path, line, column } = await evaluate("chatResult().file");
   assert.deepEqual([path, line, column], [literal, 7, 2]);
   await click("a", "open report", "right");
-  await waitFor(() => evaluate('Boolean(document.querySelector("[data-context-menu-item=reveal-in-folder]"))'), "file menu");
+  await waitFor(() => evaluate('Boolean(document.querySelector(".context-menu.is-open [data-context-menu-item=reveal-in-folder]"))'), "positioned file menu");
   await click('[role="menuitem"]', "Show in folder");
   await waitFor(() => reveals.length, "reveal boundary");
   assert.deepEqual(reveals, [join(dir, literal)]);
@@ -79,6 +79,20 @@ async function run() {
   }
   await click("a", "PDF output");
   await waitFor(() => evaluate('chatResult().file?.path === "docs/报告 one.pdf"'), "document tab");
+  await click("code", "docs/plans/design.html");
+  const known = join(dir, "client/docs/plans/design.html");
+  await waitFor(async () => (await evaluate("chatResult().pages")).includes(known), "historical inline reference via preview");
+  assert.deepEqual(requests.at(-1).evidence, [known.replaceAll("\\", "/")]);
+  await click("a", "choose a report");
+  await waitFor(() => evaluate('document.querySelectorAll(".chat-file-choices button").length === 2'), "two safe choices");
+  await click("button", "Cancel");
+  await waitFor(() => evaluate('!document.querySelector(".chat-file-choice")'), "choice cancelled");
+  assert.equal(await evaluate("chatResult().file.path"), "docs/报告 one.pdf");
+  await click("a", "choose a report");
+  await waitFor(() => evaluate('document.querySelectorAll(".chat-file-choices button").length === 2'), "choice reopened");
+  await click("button", join(dir, "vendor/cases/report.pdf"));
+  await waitFor(() => evaluate('chatResult().file?.path === "vendor/cases/report.pdf"'), "chosen file");
+  assert.equal(requests.at(-1).ref, join(dir, "vendor/cases/report.pdf"));
   await click("a", "missing output");
   await waitFor(() => evaluate('chatResult().toast === "No file matches no-page.html"'), "missing output feedback");
   const before = requests.length;

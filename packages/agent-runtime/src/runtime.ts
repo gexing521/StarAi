@@ -33,6 +33,7 @@ import { CODEMODE_TOOL_NAME } from "./codemode/limits.js";
 import { createSessionCodemodeTool } from "./codemode/session.js";
 import { scheduledToolParameters, scheduledToolDescriptions } from "./scheduled-tools.js";
 import { withPiFileOpToolNames } from "./pi-file-ops.js";
+import { shellFileParameters, shellOutputReceipt } from "./shell-outputs.js";
 import { remoteMutationIdentity } from "./remote-workspace.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -1452,12 +1453,6 @@ function safeJson(value: unknown): string {
 const MIN_COMMAND_TIMEOUT_SECONDS = 1;
 /** Host safety bound so every spawn still has a finite deadline (D329). */
 const MAX_COMMAND_TIMEOUT_SECONDS = 21_600;
-/**
- * Schema ceiling for `Bash.timeout`, not an honoured duration. It has to admit
- * millisecond values models send, then the runtime reads those as seconds and
- * clamps to {@link MAX_COMMAND_TIMEOUT_SECONDS} (D273 / D329).
- */
-const MAX_ACCEPTED_COMMAND_TIMEOUT = 100_000_000;
 /**
  * Argument names models reach for instead of ours, mapped to the canonical
  * name. Every strong model has `file_path`/`query` burned in from pretraining
@@ -3742,16 +3737,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       },
       Bash: {
         command: Type.String(),
-        timeout: Type.Optional(
-          Type.Number({
-            minimum: MIN_COMMAND_TIMEOUT_SECONDS,
-            // Models routinely send milliseconds; a wider schema bound lets the
-            // runtime read the intent instead of burning the turn (D273 / D329).
-            maximum: MAX_ACCEPTED_COMMAND_TIMEOUT,
-            description:
-              `Optional command timeout in seconds from 1 to ${MAX_COMMAND_TIMEOUT_SECONDS}; defaults to 60 seconds.`,
-          }),
-        ),
+        ...shellFileParameters(this.mode === "agent" && !this.remoteWorkspace, MIN_COMMAND_TIMEOUT_SECONDS, MAX_COMMAND_TIMEOUT_SECONDS),
         ...(this.backgroundJobContinuationEnabled && this.mode === "agent" && !this.remoteWorkspace ? {
           notifyOnExit: Type.Optional(Type.Boolean({ description: "With runInBackground, arrange automatic delivery to this conversation after a finite test/build completes, even after the current turn ends. No extra approval; existing permissions still apply. Do not use for servers/watchers. TaskWait may still collect the result first." })),
         } : {}),
@@ -3912,6 +3898,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           });
         }
         const delegate = this.delegateExecution.getStore();
+        const outputStart = Date.now();
         if (signal) {
           signal.addEventListener("abort", abort, { once: true });
         }
@@ -4138,7 +4125,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             });
           }
         }
-        const rawContent = result.content;
+        const rawContent = isBash && !delegate && !this.remoteWorkspace && this.mode === "agent" &&
+          result.ok && !result.isError && !result.denied && !recordParams?.runInBackground && recordParams?.outputFiles
+          ? await shellOutputReceipt(result.content, recordParams.outputFiles, outputStart, this.workspaceRoot ?? this.projectPath, this.scratchDir)
+          : result.content;
         const imageBlocks: Array<{ type: "image"; data: string; mimeType: string }> = [];
         let text: string;
         let details: unknown = rawContent;

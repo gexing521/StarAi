@@ -1,3 +1,5 @@
+import "../../src/styles/ui-kit.css";
+import "../../src/styles/overlays.css";
 import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -5,6 +7,7 @@ import { catalogs } from "@pi-desktop/i18n";
 import { Markdown } from "../../src/components/Markdown";
 import { useAppStore } from "../../src/stores/app-store";
 import { AssistantTurnBody } from "../../src/features/chat/transcript/AssistantTurnBody";
+import { ChatFileChoiceDialog } from "../../src/components/ChatFileChoiceDialog";
 
 const i18n = createInstance();
 await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } }, interpolation: { escapeValue: false } });
@@ -49,9 +52,18 @@ const report = { ...entry, id: "report", parts: [
     toolResult: { details: { root: "scratch", review: { ...items[0].message.toolResult.details.review, path: "real-report.pdf" } } } } }] },
   { kind: "message", message: { ...answer, id: "report-reply", content: "[Download](reports/renamed.pdf)" } },
 ] };
+const legacy = { ...entry, id: "past", parts: [
+  { kind: "activity", items: [
+    { kind: "tool", message: { ...items[1].message, id: "earlier-preview", toolArgs: { path: `${FIXTURE_PROJECT}/client/docs/plans/design.html` } } },
+    { kind: "tool", message: { ...items[0].message, id: "shell", toolName: "Bash", toolResult: { details: { exitCode: 0 } } } },
+  ] },
+  { kind: "message", message: { ...answer, id: "past-reply", content: "Updated `docs/plans/design.html` and [choose a report](cases/report.pdf)." } },
+] };
 createRoot(document.getElementById("root")).render(<I18nextProvider i18n={i18n}>
   <Markdown source={source} baseDir="docs" />
   <AssistantTurnBody entry={entry} isActive={false} />
   <AssistantTurnBody entry={noTools} isActive={false} />
   <AssistantTurnBody entry={report} isActive={false} />
+  <AssistantTurnBody entry={legacy} isActive={false} />
+  <ChatFileChoiceDialog />
 </I18nextProvider>);

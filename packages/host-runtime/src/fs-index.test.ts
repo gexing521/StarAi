@@ -3,7 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, expect, it } from "vitest";
+import { resolveChatFileRef, resolveChatFileRefResult } from "./chat-ref-resolve.js";
 import {
+  extendedWorkspaceMatches,
   FS_INDEX_MAX_ENTRIES,
   getWorkspaceFileIndex,
   searchWorkspaceFiles,
@@ -38,6 +40,30 @@ async function largeTree(prefix: string): Promise<string> {
   await writeFiles(root, [...assets, DEEP_SCRIPT, "node_modules/pkg/FeatureController.cs"]);
   return root;
 }
+
+it("resolves a complete nested suffix outside the composer snapshot without guessing across duplicates", async () => {
+  const root = await largeTree("pi-chat-search-");
+  const suffix = "docs/plans/technical review.md";
+  await writeFiles(root, ["one/stats.csv", "two/deep/more/hidden/stats.csv", `project/unit/deep/${suffix}`]);
+  const project = [{ name: "group", path: root, primary: true }];
+  const snapshot = await getWorkspaceFileIndex(root);
+  expect(snapshot.truncated).toBe(true);
+  expect(snapshot.entries.filter(e => e.path.endsWith("/stats.csv"))).toHaveLength(1);
+  expect(snapshot.entries.some(e => e.path.endsWith(suffix))).toBe(false);
+  expect(await resolveChatFileRefResult("stats.csv", { project }, { search: "snapshot" })).toMatchObject({
+    match: null, reason: "incomplete", candidates: [{ relativePath: "one/stats.csv" }],
+  });
+  expect((await resolveChatFileRefResult(suffix, { project }, { search: "snapshot", evidence: [join(root, "project/unit/deep", suffix)] })).match?.relativePath).toBe(`project/unit/deep/${suffix}`);
+  expect((await resolveChatFileRef(suffix, { project }))?.relativePath).toBe(`project/unit/deep/${suffix}`);
+  expect(await resolveChatFileRef("stats.csv", { project })).toBeNull();
+  const result = await resolveChatFileRefResult("stats.csv", { project });
+  expect(result.reason).toBe("ambiguous");
+  expect(result.candidates?.map(item => item.relativePath)).toEqual(["one/stats.csv", "two/deep/more/hidden/stats.csv"]);
+  expect(await resolveChatFileRef("wrong/technical review.md", { project })).toBeNull();
+  expect(await extendedWorkspaceMatches(root, path => path.endsWith(suffix))).toEqual({
+    complete: true, files: [`project/unit/deep/${suffix}`],
+  });
+}, 30_000);
 
 function gitAvailable(): boolean {
   return spawnSync("git", ["--version"]).status === 0;

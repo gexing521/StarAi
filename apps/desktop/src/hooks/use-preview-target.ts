@@ -2,9 +2,9 @@ import { useChatSessionCapability } from "./use-chat-session-capability";
 import { sessionAllows } from "../lib/remote-session-safety";
 import { useSlotSessionId } from "../plugins/renderer-slots/use-slots";
 import { createContext, useCallback, useContext } from "react";
-import type { ReviewChange } from "@pi-desktop/shared";
+import type { ChatRefLookup, FsChatRefResolveResult, ReviewChange } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
-import { documentFormat, isActiveInProject } from "@pi-desktop/shared";
+import { documentFormat, isActiveInProject, safeOutputPath } from "@pi-desktop/shared";
 import { useAppStore } from "../stores/app-store";
 import { api } from "../lib/api";
 import { isHtmlFilePath, toWorkspaceRel, type ChatPreviewTarget } from "../lib/chat-links";
@@ -165,6 +165,7 @@ export type ResolvedChatFileRef = {
 export type ChatFileOpenDestination =
   | "file-manager"
   | "built-in-browser"
+  | "default-application"
   | "default-browser";
 
 export type ChatFileOpenOptions = {
@@ -235,6 +236,24 @@ async function ensureFileManagerView(workspacePath: string | null): Promise<bool
   }
 }
 
+/** A chooser is tied to one user action, never used by speculative verification. */
+function chooseChatFile(result: FsChatRefResolveResult, ref: string, sessionId: string | undefined,
+  workspace: string | null, extended: boolean) {
+  return new Promise<number | "extend" | null>(resolve => {
+    useAppStore.getState().chatFileChoice?.respond(null);
+    const respond = (choice: number | "extend" | null) => {
+      if (useAppStore.getState().chatFileChoice?.respond !== respond) return;
+      useAppStore.setState({ chatFileChoice: undefined });
+      resolve(choice);
+    };
+    const incomplete = result.reason === "incomplete";
+    useAppStore.setState({ chatFileChoice: {
+      sessionId, workspace, ref, respond, incomplete, canExtend: incomplete && !extended,
+      paths: result.candidates?.map(file => file.absolutePath) ?? [],
+    } });
+  });
+}
+
 function useResolveChatFileRef() {
   const writtenFiles = useContext(TurnWrittenFiles);
   const paneSessionId = useSlotSessionId();
@@ -265,11 +284,49 @@ function useResolveChatFileRef() {
       const output = writtenFiles.outputs.find(item => item.ref === raw);
       const stillCurrent = () => {
         const current = useAppStore.getState();
-        return current.activeSessionId === ownerId && (current.workspace?.path ?? null) === workspacePath;
+        const active = current.sessions.find(item => item.id === ownerId);
+        return current.activeSessionId === ownerId && (current.workspace?.path ?? null) === workspacePath &&
+          current.workspace?.remote === state.workspace?.remote && active?.worktree?.branch === session?.worktree?.branch &&
+          active?.worktree?.status === session?.worktree?.status && active?.projectPath === session?.projectPath &&
+          sessionAllows(active ?? (ownerId?.startsWith("remote:") ? { id: ownerId } : undefined), "canUseLocalTools");
       };
-      let result;
+      const ref = anchored ?? raw;
+      const hints = !state.workspace?.remote && ownerId && !baseDir ? writtenFiles.evidenceFor?.(ref) : undefined;
+      const lookup: ChatRefLookup | undefined = hints?.length ? { ...options, evidence: hints } : options;
+      let result: FsChatRefResolveResult;
       try {
-        result = await api.fsResolveRef(anchored ?? raw, ownerId, options);
+        result = await api.fsResolveRef(ref, ownerId, lookup);
+        if (!stillCurrent()) return null;
+        let extended = false;
+        while (!result.match && (result.reason === "ambiguous" || result.reason === "incomplete")) {
+          if (state.workspace?.remote) {
+            showToast(t("chat.fileRefLookupFailed"), { variant: "error" });
+            return null;
+          }
+          const choice = await chooseChatFile(result, ref, ownerId, workspacePath, extended);
+          if (choice === null || !stillCurrent()) return null;
+          if (choice === "extend") {
+            if (extended) return null;
+            extended = true;
+            showToast(t("chat.fileSearchRunning"), { sound: false });
+            result = await api.fsResolveRef(ref, ownerId, { ...lookup, search: "extended" });
+            if (!stillCurrent()) return null;
+            continue;
+          }
+          const picked = result.candidates?.[choice];
+          if (!picked) return null;
+          const checked = await api.fsResolveRef(picked.absolutePath, ownerId);
+          if (!stillCurrent()) return null;
+          const file = checked.match;
+          if (!file || file.target === "directory" || file.matchedBy !== "exact-absolute" || file.root !== picked.root ||
+              file.absolutePath !== picked.absolutePath || file.projectRoot?.path !== picked.projectRoot?.path ||
+              file.relativePath !== picked.relativePath ||
+              (file.root === "scratch" && !file.sessionScratch)) {
+            showToast(t("chat.fileRefLookupFailed"), { variant: "error" });
+            return null;
+          }
+          result = checked;
+        }
         if (!result.match && !result.reason && writtenFiles.changes.length) {
           const file = output?.candidate;
           const scratch = file && ownerId && file.root.endsWith(`/scratch/${ownerId}`);
@@ -288,16 +345,17 @@ function useResolveChatFileRef() {
           }
         }
       } catch {
-        showToast(t("chat.fileRefLookupFailed"), { variant: "error" });
+        if (stillCurrent()) showToast(t("chat.fileRefLookupFailed"), { variant: "error" });
         return null;
       }
+      if (!stillCurrent()) return null;
       // An isolated session's files live in its worktree, which is outside the
       // plugin's project roots. A relative path would be resolved by the file
       // view against the parent checkout, so the branch copy stays absolute.
       const isolated = Boolean(session?.worktree);
       const match = result.match;
       if (!match) {
-        if (offerDraft && output && !result.reason && !writtenFiles.changes.length && ownerId) {
+        if (offerDraft && output && !result.reason && !writtenFiles.changes.length && !writtenFiles.hasDeliveries && ownerId) {
           if (!stillCurrent()) return null;
           const current = useAppStore.getState();
           if (!current.workspace?.remote && !current.composerPrefill) {
@@ -462,19 +520,17 @@ export function useOpenChatFileRef() {
           openUrl(resolved.absolutePath);
           return;
         }
-        if (destination === "default-browser") {
-          if (current.workspace?.remote) {
-            showToast(t("chat.defaultBrowserOpenFailed"), {
-              variant: "error",
-            });
+        if (destination === "default-browser" || destination === "default-application") {
+          const errorKey = destination === "default-browser" ? "chat.defaultBrowserOpenFailed" : "panel.files.openFailed";
+          const leaf = resolved.absolutePath.split(/[\\/]/).at(-1) ?? "";
+          if (current.workspace?.remote || (destination === "default-application" && !safeOutputPath(leaf))) {
+            showToast(t(errorKey), { variant: "error" });
             return;
           }
           try {
             await api.fsOpen(resolved.absolutePath, mimeType, sessionId);
           } catch {
-            showToast(t("chat.defaultBrowserOpenFailed"), {
-              variant: "error",
-            });
+            showToast(t(errorKey), { variant: "error" });
           }
           return;
         }

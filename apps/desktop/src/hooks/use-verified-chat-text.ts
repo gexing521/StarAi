@@ -29,7 +29,7 @@ export function useVerifiedChatText(text: string, attachments?: readonly Message
     void verifyChatFiles(
       request.paths,
       (path) => owner ? owner.check(path) ?? Promise.resolve(false) : scheduleVerification(
-        async () => (await api.fsResolveRef(path, request.sessionId ?? undefined)).match != null,
+        async () => (await api.fsResolveRef(path, request.sessionId ?? undefined, { search: "snapshot" })).match != null,
         controller.signal,
       ),
       controller.signal,
