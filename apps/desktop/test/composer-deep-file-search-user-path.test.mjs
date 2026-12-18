@@ -39,10 +39,12 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
 import { useComposerDraft } from "../../apps/desktop/src/features/chat/composer/hooks/useComposerDraft";
+import { useLiteralPaths } from "../../apps/desktop/src/features/chat/composer/hooks/useLiteralPaths";
+import { useComposerSubmit } from "../../apps/desktop/src/features/chat/composer/hooks/useComposerSubmit";
 import { useComposerCompletions } from "../../apps/desktop/src/features/chat/composer/hooks/useComposerCompletions";
 import { ComposerInput } from "../../apps/desktop/src/features/chat/composer/ComposerInput";
 import { ComposerAutocomplete } from "../../apps/desktop/src/components/ComposerAutocomplete";
-import { setEditorCaret } from "../../apps/desktop/src/features/chat/composer/editor";
+import { editorSelectionRange, insertClipboardText, setEditorCaret } from "../../apps/desktop/src/features/chat/composer/editor";
 import { api } from "../../apps/desktop/src/lib/api";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 
@@ -70,11 +72,18 @@ useAppStore.setState({ activeSessionId: "s1", workspace: { path: "/large", name:
 
 const noop = () => {};
 let draft;
+let sent;
 function Fixture() {
   draft = useComposerDraft({
     variant: "docked", activeSessionId: "s1", workspacePath: "/large",
     sessions: [{ id: "s1" }], composerPrefill: null, clearComposerPrefill: noop,
     t: (key) => key, invalidateComposerTransforms: noop, inputBlocked: false,
+  });
+  useLiteralPaths(draft, true, i18n.t);
+  const { submit } = useComposerSubmit({
+    draft, value: draft.value, draftKey: draft.draftKey, activeSessionId: "s1", modelReady: true,
+    sendBlocked: false, activeFileReferences: draft.activeFileReferences, invalidateComposerTransforms: noop,
+    sendPrompt: async (content, snapshot) => { sent = { content, snapshot }; return true; },
   });
   const completions = useComposerCompletions({
     value: draft.value, cursor: draft.cursor, composing: draft.composing, enabled: true,
@@ -86,11 +95,12 @@ function Fixture() {
     <ComposerInput inputRef={draft.ref} value={draft.value} placeholderText="" placeholderKey="fixture"
       inputBlocked={false} pasting={false} enterToSend={false} runActive={false}
       composerAc={completions.ac} onPaste={noop} onAcceptCompletion={completions.acceptCompletion}
-      onSubmit={noop} onInsertNewline={noop} onHistoryNavigate={() => false}
+      onSubmit={submit} onInsertNewline={noop} onHistoryNavigate={() => false}
       onInput={(source, caret, composing) => completions.handleInput(source, caret, composing)}
       onCompositionStart={() => draft.setComposing(true)}
       onCompositionEnd={() => draft.setComposing(false)}
-      onSettledInput={() => draft.setComposing(false)} onFocus={noop} onBlur={noop} />
+      onSettledInput={() => draft.setComposing(false)} onFocus={() => draft.setInputFocused(true)}
+      onBlur={() => draft.setInputFocused(false)} />
     <ComposerAutocomplete anchorRef={draft.ref} ac={completions.ac} onAccept={completions.acceptCompletion} />
   </>;
 }
@@ -188,6 +198,68 @@ window.deepFileSearchProbe = async () => {
   check(searches.length === 5, "a complete index must not search");
   check(!noteShown(), "a complete index has no truncation note");
 
+  const folder = "资料/音频 制作";
+  const child = folder + "/mix.wav";
+  fileIndex = { entries: [{ path: folder, kind: "dir" }, { path: child, kind: "file" }], truncated: false };
+  useAppStore.setState({ workspace: { path: "/audio", name: "audio" } });
+  await type("");
+  await type("@制作");
+  await until(() => rows().includes(folder), "missing folder row");
+  const accept = () => editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  accept();
+  await settle();
+  const prefix = '@"' + folder + '/';
+  const literal = () => editor().querySelector(".composer-chip[data-literal]");
+  check(literal()?.title === folder + "/" && literal().textContent === "音频 制作", "folder label or title");
+  check(draft.readLiveDraft() === prefix && editorSelectionRange(editor()).start === prefix.length, "folder caret");
+  document.execCommand("insertText", false, "mix");
+  await until(() => rows()[0] === child && draft.value === prefix + "mix", "nested completion lost the folder");
+  accept();
+  await settle();
+  check(!literal() && draft.activeFileReferences[0]?.path === child, "accepted file must replace the entire prefix");
+
+  const longName = "音频自动化生产".repeat(8);
+  const fullPath = "/Users/star/Desktop/" + longName + "/";
+  await type("@" + fullPath);
+  const colors = new Set();
+  for (const theme of ["light", "dark"]) {
+    document.documentElement.dataset.theme = theme;
+    const chip = literal();
+    check(chip?.title === fullPath && chip.dataset.pathKind === "directory", "missing full path");
+    const label = chip.querySelector(".composer-chip-name");
+    check(label.textContent === longName && label.scrollWidth > label.clientWidth &&
+      getComputedStyle(label).textOverflow === "ellipsis", "long folder name did not truncate");
+    check(chip.querySelector(".composer-chip-icon svg") && chip.offsetWidth <= 220, "folder icon or width");
+    colors.add(getComputedStyle(chip).backgroundColor);
+  }
+  check(colors.size === 2, "path chip ignored the theme");
+  literal().click();
+  await settle();
+  check(!literal() && draft.readLiveDraft() === "@" + fullPath, "folder did not expand for editing");
+  document.execCommand("insertText", false, "1");
+  await settle();
+  check(draft.readLiveDraft() === "@" + fullPath.slice(0, -1) + "1/", "expanded path lost its caret");
+
+  await type("");
+  const source = '🎵 @"/demo/音频 制作/mix.wav" @/demo/音频/';
+  check(insertClipboardText(editor(), source), "text paste failed");
+  await settle();
+  check(literal()?.title === "/demo/音频 制作/mix.wav" && draft.readLiveDraft() === source, "quoted paste changed text");
+  check(editorSelectionRange(editor()).start === source.length, "paste caret did not round-trip");
+  literal().querySelector(".composer-chip-remove").click();
+  await settle();
+  const expected = "🎵  @/demo/音频/";
+  check(draft.readLiveDraft() === expected && editorSelectionRange(editor()).start === 3, "remove changed other text or caret");
+  check(document.execCommand("undo"), "remove was not undoable");
+  await settle();
+  check(draft.readLiveDraft() === source, "undo did not restore both paths");
+  check(document.execCommand("redo"), "remove could not be redone");
+  await settle();
+  check(draft.readLiveDraft() === expected, "redo removed unrelated text");
+  editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }));
+  await until(() => sent, "literal draft was not submitted");
+  check(sent.content === expected && sent.snapshot.fileReferences.length === 0, "text path became an attachment");
+
   flushSync(() => rootNode.unmount());
   return { passed: true, queries: searches.map((search) => search.query) };
 };
@@ -216,8 +288,11 @@ test("an @ query reaches deep files past a truncated file index", {
       },
       nodePaths: [join(root, "apps/desktop/node_modules")],
     });
+    const styles = await Promise.all(["tokens", "composer"].map(name =>
+      readFile(join(root, "apps/desktop/src/styles", name + ".css"), "utf8")));
     await writeFile(join(temp, "index.html"),
-      '<!doctype html><meta charset="utf-8"><div id="root"></div><script type="module" src="renderer.js"></script>');
+      '<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}' + styles.join("\n") +
+      '</style><div id="root"></div><script type="module" src="renderer.js"></script>');
     await writeFile(join(temp, "main.cjs"), `
 const { app, BrowserWindow } = require("electron");
 const path = require("node:path");

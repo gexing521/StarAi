@@ -24,6 +24,46 @@ function completeWithText(...content: TextContent[]) {
 }
 
 describe("completeOneShot Responses answers", () => {
+  it("does not trust generic compatible reasoning fields, even for a Claude-named model", async () => {
+    const faux = createFauxCore({ api: "openai-completions", provider: provider.id });
+    faux.setResponses([fauxAssistantMessage([{ type: "text", text: "Answer" }])]);
+    const updates: string[] = [];
+    await completeOneShot({ ...provider, apiStyle: "chat_completions", modelId: "claude-opus-5-5" },
+      { messages: [{ role: "user", content: "Check", timestamp: 1 }] }, "off", {
+        onThinking: text => updates.push(text),
+        stream: (model, context, options) => {
+          options?.onProviderStreamEvent?.({ choices: [{ delta: { reasoning_content: "private", reasoning_details: [
+            { type: "reasoning.text", text: "private" }, { type: "reasoning.encrypted", data: "opaque" },
+            { type: "reasoning.summary", summary: "Public." },
+          ] } }] }, model);
+          return faux.streamSimple(model, normalizeContext(context), options);
+        },
+      });
+    expect(updates).toEqual(["Public."]);
+  });
+
+  it("streams only explicit Responses summaries, never raw reasoning, encrypted replay or the answer", async () => {
+    const faux = createFauxCore({ api: "openai-responses", provider: provider.id });
+    faux.setResponses([fauxAssistantMessage([{ type: "thinking", thinking: "not a summary", thinkingSignature: "opaque" },
+      { type: "text", text: "Answer" }])]);
+    const updates: string[] = [];
+    const result = await completeOneShot(provider, { messages: [{ role: "user", content: "Check", timestamp: 1 }] }, "off", {
+      onThinking: text => updates.push(text),
+      stream: (model, context, options) => {
+        for (const event of [
+          { type: "response.reasoning_text.delta", delta: "private" },
+          { type: "response.reasoning_summary_text.delta", output_index: 0, summary_index: 0, delta: "Check" },
+          { type: "response.reasoning_summary_text.delta", output_index: 0, summary_index: 0, delta: " inputs." },
+          { type: "response.output_item.done", output_index: 0, item: { type: "reasoning", encrypted_content: "opaque",
+            summary: [{ type: "summary_text", text: "Checked inputs." }] } },
+        ]) options?.onProviderStreamEvent?.(event, model);
+        return faux.streamSimple(model, normalizeContext(context), options);
+      },
+    });
+    expect(updates).toEqual(["Check", "Check inputs.", "Checked inputs."]);
+    expect(result.text).toBe("Answer");
+  });
+
   it("returns the final answer without its preceding commentary", async () => {
     const result = await completeWithText(commentary, {
       type: "text", text: "42",

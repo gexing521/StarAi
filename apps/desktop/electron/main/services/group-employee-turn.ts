@@ -252,8 +252,9 @@ export async function runEmployeeTurn(
         : shown;
       return params.replyText ? params.replyText(cleaned, false) : cleaned;
     };
-    stream = groupTextStream(emit, streamingMsg, visible);
-    const onText = stream.onText;
+    const visibleSummary = (summary: string) => stripEmployeeMemoryTags(safeGroupText(summary), { stripIncompleteTail: true });
+    stream = groupTextStream(emit, streamingMsg, visible, visibleSummary);
+    const { onText, onThinking } = stream;
 
     const affinitySessionId = groupAffinitySessionId(sessionId, profile.id);
     const retryDelays = deps.retryDelaysMs ?? DEFAULT_EMPLOYEE_RETRY_DELAYS_MS;
@@ -264,10 +265,10 @@ export async function runEmployeeTurn(
         // Every attempt spends the run's token budget, including one that fails or is stopped.
         completion = await meteredGroupCompletion(run.spend, (onUsage) => worker
           ? worker.complete(piContext, affinitySessionId, inputBudget(launched.provider, config), {
-            onText, onUsage, compactHistory: () => project(true),
+            onText, onThinking, onUsage, compactHistory: () => project(true),
           })
           : deps.completeTurn(launched.provider, piContext, launched.thinkingLevel,
-            { signal, sessionId: affinitySessionId, onText, onUsage }));
+            { signal, sessionId: affinitySessionId, onText, onThinking, onUsage }));
         if (!completion.text.trim()) throw Object.assign(new Error("Empty group reply"), { errorCode: "EMPTY_COMPLETION" });
         break;
       } catch (err) {
@@ -286,9 +287,10 @@ export async function runEmployeeTurn(
           }
           signal.throwIfAborted();
           supervisedRetry = true;
-          onText("");
+          stream.reset();
           continue;
         }
+        stream.reset();
         await delayWithAbort(delay, signal);
         signal.throwIfAborted();
       }
@@ -306,7 +308,9 @@ export async function runEmployeeTurn(
     const meta = settledMeta();
     const proposal = groupUserQuestion(finalContent, params.members)?.handoff;
     if (proposal) meta.proposedHandoff = proposal;
+    const thinking = stream.thinking();
     const finalMsg: UiMessage = {
+      ...(thinking ? { thinking } : {}),
       ...settled(finalContent, "complete", meta),
       ...(completion.usage ? { usage: completion.usage } : {}),
     };

@@ -55,6 +55,7 @@ import { editorSelectionRange } from "../features/chat/composer/editor";
 import { useComposerAttachments } from "../features/chat/composer/hooks/useComposerAttachments";
 import { useComposerCompletions } from "../features/chat/composer/hooks/useComposerCompletions";
 import { useComposerDraft } from "../features/chat/composer/hooks/useComposerDraft";
+import { useLiteralPaths } from "../features/chat/composer/hooks/useLiteralPaths";
 import { useComposerInputHistory } from "../features/chat/composer/hooks/useComposerInputHistory";
 import { usePluginComposerBridge } from "../features/chat/composer/hooks/usePluginComposerBridge";
 import { useComposerSuggestion } from "../features/chat/composer/hooks/useComposerSuggestion";
@@ -187,6 +188,7 @@ export function Composer({
     invalidateComposerTransforms,
     inputBlocked: planCheckpoint?.status === "pending" || nativeInputBlocked,
   });
+  useLiteralPaths(draft, localToolsAllowed || (groupSession && !remoteSession), t);
   const {
     ref,
     draftKey,

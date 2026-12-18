@@ -15,6 +15,7 @@ export type GroupCompletionFn = (
     maxOutputTokens?: number;
     sessionId?: string;
     onText?: (text: string) => void;
+    onThinking?: (summary: string) => void;
     onUsage?: (usage: NonNullable<UiMessage["usage"]>) => void;
   },
 ) => Promise<{ text: string; usage?: UiMessage["usage"] }>;

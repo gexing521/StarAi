@@ -50,6 +50,8 @@ async function fixture(t, responses, permissionMode = "auto", roles = ["Software
   faux.setResponses(responses);
   const stream = (model, context, opts) => {
     seen.push(structuredClone(context));
+    opts?.onProviderStreamEvent?.({ type: "response.reasoning_summary_text.delta", output_index: 0, summary_index: 0,
+      delta: `Public progress ${seen.length}.` }, model);
     return faux.streamSimple(model, normalizeContext(context), opts);
   };
   const orchestrator = new GroupOrchestrator({ dataDir, getHost: () => host, memoryBaseDir: dataDir,
@@ -71,6 +73,17 @@ const assertReadOnly = context => {
   assert.match(context.systemPrompt, /read-only stage/i);
   assert.doesNotMatch(context.systemPrompt, /complete your assigned part now/i);
 };
+
+test("accepted per-member summaries survive Host reload but stay out of peer context", options, async t => {
+  const f = await fixture(t, [tools(tool("read", "Read", { path: "source.txt" })), text("Brief"), text("Complete"), text("Verified")]);
+  await writeFile(join(f.projectPath, "source.txt"), "fixture");
+  const messages = await f.send("Start the project");
+  assert.equal(messages[1].content, "Brief");
+  assert.equal(messages[1].thinking, "Public progress 1.\n\nPublic progress 2.");
+  assert.equal(messages[2].thinking, "Public progress 3.");
+  assert.doesNotMatch(JSON.stringify(f.seen), /Public progress/);
+  assert.equal(f.executed.length, 1);
+});
 
 test("ordinary handoff restricts the opening stage, not a person or a resumed worker", options, async t => {
   const f = await fixture(t, [

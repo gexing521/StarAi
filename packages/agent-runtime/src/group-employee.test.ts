@@ -33,6 +33,27 @@ function script(responses: ReturnType<typeof fauxAssistantMessage>[], inputBudge
 }
 
 describe("bounded group employee requests", () => {
+  it("keeps public summaries across tool exchanges but drops an interrupted draft on recovery", async () => {
+    const cut = fauxAssistantMessage([{ type: "text", text: "partial" }], { stopReason: "length" });
+    const f = script([batch(read("ok")), cut, answer()]);
+    const notes = ["Inspecting files.", "Abandoned.", "Verified."];
+    const updates: string[] = [];
+    const result = await completeGroupEmployee(provider, base, "off", {
+      inputBudget: 12000, signal: f.controller.signal, execute: f.execute,
+      onThinking: summary => updates.push(summary),
+      stream: (model, ctx, options) => {
+        options?.onProviderStreamEvent?.({ type: "response.reasoning_summary_text.delta", output_index: 0,
+          summary_index: 0, delta: notes.shift() }, model);
+        return f.stream(model, ctx, options);
+      },
+    });
+    expect(result.text).toBe("done");
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(updates).toContain("Inspecting files.\n\nAbandoned.");
+    expect(updates.at(-1)).toBe("Inspecting files.\n\nVerified.");
+    expect(JSON.stringify(f.seen)).not.toContain("Inspecting files.");
+  });
+
   it("never presents a tool to one-shot callers, even with a reused context", async () => {
     const { stream, seen } = script([answer()]);
     await completeOneShot(provider, base, "off", { stream });

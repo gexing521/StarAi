@@ -6,6 +6,8 @@ export const frEntries: ChangelogEntry[] = [
     highlights: [
       "Dans les discussions de groupe, chaque membre utilise la fenêtre de contexte de son modèle. Les anciens messages ne sont condensés qu’en cas de besoin.",
       "Les tâches longues peuvent dépasser 16 cycles ou 32 appels d’outils. Vous pouvez toujours les arrêter à tout moment.",
+      "Dans les discussions de groupe, dépliez les résumés de raisonnement fournis par le modèle. Tant que le serveur envoie des signaux de présence, trois minutes sans texte ne coupent plus la connexion.",
+      "La zone de saisie affiche les @chemins sous forme de noms de fichiers ou de dossiers abrégés. Survolez un nom pour voir le chemin complet ou cliquez pour le modifier.",
       "Si une réponse est tronquée, StarAI peut réessayer sans exécuter les appels d’outils incomplets. L’équipe sait qui n’a pas pu répondre.",
     ],
   },

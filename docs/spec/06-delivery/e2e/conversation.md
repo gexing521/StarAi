@@ -21,6 +21,28 @@ Verify a missing personal photo falls back to the starter portrait on the
 employee card. Preserve a custom prompt; upgrade only untouched old text.
 Test a shared team import with a renamed starter and verify the bundled image.
 
+## E2E-COMPOSER-literal-paths
+
+In a local chat and a group, paste a Chinese directory ending in `/`, a quoted
+filename with spaces and a long name. In both themes check the icon, ellipsis,
+full-path tooltip and remove control. Accept a directory and keep typing to find
+a child. Click a label to edit, delete it, undo and send. Check the raw draft,
+caret and sent text including surrounding spaces; literal text alone creates
+no attachment. Check IME, ordinary mentions, URLs and remote sessions.
+Coverage: `composer-literal-paths.test.mjs` and `composer-deep-file-search-user-path.test.mjs`.
+
+## E2E-GROUP-public-summary
+
+Directly mention an employee. Simulate a public summary before any answer,
+a tool round, an interrupted draft and an accepted reply. Verify the member
+header remains, the process opens while active, and a retry does not append
+to the failed draft. Fold and expand, disable Show thinking, then reopen with
+it enabled. Check the saved summary, answer-only Copy, separate peer history,
+Stop and failed regeneration. Repeat with no summary and with opaque or raw
+reasoning only: no invented text, replay signature or empty disclosure.
+Coverage: `group-orchestrator.test.mjs`, `group-chat-ui.test.mjs`,
+`group-employee.test.ts`, `one-shot-complete.test.ts`.
+
 ## E2E-GROUP-employee-tools
 
 Check all starters and the New employee editor default to `auto`. Lower a

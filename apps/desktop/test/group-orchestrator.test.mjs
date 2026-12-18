@@ -707,6 +707,37 @@ test("group send with truncateFromMessageId truncates previous turn and attaches
 });
 
 const groupId = "sess-group-1";
+
+test("a member streams public summaries separately, resets failed drafts and saves only the accepted summary", async () => {
+  let attempts = 0;
+  const h = discussion({ names: ["陈默"], retryDelaysMs: [0], completeTurn: async (_p, _c, _t, opts) => {
+    if (++attempts === 1) {
+      opts.onThinking?.("Discard this draft");
+      await waitForUpdate(e => e.deltaThinking === "Discard this draft");
+      throw Object.assign(new Error("stream interrupted"), { errorCode: "STREAM_FAILED" });
+    }
+    await waitForUpdate(e => e.resetThinking);
+    opts.onThinking?.('Checking files. {"password":"private-value"}');
+    opts.onText?.("Answer");
+    await waitForUpdate(e => e.deltaThinking?.includes("Checking files.") && e.deltaText === "Answer");
+    opts.onThinking?.("Summary finished.");
+    return { text: "Answer" };
+  } });
+  const waitForUpdate = async predicate => {
+    const deadline = Date.now() + 1500;
+    while (!h.events.some(({ event }) => event.type === "message_update" && predicate(event))) {
+      if (Date.now() >= deadline) assert.fail("Missing member delta");
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  await h.send("@陈默 请检查");
+  assert.equal(h.persisted[1].content, "Answer");
+  assert.equal(h.persisted[1].thinking, "Summary finished.");
+  const updates = h.events.map(e => e.event).filter(e => e.type === "message_update");
+  assert.ok(updates.some(e => e.resetThinking && !e.deltaThinking));
+  assert.ok(updates.every(e => e.message.senderEmployeeId === "member-0"));
+  assert.doesNotMatch(JSON.stringify(updates), /private-value/);
+});
 function discussion({ names = ["陈默", "林澈", "陆鸣"], ...options } = {}) {
   const calls = [];
   const harness = makeMockHarness({

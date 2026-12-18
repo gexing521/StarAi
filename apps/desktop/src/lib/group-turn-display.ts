@@ -4,6 +4,18 @@ import { endsInMarkdownParagraph } from "./markdown-blocks";
 
 type Members = NonNullable<Parameters<typeof groupUserQuestion>[1]>;
 
+/** Before the first answer token a public summary has an activity part only. */
+export function groupTurnSender(parts: AssistantTurnEntry["parts"]) {
+  let pending;
+  for (const part of parts) {
+    if (part.kind === "message" && part.message.senderSnapshot) return part.message;
+    if (!pending && part.kind === "activity") {
+      pending = part.items.find(item => item.kind === "thinking" && item.message.senderSnapshot)?.message;
+    }
+  }
+  return pending;
+}
+
 function visibleQuestion(text: string, streaming: boolean, members: Members): string {
   if (!text.includes("@")) return text;
   const marker = groupUserQuestion(text, members)?.marker;

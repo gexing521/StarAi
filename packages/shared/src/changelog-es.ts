@@ -6,6 +6,8 @@ export const esEntries: ChangelogEntry[] = [
     highlights: [
       "En los chats de grupo, cada integrante aprovecha la ventana de contexto de su modelo. Los mensajes antiguos solo se condensan cuando hace falta.",
       "Las tareas largas pueden superar las 16 rondas o 32 llamadas a herramientas. Puedes detenerlas en cualquier momento.",
+      "En los chats de grupo puedes desplegar los resúmenes de razonamiento que ofrece el modelo. Si la conexión sigue enviando señales de actividad, ya no se corta tras tres minutos sin texto.",
+      "Las @rutas se muestran como etiquetas cortas de archivo o carpeta. Pasa el cursor para ver la ruta completa o haz clic para editarla.",
       "Si se corta una respuesta, StarAI puede volver a intentarlo sin ejecutar llamadas incompletas. El equipo sabe quién no ha podido responder.",
     ],
   },

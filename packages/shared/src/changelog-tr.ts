@@ -6,6 +6,8 @@ export const trEntries: ChangelogEntry[] = [
     highlights: [
       "Grup sohbetlerinde her ekip üyesi kendi modelinin bağlam penceresini kullanır. Eski mesajlar yalnızca gerektiğinde kısaltılır.",
       "Uzun görevler artık 16 turdan veya 32 araç çağrısından sonra da devam edebilir. Çalışmayı istediğiniz an durdurabilirsiniz.",
+      "Grup sohbetlerinde modelin sunduğu düşünme özetlerini genişletebilirsiniz. Bağlantı sinyali gelmeye devam ettiği sürece üç dakika metin gelmemesi bağlantıyı kesmez.",
+      "Mesaj alanında @yollar kısa dosya veya klasör adlarıyla gösterilir. Tam yolu görmek için üzerine gelin, düzenlemek için tıklayın.",
       "Yanıt yarıda kesilirse StarAI eksik araç çağrılarını çalıştırmadan yeniden deneyebilir. Ekip hangi üyenin yanıt veremediğini görebilir.",
     ],
   },

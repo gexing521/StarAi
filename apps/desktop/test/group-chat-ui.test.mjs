@@ -9,6 +9,19 @@ const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
 
+test("an employee keeps its identity while a summary streams, with only the answer in Copy", async () => {
+  const { groupTurnSender } = await import("../src/lib/group-turn-display.ts");
+  const { getAssistantTurnContent } = await import("../src/lib/transcript-summary.ts");
+  const row = { id: "m", role: "assistant", senderEmployeeId: "member-a", senderSnapshot: { displayName: "Ada" },
+    content: "", thinking: "Checking the files.", status: "streaming", createdAt: "2026-12-18T17:00:00Z" };
+  const live = buildTranscriptEntries([row]).entries[0];
+  assert.equal(groupTurnSender(live.parts)?.senderSnapshot.displayName, "Ada");
+  assert.equal(live.parts[0].items[0].kind, "thinking");
+  const final = buildTranscriptEntries([{ ...row, status: "complete", content: "Done" }]).entries[0];
+  assert.equal(groupTurnSender(final.parts)?.content, "Done");
+  assert.equal(getAssistantTurnContent(final), "Done");
+});
+
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
 test("buildTranscriptEntries splits consecutive assistant replies by senderEmployeeId and keeps streaming employee cards visible", () => {
@@ -198,4 +211,16 @@ test("group history renders the question without its internal handle", async (t)
   assert.doesNotMatch(html, /@用户/);
   assert.match(render("direct"), /@用户/);
   assert.match(render("namesake"), /@用户/);
+
+  const speakers = ["director", "editor"].map(id => ({
+    id, role: "assistant", senderEmployeeId: id, status: "streaming", turnId: "group-run:1",
+    senderSnapshot: { employeeId: id, displayName: id, avatarGlyph: "A", avatarTone: "cyan" },
+    content: "", thinking: `Summary for ${id}`, createdAt: "2026-12-17T00:00:00Z",
+  }));
+  const parallel = renderToStaticMarkup(createElement(I18nextProvider, { i18n },
+    createElement(SlotSessionProvider, { sessionId: "group" },
+      createElement(TranscriptHistory, { entries: buildTranscriptEntries(speakers).entries, isRunning: true }))));
+  assert.equal(parallel.match(/data-testid="group-message-identity"/g)?.length, 2);
+  assert.equal(parallel.match(/class="turn-process open active"/g)?.length, 2);
+  assert.doesNotMatch(parallel, /group-msg-thinking/);
 });

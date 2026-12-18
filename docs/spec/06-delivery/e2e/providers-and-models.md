@@ -1,5 +1,15 @@
 # E2E Scenarios: Providers and Models
 
+## E2E-PROVIDER-stream-heartbeats
+
+With a fake clock and the real Messages adapter, send a start frame followed
+by only SSE comments and ping frames every 15 seconds for 210 seconds. Return a
+summary, answer and terminal event. Expect one fetch and no timeout, stray timer,
+duplicate output or synthetic progress. In another run stop all wire activity;
+only after 180 seconds of silence should the attempt be cancelled. Check user
+Stop still works and non-stream failures retain their status and retry headers.
+Coverage: `provider-wire-activity.test.ts` and `provider-retry.test.ts`.
+
 ## E2E-StarAI-Studio-audio-filled-arguments
 
 With a schema-filling provider, list prices, search all voices and preview one. Verify no generation POST. Approve one generation at a time: text, reference with a preset voice, sync with local MP4 and video return, and music. Verify one submission per approved request, correct model-specific fields and playable local results. Resume a task with blank search fields and verify no additional submission. Reject real mixed operations and unconfirmed prompts before upload. Use fixtures unless live spending is explicitly approved.

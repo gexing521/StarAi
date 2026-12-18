@@ -6,6 +6,8 @@ export const enEntries: ChangelogEntry[] = [
     highlights: [
       "In group chats, each teammate now keeps the conversation history that fits their model. Older messages are condensed only when needed.",
       "Long tasks can continue beyond 16 tool rounds or 32 calls. You can still stop work at any time.",
+      "Expand model-provided thinking summaries in group chats. A live stream with heartbeats no longer times out after three minutes without text.",
+      "The composer shows @paths as compact file or folder labels. Hover for the full path or click to edit.",
       "If a reply is cut off, StarAI can try again without running incomplete tool calls. Teammates can see whose reply is missing.",
     ],
   },

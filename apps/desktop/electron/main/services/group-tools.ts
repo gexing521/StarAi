@@ -134,7 +134,7 @@ export class GroupToolRun {
       tools, toolContext, handoff,
       canRetry: () => !dispatched,
       complete: async (context: Context, sessionId: string, inputBudget: number,
-        observe: Pick<OneShotCompleteOptions, "onText" | "onUsage"> & { compactHistory?: () => Context } = {}) => {
+        observe: Pick<OneShotCompleteOptions, "onText" | "onThinking" | "onUsage"> & { compactHistory?: () => Context } = {}) => {
         const completion = await completeGroupEmployee(launch.provider, context, launch.thinkingLevel, {
           sessionId, inputBudget, signal, stream: deps.employeeStream, ...observe,
           execute: (name, args) => {

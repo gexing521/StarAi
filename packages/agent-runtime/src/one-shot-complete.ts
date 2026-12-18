@@ -12,6 +12,7 @@ import type {
   SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import { addUsage, type MessageUsage, type ThinkingLevel } from "@pi-desktop/shared";
+import { publicSummaryObserver } from "./public-summary.js";
 import { accountModelStream } from "./request-usage.js";
 import { requestThinkingLevel } from "./thinking-level.js";
 import { classifyAgentError } from "./agent-errors.js";
@@ -70,6 +71,8 @@ export type OneShotCompleteOptions = {
    * treat a value that does not extend the previous one as a replacement.
    */
   onText?: (text: string) => void;
+  /** Cumulative provider-published summary only; separate from reply text and replay state. */
+  onThinking?: (summary: string) => void;
   /**
    * Zero-event idle budget per network attempt. Defaults to the shared stream
    * watchdog (`PI_DESKTOP_STREAM_IDLE_TIMEOUT_MS`); `0` disables it.
@@ -159,20 +162,42 @@ export async function requestCompletion(
     baseUrl: model.baseUrl,
     sessionId: options.sessionId,
   });
+  let previousSummary = "";
   const stream = createProviderRetryStream(
     model,
     context,
     sessionOptions,
     // A connection the provider never closes must not hang the caller: a
     // silent attempt ends as a retriable stream failure, as in a session turn.
-    (retryOptions) => withStreamIdleAttempt(model, retryOptions, options.idleTimeoutMs ?? streamIdleTimeoutMs(),
-      (timedOptions) => accountModelStream(model, () => streamSimple(model, context, timedOptions), {
-        providerId: provider.id, nativeCost: provider.modelConfig?.nativeCost,
-        onUsage: attemptUsage => {
-          usage = addUsage(usage, attemptUsage);
-          options.onUsage?.(attemptUsage);
-        },
-      })),
+    (retryOptions) => {
+      // A new physical attempt must never append to the abandoned draft.
+      const publish = options.onThinking;
+      if (previousSummary && publish) {
+        previousSummary = "";
+        try { publish(""); } catch { /* Observers never fail a request. */ }
+      }
+      return withStreamIdleAttempt(model, retryOptions, options.idleTimeoutMs ?? streamIdleTimeoutMs(), timedOptions => {
+        const observe = publish && publicSummaryObserver(model, provider.id, summary => {
+          if (timedOptions.signal?.aborted) return;
+          previousSummary = summary;
+          publish(summary);
+        });
+        const streamOptions = observe ? {
+          ...timedOptions,
+          onProviderStreamEvent: (data: unknown, eventModel: Model<Api>) => {
+            observe(data);
+            return timedOptions.onProviderStreamEvent?.(data, eventModel);
+          },
+        } : timedOptions;
+        return accountModelStream(model, () => streamSimple(model, context, streamOptions), {
+          providerId: provider.id, nativeCost: provider.modelConfig?.nativeCost,
+          onUsage: attemptUsage => {
+            usage = addUsage(usage, attemptUsage);
+            options.onUsage?.(attemptUsage);
+          },
+        });
+      });
+    },
     {
       claim: (error, phase) => {
         if (phase !== "request" || !error.retriable) return undefined;

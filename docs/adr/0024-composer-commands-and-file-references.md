@@ -24,6 +24,14 @@ the installed package exports the reusable loader and expansion helpers.
 
 ## Decision
 
+Literal `@path` text may look like a compact file or folder reference without
+becoming an attachment. Paint the basename and icon, keep the full path in the
+tooltip and accessible label, and map the element back to its exact original
+draft range. Click to edit, remove the range, or continue a directory lookup.
+This projection has no file handle or token and grants no read access. Only
+explicit selection uses the existing attachment machinery. During IME input
+leave the composing range alone; in remote sessions do not project local paths.
+
 1. **Slash commands come from three merged sources**: pi prompt templates
    (project directory overrides user-global on a name conflict), the builtin
    command-palette registry holding the five core commands (ADR 0106), and plugin

@@ -17,7 +17,7 @@ import {
 import { useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
 import { useTranscriptContentWindow } from "../../../hooks/use-transcript-content-window";
 import { useSlotEntries, useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
-import { visibleGroupTurn } from "../../../lib/group-turn-display";
+import { groupTurnSender, visibleGroupTurn } from "../../../lib/group-turn-display";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { useAppStore } from "../../../stores/app-store";
 import { IconBranch, IconReview } from "../../../components/icons";
@@ -140,10 +140,12 @@ export function TranscriptEntryView({
   runtimeActivity?: AgentActivity;
 }) {
   if (entry.kind === "assistant-turn") {
+    // Several group speakers can be live even when a tool owns the tail.
+    const liveSpeaker = isRunning && groupTurnSender(entry.parts)?.status === "streaming";
     return (
       <AssistantTurn
         entry={entry}
-        isActive={isActive}
+        isActive={isActive || liveSpeaker}
         delegationsLive={delegationsLive}
         runtimeActivity={runtimeActivity}
       />
@@ -277,14 +279,7 @@ export const AssistantTurn = memo(function AssistantTurn({
     ? slotMessage("assistant", { ...actionMessage, content }) : undefined,
   [complete, actionMessage, content]);
   const streaming = isActive && summary.streaming;
-  const groupSenderMessage = useMemo(() => {
-    for (const part of entry.parts) {
-      if (part.kind === "message" && part.message.senderSnapshot) {
-        return part.message;
-      }
-    }
-    return undefined;
-  }, [entry.parts]);
+  const groupSenderMessage = useMemo(() => groupTurnSender(entry.parts), [entry.parts]);
   /*
     The turn owns the menu for its whole subtree, the answer rows it renders
     included: Regenerate and Branch act on the turn's answer message, so a menu
@@ -335,7 +330,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         {groupSenderMessage ? (
           <GroupMessageIdentityHeader message={groupSenderMessage} />
         ) : null}
-        {groupSenderMessage && groupSenderMessage.status === "streaming" && !summary.hasContent ? (
+        {groupSenderMessage?.status === "streaming" && !summary.hasContent && !groupSenderMessage.thinking ? (
           <div className="group-msg-thinking">
             <span className="group-speaking-dot" />
             <span>{t("groupChat.header.runningStatus")}</span>

@@ -29,6 +29,13 @@ offline portraits available before installation. Personal portraits take
 precedence. Only unchanged legacy instructions receive new delivery rules
 at prompt assembly; opening the app must not rewrite personal profiles.
 
+**Group reply process.** Show the member identity while waiting and while only
+a public summary is present. Stream provider-published summaries in the existing
+collapsible Thinking row, respecting Show thinking and auto-fold preferences.
+Never show raw reasoning, redacted blocks, signatures or heartbeat data. Keep
+real tool progress available without a summary. Failed drafts do not survive a
+retry. Reopening an accepted reply restores its summary; Copy uses only the answer.
+
 **Group workspace.** New group chat is a peer of AI Employees in the sidebar
 and shares its visibility setting. The employee page keeps its selection and
 export actions. Both creation paths open the same dialog: search and choose
@@ -286,6 +293,15 @@ metadata path. This removes the system-process wait from screenshot paste
 File Manager Git deadlines settle the command at the deadline even when child
 output pipes remain open. A failed snapshot omits Git badges and does not block
 directory listings or file previews indefinitely (Refs #1731).
+
+### Compact inline paths
+
+In local chats and groups, display explicit literal `@` paths as compact,
+theme-aware file or directory labels. Show the basename with ellipsis and a
+full-path tooltip. Keep the exact original text (quotes, separators and spaces)
+in the draft and outgoing prompt. Support removal, click-to-edit and continued
+directory completion. Do not manufacture an attachment, read a path or change
+permission checks. Native clipboard references retain their existing semantics.
 
 ### Copied directory references
 

@@ -8,6 +8,7 @@ import { videoGenerationParameters, videoGenerationDescription } from "./video-g
 import { audioGenerationParameters, audioGenerationDescription } from "./audio-generation/tool.js";
 import { requestCompletion, type OneShotCompleteOptions } from "./one-shot-complete.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
+import { joinSummaries } from "./public-summary.js";
 import { automaticCompactionThresholdFor, contextBudgetLimitsFor } from "./context-budget.js";
 import { effectiveModelContextWindow } from "./output-cap.js";
 
@@ -120,6 +121,12 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
     if (groupRequestCost(compact) < groupRequestCost(base)) base = compact;
   };
   const exchanges: Message[][] = [];
+  let acceptedSummary = "";
+  let currentSummary = "";
+  const onThinking = options.onThinking && ((summary: string) => {
+    currentSummary = joinSummaries(acceptedSummary, summary);
+    options.onThinking?.(currentSummary);
+  });
   const seen = new Set<string>();
   const mutations = new Set<string>();
   let usage: MessageUsage | undefined;
@@ -137,6 +144,7 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
     }
     recovered = recovering = true;
     options.onText?.("");
+    onThinking?.("");
   };
   for (;;) {
     signal.throwIfAborted();
@@ -178,7 +186,7 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
     let observed: MessageUsage | undefined;
     try {
       response = await requestCompletion(provider, project(), thinking, {
-        ...options, maxOutputTokens: outputBudget(thinking, options.maxOutputTokens),
+        ...options, onThinking, maxOutputTokens: outputBudget(thinking, options.maxOutputTokens),
         onUsage: attempt => {
           observed = addUsage(observed, attempt);
           options.onUsage?.(attempt);
@@ -223,6 +231,7 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
       continue;
     }
     recovering = false;
+    acceptedSummary = currentSummary.trim();
     for (const call of calls) {
       signal.throwIfAborted();
       const tool = tools.find(t => t.name === call.name);
