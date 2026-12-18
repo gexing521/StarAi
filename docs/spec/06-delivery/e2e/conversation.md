@@ -106,11 +106,15 @@ with a short budget and verify rotation. Check a two-person debate ends with
 one review. Simulate a failed model pin, an empty response and a rate limit;
 preserve requested thinking and keep raw provider errors out of the transcript.
 
-Attach a readable LRC and an unavailable MP3 before `@洛音 你来统筹调度吧`
+Send just a Composer pasted TXT brief, a project LRC and a local MP3 in
+handoff mode. Each speaker receives the brief, lyrics and audio path with no
+missing-file warning or text read of audio. Retry after deleting the audio:
+only the missing reference should degrade. Repeat with LRC and MP3 before
+`@洛音 你来统筹调度吧`
 in the seven-member MV crew. With eight or more speaker starts expect the
 director, six specialists in roster order, then the director's review. In
 five-round discussion verify widths 1/2/2/2/1. Check the brief and earlier
-contributions reach later rounds, the lyrics and file warning remain visible,
+contributions reach later rounds, the lyrics and audio reference remain visible,
 and no routing request or unverified export is implied. With two
 starts verify only the director and first peer run. Fail the director, fail
 one peer, stop mid-batch and send a new targeted question during a run.

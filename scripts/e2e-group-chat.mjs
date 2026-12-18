@@ -21,6 +21,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { saveComposerPasteFiles } from "../apps/desktop/electron/main/composer-paste.ts";
 import { GroupOrchestrator } from "../apps/desktop/electron/main/services/group-orchestrator.ts";
 import {
   exportEmployeeBundle,
@@ -227,6 +228,7 @@ async function main() {
     // 5. Run a real GroupOrchestrator handoff conversation persisted to host-core
     const emittedEvents = [];
     const orchestrator = new GroupOrchestrator({
+      dataDir,
       getHost: () => host,
       emitAgentEvent: (env) => emittedEvents.push(env),
       emitGroupState: () => {},
@@ -237,6 +239,11 @@ async function main() {
         thinkingLevel: "off",
       }),
       completeTurn: async (_provider, context) => {
+        const input = context.messages[0].content;
+        assert.match(input, /pasted handoff brief/);
+        assert.match(input, /\[00:10\]verse/);
+        assert.match(input, /Audio file reference: .*song.mp3/);
+        assert.doesNotMatch(input, /file unavailable/);
         if (context.systemPrompt.includes("姓名：苏禾")) {
           assert.ok(context.systemPrompt.includes("SQLite v35"), "always-on knowledge injected");
           return { text: "苏禾结论：需求清晰，请陈默按 SQLite v35 与写锁落地。" };
@@ -246,8 +253,14 @@ async function main() {
       memoryBaseDir: join(fakeHome, ".agents", "employee-memory"),
     });
 
+    const attachments = await saveComposerPasteFiles(dataDir, sessionId, [
+      { name: "pasted-text-1234abcd.txt", mimeType: "text/plain", data: Buffer.from("pasted handoff brief") },
+      { name: "song.lrc", mimeType: "text/plain", data: Buffer.from("[00:10]verse") },
+      { name: "song.mp3", mimeType: "audio/mpeg", data: Buffer.from([0, 255]) },
+    ]);
     await orchestrator.sendAndWait({
       sessionId,
+      attachments,
       text: "请两位接力确认 SQLite v35 架构方案",
     });
 
@@ -256,6 +269,9 @@ async function main() {
     assert.equal(reloaded.session.groupConfig.mode, "handoff");
     const msgs = reloaded.session.messages;
     assert.equal(msgs.length, 3, "1 user + 2 employee replies persisted");
+    assert.equal(msgs[0].attachments.length, 3);
+    assert.doesNotMatch(JSON.stringify(msgs), /pasted handoff brief/);
+    assert.ok(msgs.slice(1).every(m => !m.routeMeta.warnings?.includes("fileUnavailable")));
     assert.equal(msgs[1].senderEmployeeId, "suhe-pm");
     assert.equal(msgs[1].senderSnapshot.avatarTone, "indigo");
     assert.equal(msgs[1].routeMeta.kind, "handoff");

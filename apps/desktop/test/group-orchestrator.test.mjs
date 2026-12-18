@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -7,6 +7,7 @@ import { EMPLOYEE_STARTER_PRESETS, STARTER_EMPLOYEE_TEAMS, asksGroupUser, format
 import { completeOneShot, genericModelConfig, modelConfigWithBinding } from "@pi-desktop/agent-runtime";
 import { createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
 import { referenceComposerFiles } from "../electron/main/composer-file-references.ts";
+import { readComposerPasteText, saveComposerPasteFiles } from "../electron/main/composer-paste.ts";
 
 import { getEmployeeMemory } from "../electron/main/services/employee-knowledge-service.ts";
 import { boundedGroupContext, contextCost, inputBudget, routerContext } from "../electron/main/services/group-context.ts";
@@ -182,7 +183,69 @@ test("explicit @mention bypasses router and only dispatches targeted employee", 
   assert.equal(persisted[1].routeMeta.kind, "mention");
 });
 
-test("named MV coordinator starts the crew with LRC and unreadable MP3, then reviews their actual work", async t => {
+test("mixed attachments alone deliver a pasted brief, lyrics and an audio reference throughout handoff", async t => {
+  const { dataDir } = screenshot(t);
+  const projectPath = join(dataDir, "project");
+  mkdirSync(projectPath);
+  const paths = ["测试 歌曲.lrc", "测试 歌曲.MP3"].map(name => join(projectPath, name));
+  writeFileSync(paths[0], "[00:10]verse");
+  writeFileSync(paths[1], Buffer.from([0, 255]));
+  const [brief] = await saveComposerPasteFiles(dataDir, groupId, [{
+    name: "pasted-text-1234abcd.txt", mimeType: "text/plain", data: Buffer.from("请制作像素风MV。".repeat(400) + "片尾留白"),
+  }]);
+  const attachments = [brief, ...await referenceComposerFiles(dataDir, groupId, projectPath, paths)];
+  const reads = [];
+  const h = discussion({ mode: "handoff", dataDir, projectPath, read: req => {
+    reads.push(req.args.path);
+    return req.args.path.endsWith(".lrc") ? { ok: true, content: { content: "[00:10]verse" } } : { ok: false };
+  } });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, attachments,
+    text: attachments.map(file => formatPromptPathText(file.path)).join(" ") });
+  assert.ok(h.calls.length >= 2);
+  for (const ctx of h.calls) {
+    const content = ctx.messages[0].content;
+    assert.match(content, /请制作像素风MV。.*片尾留白/);
+    assert.match(content, /\[00:10\]verse/);
+    assert.match(content, /Audio file reference/);
+    assert.ok(content.includes(attachments[2].path));
+    assert.doesNotMatch(content, /file unavailable|content not supplied/);
+  }
+  assert.deepEqual(reads, [attachments[1].path]);
+  assert.ok(h.persisted.slice(1).every(m => !m.routeMeta.warnings?.includes("fileUnavailable")));
+  assert.doesNotMatch(JSON.stringify([h.persisted, h.events]), /片尾留白/);
+  const retry = async () => {
+    await h.orchestrator.regenerate({ sessionId: groupId, messageId: h.persisted[1].id });
+    await settled(h.orchestrator);
+    return h.calls.at(-1).messages[0].content;
+  };
+  assert.match(await retry(), /Audio file reference/);
+  rmSync(paths[1]);
+  const missing = await retry();
+  assert.match(missing, /片尾留白/);
+  assert.match(missing, /file unavailable: .*MP3/);
+  assert.doesNotMatch(missing, /Audio file reference/);
+});
+
+test("group paste excerpts are bounded and never follow another session or a redirected paste", async t => {
+  const { dataDir } = screenshot(t);
+  const [brief] = await saveComposerPasteFiles(dataDir, groupId, [{
+    name: "brief.txt", mimeType: "text/plain", data: Buffer.from("音".repeat(12000) + "omitted tail"),
+  }]);
+  const h = discussion({ dataDir });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@陈默", attachments: [brief] });
+  const content = h.calls[0].messages[0].content;
+  assert.equal(content.match(/音/g).length, 8192);
+  assert.doesNotMatch(content, /omitted tail/);
+  assert.ok(h.persisted[1].routeMeta.warnings.includes("excerptLimited"));
+  assert.equal(await readComposerPasteText(dataDir, "other-session", brief.path, 8192), undefined);
+  const other = join(dataDir, "other.txt");
+  writeFileSync(other, "not attached");
+  rmSync(brief.path);
+  symlinkSync(other, brief.path);
+  assert.equal(await readComposerPasteText(dataDir, groupId, brief.path, 8192), undefined);
+});
+
+test("named MV coordinator starts the crew with LRC and an MP3 reference, then reviews their actual work", async t => {
   const team = STARTER_EMPLOYEE_TEAMS.find(row => row.leaderPresetId === "luoyin-mv");
   const members = team.memberPresetIds.map(id => {
     const p = EMPLOYEE_STARTER_PRESETS.find(row => row.id === id);
@@ -215,7 +278,8 @@ test("named MV coordinator starts the crew with LRC and unreadable MP3, then rev
     assert.equal(h.states.at(-1).running, false);
     assert.equal(replies.at(-1).routeMeta.kind, "summary");
     assert.equal(replies.at(-1).routeMeta.round, mode === "handoff" ? 8 : 5);
-    assert.ok(replies.every(m => m.routeMeta.warnings.includes("fileUnavailable")));
+    assert.ok(replies.every(m => !m.routeMeta.warnings?.includes("fileUnavailable")));
+    assert.ok(calls.every(ctx => JSON.stringify(ctx.messages).includes("Audio file reference")));
     assert.ok(calls.every(ctx => JSON.stringify(ctx.messages).includes("[00:10]example")));
     assert.match(JSON.stringify(calls[1].messages), /contribution-1/);
     assert.match(JSON.stringify(calls.at(-1).messages), /contribution-7/);

@@ -186,6 +186,19 @@ function displayPromptPath(
     : promptPath.absolute;
 }
 
+/** Revalidate a stored file reference without reading bytes or trusting an inline label. */
+export async function replayPromptFilePath(
+  dataRoot: string, sessionId: string, projectPath: string | null | undefined, file: MessageAttachment,
+) {
+  if (file.kind !== "file" || file.lineRange) return;
+  if (file.localReference !== undefined) {
+    const source = await resolveComposerFileReference(dataRoot, projectPath, file.ref, file.localReference, sessionId);
+    return source.kind === "file" ? source.path : undefined;
+  }
+  const source = resolvePromptPath(dataRoot, sessionId, projectPath, file.ref);
+  return source && displayPromptPath(source, projectPath);
+}
+
 function ensureAttachmentBlob(dataRoot: string, bytes: Buffer): string {
   const hash = createHash("sha256").update(bytes).digest("hex");
   const root = join(dataRoot, "attachments");

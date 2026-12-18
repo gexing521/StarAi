@@ -5,17 +5,22 @@ import {
   type GroupDeliveryWarning, type MessageAttachment, type SessionDetail, type UiMessage,
 } from "@pi-desktop/shared";
 import { composerReferenceProject } from "../composer-file-references.ts";
+import { readComposerPasteText } from "../composer-paste.ts";
 import { fileLinePathInProject } from "../file-line-reference.ts";
-import { replayPromptImage, type PreparedPromptAttachment } from "../prompt-attachments.ts";
+import { replayPromptFilePath, replayPromptImage, type PreparedPromptAttachment } from "../prompt-attachments.ts";
 import { SESSION_REFERENCE_TOTAL_LIMIT } from "../session-references.ts";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 
-export type GroupSource = { message: MessageAttachment; inlineData?: string; excerpt?: string };
+export type GroupSource = { message: MessageAttachment; inlineData?: string; excerpt?: string; audioPath?: string };
 export type GroupInput = {
   sources: Map<UiMessage, GroupSource[]>;
   warnings: Set<GroupDeliveryWarning>;
   hasImages: boolean;
 };
+
+function isAudioReference(file: MessageAttachment) {
+  return !file.lineRange && (file.mimeType?.startsWith("audio/") || /\.(mp3|m4a|aac|wav|flac|ogg|opus|aiff|wma)$/i.test(file.ref));
+}
 
 /** Only current, structured references enter the same permission gate as a scoped Read. */
 async function readProjectExcerpt(host: KnowledgeHostClient, session: SessionDetail, file: MessageAttachment) {
@@ -76,16 +81,27 @@ export async function prepareGroupInput(
         if (!attachment.text) warnings.add("sessionUnavailable");
         else if (item.excerpt !== attachment.text) warnings.add("excerptLimited");
       } else if (msg === current) {
+        if (isAudioReference(attachment)) {
+          item.audioPath = prepared[index]?.fallbackPath || await replayPromptFilePath(
+            dataDir, session.id, composerReferenceProject(session), attachment,
+          ).catch(() => undefined);
+          if (!item.audioPath) warnings.add("fileUnavailable");
+          continue;
+        }
         if (fileReads-- <= 0 || fileChars <= 0) {
           warnings.add("excerptLimited");
           continue;
         }
-        const read = await readProjectExcerpt(host, session, attachment).catch(() => undefined);
+        const limit = Math.min(8192, fileChars);
+        const paste = !attachment.lineRange && !attachment.localReference
+          ? await readComposerPasteText(dataDir, session.id, attachment.ref, limit).catch(() => undefined)
+          : undefined;
+        const read = paste ?? await readProjectExcerpt(host, session, attachment).catch(() => undefined);
         if (!read) {
           warnings.add("fileUnavailable");
           continue;
         }
-        item.excerpt = read.text.slice(0, Math.min(8192, fileChars));
+        item.excerpt = read.text.slice(0, limit);
         fileChars -= item.excerpt.length;
         if (read.truncated || read.text !== item.excerpt) warnings.add("excerptLimited");
       }

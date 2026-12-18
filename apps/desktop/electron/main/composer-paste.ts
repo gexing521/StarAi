@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   copyFile,
   mkdir,
+  open,
   realpath,
   stat,
   writeFile,
@@ -97,6 +98,30 @@ function scratchPasteRoot(dataDir: string, sessionId: string): string {
 
 function pastedOutputPath(root: string, name: string): string {
   return join(root, `pasted-${randomUUID()}-${name}`);
+}
+
+/** Only a structured composer paste in this session may supply clipboard text. */
+export async function readComposerPasteText(dataDir: string, sessionId: string, path: string, limit: number) {
+  const leaf = basename(path);
+  if (!SAFE_SESSION_ID.test(sessionId) || !/^pasted-[a-f0-9-]{36}-.+\.(txt|lrc)$/i.test(leaf) ||
+      path !== join(scratchPasteRoot(dataDir, sessionId), leaf)) return;
+  const expected = join(scratchPasteRoot(await realpath(dataDir), sessionId), leaf);
+  if (await realpath(path) !== expected) return;
+  const handle = await open(expected, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+  try {
+    const info = await handle.stat();
+    const current = await stat(expected);
+    if (!info.isFile() || info.nlink !== 1 || current.dev !== info.dev || current.ino !== info.ino ||
+        await realpath(expected) !== expected) return;
+    const bytes = Buffer.alloc(Math.min(info.size, 4 * limit + 4));
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+    const partial = bytesRead < info.size;
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, bytesRead), { stream: partial });
+    if (!text.trim() || text.includes("\0")) return;
+    return { text, truncated: partial };
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
