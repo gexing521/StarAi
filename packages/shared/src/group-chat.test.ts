@@ -3,6 +3,7 @@ import {
   DEFAULT_GROUP_MAX_ROUNDS,
   MAX_GROUP_MAX_ROUNDS,
   MIN_GROUP_MAX_ROUNDS,
+  asksGroupUser,
   clampGroupMaxRounds,
   extractGroupMentions,
   hasGroupBroadcastMention,
@@ -14,6 +15,20 @@ import {
 } from "./group-chat.js";
 
 describe("group chat contracts and perspective projection", () => {
+  it("recognizes closing decisions, not quoted examples, peer questions or commentary", () => {
+    for (const text of [
+      "**你想怎么处理 Taylor Swift 的歌？**\n\n- **选 A**\n- 直接出 Word 文档",
+      "@用户 请选择：\n1. 第一首\n2. 第二首", "### 請選擇：\nA. 第一首\nB. 第二首",
+      "你更倾向哪一版？", "要我继续吗？", "Which option do you prefer?\n* A\n* B",
+      "**@User**: Which one?\n- A\n- B", "你希望先做哪个？\n|选项|说明|\n|---|---|\n|A|先做|\n|B|后做|",
+    ]) expect(asksGroupUser(text), text).toBe(true);
+    for (const text of [
+      "为什么要这么做？", "你想怎么做？\n我已经决定了。", "@江律 你想选哪一首？\n- A\n- B",
+      "引用示例：你想怎么做？", "> 你更倾向哪一版？", "```text\n@用户 请选择：\n- A\n- B",
+      "    @用户 请选择", "`你想怎么做？`", "需要确认费用。", "用户想怎么做？", "大家觉得怎样？",
+    ]) expect(asksGroupUser(text), text).toBe(false);
+  });
+
   it("bounds shared notes and ignore lists while retaining independent group preferences", () => {
     const group = { memberIds: ["a", "b"] };
     const legacy = normalizeGroupChatConfig(group);
@@ -89,6 +104,10 @@ describe("group chat contracts and perspective projection", () => {
       .toEqual({ ids: ["d"], unresolved: true });
     expect(resolveGroupMentions("See @docs/file.md and sam@example.com", roster))
       .toEqual({ ids: [], unresolved: false });
+    const sample = "```java\n@Override\n```\n> @everyone hello\nExample: `@unknown example`";
+    expect(resolveGroupMentions(`${sample}\n@b review`, roster)).toEqual({ ids: ["b"], unresolved: false });
+    expect(hasGroupBroadcastMention(sample)).toBe(false);
+    expect(hasGroupBroadcastMention(`${sample}\n@everyone review`)).toBe(true);
     const reserved = { id: "all", displayName: "All" };
     const handle = `@${groupMentionHandle(reserved, [reserved])}`;
     expect(hasGroupBroadcastMention(handle)).toBe(false);

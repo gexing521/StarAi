@@ -56,13 +56,14 @@ function userContent(
     const sources = input.sources.get(history[index]) ?? [];
     const items = sources.map((source) => ({ ...source, inlinePath: source.message.inlinePath }));
     const { parts, trailing } = splitInlineContent(turn.content.slice(start, end), items);
-    const addSource = ({ message, inlineData, excerpt, audioPath }: typeof items[number]) => {
+    const addSource = ({ message, inlineData, excerpt, reference }: typeof items[number]) => {
       if (message.kind === "image" && vision && inlineData) {
         blocks.push({ type: "image", data: inlineData, mimeType: message.mimeType || "image/png" });
         return;
       }
-      if (audioPath) {
-        addText(`\n[Audio file reference: ${JSON.stringify(audioPath)}; audio not embedded. Use permitted media tools to inspect it before claiming to have analyzed it.]\n`);
+      if (reference) {
+        const note = reference.label === "Earlier" ? "not reopened; availability unverified" : "content not embedded; inspect only with permitted tools";
+        addText(`\n[${reference.label} file reference: ${JSON.stringify(reference.path)}; ${note}]\n`);
         return;
       }
       const name = message.inlinePath || message.name;

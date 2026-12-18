@@ -145,6 +145,10 @@ test("group questions hide only the routing prefix in the bubble and copy, prese
     assert.equal(getAssistantTurnContent(shown), "已更新。\n\n四首里你想先定哪一首？");
     assert.ok(asksGroupUser(raw.parts[0].message.content));
   }
+  const options = "**选哪一首？**\n\n- 第一首\n- 第二首";
+  const listed = turn(`说明。\n\n**@用户**：${options}`);
+  assert.equal(getAssistantTurnContent(visibleGroupTurn(listed, [])), `说明。\n\n${options}`);
+  assert.equal(getAssistantTurnContent(visibleGroupTurn(turn(options), [])), options);
   for (const original of [turn("@用户名 你好"), turn("请 @用户 确认"), turn("@用户 示例\n后文"),
     turn("> @用户 示例"), turn("    @用户 示例"), turn("```text\n@用户 示例", "streaming"),
     turn("@洛音 接手"), turn("```\n@用户 示例\n```"), turn("@用户 示例", "complete", null)]) {

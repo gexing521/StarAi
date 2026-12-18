@@ -103,7 +103,7 @@ function pastedOutputPath(root: string, name: string): string {
 /** Only a structured composer paste in this session may supply clipboard text. */
 export async function readComposerPasteText(dataDir: string, sessionId: string, path: string, limit: number) {
   const leaf = basename(path);
-  if (!SAFE_SESSION_ID.test(sessionId) || !/^pasted-[a-f0-9-]{36}-.+\.(txt|lrc)$/i.test(leaf) ||
+  if (!SAFE_SESSION_ID.test(sessionId) || !/^pasted-[a-f0-9-]{36}-.+$/i.test(leaf) ||
       path !== join(scratchPasteRoot(dataDir, sessionId), leaf)) return;
   const expected = join(scratchPasteRoot(await realpath(dataDir), sessionId), leaf);
   if (await realpath(path) !== expected) return;

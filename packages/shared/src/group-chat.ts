@@ -373,8 +373,28 @@ export function groupMentionHandle(member: GroupMentionMember, roster: readonly 
   return hasGroupBroadcastMention(`@${member.id}`) ? `{${member.id}}` : member.id;
 }
 
+function nextFence(row: string, fence: string): string {
+  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(row);
+  if (!marker) return fence;
+  if (!fence) return marker[1]!;
+  return marker[1]!.startsWith(fence) && !marker[2]!.trim() ? "" : fence;
+}
+
+/** Restrict mention parsing, never the message delivered to members. */
+function mentionText(text: string): string {
+  if (!text.includes("@") || !/[`~>]/.test(text)) return text;
+  let fence = "";
+  return text.split("\n").map(row => {
+    const before = fence;
+    fence = nextFence(row, fence);
+    if (before || fence || /^ {0,3}>/.test(row)) return "";
+    return row.replace(/`[^`]*`/g, " ");
+  }).join("\n");
+}
+
 /** Track unresolved handles separately so a failed mention never becomes an open question. */
 export function resolveGroupMentions(text: string, members: readonly GroupMentionMember[]) {
+  text = mentionText(text);
   const aliases = new Map<string, string | null>();
   for (const member of members) {
     for (const label of [member.displayName, member.name]) {
@@ -416,22 +436,56 @@ export function extractGroupMentions(text: string, members: readonly GroupMentio
 
 /** Only an explicit, standalone handle can override targeted routing. */
 export function hasGroupBroadcastMention(text: string): boolean {
+  text = mentionText(text);
   return /(?:^|[\s,，、。!！?？:：;；(（])@(?:所有人|全[体體](?:成[员員])?|all|everyone)(?=$|[\s,，、。!！?？:：;；)）]|\.(?![\w-]))/iu.test(text);
 }
 
-/** Handles a member uses on its final line to ask the user, never a member's name. */
+/** Reserved only when the handle does not name a real member. */
 export const GROUP_USER_HANDLES = ["用户", "用戶", "user"] as const;
 
-/**
- * Whether a reply ends with a separate final line that asks the user, e.g.
- * `@用户 要先支持哪个平台？`. A handle that is also a member's name is a
- * handoff to that member instead.
- */
+const choiceRow = /^(?:[-+*•]\s+|(?:\d{1,2}|[A-Ha-h])[.、)）:：]\s*|\|.*\|$)/u;
+
+function directDecision(line: string, choices: number): boolean {
+  const question = line.replace(/^#{1,6}\s+/, "").replace(/\*\*|__/g, "");
+  if (choices >= 2 && /^(?:[请請](?:你|您)?[选選]|[选選](?:哪|一)|(?:please )?(?:choose|pick|select)\b)/iu.test(question)) return true;
+  if (!/[?？]$/u.test(question)) return false;
+  // A question mark alone is common in headings, examples and peer discussion.
+  return /^(?:[请請][问問][，, ]*)?(?:[你您](?:想|希望|要|需要|更|打算|[选選]|[觉覺]得|偏[好向]|[倾傾]向|方便|能否|可以|决定|決定)|(?:是否|还|還)?需要我|要不要|要我|是否[继繼][续續]|可以[继繼][续續]|[选選]哪)/u.test(question)
+    || /^(?:(?:which|what|how)\b.*\byou\b|(?:would|could|can|do|will) you\b|(?:shall|should) I\b)/iu.test(question)
+    || (choices >= 2 && /^(?:哪|如何|怎么|怎麼|which\b|what\b)/iu.test(question));
+}
+
+/** A final decision can precede a list/table. Only explicit routing markers are hidden in the UI. */
+export function groupUserQuestion(text: string, members: readonly GroupMentionMember[] = []): { marker?: [number, number] } | undefined {
+  const lines = text.trimEnd().split("\n");
+  let choices = 0;
+  let index = lines.length - 1;
+  for (; index >= 0; index--) {
+    const row = lines[index]!.trim();
+    if (!row) continue;
+    if (!choiceRow.test(row)) break;
+    choices++;
+  }
+  const line = lines[index]?.trimEnd();
+  if (!line || /^(?: {4}|\t)/.test(line)) return;
+  const prefix = /^ {0,3}(?:(\*\*|__))?@([^\s,，、:：*_]+)\1(?=$|[\s,，、:：])[,，、:：]?\s*/u.exec(line);
+  const handle = GROUP_USER_HANDLES.find(name => name === prefix?.[2]?.toLowerCase());
+  if (handle && members.some(member => [member.id, member.name, member.displayName]
+    .some(alias => alias?.trim().toLowerCase() === handle))) return;
+  if (!handle && !directDecision(line.trimStart(), choices)) return;
+
+  // Do not turn a quoted protocol example in an unfinished code fence into a pause.
+  let fence = "";
+  let start = 0;
+  for (let i = 0; i < index; i++) {
+    const row = lines[i]!;
+    start += row.length + 1;
+    fence = nextFence(row, fence);
+  }
+  if (fence) return;
+  return handle && prefix ? { marker: [start, start + prefix[0].length] } : {};
+}
+
 export function asksGroupUser(text: string, members: readonly GroupMentionMember[] = []): boolean {
-  const tail = text.trimEnd().split("\n").at(-1)?.trim() ?? "";
-  const handle = GROUP_USER_HANDLES.find((name) => tail.slice(1, name.length + 1).toLowerCase() === name &&
-    /^(?:$|[\s,，、:：])/u.test(tail.slice(name.length + 1)));
-  if (!tail.startsWith("@") || !handle) return false;
-  return !members.some((member) => [member.id, member.name, member.displayName]
-    .some((alias) => alias?.trim().toLowerCase() === handle));
+  return Boolean(groupUserQuestion(text, members));
 }

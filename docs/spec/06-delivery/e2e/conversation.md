@@ -145,6 +145,15 @@ without a mention: only the asker replies, with no routing request. In a
 handoff pipeline the answer resumes at the asking stage and earlier stages are
 neither repeated nor reported as skipped. A mention still reaches the named
 member while someone waits.
+Repeat at the first handoff stage with a bold direct question followed by
+four bullet choices and no handle. The next speaker must not start before
+the answer. Verify the first member receives the answer as a continuation.
+Repeat with a numbered list or table, a quoted example and a peer handoff.
+
+Mix video, office, archive and PDF references with pasted Markdown, CSV,
+JSON, subtitles, SVG and code. Only text consumes excerpt slots. Verify a
+seventh text retains its path and a limit warning; a follow-up must not reopen
+files or report past attachments as missing.
 
 With a scripted coordinator plan in a project, verify independent tasks run
 together, a dependent task waits for its inputs, a missing declared output

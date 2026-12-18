@@ -189,7 +189,7 @@ export async function planGroupRound(params: {
     const stage = start + round - 1;
     const next = ordered[stage];
     const instruction = round > 1 ? "Build on the previous contributions from your professional perspective without repeating them."
-      : start ? answered : "Break down the goal and provide a structured starting point for your peers.";
+      : askers.length ? answered : "Break down the goal and provide a structured starting point for your peers.";
     return { ...plan(next ? [next] : [], "handoff", instruction, { more: stage + 1 < ordered.length }),
       ...(start ? { intendedIds: ordered.slice(start).map((m) => m.id) } : {}) };
   }

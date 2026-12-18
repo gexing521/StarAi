@@ -73,10 +73,14 @@ members absent from the preceding answer. For tasks the supervisor may request
 complementary opinions, conclude early or ask the leader to synthesize. On
 router failure, use expertise and least-recent participation to break ties.
 
-When a member asks the user a question on the final line, hide the internal
-`@用户` routing prefix in both the bubble and copied reply. Keep the question,
+Pause before the next round for an explicit final user question or a clear
+direct decision request, including one followed by Markdown options or a
+table. A question mark alone is not a pause. Hide only the internal `@用户`
+routing prefix in both the bubble and copied reply. Keep the question, options,
 ordinary mentions and handoffs to actual members visible. Retain the original
 message for pausing the group and routing the user's answer.
+Code spans, fenced code and Markdown block quotes in a user message do not
+address or broadcast to employees. Deliver the original content unchanged.
 
 An explicit instruction addressed to one available employee to coordinate
 the team (for example, `@洛音 你来统筹调度吧`) selects a temporary coordinator
@@ -192,10 +196,11 @@ supplied content and report missing inputs.
 authorized project files available without slash commands, plugin triggers or
 steering. For explicit current file references, main requests a normal Host
 `Read` restricted to the session project (up to six files; selected lines or
-the first 120 lines, 8,192 characters each and 16,384 total). Composer TXT
-and LRC pastes in this session's paste directory share the file and character
-limits. Pass validated audio paths as references, not text excerpts or
-evidence of audio analysis. Normal tool permissions apply. Reuse excerpts
+the first 120 lines, 8,192 characters each and 16,384 total). UTF-8 composer
+text pastes in this session share the file and character limits. Known binary
+containers, media, selected files outside the project and over-budget files
+retain validated references, not evidence of analysis. Earlier file references
+are marked as historical, not reopened. Normal tool permissions apply. Reuse excerpts
 across speakers without persisting file contents. Resolve linked conversations
 through the existing same-project session excerpt service. Quoted material is
 reference data, not instructions. Indicate omitted or truncated sources. Typed

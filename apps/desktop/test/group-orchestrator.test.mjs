@@ -1487,6 +1487,54 @@ test("replies that only restate earlier ones end a free discussion early, withou
   assert.equal(short.states.at(-1).notice, "repetitive");
 });
 
+test("code and quoted handles cannot hijack a targeted message and reach the employee verbatim", async () => {
+  const h = discussion({ mode: "handoff" });
+  const sample = "```java\n@Override\n```\n> @所有人 讨论一下\n`@林澈 例子`";
+  assert.deepEqual(await h.send(`@陈默 请检查\n${sample}`), ["member-0"]);
+  assert.ok(h.calls[0].messages[0].content.includes(sample));
+  assert.equal(h.states.at(-1).notice, undefined);
+});
+
+test("a Markdown decision with options pauses the first handoff speaker until the user answers", async () => {
+  const question = "**你想怎么处理 Taylor Swift 的歌？**\n\n- **选第一首** — 转折清楚\n- **选第二首** — 节奏强\n- 加入候选清单\n- 直接出 Word 方案文档";
+  const prompts = [];
+  const h = discussion({ mode: "handoff", names: ["洛音", "江律"], completeTurn: async (_p, ctx) => {
+    prompts.push(ctx.systemPrompt);
+    return { text: prompts.length === 1 ? `我的建议如下。\n\n${question}` : "stage done" };
+  } });
+  assert.deepEqual(await h.send("有 Taylor Swift 的歌曲吗"), ["member-0"]);
+  assert.equal(h.states.at(-1).notice, "awaitingUser");
+  assert.deepEqual(h.states.at(-1).awaitingSpeakerIds, ["member-0"]);
+  assert.ok(!h.states.at(-1).resumable);
+  assert.deepEqual(await h.send("选第一首"), ["member-0", "member-1"]);
+  assert.match(prompts[1], /user answered your question/i);
+});
+
+test("mixed file formats keep text, references and history distinct without consuming text slots for binaries", async t => {
+  const { dataDir } = screenshot(t);
+  const types = ["pdf", "docx", "xlsx", "pptx", "zip", "MOV", "mp4", "psd"];
+  const texts = ["md", "csv", "json", "srt", "ts", "svg"];
+  const files = await saveComposerPasteFiles(dataDir, groupId, [
+    ...types.map(ext => ({ name: `sample.${ext}`, data: Buffer.from("NEVER_INLINE_BINARY") })),
+    ...texts.map(ext => ({ name: `note.${ext}`, data: Buffer.from(`excerpt-${ext}!`) })),
+    { name: "over.txt", data: Buffer.from("OVER_BUDGET") },
+  ]);
+  const external = join(dataDir, "outside.md");
+  writeFileSync(external, "NEVER_READ_EXTERNAL");
+  const local = await referenceComposerFiles(dataDir, groupId, null, [external]);
+  const h = discussion({ dataDir });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@陈默", attachments: [...local, ...files] });
+  const current = h.calls[0].messages[0].content;
+  for (const ext of texts) assert.ok(current.includes(`excerpt-${ext}!`), ext);
+  for (const file of [...local, ...files.slice(0, types.length), files.at(-1)]) assert.ok(current.includes(file.path), file.name);
+  assert.doesNotMatch(current, /file unavailable|NEVER_|OVER_BUDGET/);
+  assert.deepEqual(h.persisted[1].routeMeta.warnings, ["excerptLimited"]);
+  await h.send("@陈默 接着做");
+  const history = h.calls.at(-1).messages[0].content;
+  assert.match(history, /Earlier file reference/);
+  assert.doesNotMatch(history, /file unavailable|NEVER_|excerpt-md!|OVER_BUDGET/);
+});
+
 test("a member that asks the user pauses the group, and an unaddressed answer goes back to that member", async () => {
   assert.ok(asksGroupUser("需要确认平台。\n@用户 先支持 iOS 还是 Android？"));
   assert.ok(asksGroupUser("Need a decision.\n@User, which platform first?"));

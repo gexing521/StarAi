@@ -3,3 +3,9 @@
 - Reproduced a chip-only TXT/LRC/MP3 handoff where the prompt marked both the brief and audio unavailable. Group input now reads bounded, session-owned composer TXT/LRC pastes and passes validated audio references without text reads. Regeneration revalidates audio paths.
 - Updated the group reference spec, handoff regression tests and isolated host E2E. Kept workspace reads scoped, file contents out of stored attachment metadata, and the existing tool permissions.
 - Validation: 147 desktop tests, desktop typecheck and build, repository lint, diff check, and isolated group E2E with a real host and simulated model passed. No live providers or installed app were used.
+
+## Group decisions, Markdown routing and mixed file delivery
+
+- Reproduced a handoff advancing past a closing decision list. Shared detection now pauses for direct decisions with options and routes the answer back to the asker, including the first stage. Keep routing markers out of display and copy, and ignore mentions in code and Markdown quotes without editing the user message.
+- Group input accepts bounded UTF-8 composer pastes, distinguishes known containers and selected external files from text, and marks earlier references without reopening them. Updated the group UX and conversation scenarios.
+- Passed 173 desktop tests, 11 shared group tests, shared build, desktop typecheck/build and repository lint. Media references are not decoded file contents.
