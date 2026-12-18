@@ -209,17 +209,40 @@ function projectMatch(overrides = {}) {
  * right-click would have offered. Both run inside a render, so no side effect
  * fires while React is rendering.
  */
-async function openWithDestination(path, destination, writtenFiles = []) {
+async function openWithDestination(path, destination, writtenFiles = [], preview) {
   let open = null;
   function Harness() {
     open = previewTarget.useOpenChatFileRef();
     return null;
   }
-  renderToStaticMarkup(React.createElement(previewTarget.TurnWrittenFiles.Provider, { value: writtenFiles }, React.createElement(Harness)));
+  renderToStaticMarkup(React.createElement(previewTarget.TurnWrittenFiles.Provider,
+    { value: { changes: writtenFiles, preview } }, React.createElement(Harness)));
   assert.equal(typeof open, "function", "the hook returned a click handler");
   open(path, undefined, undefined, { destination });
   await flush();
 }
+
+test("a version retry never supersedes a match, a restriction or session ownership", async () => {
+  const root = `/data/scratch/${state.activeSessionId}`;
+  const ref = "artifacts/.versions/version_001.html";
+  const preview = { root, ref, path: "final.html" };
+  const written = [{ root, path: preview.path, state: "active", status: "added" }];
+  const existing = projectMatch({ relativePath: ref, absolutePath: `C:/project/${ref}` });
+  reset(existing);
+  await openWithDestination(ref, "default-browser", written, preview);
+  assert.deepEqual(calls.resolved, [ref]);
+  assert.equal(calls.defaultBrowsers[0][0], existing.absolutePath);
+  for (const [result, evidence] of [
+    [{ match: null, reason: "outside-allowed-roots" }, preview],
+    [{ match: null }, { ...preview, root: "/data/scratch/another" }],
+    [{ match: null }, { ...preview, ref: "other.html" }],
+  ]) {
+    reset(() => result);
+    await openWithDestination(ref, "default-browser", written, evidence);
+    assert.deepEqual(calls.resolved, [ref]);
+    assert.deepEqual(calls.defaultBrowsers, []);
+  }
+});
 
 test("a missing scratch link opens the exact file recorded in this turn, not a basename match", async () => {
   const root = `/data/scratch/${state.activeSessionId}`;

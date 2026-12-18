@@ -26,3 +26,8 @@
 
 - `chat-links.ts` maps supported virtual output links to validated session file references before sanitization and preserves local source anchors. `Markdown.tsx` reports rejected destinations in local chat.
 - Isolated Electron clicks covered three distinct HTML paths, a nested PDF, missing files and rejected traversal. Desktop typecheck, lint and build passed. The plain-text scanner benchmark passed in isolation after exceeding the threshold under parallel load.
+
+## Versioned workspace links in scratch-only replies
+
+- Recognize validated `qw-file://workspace/` outputs. A missing single versioned HTML link can use the final active HTML write followed by a successful preview of that path, subject to host verification in the owning scratch directory.
+- Reproduced the stripped link and the subsequent missing-file failure separately. Verified the two-page retry with native Electron clicks, permission and ownership checks, desktop typecheck, lint and build.

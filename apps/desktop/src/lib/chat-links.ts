@@ -144,7 +144,7 @@ export function markdownSessionId(value: string): string | null {
 const VIRTUAL_OUTPUT_FILE = /\.(?:html?|pdf|docx|xlsx|pptx|md|txt|csv|tsv|json|svg|png|jpe?g|gif|webp|mp3|wav|ogg|m4a|mp4|mov|webm|zip)$/i;
 
 function virtualOutputHref(url: string): string | null {
-  const match = /^(?:sandbox:\/(?:\/\/)?mnt\/data\/|computer:\/\/\/mnt\/user-data\/outputs\/)([^?#]+)(#.*)?$/i.exec(url);
+  const match = /^(?:sandbox:\/(?:\/\/)?mnt\/data\/|computer:\/\/\/mnt\/user-data\/outputs\/|qw-file:\/\/workspace\/)([^?#]+)(#.*)?$/i.exec(url);
   if (!match || /%2f|%5c/i.test(match[1])) return null;
   const anchor = match[2] ? positionAtEnd(match[2]) : null;
   if (match[2] && anchor?.path !== "") return null;
@@ -161,7 +161,7 @@ function virtualOutputHref(url: string): string | null {
 
 function normalizeMarkdownFilePath(url: string): string {
   if (markdownSessionId(url)) return encodeURIComponent(url);
-  if (/^(?:sandbox|computer):/i.test(url)) return virtualOutputHref(url) ?? url;
+  if (/^(?:sandbox|computer|qw-file):/i.test(url)) return virtualOutputHref(url) ?? url;
   // Convert file URLs to references before sanitization, never native links.
   // Main still verifies the resulting path against its allowed roots.
   if (/^file:/i.test(url)) {

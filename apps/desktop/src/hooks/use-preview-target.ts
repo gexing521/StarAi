@@ -8,6 +8,7 @@ import { documentFormat, isActiveInProject } from "@pi-desktop/shared";
 import { useAppStore } from "../stores/app-store";
 import { api } from "../lib/api";
 import { isHtmlFilePath, toWorkspaceRel, type ChatPreviewTarget } from "../lib/chat-links";
+import type { TurnFiles } from "../lib/turn-files";
 import { openHttpUrl } from "../lib/open-http-url";
 import {
   BROWSER_PLUGIN_TAB,
@@ -16,7 +17,7 @@ import {
   hasPluginView,
 } from "../lib/work-panel-tabs";
 
-export const TurnWrittenFiles = createContext<readonly ReviewChange[]>([]);
+export const TurnWrittenFiles = createContext<TurnFiles>({ changes: [] });
 
 // Repair only a stale scratch session component, never a basename or a different directory.
 function recordedScratchFile(ref: string, owner: string | undefined, changes: readonly ReviewChange[]) {
@@ -263,8 +264,11 @@ function useResolveChatFileRef() {
       let result;
       try {
         result = await api.fsResolveRef(anchored ?? raw, ownerId, options);
-        if (!result.match && !result.reason && writtenFiles.length) {
-          const candidate = recordedScratchFile(raw, ownerId, writtenFiles);
+        if (!result.match && !result.reason && writtenFiles.changes.length) {
+          const { changes, preview } = writtenFiles;
+          const candidate = preview?.ref === raw && ownerId && preview.root.endsWith(`/scratch/${ownerId}`)
+            ? `${preview.root}/${preview.path}`
+            : recordedScratchFile(raw, ownerId, changes);
           if (candidate) {
             const retry = await api.fsResolveRef(candidate, ownerId);
             if (retry.match?.sessionScratch && retry.match.target !== "directory") result = retry;

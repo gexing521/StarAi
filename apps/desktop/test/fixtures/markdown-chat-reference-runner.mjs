@@ -10,7 +10,7 @@ import { IPC } from "@pi-desktop/shared/protocol";
 const dir = await realpath(process.env.PI_CHAT_FIXTURE);
 app.setPath("userData", join(dir, "profile"));
 if (process.platform === "darwin") app.setActivationPolicy("prohibited");
-const roots = { project: [{ path: dir, name: "fixture", primary: true }] };
+let roots = { project: [{ path: dir, name: "fixture", primary: true }] };
 const requests = [], reveals = [], urls = [], nativeNavigations = [];
 const listen = (channel, fn) => ipcMain.handle(channel, async (_event, input) => ({ ok: true, data: await fn(input) }));
 listen(IPC.invoke.fsResolveRef, async input => {
@@ -41,6 +41,7 @@ async function run() {
     const point = await evaluate(`(() => {
       const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent === ${JSON.stringify(label)});
       if (!el) throw Error('Control not found: ' + ${JSON.stringify(label)});
+      el.scrollIntoView({ block: 'nearest' });
       const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     })()`);
     for (const type of ["mousePressed", "mouseReleased"]) {
@@ -84,6 +85,14 @@ async function run() {
   await click("a", "blocked HTML");
   await waitFor(() => evaluate('chatResult().toast === "Could not check this file reference."'), "invalid link feedback");
   assert.equal(requests.length, before);
+  roots = { scratch: join(dir, "scratch", "chat-fixture") };
+  const version = "artifacts/.versions/bike_zhu_bajie_train_001.html";
+  const preview = join(roots.scratch, "bike_pig_train.html");
+  await click("a", "bike_zhu_bajie_train.html");
+  await waitFor(async () => (await evaluate("chatResult().pages")).includes(preview), "last written and previewed page");
+  assert.equal(requests[before].ref, version);
+  assert.equal(requests.at(-1).sessionId, "chat-fixture");
+  assert.equal(requests.length, before + 2);
   assert.deepEqual(urls, ["https://example.invalid/doc"]);
   assert.deepEqual(nativeNavigations, []);
   wc.debugger.detach(); win.destroy();

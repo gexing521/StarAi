@@ -19,6 +19,11 @@ test("Chromium file click, reveal and missing link keep the Markdown destination
   try {
     await mkdir(join(dir, "docs"));
     await mkdir(join(dir, "profile"));
+    const scratch = join(dir, "scratch", "chat-fixture");
+    await mkdir(scratch, { recursive: true });
+    for (const page of ["bike_riding_zhu_bajie.html", "bike_pig_train.html"]) {
+      await writeFile(join(scratch, page), "<!doctype html><title>Generated page</title>");
+    }
     for (const page of ["bike_rides_bajie_on_train.html", "first.html", "docs/second.htm"]) {
       await writeFile(join(dir, page), "<!doctype html><title>Local preview</title>");
     }
@@ -27,7 +32,7 @@ test("Chromium file click, reveal and missing link keep the Markdown destination
     await build({
       entryPoints: [join(appDir, "test/fixtures/markdown-chat-reference.jsx")],
       outfile: join(dir, "renderer.js"), bundle: true, format: "esm", platform: "browser", jsx: "automatic",
-      define: { "import.meta.env.DEV": "false", "process.env.NODE_ENV": '"production"' },
+      define: { FIXTURE_SCRATCH: JSON.stringify(scratch), "import.meta.env.DEV": "false", "process.env.NODE_ENV": '"production"' },
       loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
     });
     await writeFile(join(dir, "index.html"), `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'"><div id="root"></div><script type="module" src="renderer.js"></script>`);

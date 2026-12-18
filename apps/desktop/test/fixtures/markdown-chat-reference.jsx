@@ -4,6 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import { catalogs } from "@pi-desktop/i18n";
 import { Markdown } from "../../src/components/Markdown";
 import { useAppStore } from "../../src/stores/app-store";
+import { AssistantTurnBody } from "../../src/features/chat/transcript/AssistantTurnBody";
 
 const i18n = createInstance();
 await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } }, interpolation: { escapeValue: false } });
@@ -26,4 +27,20 @@ const source = [
   '[missing output](computer:///mnt/user-data/outputs/no-page.html)',
   '[blocked HTML](sandbox:/mnt/data/../bike_rides_bajie_on_train.html)',
 ].join('\n\n');
-createRoot(document.getElementById("root")).render(<I18nextProvider i18n={i18n}><Markdown source={source} baseDir="docs" /></I18nextProvider>);
+const paths = ["bike_riding_zhu_bajie.html", "bike_pig_train.html"];
+const items = paths.flatMap((path, i) => {
+  const review = { version: 1, snapshotId: `snap-${i}`, messageId: `write-${i}`, operation: "write",
+    path, root: FIXTURE_SCRATCH, state: "active", status: "added", additions: 1, deletions: 0, hunks: [] };
+  const common = { role: "tool", toolStatus: "success", toolArgs: { path }, content: "", createdAt: "2026-12-18T07:46:00Z" };
+  return [
+    { kind: "tool", message: { ...common, id: review.messageId, toolName: "Write", toolResult: { details: { root: "workspace", review } } } },
+    { kind: "tool", message: { ...common, id: `preview-${i}`, toolName: "BrowserPreview" } },
+  ];
+});
+const answer = { id: "reply", role: "assistant", status: "complete", createdAt: "2026-12-18T07:46:47Z",
+  content: "文件已经打开:[bike_zhu_bajie_train.html](qw-file://workspace/artifacts/.versions/bike_zhu_bajie_train_001.html)" };
+const entry = { kind: "assistant-turn", id: "output", parts: [{ kind: "activity", items }, { kind: "message", message: answer }] };
+createRoot(document.getElementById("root")).render(<I18nextProvider i18n={i18n}>
+  <Markdown source={source} baseDir="docs" />
+  <AssistantTurnBody entry={entry} isActive={false} />
+</I18nextProvider>);

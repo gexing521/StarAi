@@ -1599,11 +1599,16 @@ Project drag/drop follows these patterns:
   No project is required to open a scratch artifact. Missing workspace state
   is normalized consistently across asynchronous session-change guards.
   Markdown links to common generated pages, documents, media and ZIP files
-  under `sandbox:/mnt/data/` or `computer:///mnt/user-data/outputs/` use
+  under `sandbox:/mnt/data/`, `computer:///mnt/user-data/outputs/` or `qw-file://workspace/` use
   the full validated output-relative path and the same session resolver,
   never the label or a native scheme. Valid line anchors on these and
   local `file:` URLs preserve source navigation. Rejected destinations
   report a lookup error on click in local sessions without navigating.
+  When a completed answer has a single versioned `qw-file://workspace/artifacts/.versions/`
+  HTML link and its target is missing, retry only the final active HTML mutation
+  subsequently opened by a successful BrowserPreview in that turn. The recorded
+  root must be the owning session's scratch folder and the host must confirm a
+  session scratch file. Never substitute for an existing or restricted target.
   Local `file:` Markdown URLs are converted to file references before
   sanitization, not admitted as native links. `path:line[:column]`,
   `path:line-range` and GitHub `path#Lline[-Lend]` retain source navigation

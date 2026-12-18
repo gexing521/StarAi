@@ -162,6 +162,13 @@ test("file URL links survive sanitization only as references for main-process re
 });
 
 test("virtual output links retain the relative path without trusting the label or a native scheme", () => {
+  for (const name of ["bike_zhu_bajie_train", "bike_rides_bajie_on_train"]) {
+    const path = `artifacts/.versions/${name}_001.html`;
+    const markup = renderSanitizedMarkdown(`[${name}.html](qw-file://workspace/${path})`);
+    assertMarkdownLinkClick(markup, path);
+    assert.doesNotMatch(markup, /href="qw-file:/i);
+  }
+  assertMarkdownLinkClick(renderSanitizedMarkdown("[PDF](qw-file://workspace/artifacts/报告%20one.pdf)"), "artifacts/报告 one.pdf");
   for (const prefix of ["sandbox:/mnt/data/", "sandbox:///mnt/data/", "computer:///mnt/user-data/outputs/"]) {
     const markup = renderSanitizedMarkdown(`[other.html](${prefix}exports/%E9%A1%B5%20one.htm)`);
     assertMarkdownLinkClick(markup, "exports/页 one.htm");
@@ -176,6 +183,8 @@ test("virtual output links retain the relative path without trusting the label o
 
 test("invalid virtual destinations stay inert rather than falling back to the label", () => {
   for (const url of ["sandbox:/mnt/data/../page.html", "sandbox:/mnt/data/%2e%2e/page.html",
+    "qw-file://other/artifacts/page.html", "qw-file://workspace/../page.html",
+    "qw-file://workspace/artifacts/%2e%2e/page.html", "qw-file://workspace//page.html",
     "sandbox:/mnt/data/%2Fpage.html", "sandbox:/mnt/data/C%3A/page.html", "sandbox:/mnt/data/%5cpage.html",
     "computer://other/mnt/user-data/outputs/page.html", "sandbox:/mnt/data/page.html?x=1",
     "sandbox:/mnt/data//page.html", "sandbox:/mnt/data/page.exe", "sandbox:/elsewhere/page.html",
