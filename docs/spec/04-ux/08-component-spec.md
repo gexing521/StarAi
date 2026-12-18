@@ -1,6 +1,10 @@
 # 08. Component Spec
 
-**Starter teams.** Each of the five templates includes one full-stack developer.
+**Starter teams.** New group chat opens on team templates from the sidebar
+and the AI Employees header. The employee directory does not list templates.
+Preselected employees open the manual picker instead. Switching between
+templates and the picker retains the manual draft until the dialog closes.
+Each of the five templates includes one full-stack developer.
 Pixel MV Studio hands off from direction to sound, pixel art and engineering.
 AI Drama & Motion Comics uses direction, writing, video production and engineering.
 Product, release and decision teams have three members each. Keep saved group

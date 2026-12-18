@@ -275,14 +275,6 @@
   margin-bottom: 10px;
 }
 
-.employees-section-label {
-  font-size: var(--text-xs-plus);
-  font-weight: var(--font-weight-semibold);
-  color: var(--ds-text-muted);
-  letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
-}
-
 .starter-teams-grid {
   container: starter-teams / inline-size;
   display: grid;

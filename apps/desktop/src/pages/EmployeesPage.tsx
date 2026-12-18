@@ -1,15 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { employeeRoute } from "../../common/employee-routing";
 import {
-  starterPortrait,
-  EMPLOYEE_STARTER_PRESETS,
   GROUP_COLLABORATION_MODES,
   MAX_GROUP_MEMBERS,
-  STARTER_EMPLOYEE_TEAMS,
   type EmployeeBundleImportPreview,
   type EmployeeProfile,
   type GroupCollaborationMode,
-  type StarterEmployeeTeam,
 } from "@pi-desktop/shared";
 
 function normalizeEmployeeCategory(raw: string | undefined): string {
@@ -37,7 +33,6 @@ import {
   Pencil,
   Plus,
   Search,
-  Sparkles,
   Upload,
   Users,
 } from "lucide-react";
@@ -48,25 +43,21 @@ import {
 } from "../components/employees/EmployeeAvatar";
 import { EmployeeEditorDrawer } from "../components/employees/EmployeeEditorDrawer";
 import { EmployeeImportDialog } from "../components/employees/EmployeeImportDialog";
-import { Button, Panel, cx } from "../components/ui";
+import { Button, cx } from "../components/ui";
 import { GroupCreateDialog } from "../features/chat/group/GroupCreateDialog";
 import { employeesApi } from "../lib/employees-api";
 import { useAppStore } from "../stores/app-store";
 import { useEmployeesStore } from "../stores/employees-store";
 
 export function EmployeesPage() {
-  const { t, i18n } = useTranslation();
-  const english = i18n.language.startsWith("en");
+  const { t } = useTranslation();
   const providers = useAppStore((s) => s.providers);
   const showToast = useAppStore((s) => s.showToast);
   const employees = useEmployeesStore((s) => s.employees);
   const loading = useEmployeesStore((s) => s.loading);
-  const loaded = useEmployeesStore((s) => s.loaded);
   const ensureLoaded = useEmployeesStore((s) => s.ensureLoaded);
   const startEmployeeChat = useEmployeesStore((s) => s.startEmployeeChat);
   const createGroupChat = useEmployeesStore((s) => s.createGroupChat);
-  const createStarterTeamGroup = useEmployeesStore((s) => s.createStarterTeamGroup);
-  const ensureStarterEmployees = useEmployeesStore((s) => s.ensureStarterEmployees);
 
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
@@ -89,11 +80,6 @@ export function EmployeesPage() {
   useEffect(() => {
     void ensureLoaded();
   }, [ensureLoaded]);
-
-  const employeesById = useMemo(
-    () => new Map(employees.map((e) => [e.id, e])),
-    [employees],
-  );
 
   const visibleCategories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -154,29 +140,6 @@ export function EmployeesPage() {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
-  };
-
-  const handleInstallAllStarters = async () => {
-    setBusyAction("install-starters");
-    try {
-      await ensureStarterEmployees(EMPLOYEE_STARTER_PRESETS.map((p) => p.id));
-      showToast(t("employees.toast.startersInstalled"), { variant: "info" });
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), { variant: "error" });
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleStarterTeam = async (team: StarterEmployeeTeam) => {
-    setBusyAction(`team:${team.id}`);
-    try {
-      await createStarterTeamGroup(team);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), { variant: "error" });
-    } finally {
-      setBusyAction(null);
-    }
   };
 
   const handleCreateCustomGroup = async () => {
@@ -288,71 +251,6 @@ export function EmployeesPage() {
           </button>
         </div>
       </header>
-
-      <section aria-label={t("employees.starterTeams.title")}>
-        <div className="employees-section-head">
-          <span className="employees-section-label">{t("employees.starterTeams.title")}</span>
-          {loaded && EMPLOYEE_STARTER_PRESETS.some((p) => !employeesById.has(p.id)) ? (
-            <button
-              type="button"
-              className="emp-btn emp-btn--ghost emp-btn--sm"
-              disabled={busyAction !== null}
-              onClick={() => void handleInstallAllStarters()}
-            >
-              <Sparkles size={13} />
-              <span>{t("employees.starterTeams.installAll")}</span>
-            </button>
-          ) : null}
-        </div>
-        <div className="starter-teams-grid">
-          {STARTER_EMPLOYEE_TEAMS.map((preset) => {
-            const team = english ? { ...preset, name: preset.nameEn, description: preset.descriptionEn } : preset;
-            const members = team.memberPresetIds
-              .map((id) => EMPLOYEE_STARTER_PRESETS.find((p) => p.id === id))
-              .filter((p) => p !== undefined)
-              .map((p) => {
-                const installed = employeesById.get(p.id);
-                return {
-                  id: p.id,
-                  displayName: installed?.displayName ?? (english ? p.displayNameEn : p.displayName),
-                  role: installed?.role || (english ? p.roleEn : p.role),
-                  avatarTone: installed?.avatarTone ?? p.avatarTone,
-                  avatarGlyph: installed?.avatarGlyph ?? p.avatarGlyph,
-                  avatarImage: installed?.avatarImage ?? starterPortrait(p.id),
-                };
-              });
-            return (
-              <Panel key={team.id} className="starter-team-card">
-                <header className="starter-team-top">
-                  <h3 className="starter-team-name">{team.name}</h3>
-                  <span className="starter-team-mode">{t(`groupChat.modes.${team.mode}`)}</span>
-                </header>
-                <p className="starter-team-desc">{team.description}</p>
-                <ul className="starter-team-members" aria-label={team.name}>
-                  {members.map(member => (
-                    <li className="starter-team-member" key={member.id} data-employee-id={member.id}>
-                      <EmployeeAvatar tone={member.avatarTone} glyph={member.avatarGlyph} image={member.avatarImage}
-                        employeeId={member.id} size="md" />
-                      <span className="starter-team-member-name" title={member.displayName}>{member.displayName}</span>
-                      <span className="starter-team-member-role" title={member.role}>{member.role}</span>
-                    </li>
-                  ))}
-                </ul>
-                <footer className="starter-team-footer">
-                  <span className="starter-team-meta">
-                    {t("groupChat.header.memberCount", { count: members.length })}
-                    {" · "}{t("employees.starterTeams.lead", { name: members.find(m => m.id === team.leaderPresetId)?.displayName })}
-                  </span>
-                  <Button type="button" size="sm" disabled={busyAction !== null} onClick={() => void handleStarterTeam(team)}
-                    aria-label={`${t("employees.starterTeams.startGroup")} · ${team.name}`}>
-                    <Users size={13} /><span>{t("employees.starterTeams.startGroup")}</span>
-                  </Button>
-                </footer>
-              </Panel>
-            );
-          })}
-        </div>
-      </section>
 
       <section aria-label={t("employees.directory.title")}>
         <div className="employees-toolbar">

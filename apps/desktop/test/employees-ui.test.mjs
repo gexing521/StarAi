@@ -28,14 +28,15 @@ test("AppShell mounts lazy EmployeesPage route and hides WorkPanel on employees 
   assert.ok(runtimeSrc.includes('page === "employees"'));
 });
 
-test("EmployeesPage provides starter teams, search/category filter, quick group dock, and import/export", () => {
+test("EmployeesPage keeps templates out of the directory and provides filters, quick grouping and import/export", () => {
   const pageSrc = read("../src/pages/EmployeesPage.tsx");
   const cssSrc = read("../src/styles/employees.css");
   const editorSrc = read("../src/components/employees/EmployeeEditorDrawer.tsx");
   const pickerSrc = read("../src/components/employees/EmployeeModelPicker.tsx");
   const avatarSrc = read("../src/components/employees/EmployeeAvatar.tsx");
   const importSrc = read("../src/components/employees/EmployeeImportDialog.tsx");
-  assert.ok(pageSrc.includes("STARTER_EMPLOYEE_TEAMS"));
+  assert.ok(!pageSrc.includes("STARTER_EMPLOYEE_TEAMS"));
+  assert.ok(pageSrc.includes("<GroupCreateDialog"));
   assert.ok(pageSrc.includes('data-testid="quick-group-bar"'));
   assert.ok(pageSrc.includes("EmployeeEditorDrawer"));
   assert.ok(pageSrc.includes("EmployeeImportDialog"));

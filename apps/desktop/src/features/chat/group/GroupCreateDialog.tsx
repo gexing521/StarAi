@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   GROUP_COLLABORATION_MODES, MAX_GROUP_MEMBERS, MAX_SESSION_TITLE_LENGTH, MIN_GROUP_MEMBERS,
-  isGroupCollaborationMode, type GroupCollaborationMode,
+  EMPLOYEE_STARTER_PRESETS, isGroupCollaborationMode, type GroupCollaborationMode, type StarterEmployeeTeam,
 } from "@pi-desktop/shared";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
-import { Button, Checkbox, Field, Input, Select } from "../../../components/ui";
+import { Button, Checkbox, Field, Input, SegmentedControl, Select } from "../../../components/ui";
 import { useBlockingOverlay } from "../../../lib/blocking-overlay";
 import { portalToBody } from "../../../lib/portal-visibility";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { GroupAvatarPicker } from "./GroupAvatarPicker";
+import { StarterTeamGrid } from "./StarterTeamGrid";
 
 export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "", initialMode = "discuss" }: {
   onClose: () => void;
@@ -24,6 +26,7 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   const employees = useEmployeesStore((s) => s.employees);
   const loaded = useEmployeesStore((s) => s.loaded);
   const loading = useEmployeesStore((s) => s.loading);
+  const [view, setView] = useState<"templates" | "manual">(initialIds.length ? "manual" : "templates");
   const [ids, setIds] = useState(initialIds);
   const [query, setQuery] = useState("");
   const [title, setTitle] = useState(initialTitle);
@@ -31,7 +34,7 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   const [mode, setMode] = useState(initialMode);
   const [busy, setBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState("");
   const submitting = useRef(false);
   useEffect(() => {
     const el = dialog.current!;
@@ -48,20 +51,31 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   const matches = employees.filter((e) => `${e.displayName} ${e.role ?? ""} ${e.id}`.toLowerCase().includes(filter));
   const valid = loaded && !avatarBusy && selected.length >= MIN_GROUP_MEMBERS && selected.length <= MAX_GROUP_MEMBERS;
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!valid || submitting.current) return;
+  const canInstall = view === "templates" && loaded &&
+    EMPLOYEE_STARTER_PRESETS.some((p) => !employees.some((e) => e.id === p.id));
+
+  async function submit(action: "manual" | "install" | StarterEmployeeTeam) {
+    if (submitting.current || avatarBusy || (action === "manual" && !valid)) return;
     submitting.current = true;
     setBusy(true);
-    setFailed(false);
+    setError("");
+    const store = useEmployeesStore.getState();
     try {
-      const id = await useEmployeesStore.getState().createGroupChat({
-        title: groupTitle, avatarImage: image, memberIds: selected, leaderId: selected[0], mode,
-      });
+      if (action === "install") {
+        await store.ensureStarterEmployees(EMPLOYEE_STARTER_PRESETS.map((p) => p.id));
+        useAppStore.getState().showToast(t("employees.toast.startersInstalled"), { variant: "info" });
+        return;
+      }
+      const id = action === "manual"
+        ? await store.createGroupChat({ title: groupTitle, avatarImage: image, memberIds: selected, leaderId: selected[0], mode })
+        : await store.createStarterTeamGroup(action);
       if (id) onClose();
-      else setFailed(true);
-    } catch {
-      setFailed(true);
+      else setError(t("groupChat.create.failed"));
+    } catch (err) {
+      setError(t("groupChat.create.failed"));
+      if (action !== "manual") {
+        useAppStore.getState().showToast(err instanceof Error ? err.message : String(err), { variant: "error" });
+      }
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -69,14 +83,25 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   }
 
   return portalToBody(
-    <dialog ref={dialog} className="group-create-dialog no-drag" aria-labelledby="group-create-title"
+    <dialog ref={dialog} className="group-create-dialog no-drag" data-view={view} aria-labelledby="group-create-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
-      <form onSubmit={(event) => void submit(event)}>
+      <form onSubmit={(event) => { event.preventDefault(); if (view === "manual") void submit("manual"); }}>
         <header>
           <h2 id="group-create-title">{t("groupChat.create.title")}</h2>
-          <p className="emp-hint">{t("groupChat.create.guide", { min: MIN_GROUP_MEMBERS, max: MAX_GROUP_MEMBERS })}</p>
+          <SegmentedControl<"templates" | "manual"> label={t("groupChat.create.title")} role="group"
+            value={view} disabled={busy || avatarBusy} onChange={(next) => { setView(next); setError(""); }}
+            options={[
+              { value: "templates", label: t("employees.starterTeams.title") },
+              { value: "manual", label: t("groupChat.create.manual") },
+            ]} />
         </header>
-        <div className="group-create-body">
+        {view === "templates" ? (
+          <div className="group-create-body" key="templates">
+            <StarterTeamGrid disabled={busy || loading} onStart={(team) => void submit(team)} />
+          </div>
+        ) : (
+        <div className="group-create-body" key="manual">
+          <p className="emp-hint">{t("groupChat.create.guide", { min: MIN_GROUP_MEMBERS, max: MAX_GROUP_MEMBERS })}</p>
           <GroupAvatarPicker title={groupTitle || t("groupChat.create.title")} generationTitle={title}
             image={image} onChange={setImage} disabled={busy} onBusyChange={setAvatarBusy} />
           <div className="group-create-fields">
@@ -123,12 +148,20 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
               </div>
             </>
           )}
-          {failed && <p role="alert">{t("groupChat.create.failed")}</p>}
         </div>
+        )}
         <footer>
-          <span role="status">{t("groupChat.create.selected", { count: selected.length })}</span>
+          {error && <span role="alert">{error}</span>}
+          {canInstall && (
+            <Button type="button" className="group-install-starters" disabled={busy || loading} onClick={() => void submit("install")}>
+              <Sparkles size={13} />{t("employees.starterTeams.installAll")}
+            </Button>
+          )}
+          {view === "manual" && <span role="status">{t("groupChat.create.selected", { count: selected.length })}</span>}
           <Button type="button" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="submit" variant="primary" disabled={!valid || busy}>{t("groupChat.create.submit")}</Button>
+          {view === "manual" && (
+            <Button type="submit" variant="primary" disabled={!valid || busy}>{t("groupChat.create.submit")}</Button>
+          )}
         </footer>
       </form>
     </dialog>,

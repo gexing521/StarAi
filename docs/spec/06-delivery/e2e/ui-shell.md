@@ -3,6 +3,15 @@
 > Part of the [E2E test plan](../04-e2e-test-plan.md). Visual shell scenarios (US-UI), sidebar, settings, task dock, and work panel.
 > Scenario template, gates, and traceability live in the plan.
 
+## E2E-SIDEBAR-new-group-templates
+
+- Open New group chat from the sidebar and the employee directory. Verify
+  the five teams appear in the dialog only, and retry a failed installation
+  without opening a partial group. Success closes the dialog.
+- Preselect an employee and open New group chat. Verify manual selection
+  opens first, survives switching to templates and back, and the first
+  selected employee leads the new group.
+
 ## E2E-SIDEBAR-upgrade-layout-recovery
 
 - In an isolated profile, retain two synthetic Projects and organize metadata.

@@ -15,6 +15,7 @@ const fixture = `
 import "./styles/tokens.css";
 import "./styles/ui-kit.css";
 import "./styles/employees.css";
+import "./styles/group-chat.css";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import i18n from "i18next";
@@ -55,6 +56,15 @@ window.probe = async () => {
   const app = createRoot(document.querySelector("#root"));
   flushSync(() => app.render(<EmployeesPage />));
   await paint();
+  check(!all(".starter-team-card").length, "templates in employee directory");
+  const openGroup = async () => {
+    document.querySelector('.employees-header [aria-haspopup="dialog"]').click();
+    await paint();
+  };
+  await openGroup();
+  check(all("dialog[open] .starter-team-card").length === 5, "missing group templates");
+  const body = document.querySelector("dialog .group-create-body");
+  check(body.scrollWidth <= body.clientWidth && body.clientHeight > 0, "template viewport");
   const teams = STARTER_EMPLOYEE_TEAMS;
   const card = team => all(".starter-team-card").find(el => el.textContent.includes(team.name));
   const start = async team => { card(team).querySelector("button").click(); await paint(); };
@@ -80,22 +90,38 @@ window.probe = async () => {
   grid.style.removeProperty("width");
   await start(teams[0]);
   check(groups.length === 0 && notices.includes("storage unavailable"), "partial group created");
+  check(document.querySelector("dialog[open] [role=alert]"), "no retry after failed creation");
   fail = false;
   const first = records.get(teams[0].leaderPresetId);
   records.set(first.id, { ...first, body: "personal", avatarImage: "missing.png" });
   for (const [i, team] of teams.entries()) {
     await start(team);
+    check(!document.querySelector("dialog[open]"), "template did not close on success");
     const config = groups[i]?.groupConfig;
     check(groups[i]?.title === team.name && config.mode === team.mode && config.leaderId === team.leaderPresetId &&
       config.memberIds.join() === team.memberPresetIds.join() && config.maxTurns >= config.memberIds.length, "incomplete roster");
     check(config.memberIds.filter(id => id === "chenmo-engineer").length === 1, "missing developer in group");
     check(records.size === new Set(teams.slice(0, i + 1).flatMap(t => t.memberPresetIds)).size, "shared members");
+    await openGroup();
   }
   all("button").find(b => b.textContent.includes("一键安装全部预设员工")).click();
   await paint();
   check(records.size === 16 && records.get(first.id).body === "personal", "starter merge");
   await portraits(".employee-card", 16);
   check(!all("button").some(b => b.textContent.includes("一键安装全部预设员工")), "install action still visible");
+  const cancel = async () => {
+    all("dialog button").find(b => b.textContent === "取消").click();
+    await paint();
+  };
+  await cancel();
+  const pick = all(".employee-card-select")[0];
+  pick.click();
+  await paint();
+  await openGroup();
+  check(all("dialog .group-create-roster :checked").length === 1, "lost preselected employee");
+  await cancel();
+  pick.click();
+  await paint();
   const model = "gpt-6.3-astra", group = "gpt顶级渠道[推荐]";
   useAppStore.setState({ providers: [{ id: "starai-managed-fixture", enabled: true,
     models: [{ id: model }], starAiGroup: { id: group, chatModels: [model] } }] });

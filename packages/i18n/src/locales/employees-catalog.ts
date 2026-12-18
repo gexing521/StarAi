@@ -21,7 +21,7 @@ export const employeesEn = {
       title: "Your AI Employees",
       searchPlaceholder: "Search by name, role, or specialty…",
       emptyTitle: "No AI employees yet",
-      emptyDesc: "Install a starter team above or create your first custom specialist.",
+      emptyDesc: "Create your first specialist or choose a starter team in New group chat.",
     },
     categories: {
       all: "All",
@@ -181,6 +181,7 @@ export const employeesEn = {
     skipped: "Did not speak: {{names}}",
     create: {
       title: "New group chat", guide: "Select {{min}}–{{max}} AI employees. The first person you select leads the group.",
+      manual: "Select members",
       name: "Group name", optional: "Use member names by default", selected: "{{count}} selected", submit: "Create group",
       missing: "Add at least two AI employees to start a group.", manage: "Manage AI employees", failed: "Could not create the group. Please try again.",
       upload: "Upload group photo", replace: "Change photo", reset: "Reset", avatarError: "Could not save the photo. Use a PNG, JPEG or WebP up to 5 MB.",
@@ -360,7 +361,7 @@ export const employeesZhCN: EmployeesCatalog = {
       title: "我的 AI 员工",
       searchPlaceholder: "搜索员工姓名、岗位或专长…",
       emptyTitle: "还没有 AI 员工",
-      emptyDesc: "可以一键体验上方开箱团队，或立即创建你的第一位专属员工。",
+      emptyDesc: "创建你的第一位专属员工，或在「新建群聊」中选择团队模板。",
     },
     categories: {
       all: "全部",
@@ -520,6 +521,7 @@ export const employeesZhCN: EmployeesCatalog = {
     skipped: "未发言：{{names}}",
     create: {
       title: "新建群聊", guide: "选择 {{min}}–{{max}} 位 AI 员工，首位选中的成员将担任主理人。",
+      manual: "手动选人",
       name: "群名称", optional: "留空则使用成员名称", selected: "已选 {{count}} 人", submit: "创建群聊",
       missing: "至少需要两位 AI 员工才能建群。", manage: "去添加 AI 员工", failed: "未能创建群聊，请重试。",
       upload: "上传群头像", replace: "更换头像", reset: "恢复默认", avatarError: "头像保存失败，请使用 5 MB 以内的 PNG、JPEG 或 WebP 图片。",
@@ -701,7 +703,7 @@ export const employeesZhTW: EmployeesCatalog = {
       title: "我的 AI 員工",
       searchPlaceholder: "搜尋員工姓名、職位或專長…",
       emptyTitle: "還沒有 AI 員工",
-      emptyDesc: "可一鍵體驗上方開箱團隊，或建立您的第一位專屬員工。",
+      emptyDesc: "建立您的第一位專屬員工，或在「新增群組聊天」中選擇團隊範本。",
     },
     categories: {
       all: "全部",
@@ -785,6 +787,7 @@ export const employeesZhTW: EmployeesCatalog = {
     skipped: "未發言：{{names}}",
     create: {
       title: "新增群組聊天", guide: "選擇 {{min}}–{{max}} 位 AI 員工，第一位選取的成員將擔任主持人。",
+      manual: "手動選人",
       name: "群組名稱", optional: "留空則使用成員名稱", selected: "已選 {{count}} 人", submit: "建立群組",
       missing: "至少需要兩位 AI 員工才能建立群組。", manage: "前往新增 AI 員工", failed: "無法建立群組，請再試一次。",
       upload: "上傳群組頭像", replace: "更換頭像", reset: "還原預設", avatarError: "頭像儲存失敗，請使用 5 MB 以內的 PNG、JPEG 或 WebP 圖片。",
