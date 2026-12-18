@@ -235,7 +235,7 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
   const error = message.error;
   if (!error || dismissed) return null;
   const details = error.details && typeof error.details === "object"
-    ? error.details as { networkCode?: unknown; providerStatus?: unknown; phase?: unknown }
+    ? error.details as { kind?: unknown; networkCode?: unknown; providerStatus?: unknown; phase?: unknown }
     : undefined;
   const networkCode = typeof details?.networkCode === "string" ? details.networkCode : undefined;
   const presentation = resolveChatErrorPresentation(
@@ -249,7 +249,7 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
     },
     t,
   );
-  const localized = t(presentation.summaryKey);
+  const localized = details?.kind === "unwritten-output" ? t("chat.outputNotWritten") : t(presentation.summaryKey);
   const summary = localized === presentation.summaryKey ? t("chat.responseFailed") : localized;
   const configurationError = presentation.configurationError;
 

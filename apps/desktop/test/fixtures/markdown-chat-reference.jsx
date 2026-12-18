@@ -10,9 +10,11 @@ const i18n = createInstance();
 await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } }, interpolation: { escapeValue: false } });
 useAppStore.setState({ activeSessionId: "chat-fixture", page: "chat", settings: { linkOpenTarget: "external" },
   pluginViews: [{ pluginId: "pi.browser", viewId: "browser" }] });
+window.confirm = text => { window.deliveryNotice = text; return window.acceptDraft === true; };
 window.chatResult = () => {
   const { workPanelFileRequest, workPanelOpen, workPanelTabs, toasts } = useAppStore.getState();
   return { file: workPanelFileRequest, toast: toasts.at(-1)?.message,
+    draft: useAppStore.getState().composerPrefill,
     pages: workPanelOpen ? workPanelTabs.filter(t => t.resource === "pi.browser/browser").map(t => t.location) : [] };
 };
 const source = [
@@ -40,7 +42,16 @@ const items = paths.flatMap((path, i) => {
 const answer = { id: "reply", role: "assistant", status: "complete", createdAt: "2026-12-18T07:46:47Z",
   content: "文件已经打开:[bike_zhu_bajie_train.html](qw-file://workspace/artifacts/.versions/bike_zhu_bajie_train_001.html)" };
 const entry = { kind: "assistant-turn", id: "output", parts: [{ kind: "activity", items }, { kind: "message", message: answer }] };
+const noTools = { ...entry, id: "unwritten", parts: [{ kind: "message", message: { ...answer, id: "unwritten-reply",
+  content: "文件在这里：[bike_rides_bajie_steps_train.html](qw-file://workspace/artifacts/.versions/bike_rides_bajie_steps_train_001.html)" } }] };
+const report = { ...entry, id: "report", parts: [
+  { kind: "activity", items: [{ kind: "tool", message: { ...items[0].message, id: "report-write",
+    toolResult: { details: { root: "scratch", review: { ...items[0].message.toolResult.details.review, path: "real-report.pdf" } } } } }] },
+  { kind: "message", message: { ...answer, id: "report-reply", content: "[Download](reports/renamed.pdf)" } },
+] };
 createRoot(document.getElementById("root")).render(<I18nextProvider i18n={i18n}>
   <Markdown source={source} baseDir="docs" />
   <AssistantTurnBody entry={entry} isActive={false} />
+  <AssistantTurnBody entry={noTools} isActive={false} />
+  <AssistantTurnBody entry={report} isActive={false} />
 </I18nextProvider>);

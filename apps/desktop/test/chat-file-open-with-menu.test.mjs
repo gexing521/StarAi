@@ -216,7 +216,7 @@ async function openWithDestination(path, destination, writtenFiles = [], preview
     return null;
   }
   renderToStaticMarkup(React.createElement(previewTarget.TurnWrittenFiles.Provider,
-    { value: { changes: writtenFiles, preview } }, React.createElement(Harness)));
+    { value: { changes: writtenFiles, outputs: preview ? [{ ref: preview.ref, candidate: preview, previewed: true }] : [] } }, React.createElement(Harness)));
   assert.equal(typeof open, "function", "the hook returned a click handler");
   open(path, undefined, undefined, { destination });
   await flush();

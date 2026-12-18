@@ -17,7 +17,7 @@
  * still cannot escape the workspace (D322).
  */
 
-import { formatSessionLink, parseSessionLinkToken } from "@pi-desktop/shared";
+import { formatSessionLink, parseSessionLinkToken, virtualOutputPath } from "@pi-desktop/shared";
 import {
   CHAT_LINK_SCAN_LIMITS,
   createChatLinkScanBudget,
@@ -139,29 +139,19 @@ export function markdownSessionId(value: string): string | null {
   return id && formatSessionLink(id) === value ? id : null;
 }
 
-// Virtual output mounts are not local absolute paths or native protocols.
-// Keep the entire relative path; never derive a lookup from the link label.
-const VIRTUAL_OUTPUT_FILE = /\.(?:html?|pdf|docx|xlsx|pptx|md|txt|csv|tsv|json|svg|png|jpe?g|gif|webp|mp3|wav|ogg|m4a|mp4|mov|webm|zip)$/i;
-
-function virtualOutputHref(url: string): string | null {
-  const match = /^(?:sandbox:\/(?:\/\/)?mnt\/data\/|computer:\/\/\/mnt\/user-data\/outputs\/|qw-file:\/\/workspace\/)([^?#]+)(#.*)?$/i.exec(url);
-  if (!match || /%2f|%5c/i.test(match[1])) return null;
-  const anchor = match[2] ? positionAtEnd(match[2]) : null;
-  if (match[2] && anchor?.path !== "") return null;
-  let path: string;
-  try {
-    path = decodeURIComponent(match[1]);
-  } catch {
-    return null;
-  }
-  if (!VIRTUAL_OUTPUT_FILE.test(path) || /[\\:\p{Cc}]/u.test(path) || path.startsWith("~")) return null;
-  if (path.split("/").some(part => !part || part !== part.trim() || part === "." || part === "..")) return null;
+function virtualOutputHref(url: string): string | undefined {
+  const hash = url.indexOf("#");
+  const path = virtualOutputPath(hash < 0 ? url : url.slice(0, hash));
+  if (!path) return;
+  const anchor = hash < 0 ? null : positionAtEnd(url.slice(hash));
+  if (hash >= 0 && anchor?.path !== "") return;
   return fileTargetHref({ path, ...anchor?.position });
 }
 
 function normalizeMarkdownFilePath(url: string): string {
   if (markdownSessionId(url)) return encodeURIComponent(url);
-  if (/^(?:sandbox|computer|qw-file):/i.test(url)) return virtualOutputHref(url) ?? url;
+  const output = virtualOutputHref(url);
+  if (output) return output;
   // Convert file URLs to references before sanitization, never native links.
   // Main still verifies the resulting path against its allowed roots.
   if (/^file:/i.test(url)) {

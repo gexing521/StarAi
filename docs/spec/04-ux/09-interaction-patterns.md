@@ -1604,11 +1604,16 @@ Project drag/drop follows these patterns:
   never the label or a native scheme. Valid line anchors on these and
   local `file:` URLs preserve source navigation. Rejected destinations
   report a lookup error on click in local sessions without navigating.
-  When a completed answer has a single versioned `qw-file://workspace/artifacts/.versions/`
-  HTML link and its target is missing, retry only the final active HTML mutation
-  subsequently opened by a successful BrowserPreview in that turn. The recorded
-  root must be the owning session's scratch folder and the host must confirm a
-  session scratch file. Never substitute for an existing or restricted target.
+  When an explicit relative or virtual output link misses, consider only
+  active writes in that answer, verified again by the host in the current
+  project or owning scratch folder. Prefer a unique matching filename. A
+  single link can suggest one same-format output; ask before substituting.
+  A single virtual link can reopen the final matching write and successful
+  preview. Never override an existing match, permission refusal or ambiguity.
+  Without recorded writes, offer a retry draft on click; do not auto-send it.
+  In Agent mode an explicit creation request followed by a virtual output
+  without a potentially mutating tool shares the one-shot progress recovery
+  budget. Repeated unfulfilled delivery reports an error without a dead link.
   Local `file:` Markdown URLs are converted to file references before
   sanitization, not admitted as native links. `path:line[:column]`,
   `path:line-range` and GitHub `path#Lline[-Lend]` retain source navigation

@@ -14,6 +14,7 @@ export * from "./composer-trigger.js";
 export * from "./file-line-reference.js";
 export * from "./inline-attachments.js";
 export * from "./session-link.js";
+export * from "./output-links.js";
 export * from "./fuzzy.js";
 export * from "./mcp-import.js";
 export * from "./mcp-catalog.js";

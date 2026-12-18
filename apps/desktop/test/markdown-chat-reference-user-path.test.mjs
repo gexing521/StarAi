@@ -24,6 +24,7 @@ test("Chromium file click, reveal and missing link keep the Markdown destination
     for (const page of ["bike_riding_zhu_bajie.html", "bike_pig_train.html"]) {
       await writeFile(join(scratch, page), "<!doctype html><title>Generated page</title>");
     }
+    await writeFile(join(scratch, "real-report.pdf"), "%PDF-1.4\n");
     for (const page of ["bike_rides_bajie_on_train.html", "first.html", "docs/second.htm"]) {
       await writeFile(join(dir, page), "<!doctype html><title>Local preview</title>");
     }

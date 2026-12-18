@@ -139,7 +139,10 @@ describe("isAgentProgressOnlyAssistantTurn", () => {
     }
   });
 
-  it("nudges once in normal Agent mode (no Goal/Todo) after tool use and progress narration", async () => {
+  it.each(["progress", "missing", "repeated", "explanation", "read-only"])("bounds Agent recovery: %s", async scenario => {
+    const ended: { content: string; status?: string }[] = [];
+    const fake = scenario === "read-only" ? "[report](sandbox:/mnt/data/report.csv)"
+      : "[page.html](qw-file://workspace/artifacts/.versions/page_001.html)";
     const requests: Context[] = [];
     const runtime = new DesktopAgentRuntime({
       host: {
@@ -165,21 +168,21 @@ describe("isAgentProgressOnlyAssistantTurn", () => {
       },
       commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
       thinkingLevel: "off",
-      onEvent: () => undefined,
+      onEvent: ({ event }) => { if (event.type === "message_end") ended.push(event.message); },
     });
 
     let round = 0;
     const streamSimple = (_model: unknown, context: Context) => {
       requests.push({ ...context, messages: [...context.messages] });
       round += 1;
-      const toolCall: ToolCall | undefined =
-        round === 1
-          ? { type: "toolCall", id: "read-1", name: "Read", arguments: { path: "README.md" } }
+      const toolCall: ToolCall | undefined = (scenario === "progress" || scenario === "read-only") && round === 1
+        ? { type: "toolCall", id: "read-1", name: "Read", arguments: { path: "README.md" } }
+        : scenario === "missing" && round === 2
+          ? { type: "toolCall", id: "write-1", name: "Write", arguments: { path: "page.html", content: "<html></html>" } }
           : undefined;
-      const text =
-        round === 2
-          ? "已读取 README，接下来我会按实际功能重写首页内容。"
-          : "已更新 README.md。";
+      const text = scenario === "progress"
+        ? round === 2 ? "已读取 README，接下来我会按实际功能重写首页内容。" : "已更新 README.md。"
+        : round === 3 ? scenario === "read-only" ? "Cannot create the requested file." : "[page.html](/workspace/page.html)" : fake;
       const message: AssistantMessage = {
         role: "assistant",
         api: "openai-completions",
@@ -208,12 +211,23 @@ describe("isAgentProgressOnlyAssistantTurn", () => {
     (runtime as unknown as { models: { streamSimple: typeof streamSimple } }).models = { streamSimple };
 
     try {
-      await runtime.prompt("帮我优化 README", "user-agent-progress", "turn-agent-progress");
-      expect(round).toBe(3);
-      const thirdSystemText =
-        requests[2]?.systemPrompt ||
-        systemPromptContent(requests[2]?.messages ?? []);
-      expect(thirdSystemText).toContain("<progress_only_recovery>");
+      const prompt = scenario === "progress" ? "帮我优化 README" : scenario === "explanation"
+        ? "Explain this example link" : scenario === "read-only" ? "Export the results to CSV" : "创建一个html，使用SVG生成，不要使用任何skill";
+      await runtime.prompt(prompt, "user-agent-progress", "turn-agent-progress");
+      expect(round).toBe(scenario === "explanation" ? 1 : scenario === "repeated" ? 2 : 3);
+      if (scenario === "explanation") return;
+      const retry = requests[scenario === "progress" || scenario === "read-only" ? 2 : 1];
+      const system = retry.systemPrompt || systemPromptContent(retry.messages);
+      expect(system).toContain(scenario === "progress" ? "<progress_only_recovery>" : "<file_delivery_recovery>");
+      if (scenario === "missing") {
+        expect(ended.at(-1)?.content).toContain("/workspace/page.html");
+        expect(ended.some(m => m.content.includes("qw-file:"))).toBe(false);
+        expect(requests[2].messages.some(m => m.role === "toolResult" && m.toolName === "Write" && !m.isError)).toBe(true);
+      }
+      if (scenario === "repeated") {
+        expect(ended.at(-1)?.status).toBe("error");
+        expect(ended.at(-1)?.content).not.toContain("qw-file:");
+      }
     } finally {
       await runtime.dispose();
     }

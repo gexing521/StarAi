@@ -31,3 +31,9 @@
 
 - Recognize validated `qw-file://workspace/` outputs. A missing single versioned HTML link can use the final active HTML write followed by a successful preview of that path, subject to host verification in the owning scratch directory.
 - Reproduced the stripped link and the subsequent missing-file failure separately. Verified the two-page retry with native Electron clicks, permission and ownership checks, desktop typecheck, lint and build.
+
+## Cross-format output delivery and recovery
+
+- Shared destination validation now feeds both runtime recovery and transcript reconciliation. Explicit creation requests that return virtual links without a potentially mutating tool share the bounded progress retry. Repeated missing delivery produces an error instead of a fabricated link.
+- Removed the versioned HTML-only fallback. Missing supported relative and virtual links use same-turn changes, a host-verified preview, a confirmed candidate, or an optional unsent retry draft. No permission changes or history migration.
+- Passed 1540 shared, 463 targeted runtime, 31 localization and 216 desktop tests (one Windows-only skip). Isolated Electron covered preview, cancel/confirm, draft and PDF paths. Desktop typecheck, lint, runtime bundle and desktop build passed.

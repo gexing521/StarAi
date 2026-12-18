@@ -2387,6 +2387,13 @@ this does not claim an installed full-app settings journey.
   In a scratch-only turn write and preview two different HTML pages, then click
   a single missing versioned `qw-file://workspace/` link with a third filename.
   Verify that the second preview opens and there is no native navigation.
+  In a separate tool-free reply click a missing link. Cancel, then confirm
+  the retry draft. Only confirmation requests an append; neither sends it.
+  Repeat with a relative PDF link and a differently named real PDF. Confirm
+  the verified filename before opening the file. Ambiguous names must not
+  open by ordering alone. Test no-tool and read-only virtual deliveries with
+  a simulated provider: recover once, then accept a successful write or
+  report repeated unfulfilled delivery without the invented link.
   Try a missing file, an outside HTML file, an outside text file whose folder
   and name contain spaces and CJK characters, an outside file under a `.ssh`
   folder, an outside extensionless file and the extensionless `.ssh/config`,

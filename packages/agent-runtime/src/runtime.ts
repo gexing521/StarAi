@@ -22,6 +22,7 @@ import { waitForOperation } from "./extensions/operation.js";
 import { readLocalRequestErrorDetails } from "./local-request-errors.js";
 import { isValidToolCall, recoverMalformedToolCalls } from "./tool-call-recovery.js";
 import { textToolCallDiagnostic } from "./text-tool-call.js";
+import { AGENT_PROGRESS_TURN_NUDGE, FILE_DELIVERY_NUDGE, PROGRESS_TURN_NUDGE, requestsFileCreation, unwrittenOutput } from "./progress-recovery.js";
 import { computerUseDescription, computerUseParameters } from "./computer-use/tool.js";
 import { imageGenerationDescription, imageGenerationParameters } from "./image-generation/tool.js";
 import { videoGenerationDescription, videoGenerationParameters } from "./video-generation/tool.js";
@@ -959,29 +960,6 @@ const SILENT_TURN_NUDGE = [
   "Your reasoning is never shown to the user. If you already reached the answer, state it now in plain text.",
   "Otherwise continue the unfinished work, starting with one sentence about what you are doing.",
   "</no_output_recovery>",
-].join("\n");
-
-/**
- * Autonomous plan/goal execution: collaboration prompts ask the model to
- * narrate progress ("Writing it now.") then call a tool. Models often emit
- * that narration as a finished assistant message with `finish_reason: stop`
- * and no toolCall, so the runtime treats it as the final answer and ends the
- * run mid-task (#43). One automatic continue with this nudge, then stop.
- */
-const PROGRESS_TURN_NUDGE = [
-  "<progress_only_recovery>",
-  "Your last message announced next steps but contained no tool call, so the autonomous run would have stopped mid-task.",
-  "Continue the approved plan now: either call the tools for the work you just described, or write the final self-contained completion report.",
-  "Do not announce intent without a tool call in the same message.",
-  "</progress_only_recovery>",
-].join("\n");
-
-const AGENT_PROGRESS_TURN_NUDGE = [
-  "<progress_only_recovery>",
-  "Your last message announced next steps without calling a tool, so this turn would have stopped mid-task.",
-  "Continue the task now: call the tools needed for the work you just described, or if the task is already finished or blocked, give a clear final response.",
-  "Do not announce an action without calling the tool in the same message.",
-  "</progress_only_recovery>",
 ].join("\n");
 
 /**
@@ -2183,6 +2161,8 @@ export class DesktopAgentRuntime {
   /** Autonomous plan/goal execution: one progress-only continue (#43). */
   private autonomousExecution = false;
   private turnExecutedTools = false;
+  private fileCreationRequested = false;
+  private recoveringFileDelivery = false;
   private pendingProgressTurnRerun = false;
   private progressTurnRerunAttempted = false;
   private progressTurnRerunInProgress = false;
@@ -2338,7 +2318,7 @@ export class DesktopAgentRuntime {
       "Complete the requested work and relevant checks without expanding scope. Preserve unrelated user changes. Resolve recoverable blockers yourself.",
       // Visibility rules.
       "Before each tool batch, briefly state its purpose. Keep the user informed during long work. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
-      // File-reference formatting.
+      "A generated deliverable requires a successful tool result. Verify each file before linking its exact real path. Never invent a file, virtual mount or version. If creation failed, explain the blocker instead of claiming delivery.",
       "File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets. On Windows, prefer forward slashes in Markdown link targets (e.g. C:/Users/...) so backslashes before punctuation are not parsed as escapes. Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace or session scratch; mention unavailable or other-repository files as code text. For a generated HTML page, use the project directory, or session scratch in a temporary conversation, unless the user specifies another destination. Provide a clickable HTML preview link without a line number; do not direct the user to double-click a Desktop file in Finder or Explorer. When a destination outside preview roots is requested, preserve that deliverable and offer a preview copy in session scratch with its required assets.",
       // Delegation steering (ADR 0089).
       ...(this.subagents.length
@@ -7312,6 +7292,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.progressTurnRerunInProgress = false;
     this.suppressProgressTurnRunEnd = false;
     this.turnExecutedTools = false;
+    this.fileCreationRequested = false;
+    this.recoveringFileDelivery = false;
     this.providerRetryAbort?.abort();
     this.providerRetryAbort = undefined;
     this.clearMutationRecovery("parent");
@@ -7545,9 +7527,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.setAgentMessages(messages);
 
     const promptBefore = this.agentSystemPromptContent();
-    const nudge = this.autonomousExecution
-      ? PROGRESS_TURN_NUDGE
-      : AGENT_PROGRESS_TURN_NUDGE;
+    const nudge = this.recoveringFileDelivery ? FILE_DELIVERY_NUDGE
+      : this.autonomousExecution ? PROGRESS_TURN_NUDGE : AGENT_PROGRESS_TURN_NUDGE;
     const promptWithNudge = `${promptBefore}\n\n${nudge}`;
     this.setAgentSystemPrompt(promptWithNudge);
     this.progressTurnRerunInProgress = true;
@@ -9312,9 +9293,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               streamMs,
             );
           }
-          // Autonomous plan/goal or mid-task Agent turn: clearly forward-looking
-          // narration (or Responses commentary-only output) without a tool call
-          // is progress, not a final answer. Nudge once (#43).
+          const missingOutput = this.fileCreationRequested && this.mode === "agent" &&
+            !messageRequestsTools(event.message) && stopReason === "stop" &&
+            !failed && !aborted && !textCallDiagnostic && !this.runCancelled && !this.gracefulStopRequested
+            ? unwrittenOutput(responseText) : undefined;
           const progressOnlyTurn =
             !failed &&
             !aborted &&
@@ -9323,20 +9305,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             !this.runCancelled &&
             !this.silentTurnRerunAttempted &&
             !this.progressTurnRerunAttempted &&
-            (this.autonomousExecution
+            (missingOutput || (this.autonomousExecution
               ? isProgressOnlyAssistantTurn(event.message)
-              : this.modeState.isAgentLevel() &&
-                isAgentProgressOnlyAssistantTurn(
-                  event.message,
-                  this.turnExecutedTools,
-                ));
+              : this.modeState.isAgentLevel() && isAgentProgressOnlyAssistantTurn(event.message, this.turnExecutedTools)));
           if (progressOnlyTurn) {
+            this.recoveringFileDelivery = Boolean(missingOutput);
             this.progressTurnRerunAttempted = true;
             this.pendingProgressTurnRerun = true;
             this.suppressProgressTurnRunEnd = true;
             this.currentAssistant = {
               ...this.currentAssistant,
-              content: nextText,
+              content: missingOutput ? "" : nextText,
               ...(nextThinking
                 ? { thinking: nextThinking }
                 : content.hasThinking
@@ -9380,7 +9359,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             this.suppressOverflowRunEnd = true;
             break;
           }
-          const emptyResponse = silentTurn;
+          const emptyResponse = silentTurn || Boolean(missingOutput);
           const diagnosticError = classifiedError;
           const retryProviderAttempt =
             !overflow &&
@@ -9431,10 +9410,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
                 })
               : undefined;
           // This message annotation does not become a terminal run error.
-          classifiedError ??= textCallDiagnostic;
+          classifiedError ??= missingOutput ?? textCallDiagnostic;
           this.currentAssistant = {
             ...this.currentAssistant,
-            content: nextText,
+            content: missingOutput ? "" : nextText,
             ...(nextThinking
               ? { thinking: nextThinking }
               : content.hasThinking
@@ -9466,7 +9445,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             // that kept text from an earlier recovery attempt no longer lines
             // up with them, so it keeps only the function-call signatures,
             // which are linked by call id rather than by text position.
-            providerReplay: failed
+            providerReplay: failed || missingOutput
               ? undefined
               : providerReplayForBubble(
                   captureAssistantProviderReplay(event.message.content),
@@ -9480,7 +9459,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           this.activeProviderRetryAttempt = 0;
           this.streamStartedAt = undefined;
           this.currentAssistant = undefined;
-          if (exemptSilence) {
+          if (exemptSilence || missingOutput) {
             // Accepted silence is still nothing worth resending: keep it out
             // of the runtime entries, exactly as a restored transcript would,
             // and out of pi's transcript state so the next request carries no
@@ -9506,6 +9485,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       case "tool_execution_start": {
         const startedAt = Date.now();
         this.turnExecutedTools = true;
+        // A potentially side-effecting tool must never be replayed for an output link.
+        if (!isReadOnlyToolName(event.toolName) && event.toolName !== "ToolSearch") this.fileCreationRequested = false;
         this.clearAgentActivity();
         this.activeToolCalls.set(event.toolCallId, {
           toolName: event.toolName,
@@ -9986,6 +9967,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       this.delegationPrompt = () => source ??= readDelegationUserPrompt(this.host, this.sessionId, userMessageId);
     }
     this.resetRunRecoveryState();
+    this.fileCreationRequested = typeof input === "string" ? requestsFileCreation(input)
+      : !input.sessionMessage && requestsFileCreation(input.text);
     this.autonomousExecution = false;
     const recovered = recoverMalformedToolCalls(this.agent.state.messages);
     if (recovered !== this.agent.state.messages) this.setAgentMessages(recovered);

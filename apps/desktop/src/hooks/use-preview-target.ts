@@ -17,7 +17,7 @@ import {
   hasPluginView,
 } from "../lib/work-panel-tabs";
 
-export const TurnWrittenFiles = createContext<TurnFiles>({ changes: [] });
+export const TurnWrittenFiles = createContext<TurnFiles>({ changes: [], outputs: [] });
 
 // Repair only a stale scratch session component, never a basename or a different directory.
 function recordedScratchFile(ref: string, owner: string | undefined, changes: readonly ReviewChange[]) {
@@ -248,6 +248,7 @@ function useResolveChatFileRef() {
       path: string,
       baseDir?: string,
       options?: { allowDirectory?: boolean },
+      offerDraft = false,
     ): Promise<ResolvedChatFileRef | null> => {
       const state = useAppStore.getState();
       const ownerId = paneSessionId || state.activeSessionId;
@@ -261,17 +262,29 @@ function useResolveChatFileRef() {
       const anchored = isDotRelative(raw)
         ? toWorkspaceRel(raw, workspacePath, baseDir)
         : null;
+      const output = writtenFiles.outputs.find(item => item.ref === raw);
+      const stillCurrent = () => {
+        const current = useAppStore.getState();
+        return current.activeSessionId === ownerId && (current.workspace?.path ?? null) === workspacePath;
+      };
       let result;
       try {
         result = await api.fsResolveRef(anchored ?? raw, ownerId, options);
         if (!result.match && !result.reason && writtenFiles.changes.length) {
-          const { changes, preview } = writtenFiles;
-          const candidate = preview?.ref === raw && ownerId && preview.root.endsWith(`/scratch/${ownerId}`)
-            ? `${preview.root}/${preview.path}`
-            : recordedScratchFile(raw, ownerId, changes);
-          if (candidate) {
+          const file = output?.candidate;
+          const scratch = file && ownerId && file.root.endsWith(`/scratch/${ownerId}`);
+          const project = file && workspacePath && file.root === workspacePath.replaceAll("\\", "/").replace(/\/+$/, "");
+          const recorded = file && (scratch || project) && !state.workspace?.remote && (offerDraft || output?.previewed)
+            ? `${file.root}/${file.path}` : null;
+          const candidate = recorded ?? recordedScratchFile(raw, ownerId, writtenFiles.changes);
+          if (candidate && stillCurrent()) {
             const retry = await api.fsResolveRef(candidate, ownerId);
-            if (retry.match?.sessionScratch && retry.match.target !== "directory") result = retry;
+            const match = retry.match;
+            const verified = recorded && project ? match?.root === "workspace" : match?.sessionScratch;
+            if (match && verified && match.target !== "directory" && stillCurrent()) {
+              if (recorded && !output?.previewed && !window.confirm(t("chat.outputAlternative", { name: file?.path }))) return null;
+              result = retry;
+            }
           }
         }
       } catch {
@@ -284,6 +297,18 @@ function useResolveChatFileRef() {
       const isolated = Boolean(session?.worktree);
       const match = result.match;
       if (!match) {
+        if (offerDraft && output && !result.reason && !writtenFiles.changes.length && ownerId) {
+          if (!stillCurrent()) return null;
+          const current = useAppStore.getState();
+          if (!current.workspace?.remote && !current.composerPrefill) {
+            if (window.confirm(t("chat.outputDraftOffer"))) {
+              useAppStore.setState({ composerPrefill: {
+                sessionId: ownerId, text: t("chat.outputDraft"), fileReferences: [], appendMention: true,
+              } });
+            }
+            return null;
+          }
+        }
         const key = result.reason === "outside-allowed-roots"
           ? "chat.fileRefRestricted"
           : "chat.fileRefMissing";
@@ -355,7 +380,7 @@ export function useOpenChatFileRef() {
       const column = options?.column;
       const destination = options?.destination;
       void (async () => {
-        const resolved = await resolveRef(path, baseDir, options);
+        const resolved = await resolveRef(path, baseDir, options, !destination && line === undefined);
         if (!resolved) return;
         const current = useAppStore.getState();
         if (
