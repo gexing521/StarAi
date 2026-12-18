@@ -53,6 +53,11 @@ const readTools = new Set(["Read", "Glob", "Grep"]);
 const documentPath = /\.(?:md|markdown|txt|csv|tsv|srt|vtt|lrc|fountain|fdx)$/i;
 const sourcePath = /\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|kt|swift|c|cpp|cs|php|sh|ps1|html?|vue|sql)$/i;
 
+export function outputDiscipline(path: string) {
+  if (sourcePath.test(path)) return "code";
+  if (/\.(fountain|fdx)$/i.test(path)) return "writing";
+}
+
 export function jobAllowsTool(profile: Job, stage: ReturnType<typeof groupStage>, name: string, args?: Record<string, unknown>) {
   if (readTools.has(name)) return true;
   const { code, kind, media } = employeeScope(profile);
@@ -60,7 +65,7 @@ export function jobAllowsTool(profile: Job, stage: ReturnType<typeof groupStage>
   if (name === "Write" || name === "Edit") {
     if (!args) return true;
     if (typeof args.path !== "string") return false;
-    if (/\.(fountain|fdx)$/i.test(args.path)) return kind === "screenwriting";
+    if (outputDiscipline(args.path) === "writing") return kind === "screenwriting";
     return code || documentPath.test(args.path);
   }
   if (name === "BrowserPreview") return code || kind === "design";
@@ -83,7 +88,9 @@ export function taskFitsJob(profile: Job, title: string, outputs: readonly strin
   const scope = employeeScope(profile);
   const required = requestedDiscipline(title);
   if (required && !scope[required]) return false;
-  if (!scope.code && outputs.some(path => sourcePath.test(path))) return false;
-  if (!scope.writing && outputs.some(path => /\.(fountain|fdx)$/i.test(path))) return false;
+  if (outputs.some(path => {
+    const discipline = outputDiscipline(path);
+    return discipline && !scope[discipline];
+  })) return false;
   return true;
 }

@@ -148,6 +148,7 @@ export const employeesEn = {
   },
   groupChat: {
     scopeCode: "Software implementation is outside my role. Please assign it to an engineer.",
+    scopeNext: "Next up: @{{name}}.",
     scopeStory: "Writing plots and dialogue is outside my role. Please assign this to a screenwriter.",
     memory: {
       title: "Group memory", budget: "Input per reply (estimated)", small: "Economy · 12K", medium: "Balanced · 24K", large: "Deep · 48K",
@@ -198,7 +199,7 @@ export const employeesEn = {
     },
     modeHints: {
       discuss: "Greet the group, ask for opinions, or let the host choose specialists",
-      handoff: "One stage per member, up to the reply limit",
+      handoff: "Pass work to the next specialist and stop when done",
       parallel: "Members propose independently in batches of three, then the lead summarizes",
       debate: "One member proposes, others review, and the lead decides",
     },
@@ -486,6 +487,7 @@ export const employeesZhCN: EmployeesCatalog = {
   },
   groupChat: {
     scopeCode: "我不负责写代码或运行脚本，请把实现任务交给工程师。",
+    scopeNext: "下一步由 @{{name}} 接手。",
     scopeStory: "我不负责创作剧情和对白，请把这项任务交给编剧。",
     memory: {
       title: "群记忆", budget: "每次发言的输入预算（估算）", small: "节省 · 12K", medium: "均衡 · 24K", large: "深度 · 48K",
@@ -536,7 +538,7 @@ export const employeesZhCN: EmployeesCatalog = {
     },
     modeHints: {
       discuss: "群体问候和征询意见时全员回应，专业问题由主持人按需安排",
-      handoff: "每位成员接力一次，达到发言次数上限时结束",
+      handoff: "交给合适的成员接力，任务完成即结束",
       parallel: "成员分批独立出方案，最多 3 人同时发言，主理人汇总",
       debate: "一人提案，其他成员评审，主理人裁决",
     },
@@ -749,6 +751,8 @@ export const employeesZhTW: EmployeesCatalog = {
   groupChat: {
     ...employeesZhCN.groupChat,
     scopeCode: "我不負責寫程式或執行指令碼，請把實作任務交給工程師。",
+    scopeNext: "下一步由 @{{name}} 接手。",
+    modeHints: { ...employeesZhCN.groupChat.modeHints, handoff: "交給合適的成員接力，任務完成即結束" },
     scopeStory: "我不負責創作劇情和對白，請把這項任務交給編劇。",
     memory: {
       title: "群組記憶", budget: "每次發言的輸入預算（估算）", small: "節省 · 12K", medium: "均衡 · 24K", large: "深入 · 48K",

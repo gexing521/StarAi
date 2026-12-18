@@ -50,3 +50,10 @@
 - Added optional foreground shell output receipts, document/media OS actions, and stale-owner and symlink checks. No history migration or automatic command replay. Replayed an older shell-edit turn with an absolute preview and confirmed the current file by digest.
 - On master base `40bf503d6`, validated the desktop build, typecheck, lint, isolated Electron document and chat journeys, and scanner benchmark. Across the relevant suites 2,614 tests passed; one Windows-only test skipped. The separate architecture audit still reports three unchanged oversized Rust computer-use files.
 - Re-linked existing dependencies offline from the frozen lockfile after a temporary source snapshot redirected local command shims. Confirmed no transient bin paths remained before the final desktop build.
+
+## Directed group handoffs and fast decisions
+
+- Route a short approval to the proposed owner, keep ordinary questions paused, and terminate rejected cross-role writes locally. A new worker uses its own permissions; rejected arguments are not replayed.
+- Prefer the live high-concurrency DeepSeek V4.1 Flash chat grant for Smart discussion and unresolved handoff decisions. Retain worker pins, explicit addresses and custom providers. No live model or paid API was used.
+- On master base `ba95fc39a`, 121 desktop group and employee tests, 12 shared tests and 17 runtime tests passed. Desktop build, typecheck and lint passed. Three isolated file-transfer cases passed again after an offline Host rebuild with Rust 1.95.0.
+- Updated the smoke fixtures to select Ask and seed a real revision before refreshing it. All 23 offline checks passed; two live checks were skipped. The separate architecture audit still reports three unchanged oversized Rust computer-use files.

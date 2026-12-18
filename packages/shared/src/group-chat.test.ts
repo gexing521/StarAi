@@ -4,6 +4,7 @@ import {
   MAX_GROUP_MAX_ROUNDS,
   MIN_GROUP_MAX_ROUNDS,
   asksGroupUser,
+  groupUserQuestion,
   clampGroupMaxRounds,
   extractGroupMentions,
   hasGroupBroadcastMention,
@@ -27,6 +28,28 @@ describe("group chat contracts and perspective projection", () => {
       "引用示例：你想怎么做？", "> 你更倾向哪一版？", "```text\n@用户 请选择：\n- A\n- B",
       "    @用户 请选择", "`你想怎么做？`", "需要确认费用。", "用户想怎么做？", "大家觉得怎样？",
     ]) expect(asksGroupUser(text), text).toBe(false);
+  });
+
+  it("distinguishes a proposed handoff from an ordinary decision and quoted or peer text", () => {
+    const members = [{ id: "dev", displayName: "陈默" }, { id: "pm", displayName: "苏禾" }];
+    for (const question of [
+      "视觉方向已确认完毕，是否现在请 @陈默 开始实现代码？",
+      "**@用户** 是否交给 @陈默 接手？",
+      "交接对象：@陈默\n现在开始制作吗？",
+      "@陈默 请按方案实现页面。\n\n@用户 现在开始制作吗？",
+      "@User Should I hand this over to @dev?",
+    ]) expect(groupUserQuestion(question, members)?.handoff, question).toEqual({ targetId: "dev" });
+    const retry = "我没有改动任何内容——需要我直接重试同样的写入，还是你先在本地确认一下这条拦截规则再告诉我怎么处理？";
+    expect(asksGroupUser(retry)).toBe(true);
+    expect(groupUserQuestion(retry)?.handoff).toBeUndefined();
+    for (const quote of ["> ", "    ", "示例：", "@苏禾 ", "```text\n"]) {
+      expect(asksGroupUser(`${quote}视觉方向已确认完毕，是否现在请 @陈默 开始实现代码？`, members)).toBe(false);
+    }
+    for (const question of ["@用户 你觉得 @陈默 的设计如何？", "`交接对象：@陈默`\n现在开始制作吗？",
+      "> 交接对象：@陈默\n现在开始制作吗？", "```\n交接对象：@陈默\n```\n现在开始制作吗？",
+      "交接对象：@陈默\n你想改哪个配色？", "是否请 @陈默 还是 @苏禾 来接手？"]) {
+      expect(groupUserQuestion(question, members)?.handoff?.targetId, question).toBeUndefined();
+    }
   });
 
   it("bounds shared notes and ignore lists while retaining independent group preferences", () => {

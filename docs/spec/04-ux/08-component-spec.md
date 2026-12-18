@@ -82,6 +82,15 @@ table. A question mark alone is not a pause. Hide only the internal `@用户`
 routing prefix in both the bubble and copied reply. Keep the question, options,
 ordinary mentions and handoffs to actual members visible. Retain the original
 message for pausing the group and routing the user's answer.
+In Handoff, a closing proposal to start work with a named peer pauses even
+after a status sentence. A short affirmative answer sends only the proposed
+recipient a work turn, not another opening brief. Resolve the last successful
+question against the current roster and its original recipient when recorded.
+Unknown, ambiguous, inactive or muted recipients never widen the audience.
+An explicit user address wins. A decline or qualified answer returns only to
+the proposer for clarification, without starting the proposed work. Ordinary
+questions resume at their asking stage. Approval is not a tool or payment grant.
+
 Code spans, fenced code and Markdown block quotes in a user message do not
 address or broadcast to employees. Deliver the original content unchanged.
 
@@ -152,7 +161,7 @@ In free discussion, a later non-summary round whose reply restates an earlier
 reply to the same message (identical after case, spacing and punctuation, or
 at least 80% character-trigram overlap for replies of 24+ characters) ends the
 discussion with an explanation and offers no Continue; the reply is kept.
-Members can be moved up or down in group settings. Order decides handoff
+Members can be moved up or down in group settings. Order decides fallback handoff
 stages, coordinator roster order and the order of whole-group replies; the
 leader stays the same when the implicit first member moves. A supervisor
 summary goes to the leader even right after the leader's own reply. The route
@@ -164,8 +173,13 @@ Each batch has at most three simultaneous employees, irrespective of their
 individual tool permissions. All batches in a round see the same prior history.
 Parallel mode collects independent proposals before optional leader synthesis.
 Debate has a proposer, peer reviewers and a leader decision; with two members
-the leader reviews and decides in one turn. Handoff runs one stage per eligible
-member, bounded by speaker starts rather than the discussion round setting.
+the leader reviews and decides in one turn. Handoff allows at most one stage
+per eligible member, bounded by speaker starts rather than the discussion
+round setting. A clear single-discipline production task, explicit final baton
+or confirmed transfer can go directly to its owner. Between unresolved stages
+the optional fast supervisor may choose one remaining specialist or conclude
+after a worker has answered. Never treat the opening brief as delivery. A
+directed completion does not mark uninvolved members as skipped.
 Outside named coordination, short budgets favor less recent participants when scheduling a full roster.
 
 In an untargeted discussion a completed reply can explicitly hand off on its

@@ -23,16 +23,12 @@ import { preparePromptAttachments, type PreparedPromptAttachment } from "../prom
 import { resolveSessionReferences } from "../session-references.ts";
 import { prepareGroupInput, replayStoredAttachments, type GroupInput } from "./group-input.ts";
 import { formatRecentTranscriptForRouter, groupRoutingText, regenerateInstruction, rosterLine } from "./group-prompt.ts";
-import { routerContext } from "./group-context.ts";
+import { groupDecisionRouter } from "./group-decision.ts";
 import { groupReferences, type GroupReferences } from "./group-memory.ts";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
-import {
-  employeeHandoff,
-  parseRouterJsonResponse,
-  planGroupRound,
-  type LightweightRouterFn,
-} from "./group-router.ts";
-import { buildSupervisorPrompt, groupParticipationHistory, type GroupParticipationHistory } from "./group-discussion.ts";
+import { employeeHandoff, planGroupRound } from "./group-router.ts";
+import { groupParticipationHistory, type GroupParticipationHistory } from "./group-discussion.ts";
+import { scopeTransfer, settleHandoff } from "./group-handoff.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 import { isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
 import {
@@ -43,7 +39,6 @@ import {
 } from "./group-session.ts";
 import { groupRoundOutcome } from "./group-round-outcome.ts";
 import { settleTaskBoard } from "./group-task-board.ts";
-import { meteredGroupCompletion } from "./group-usage.ts";
 import {
   groupAffinitySessionId, runEmployeeTurn, type EmployeeTurnParams, type LoadedEmployee,
 } from "./group-employee-turn.ts";
@@ -77,6 +72,7 @@ export type GroupOrchestratorDeps = GroupToolDeps & {
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   emitGroupState: (state: GroupRunState) => void;
   emitSessionsChanged?: (payload: { sessionId: string; reason: string }) => void;
+  resolveDecisionPin?: (sessionProviderId?: string) => Promise<{ providerId: string; modelId: string } | undefined>;
   resolveEmployeeLaunch: (params: {
     sessionId: string;
     session: SessionDetail;
@@ -450,7 +446,8 @@ export class GroupOrchestrator {
       const kind: GroupRouteKind = route?.kind ?? "direct";
       const round = route?.round ?? 1;
       const maxRounds = route?.maxRounds ?? 1;
-      const routeMeta: GroupRouteMeta = { kind, round, maxRounds, brief: route?.brief, ...(route?.reason ? { reason: route.reason } : {}) };
+      const routeMeta: GroupRouteMeta = { kind, round, maxRounds, brief: route?.brief, directed: route?.directed,
+        ...(route?.reason ? { reason: route.reason } : {}) };
       const runId = target.turnId?.trim() || `group-run:${randomUUID()}`;
       const state: GroupRunState = {
         sessionId, running: true, activeSpeakerIds: [], queuedSpeakerIds: [employeeId],
@@ -471,6 +468,7 @@ export class GroupOrchestrator {
           const message = await runEmployeeTurn(this.deps, {
             host, sessionId, session, config, loaded, historySnapshot: history, references,
             peerRoster: rosterLine(members.map((member) => member.profile)), queryHint: userText,
+            members: members.map(member => member.profile),
             routeMeta, round, maxRounds, instruction: regenerateInstruction(kind), input: turnInput,
             allowHandoff: false, run: this.speakerRun(activeRun, employeeId), replace: target,
           });
@@ -617,17 +615,7 @@ export class GroupOrchestrator {
       return true;
     };
 
-    const llmRouter: LightweightRouterFn = async (routerInput) => {
-      if (signal.aborted) return null;
-      const launch = await this.deps.resolveEmployeeLaunch({ sessionId, session });
-      if (signal.aborted) return null;
-      const context = routerContext(launch.provider, config, buildSupervisorPrompt(routerInput), routerInput.recentTranscript, routerInput.userText);
-      if (!context) return null;
-      // Routing spends the same budget as replies, even when it fails or is discarded.
-      const res = await meteredGroupCompletion(spend, (onUsage) => this.deps.completeTurn(launch.provider, context, "off",
-        { signal, maxOutputTokens: 220, sessionId: groupAffinitySessionId(sessionId, "__router__"), onUsage }));
-      return parseRouterJsonResponse(res.text);
-    };
+    const llmRouter = groupDecisionRouter(this.deps, session, config, signal, spend);
 
     try {
       for (let round = cursor.firstRound; round <= maxRounds; round += 1) {
@@ -636,23 +624,17 @@ export class GroupOrchestrator {
         const remainingTurns = maxTurns - (activeRun.state.turnsStarted ?? 0);
         if (remainingTurns <= 0) break;
 
+        const attemptedIds = config.mode === "handoff" ? history.slice(history.indexOf(params.userMessage) + 1)
+          .flatMap(m => m.senderEmployeeId && m.status === "error" ? [m.senderEmployeeId] : []).concat(alreadySpokenIds) : alreadySpokenIds;
         const plan = await planGroupRound({
-          config,
-          members: profiles,
-          userText,
-          mentionedEmployeeIds,
-          coordination,
-          handoffIds,
+          config, members: profiles, userText, mentionedEmployeeIds, coordination, handoffIds,
           recentTranscript: formatRecentTranscriptForRouter(history),
-          round,
-          maxRounds,
-          alreadySpokenIds,
-          participation,
-          remainingTurns, closing,
-          llmRouter: config.mode === "discuss" ? llmRouter : undefined,
+          round, maxRounds, alreadySpokenIds: attemptedIds, participation, remainingTurns, closing,
+          llmRouter, lastCompleted: history.at(-1)?.status === "complete",
         });
 
         if (signal.aborted) break;
+        if (plan.directed) intended.clear();
         if (!plan.speakers.length) {
           if (plan.notice) this.updateRunState(activeRun, { notice: plan.notice });
           cursor.exhausted = true;
@@ -686,7 +668,11 @@ export class GroupOrchestrator {
           params.userMessage, params.prepared, userText, signal);
         const roundReferences = references ??= await groupReferences(host, sessionId, config, userText);
         if (signal.aborted) break;
-        const allowHandoff = Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
+        const pipeline = !coordination && config.mode === "handoff" && plan.routeKind === "handoff";
+        const relay = pipeline && !plan.directed && round < maxRounds;
+        const allowHandoff = relay || Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
+        const transfer = pipeline ? scopeTransfer(profiles, config, [...attemptedIds, ...admitted.map(m => m.id)],
+          userText, round < maxRounds) : undefined;
 
         const runOne = async (emp: EmployeeProfile): Promise<UiMessage | null> => {
           if (signal.aborted) return null;
@@ -694,6 +680,7 @@ export class GroupOrchestrator {
           if (!loaded) return null;
           const routeMeta: GroupRouteMeta = {
             kind: plan.routeKind, ...(plan.routeKind === "handoff" ? { brief: !!plan.brief } : {}),
+            ...(plan.directed ? { directed: true } : {}),
             round,
             maxRounds,
             ...(plan.reason ? { reason: plan.reason } : {}),
@@ -702,6 +689,7 @@ export class GroupOrchestrator {
           const msg = await runEmployeeTurn(this.deps, {
             host, sessionId, session, config, loaded, historySnapshot: [...history],
             peerRoster, queryHint: userText, routeMeta, round, maxRounds, references: roundReferences,
+            members: profiles, onScopeMiss: transfer?.onScopeMiss,
             instruction: plan.instructions?.[emp.id] ?? plan.instruction, replyText: plan.replyText, input: roundInput,
             allowHandoff, run: { ...this.speakerRun(activeRun, emp.id), spend },
           });
@@ -745,12 +733,24 @@ export class GroupOrchestrator {
         const board = coordination?.board && await settleTaskBoard(coordination.board, { results: roundResults,
           awaiting: outcome.awaiting, projectPath: session.projectPath, intended });
         if (board) this.updateRunState(activeRun, { tasks: board.tasks, maxRounds: (maxRounds = board.maxRounds) });
-        handoffIds = allowHandoff ? employeeHandoff(roundResults, profiles, config, alreadySpokenIds) : [];
+        if (pipeline && !roundResults.some(m => m?.status === "complete") && (signal.aborted || budgetCut)) break;
+        const baton = allowHandoff ? employeeHandoff(roundResults, profiles, config, [...attemptedIds, ...admitted.map(m => m.id)]) : undefined;
+        const transferResult = pipeline ? settleHandoff(intended, transfer?.request, baton) : undefined;
+        handoffIds = transferResult?.ids ?? baton ?? [];
         if (signal.aborted) break;
         if (outcome.awaiting.length) {
           // Nobody else starts until the user answers; an unaddressed answer returns to whoever asked.
           this.updateRunState(activeRun, { notice: "awaitingUser", awaitingSpeakerIds: outcome.awaiting });
           cursor.exhausted = true;
+          break;
+        }
+        if (transferResult?.unavailable) {
+          this.updateRunState(activeRun, { notice: "noTargets" });
+          cursor.exhausted = true;
+          break;
+        }
+        if (pipeline && handoffIds.length && admitted.length === remainingTurns) {
+          this.updateRunState(activeRun, { notice: "turnLimit" });
           break;
         }
         // A round the budget cut short still has members to ask.

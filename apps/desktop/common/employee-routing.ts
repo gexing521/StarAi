@@ -24,6 +24,21 @@ function priority(model: string, group: StarAiGroupInfo): number | undefined {
   return group.ratio;
 }
 
+function grantsChat(provider: EmployeeProvider, modelId: string) {
+  return isStarAiProviderId(provider.id) && provider.enabled !== false &&
+    provider.starAiGroup?.chatModels?.includes(modelId) && provider.models?.some(m => m.id === modelId);
+}
+
+/** The group supervisor is not an employee. Do not select it by price or change a worker's pin. */
+export function groupDecisionRoute(providers: readonly EmployeeProvider[], currentProviderId?: string): SubagentModelPin | undefined {
+  if (currentProviderId && !isStarAiProviderId(currentProviderId)) return;
+  const modelId = "deepseek-v4.1-flash";
+  const eligible = providers.filter(p => grantsChat(p, modelId) &&
+    /^deepseek(?:【高并发】|\[高并发\]|高并发)(?:\[推荐\])?$/iu.test(p.starAiGroup?.id.replace(/\s/g, "") ?? ""));
+  const providerId = eligible.map(p => p.id).sort()[0];
+  return providerId ? { providerId, modelId } : undefined;
+}
+
 /** Resolve only verified chat grants in this account's live directory. Never persist a route. */
 export function employeeRoute(id: string | undefined, providers: readonly EmployeeProvider[]): SubagentModelPin | undefined {
   const modelId = id && findEmployeeStarterPreset(id)?.recommendedModelHint;
@@ -32,8 +47,7 @@ export function employeeRoute(id: string | undefined, providers: readonly Employ
   let best = -1;
   for (const provider of providers) {
     const group = provider.starAiGroup;
-    if (!isStarAiProviderId(provider.id) || provider.enabled === false || !group?.chatModels?.includes(modelId)) continue;
-    if (!provider.models?.some(m => m.id === modelId)) continue;
+    if (!group || !grantsChat(provider, modelId)) continue;
     const score = priority(modelId, group);
     if (score === undefined || score < best || (score === best && chosen && chosen.id <= provider.id)) continue;
     chosen = provider;

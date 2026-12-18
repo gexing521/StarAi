@@ -105,10 +105,17 @@ export type GroupDeliveryWarning = "imageUnavailable" | "noVision" | "fileUnavai
 export type GroupTurnFailure = "empty" | "unavailable" | "rateLimit" | "context" | "failed"
   | "inputLimit" | "toolContext" | "outputLimit" | "toolLimit" | "invalidTool" | "timeout" | "interrupted";
 
+/** A proposed transfer with no unique recipient must not fall back to the roster. */
+export type GroupHandoff = { targetId?: string };
+
 export type GroupRouteMeta = {
   kind: GroupRouteKind;
   /** Scheduler-owned handoff phase. A resumed worker can also be in round one. */
   brief?: boolean;
+  /** Bind an approval to the original recipient, not a later reuse of the same name. */
+  proposedHandoff?: GroupHandoff;
+  /** A single owner, not a position in a fixed pipeline. */
+  directed?: boolean;
   round?: number;
   maxRounds?: number;
   reason?: string;
@@ -394,6 +401,12 @@ function mentionText(text: string): string {
   }).join("\n");
 }
 
+/** A quoted, indented or fenced example must never become an active final baton. */
+export function groupHandoffTail(text: string) {
+  const tail = mentionText(text.trimEnd()).split("\n").at(-1) ?? "";
+  return /^(?: {4}|\t)/.test(tail) ? "" : tail.trim();
+}
+
 /** Track unresolved handles separately so a failed mention never becomes an open question. */
 export function resolveGroupMentions(text: string, members: readonly GroupMentionMember[]) {
   text = mentionText(text);
@@ -447,10 +460,37 @@ export const GROUP_USER_HANDLES = ["用户", "用戶", "user"] as const;
 
 const choiceRow = /^(?:[-+*•]\s+|(?:\d{1,2}|[A-Ha-h])[.、)）:：]\s*|\|.*\|$)/u;
 
+// Allow a status before a closing decision, but never strip an example, quote or peer address.
+function decisionText(line: string) {
+  return line.trimStart().replace(/^#{1,6}\s+/, "").replace(/\*\*|__/g, "")
+    .replace(/^[\p{L}\p{N} ]{1,60}(?:已[确確][认認](?:完[毕畢])?|已完成|已就[绪緒]|[没沒]有改[动動]任何[内內]容)[，,。—]+\s*/u, "")
+    .replace(/^[^@`>：:？?\n]{1,80}——(?=(?:是否)?需要我)/u, "");
+}
+
+const namedTransfer = /^(?:(?:是否|要不要|可以|需要我)(?:[现現]在|直接|立即)?(?:[请請让讓]|交[给給]|[转轉]交[给給]|由)\s*@|(?:shall|should|can) (?:I|we) (?:ask |hand (?:this )?(?:over )?to |pass (?:this )?to )@)/iu;
+const startQuestion = /^(?:是否)?(?:[现現]在|可以|要不要)?(?:[开開]始|[继繼][续續])(?:[制製]作|[实實][现現]|[开開][发發]|[执執]行|工作)?[吗嗎]?[?？]$/u;
+
+function transferProposal(question: string, lines: string[], index: number, members: readonly GroupMentionMember[]): GroupHandoff | undefined {
+  if (!/[?？]$/u.test(question)) return;
+  let source = question;
+  if (!namedTransfer.test(question)) {
+    if (!startQuestion.test(question)) return;
+    // Only a nearby explicit assignment can give a generic "start now?" a recipient.
+    const before = mentionText(lines.slice(0, index).join("\n")).split("\n").slice(-6);
+    const assignments = before.filter(row => /^ {0,3}(?:[-*•] )?(?:交接[对對]象\s*[:：]\s*@|@[^@]{1,120}?\s+[请請])/u.test(row.replace(/\*\*/g, "")));
+    if (!assignments.length) return;
+    source = assignments.join("\n").replace(/\*\*/g, "");
+  }
+  const { ids, unresolved } = resolveGroupMentions(source, members);
+  if (unresolved || ids.length !== 1 || hasGroupBroadcastMention(source) || /还是|還是|或者|\bor\b|`/iu.test(source)) return {};
+  return { targetId: ids[0] };
+}
+
 function directDecision(line: string, choices: number): boolean {
-  const question = line.replace(/^#{1,6}\s+/, "").replace(/\*\*|__/g, "");
+  const question = decisionText(line);
   if (choices >= 2 && /^(?:[请請](?:你|您)?[选選]|[选選](?:哪|一)|(?:please )?(?:choose|pick|select)\b)/iu.test(question)) return true;
   if (!/[?？]$/u.test(question)) return false;
+  if (namedTransfer.test(question) || startQuestion.test(question)) return true;
   // A question mark alone is common in headings, examples and peer discussion.
   return /^(?:[请請][问問][，, ]*)?(?:[你您](?:想|希望|要|需要|更|打算|[选選]|[觉覺]得|偏[好向]|[倾傾]向|方便|能否|可以|决定|決定)|(?:是否|还|還)?需要我|要不要|要我|是否[继繼][续續]|可以[继繼][续續]|[选選]哪)/u.test(question)
     || /^(?:(?:which|what|how)\b.*\byou\b|(?:would|could|can|do|will) you\b|(?:shall|should) I\b)/iu.test(question)
@@ -458,7 +498,8 @@ function directDecision(line: string, choices: number): boolean {
 }
 
 /** A final decision can precede a list/table. Only explicit routing markers are hidden in the UI. */
-export function groupUserQuestion(text: string, members: readonly GroupMentionMember[] = []): { marker?: [number, number] } | undefined {
+export function groupUserQuestion(text: string, members: readonly GroupMentionMember[] = []):
+  { marker?: [number, number]; handoff?: GroupHandoff } | undefined {
   const lines = text.trimEnd().split("\n");
   let choices = 0;
   let index = lines.length - 1;
@@ -485,7 +526,10 @@ export function groupUserQuestion(text: string, members: readonly GroupMentionMe
     fence = nextFence(row, fence);
   }
   if (fence) return;
-  return handle && prefix ? { marker: [start, start + prefix[0].length] } : {};
+  const marker: [number, number] | undefined = handle && prefix ? [start, start + prefix[0].length] : undefined;
+  const question = decisionText(marker && prefix ? line.slice(prefix[0].length) : line);
+  const handoff = choices ? undefined : transferProposal(question, lines, index, members);
+  return { ...(marker ? { marker } : {}), ...(handoff ? { handoff } : {}) };
 }
 
 export function asksGroupUser(text: string, members: readonly GroupMentionMember[] = []): boolean {

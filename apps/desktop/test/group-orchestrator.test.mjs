@@ -52,7 +52,7 @@ function makeMockHarness({
   memoryBaseDir,
   dataDir,
   modelFor = () => undefined,
-  projectPath, read, referenced, resolveLaunch, searchGroup,
+  projectPath, read, referenced, resolveLaunch, searchGroup, resolveDecisionPin,
   retryDelaysMs = [],
 }) {
   const persisted = [];
@@ -119,6 +119,7 @@ function makeMockHarness({
     getHost: () => host,
     emitAgentEvent: (env) => events.push(env),
     emitGroupState: (st) => states.push(st),
+    resolveDecisionPin,
     resolveEmployeeLaunch: resolveLaunch ?? (async ({ overridePin, employee }) => ({
       provider: { id: overridePin?.providerId ?? "starai", name: "StarAI", modelId: overridePin?.modelId ?? "claude-sonnet-4-6", apiKey: "test",
         modelConfig: modelFor(employee?.id) },
@@ -1583,6 +1584,69 @@ test("a member that asks the user pauses the group, and an unaddressed answer go
   assert.deepEqual(await send("@陈默 你怎么看"), ["member-0"]);
 });
 
+const designTransfer = "**交接**\n- 待办：按方向 A 实现单文件 HTML+SVG\n- 交接对象：@陈默\n\n视觉方向已确认完毕，是否现在请 @陈默 开始实现代码？";
+
+test("a short approval dispatches only the proposed owner, even before the asker in roster order", async () => {
+  for (const reply of ["开始吧", "可以", "好的。", "继续！", "就这样做", "Go ahead."]) {
+    const contexts = [];
+    const h = discussion({ mode: "handoff", completeTurn: async (_p, ctx) => {
+      contexts.push(ctx);
+      return { text: contexts.length === 2 ? designTransfer : "done" };
+    } });
+    assert.deepEqual(await h.send("确定方案"), ["member-0", "member-1"]);
+    assert.equal(h.states.at(-1).notice, "awaitingUser");
+    assert.ok(!h.states.at(-1).resumable);
+    assert.deepEqual(await h.send(reply), ["member-0"], reply);
+    assert.equal(h.persisted.at(-1).routeMeta.brief, false);
+    assert.match(JSON.stringify(contexts.at(-1).messages), /HTML\+SVG/);
+    assert.equal(h.states.at(-1).notice, undefined);
+    assert.ok(!h.states.at(-1).skippedSpeakerIds?.length);
+    assert.ok(!h.states.at(-1).resumable);
+  }
+});
+
+test("a declined, qualified or readdressed proposal never starts the proposed work", async () => {
+  for (const answer of ["先别做", "可以？", "好的，但先改配色", "@陆鸣 看下方案"]) {
+    const h = discussion({ mode: "handoff", completeTurn: async () => ({ text: h.persisted.length === 1 ? designTransfer : "已记录" }) });
+    await h.send("@林澈 评估");
+    assert.deepEqual(await h.send(answer), [answer.startsWith("@") ? "member-2" : "member-1"], answer);
+    if (!answer.startsWith("@")) assert.equal(h.persisted.at(-1).routeMeta.brief, true);
+  }
+});
+
+test("unavailable or ambiguous recipients never turn approval into an open task", async () => {
+  for (const names of [["陈默", "林澈", "陈默"], ["陈默", "林澈", "苏禾"], ["田源", "林澈", "苏禾"]]) {
+    const h = discussion({ mode: "handoff", names, completeTurn: async () => ({ text: designTransfer }) });
+    await h.send("@林澈 评估");
+    if (names[0] === "陈默" && names[2] !== "陈默") h.session.groupConfig.mutedIds = ["member-0"];
+    assert.deepEqual(await h.send("开始吧"), [], names.join());
+    assert.equal(h.states.at(-1).notice, "noTargets");
+  }
+});
+
+test("a prefaced retry question stops the handoff without a continuation or a skipped notice", async () => {
+  const h = discussion({ mode: "handoff", preferences: { maxTurns: 1 }, completeTurn: async () => ({
+    text: "我没有改动任何内容——需要我直接重试同样的写入，还是你先在本地确认一下这条拦截规则再告诉我怎么处理？",
+  }) });
+  assert.deepEqual(await h.send("做个页面"), ["member-0"]);
+  assert.equal(h.states.at(-1).notice, "awaitingUser");
+  assert.ok(!h.states.at(-1).resumable && !h.states.at(-1).skippedSpeakerIds?.length);
+});
+
+test("a clear single-discipline task or direct baton skips unrelated stages and finishes", async () => {
+  const h = discussion({ mode: "handoff" });
+  assert.deepEqual(await h.send("编写 Python 代码"), ["member-0"]);
+  assert.equal(h.persisted.at(-1).routeMeta.brief, false);
+  let first = true;
+  const relay = discussion({ mode: "handoff", completeTurn: async () => {
+    const text = first ? "需求已清晰。\n@陆鸣 接棒" : "完成";
+    first = false;
+    return { text };
+  } });
+  assert.deepEqual(await relay.send("推进项目"), ["member-0", "member-2"]);
+  assert.equal(relay.states.at(-1).notice, undefined);
+});
+
 test("a handoff pipeline paused by a question resumes at the asking stage", async () => {
   let asked = false;
   const { send, states } = discussion({
@@ -1649,4 +1713,110 @@ test("a settings change withdraws a stale Continue at once; an unrelated one kee
   assert.equal(g.states.at(-1).notice, "turnLimit");
   assert.ok(!g.states.at(-1).resumable);
   assert.deepEqual(g.orchestrator.runStates(), []);
+});
+
+test("Flash steers only unresolved group decisions, with no tools and no change to worker models", async () => {
+  const flash = { providerId: "starai-managed-fixture", modelId: "deepseek-v4.1-flash" };
+  for (const mode of ["discuss", "handoff"]) {
+    const calls = [];
+    const h = discussion({ mode, resolveDecisionPin: async () => flash, completeTurn: async (p, ctx, effort, opts) => {
+      calls.push({ model: p.modelId, effort, ctx, max: opts.maxOutputTokens });
+      return { text: opts.maxOutputTokens ? '{"nextSpeakers":["member-2"],"done":true}' : "stage done" };
+    } });
+    assert.deepEqual(await h.send("整理本次交付"), mode === "handoff" ? ["member-0", "member-2"] : ["member-2"]);
+    const decisions = calls.filter(c => c.max);
+    assert.equal(decisions.length, 1);
+    assert.equal(decisions[0].model, flash.modelId);
+    assert.equal(decisions[0].effort, "off");
+    assert.equal(decisions[0].max, 220);
+    assert.ok(!decisions[0].ctx.tools?.length);
+    assert.ok(calls.filter(c => !c.max).every(c => c.model === "claude-sonnet-4-6"));
+    assert.ok(!h.states.at(-1).skippedSpeakerIds?.length);
+    await h.send("@林澈 说一下");
+    assert.equal(calls.filter(c => c.max).length, 1);
+  }
+});
+
+test("Flash is bypassed for a confirmed transfer, and invalid or unavailable decisions use roster order", async () => {
+  const flash = { providerId: "starai-managed-fixture", modelId: "deepseek-v4.1-flash" };
+  let lookups = 0;
+  const h = discussion({ mode: "handoff", resolveDecisionPin: async () => { lookups++; return flash; },
+    completeTurn: async (_p, ctx) => ({ text: ctx.systemPrompt.includes("姓名：林澈") ? designTransfer : "完成" }) });
+  await h.send("@林澈 设计");
+  assert.deepEqual(await h.send("开始吧"), ["member-0"]);
+  assert.equal(lookups, 0);
+  for (const decision of [undefined, "not JSON", '{"nextSpeakers":["member-0"],"done":true}', "error"]) {
+    const run = discussion({ mode: "handoff", resolveDecisionPin: async () => decision && flash,
+      completeTurn: async (_p, _ctx, _effort, opts) => {
+        if (opts.maxOutputTokens && decision === "error") throw new Error("offline");
+        return { text: opts.maxOutputTokens ? decision : "done" };
+      } });
+    assert.deepEqual(await run.send("设计全流程"), ["member-0", "member-1", "member-2"]);
+  }
+});
+
+test("a real baton survives the turn limit; a quoted baton is inert and a missing recipient stops", async () => {
+  for (const [tail, expected] of [["@陆鸣 接棒", ["member-2"]], ["@离职成员 接棒", []],
+    ["```text\n@陆鸣 接棒", ["member-1", "member-2"]], ["    @陆鸣 接棒", ["member-1", "member-2"]]]) {
+    const h = discussion({ mode: "handoff", preferences: { maxTurns: 1 },
+      completeTurn: async () => ({ text: h.persisted.length === 1 ? tail : "done" }) });
+    await h.send("准备方案");
+    if (!expected.length) assert.equal(h.states.at(-1).notice, "noTargets");
+    for (let i = 0; i < 3 && h.states.at(-1).resumable; i++) {
+      await h.orchestrator.continue({ sessionId: groupId });
+      await settled(h.orchestrator);
+    }
+    assert.deepEqual(h.persisted.slice(2).map(m => m.senderEmployeeId), expected, tail);
+    assert.ok(!h.states.at(-1).resumable);
+  }
+});
+
+test("a custom provider keeps its route; Flash cannot turn a malformed result into early completion", async () => {
+  const flash = { providerId: "starai-managed-fixture", modelId: "deepseek-v4.1-flash" };
+  let lookups = 0;
+  const h = discussion({ mode: "handoff", resolveDecisionPin: async () => { lookups++; return flash; },
+    completeTurn: async (_p, _ctx, _e, opts) => ({ text: opts.maxOutputTokens ? '{"nextSpeakers":42,"done":true}' : "done" }) });
+  h.session.providerId = "custom";
+  assert.deepEqual(await h.send("规划流程"), ["member-0", "member-1", "member-2"]);
+  assert.equal(lookups, 0);
+  h.session.providerId = "starai-managed-original";
+  assert.deepEqual(await h.send("规划流程"), ["member-0", "member-1", "member-2"]);
+  assert.equal(lookups, 2);
+});
+
+test("a billed routing failure can stop further handoff work; a stopped decision cannot start a peer", async () => {
+  const resolveDecisionPin = async () => ({ providerId: "starai-managed-fixture", modelId: "deepseek-v4.1-flash" });
+  const h = discussion({ mode: "handoff", resolveDecisionPin, preferences: { maxRunTokens: 50_000 },
+    completeTurn: async (_p, _c, _e, opts) => {
+      if (!opts.maxOutputTokens) return { text: "brief" };
+      opts.onUsage({ inputTokens: 50_000, outputTokens: 0, totalTokens: 50_000 });
+      throw new Error("offline");
+    } });
+  assert.deepEqual(await h.send("准备计划"), ["member-0"]);
+  assert.equal(h.states.at(-1).notice, "tokenLimit");
+  assert.equal(h.states.at(-1).tokensUsed, 50_000);
+  const run = discussion({ mode: "handoff", resolveDecisionPin, completeTurn: async (_p, _c, _e, opts) => {
+    if (!opts.maxOutputTokens) return { text: "brief" };
+    run.orchestrator.stop(groupId);
+    assert.ok(opts.signal.aborted);
+    return { text: '{"nextSpeakers":["member-2"],"done":true}' };
+  } });
+  assert.deepEqual(await run.send("准备计划"), ["member-0"]);
+  assert.equal(run.states.at(-1).notice, "stopped");
+});
+
+test("a failed stage is not offered again and a finished worker can end the pipeline early", async () => {
+  const resolveDecisionPin = async () => ({ providerId: "starai-managed-fixture", modelId: "deepseek-v4.1-flash" });
+  const h = discussion({ mode: "handoff", resolveDecisionPin, completeTurn: async (_p, ctx, _e, opts) => {
+    if (opts.maxOutputTokens) return { text: '{"nextSpeakers":["member-0"],"done":true}' };
+    if (ctx.systemPrompt.includes("姓名：陈默")) throw new Error("failed");
+    return { text: "completed" };
+  } });
+  assert.deepEqual(await h.send("评估项目"), ["member-0", "member-1", "member-2"]);
+  const done = discussion({ mode: "handoff", resolveDecisionPin, completeTurn: async (_p, _ctx, _e, opts) => ({
+    text: opts.maxOutputTokens ? '{"nextSpeakers":[],"done":true}' : "completed",
+  }) });
+  assert.deepEqual(await done.send("评估项目"), ["member-0", "member-1"]);
+  assert.equal(done.states.at(-1).notice, undefined);
+  assert.ok(!done.states.at(-1).skippedSpeakerIds?.length);
 });

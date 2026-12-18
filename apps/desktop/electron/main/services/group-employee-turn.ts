@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { visionFromModelConfig } from "@pi-desktop/agent-runtime";
 import {
+  groupUserQuestion,
   extractEmployeeMemoryDirectives,
   stripEmployeeMemoryTags,
   type EmployeeProfile,
@@ -51,6 +52,8 @@ export type EmployeeTurnParams = {
   historySnapshot: readonly UiMessage[];
   references: GroupReferences;
   peerRoster: string;
+  members: readonly EmployeeProfile[];
+  onScopeMiss?: (discipline: "code" | "writing", tool: string) => string;
   queryHint: string;
   routeMeta: GroupRouteMeta;
   round: number;
@@ -202,7 +205,7 @@ export async function runEmployeeTurn(
 
     const stage = groupStage(routeMeta);
     const worker = run.tools.forEmployee({ session, profile, round, stage, launch: resolvedLaunch,
-      signal, turnId: run.turnId, deps });
+      signal, turnId: run.turnId, deps, onScopeMiss: params.onScopeMiss });
     const ctx = await buildEmployeeSystemContext({
       employee: profile,
       body,
@@ -279,8 +282,11 @@ export async function runEmployeeTurn(
     // A reply that is only memory directives fails like any empty reply and
     // must not change memory: the user never sees what would be remembered.
     if (!finalContent.trim()) throw Object.assign(new Error("Empty group reply"), { errorCode: "EMPTY_COMPLETION" });
+    const meta = settledMeta();
+    const proposal = groupUserQuestion(finalContent, params.members)?.handoff;
+    if (proposal) meta.proposedHandoff = proposal;
     const finalMsg: UiMessage = {
-      ...settled(finalContent, "complete"),
+      ...settled(finalContent, "complete", meta),
       ...(completion.usage ? { usage: completion.usage } : {}),
     };
     await persist(finalMsg);

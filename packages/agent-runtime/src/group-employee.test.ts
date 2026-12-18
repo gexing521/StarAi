@@ -50,6 +50,18 @@ describe("bounded group employee requests", () => {
     expect(results?.every(m => m.role === "toolResult" && m.isError)).toBe(true);
   });
 
+  it("settles a terminal policy reply without another provider call or dispatching the rest of the batch", async () => {
+    const f = script([batch(read("one"), read("two")), answer()]);
+    const execute = vi.fn(async () => ({ text: "Pass to the editor.", isError: true, finishTurn: true }));
+    const result = await completeGroupEmployee(provider, base, "off", {
+      signal: f.controller.signal, inputBudget: 12000, execute, stream: f.stream,
+    });
+    expect(result.text).toBe("Pass to the editor.");
+    expect(result.usage?.totalTokens).toBeGreaterThan(0);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(f.seen).toHaveLength(1);
+  });
+
   it("drops old pairs and bounds large results while retaining the request and aggregate usage", async () => {
     const f = script([batch(read("one")), batch(read("two")), answer()], 900, "文".repeat(9000));
     const result = await f.run();

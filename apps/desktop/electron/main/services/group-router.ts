@@ -1,5 +1,6 @@
 import {
   DEFAULT_GROUP_MAX_TURNS,
+  groupHandoffTail,
   resolveGroupMentions,
   hasGroupBroadcastMention,
   type EmployeeProfile,
@@ -11,12 +12,14 @@ import {
 import { discussionIntent, type GroupParticipationHistory } from "./group-discussion.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 import { employeeScope, requestedDiscipline } from "./employee-scope.ts";
+import { directedHandoff, nextHandoff } from "./group-handoff.ts";
 
 export type GroupRoundPlan = {
   speakers: EmployeeProfile[];
   parallel: boolean;
   routeKind: GroupRouteKind;
   brief?: boolean;
+  directed?: boolean;
   doneAfterRound: boolean;
   instruction?: string;
   allowHandoff?: boolean;
@@ -56,14 +59,17 @@ export type LightweightRouterFn = (input: LightweightRouterInput) => Promise<Lig
 export function employeeHandoff(
   replies: readonly (UiMessage | null)[], members: readonly EmployeeProfile[],
   config: GroupChatConfig, spoken: readonly string[],
-): string[] {
+): string[] | undefined {
+  let requested = false;
   const targets = new Set<string>();
   for (const reply of replies) {
     if (reply?.status !== "complete") continue;
-    const tail = reply.content.trimEnd().split("\n").at(-1)?.trim() ?? "";
+    const tail = groupHandoffTail(reply.content);
     const match = /^(?:请|請|交给|交給|over to\s+)?\s*(@[^@\n]{1,120}?)\s*(?:接棒|接力|接手|请接棒|請接棒|take over|please take over)[。.!！]?$/iu.exec(tail)
-      ?? /^(@[^@\n]{1,120})$/u.exec(tail);
-    if (!match || hasGroupBroadcastMention(match[1])) continue;
+      ?? /^(@[^@\s]{1,120})$/u.exec(tail);
+    if (!match) continue;
+    requested = true;
+    if (hasGroupBroadcastMention(match[1])) continue;
     const handle = match[1].trim();
     const { ids, unresolved } = resolveGroupMentions(handle, members);
     const member = members.find((m) => m.id === ids[0]);
@@ -72,7 +78,7 @@ export function employeeHandoff(
     const aliases = [member.displayName, member.name, member.id, `{${member.id}}`];
     if (aliases.some((alias) => alias?.toLowerCase() === handle.slice(1).toLowerCase())) targets.add(member.id);
   }
-  return [...targets];
+  return requested ? [...targets] : undefined;
 }
 
 function heuristicPickSpeakers(userText: string, activeMembers: readonly EmployeeProfile[], recent: readonly string[]) {
@@ -111,6 +117,7 @@ export async function planGroupRound(params: {
   mentionedEmployeeIds?: readonly string[];
   coordination?: GroupCoordination | null;
   handoffIds?: readonly string[];
+  lastCompleted?: boolean;
   recentTranscript: string;
   round: number;
   maxRounds: number;
@@ -186,15 +193,10 @@ export async function planGroupRound(params: {
     return plan([leader], "summary", "Synthesize the proposals. Identify agreement, differences and the recommended next steps.");
   }
   if (config.mode === "handoff") {
-    // A pipeline paused on a member's question resumes at that member's stage.
-    const start = Math.max(0, ordered.findIndex((m) => m.id === askers[0]?.id));
-    const stage = start + round - 1;
-    const next = ordered[stage];
-    const instruction = round > 1 ? "Build on the previous contributions from your professional perspective without repeating them."
-      : askers.length ? answered : "Break down the goal and provide a structured starting point for your peers.";
-    return { ...plan(next ? [next] : [], "handoff", instruction, { more: stage + 1 < ordered.length }),
-      brief: stage === 0 && ordered.length > 1,
-      ...(start ? { intendedIds: ordered.slice(start).map((m) => m.id) } : {}) };
+    const directed = directedHandoff(ordered, userText, participation, round, params.handoffIds);
+    if (directed) return directed;
+    return nextHandoff({ ordered, askers, participation, userText, recentTranscript, alreadySpokenIds,
+      remainingTurns, round, maxRounds, topic: config.topic, llmRouter, lastCompleted: params.lastCompleted });
   }
   if (config.mode === "debate") {
     const peers = active.filter((m) => m.id !== leader.id).sort(byRecency);
@@ -286,9 +288,13 @@ function routerDecision(rawText: string): Record<string, unknown> | null {
   return null;
 }
 
-export function parseRouterJsonResponse(rawText: string): LightweightRouterOutput | null {
+export function parseRouterJsonResponse(rawText: string, handoff = false): LightweightRouterOutput | null {
   const parsed = routerDecision(rawText);
   if (!parsed) return null;
+  // Never interpret a malformed list as an instruction to end a pipeline.
+  if (handoff && (!Array.isArray(parsed.nextSpeakers) || parsed.nextSpeakers.length > 1 ||
+      parsed.nextSpeakers.some(id => typeof id !== "string" || !id.trim()) || typeof parsed.done !== "boolean" ||
+      (parsed.summarize !== undefined && parsed.summarize !== false))) return null;
   const nextSpeakers = Array.isArray(parsed.nextSpeakers)
     ? parsed.nextSpeakers.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
     : [];

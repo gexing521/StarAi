@@ -148,6 +148,42 @@ const ask = f => new Promise(resolve => {
 });
 const pending = f => f.host.call("permissions.pending", { sessionId: f.sessionId }).then(r => r.requests);
 
+test("a confirmed design handoff skips the designer and writes once under the named engineer", options, async t => {
+  const target = presets[2];
+  const f = await fixture(t, [text("请确认视觉"),
+    text(`交接对象：@${target.displayName}\n视觉方向已确认完毕，是否现在请 @${target.displayName} 开始实现代码？`),
+    tools(write("ok", "page.html")), text("已完成")], "auto", ["产品总监", "体验设计师", "全栈工程师", "文案"]);
+  const before = await f.send("按方向 A 做一个页面");
+  assert.equal(before.length, 3);
+  assert.equal(f.executed.length, 0);
+  const after = await f.send("开始吧");
+  assert.deepEqual(after.slice(before.length + 1).map(m => m.senderEmployeeId), [target.id]);
+  assert.equal(await readFile(join(f.projectPath, "page.html"), "utf8"), "fixture");
+  assert.deepEqual(f.events.filter(e => e.event.type === "tool_start").map(e => e.agentName), [target.displayName]);
+});
+
+test("an off-job source write ends the design turn, never leaks its payload and selects a fresh specialist", options, async t => {
+  const f = await fixture(t, [text("方向 A"),
+    tools(tool("wrong", "Write", { path: "wrong.html", content: "private rejected payload" }), write("later", "later.txt")),
+    tools(write("right", "right.html")), text("已完成")], "auto", ["产品总监", "体验设计师", "文案", "软件工程师"]);
+  const history = await f.send("请按设计方案制作页面");
+  assert.deepEqual(history.slice(1).map(m => m.senderEmployeeId), [presets[0].id, presets[1].id, presets[3].id]);
+  assert.deepEqual(f.executed.map(e => e.args.path), ["right.html"]);
+  assert.equal(await readFile(join(f.projectPath, "right.html"), "utf8"), "fixture");
+  assert.ok(history[2].content.includes(presets[3].displayName));
+  assert.doesNotMatch(JSON.stringify([history, f.events, f.seen]), /Outside this job|private rejected payload|wrong\.html/);
+});
+
+test("a scope miss with no specialist stops with a short boundary instead of calling unrelated peers", options, async t => {
+  const f = await fixture(t, [text("方向 A"), tools(write("wrong", "wrong.html")), text("unexpected")],
+    "auto", ["产品总监", "体验设计师", "文案"]);
+  const history = await f.send("请按方案制作页面");
+  assert.equal(history.length, 3);
+  assert.match(history.at(-1).content, /工程师/);
+  assert.equal(f.executed.length, 0);
+  assert.equal(f.seen.length, 2);
+});
+
 test("Host denials block writes and local media; interrupting an outstanding approval clears the real request", options, async t => {
   const f = await fixture(t, [tools(write("a", "blocked.txt")), text("denied"), tools(image("img")), text("no media"),
     tools(write("b", "cancelled.txt")), text("replacement")], "ask", ["Pixel Artist", "Developer"]);

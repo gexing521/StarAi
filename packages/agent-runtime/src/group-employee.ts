@@ -76,7 +76,12 @@ function outputBudget(thinking: ThinkingLevel, ceiling?: number) {
 
 const RECOVERY_NOTE = "\nThe last model response was interrupted or too large. Its calls were not run. " +
   "Keep earlier receipts. Never repeat prior actions. Return a concise answer or one smaller operation at a time.";
-export type EmployeeToolReply = { text: string; isError: boolean };
+export type EmployeeToolReply = {
+  text: string;
+  isError: boolean;
+  /** A local policy decision, never provider or raw tool output. End without another call. */
+  finishTurn?: boolean;
+};
 type GroupOptions = OneShotCompleteOptions & {
   signal: AbortSignal;
   inputBudget: number;
@@ -235,6 +240,7 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
       if (key && !seen.has(call.id)) mutations.add(key);
       seen.add(call.id);
       signal.throwIfAborted();
+      if (reply.finishTurn) return { text: reply.text, usage };
       const text = reply.text.length > 8000 ? reply.text.slice(0, 8000) + "…[truncated]" : reply.text;
       const result: ToolResultMessage = { role: "toolResult", toolCallId: call.id, toolName: call.name,
         content: [{ type: "text", text }], isError: reply.isError, timestamp: Date.now() };

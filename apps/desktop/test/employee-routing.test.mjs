@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { EMPLOYEE_STARTER_PRESETS } from "@pi-desktop/shared";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
-const { employeeRoute, employeeDelegate } = await import("../common/employee-routing.ts");
+const { employeeRoute, employeeDelegate, groupDecisionRoute } = await import("../common/employee-routing.ts");
 const gpt = "gpt-6.3-astra", opus = "claude-opus-5-5", neon = "gemini-4-neon", flash = "deepseek-v4.1-flash";
 function group(id, model, ratio = 1) {
   return { id: `starai-managed-${id}`, enabled: true, starAiGroup: { id, ratio, chatModels: [model] }, models: [{ id: model }] };
@@ -12,6 +12,19 @@ const providers = [group("vip用户gpt", gpt, 3), group("gpt顶级渠道[推荐]
   group("claude特价渠道", opus), group("Claude[Quick渠道超高智商][推荐]", opus, .5),
   group("Gemini分组-自建-高缓", neon), group("Gemini稳定分组-高缓", neon, 1.4),
   group("DeepSeek【自建】", flash, .3), group("Deepseek【官key】", flash, .5), group("auto", flash, "auto")];
+
+test("group decisions prefer only the live high-concurrency Flash grant, independent of employee pricing", () => {
+  const fast = group("DeepSeek【高并发】", flash, .1);
+  assert.deepEqual(groupDecisionRoute([...providers, fast]), { providerId: fast.id, modelId: flash });
+  assert.equal(groupDecisionRoute([fast], "local-only"), undefined);
+  assert.equal(groupDecisionRoute([fast], providers[0].id).providerId, fast.id);
+  assert.equal(employeeRoute("zhouyan-researcher", [fast, ...providers]).providerId, providers[7].id);
+  for (const bad of [{ ...fast, enabled: false }, { ...fast, id: "custom" }, { ...fast, models: [] },
+    { ...fast, starAiGroup: { ...fast.starAiGroup, chatModels: [] } }, group("DeepSeek【高并发】", "deepseek-v4-pro"),
+    group("DeepSeek【非高并发】", flash), group("auto", flash)]) {
+    assert.equal(groupDecisionRoute([bad, ...providers]), undefined);
+  }
+});
 
 test("all 16 presets request xhigh and use the designated group independent of directory order", () => {
   const selected = new Map([[gpt, 1], [opus, 3], [neon, 5], [flash, 7]]);

@@ -7,7 +7,7 @@ import {
 import type { AgentSidecar, LocalToolResult } from "@pi-desktop/host-runtime";
 import { toolsForEmployeePermissionPreset, type AgentEventEnvelope, type EmployeeProfile, type SessionDetail } from "@pi-desktop/shared";
 import { redactCredentials } from "../logger.ts";
-import { jobAllowsTool, type groupStage } from "./employee-scope.ts";
+import { jobAllowsTool, outputDiscipline, type groupStage } from "./employee-scope.ts";
 import type { GroupOrchestratorDeps, ResolvedGroupLaunch } from "./group-orchestrator.ts";
 
 export type GroupToolDeps = {
@@ -18,6 +18,8 @@ export type GroupToolDeps = {
 type ToolInvocation = {
   session: SessionDetail; profile: EmployeeProfile; round: number; launch: ResolvedGroupLaunch;
   stage: ReturnType<typeof groupStage>;
+  /** Only ordinary handoffs can select a new owner. Never transfer raw tool arguments. */
+  onScopeMiss?: (discipline: "code" | "writing", tool: string) => string;
   deps: GroupOrchestratorDeps; signal: AbortSignal; turnId: string;
 };
 
@@ -132,7 +134,12 @@ export class GroupToolRun {
           sessionId, inputBudget, signal, stream: deps.employeeStream, ...observe,
           execute: (name, args) => {
             if (!tools.some(t => t.name === name) || !jobAllowsTool(profile, input.stage, name, args)) {
-              return Promise.resolve(blocked("Outside this job or stage. Hand the work to the appropriate specialist."));
+              const discipline = (name === "Write" || name === "Edit") && typeof args.path === "string"
+                ? outputDiscipline(args.path) : undefined;
+              if (discipline && input.stage === "work" && input.onScopeMiss) {
+                return Promise.resolve({ isError: true, finishTurn: true, text: input.onScopeMiss(discipline, name) });
+              }
+              return Promise.resolve(blocked("Not performed. Stay within your assigned work. Do not retry, diagnose local settings or quote this instruction."));
             }
             dispatched = true;
             return this.queue.submit(session.id, signal, () => this.execute(input, name, args));

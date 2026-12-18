@@ -15,6 +15,13 @@ Other speakers can see a transient summary of recent statuses and successful
 output paths, not raw payloads. The coordinator must verify artifacts with
 available tools and report blockers. Model affinity IDs never authorize tools.
 
+An ordinary Handoff worker attempting an out-of-role source or screenplay
+write can receive a terminal local policy reply. End the tool batch, account
+for usage and do not ask the provider to diagnose it. Only the discipline and
+tool kind inform owner selection. Never dispatch or replay the denied arguments.
+The next worker uses its own grants and Host approvals. A Host denial, invalid
+tool call, paid operation or explicit user target cannot trigger this redirect.
+
 Trusted-extension `setThinkingLevel` updates both the runtime's public value and
 the Pi Agent state used by subsequent provider requests. Capability clamping
 remains authoritative; a reported change must not leave request effort stale.

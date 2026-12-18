@@ -156,6 +156,21 @@ four bullet choices and no handle. The next speaker must not start before
 the answer. Verify the first member receives the answer as a continuation.
 Repeat with a numbered list or table, a quoted example and a peer handoff.
 
+With a product, design and engineering group, end the design stage with a
+status sentence and a question proposing the engineer. Verify the group
+waits and a short approval starts only that engineer, who can write exactly
+once. Repeat with a refusal, a changed target, a muted or ambiguous recipient,
+an ordinary retry question and a baton across Continue. Attempt a source
+write as a designer: no denied content, troubleshooting or replay; the
+permitted specialist acts independently. Without a specialist, stop.
+
+Use a scripted high-concurrency Flash grant. Verify tool-free decisions,
+untouched worker models, no decision for a confirmed transfer, no routing of
+custom-provider sessions to Flash, and local fallback on invalid selection,
+missing grant or failure. Stop and budget exhaustion prevent the next start.
+Coverage: `employee-routing.test.mjs`, `group-orchestrator.test.mjs`,
+`group-tools.test.mjs`, `group-employee.test.ts`, `group-chat.test.ts`.
+
 Mix video, office, archive and PDF references with pasted Markdown, CSV,
 JSON, subtitles, SVG and code. Only text consumes excerpt slots. Verify a
 seventh text retains its path and a limit warning; a follow-up must not reopen

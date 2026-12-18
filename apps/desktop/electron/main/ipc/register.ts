@@ -3,6 +3,7 @@ import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEven
 import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import { groupEmployeeOverrides } from "../runtime/session-employee";
+import { groupDecisionRoute } from "../../../common/employee-routing";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
@@ -580,6 +581,10 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       const sidecar = getSidecar();
       if (!sidecar) throw new Error("Group tools unavailable");
       return sidecar.executeGroupTool(params, signal);
+    },
+    resolveDecisionPin: async (sessionProviderId) => {
+      const { providers, defaults } = await sessionCapabilityContext();
+      return groupDecisionRoute(providers, sessionProviderId ?? defaults.defaultProviderId);
     },
     resolveEmployeeLaunch: async (input) => {
       const host = getHost();

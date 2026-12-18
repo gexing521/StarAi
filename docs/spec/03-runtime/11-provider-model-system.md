@@ -933,6 +933,18 @@ For providers that populate every field, an empty voice query remains a free sea
 
 Submit `kind=audio` once with a stable client request ID. Poll the owner-scoped Studio generation. After a timeout, `taskId` alone resumes by generation or request ID. Never retry a paid submission automatically. On logout or account switch, stop returning results. Display completed local audio or MP4 files outside the process fold with playback controls, no autoplay, and a save action. Group runs keep the existing full Agent permission requirement and allow at most one paid attempt per request.
 
+### Group decision model
+
+For managed group chats, prefer `deepseek-v4.1-flash` on the live
+`DeepSeek【高并发】` chat grant for Smart discussion and unresolved intermediate
+handoffs. Require an enabled managed provider and matching model binding. Do not
+redirect custom providers, persist this selection, compare prices or change
+employee models. With no matching grant, keep the existing discussion router
+and use local roster order in Handoff. After dispatch, do not replay a decision
+on another model. Limit Flash to a tool-free, thinking-off, 220-token response
+with a five-second abort signal and charge reported usage to the run budget.
+Malformed results, timeouts and unavailable candidates use local fallback.
+
 ### Desktop employee model defaults
 
 Resolve the starter's model hint against enabled, live StarAI bindings with
