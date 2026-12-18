@@ -669,7 +669,8 @@ export class GroupOrchestrator {
         const roundReferences = references ??= await groupReferences(host, sessionId, config, userText);
         if (signal.aborted) break;
         const pipeline = !coordination && config.mode === "handoff" && plan.routeKind === "handoff";
-        const relay = pipeline && !plan.directed && round < maxRounds;
+        // A peer-selected owner can pass the baton again; other directed tasks stay single-owner.
+        const relay = pipeline && (!plan.directed || handoffIds.length > 0) && round < maxRounds;
         const allowHandoff = relay || Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
         const transfer = pipeline ? scopeTransfer(profiles, config, [...attemptedIds, ...admitted.map(m => m.id)],
           userText, round < maxRounds) : undefined;

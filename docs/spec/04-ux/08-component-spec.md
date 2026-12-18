@@ -180,7 +180,9 @@ Debate has a proposer, peer reviewers and a leader decision; with two members
 the leader reviews and decides in one turn. Handoff allows at most one stage
 per eligible member, bounded by speaker starts rather than the discussion
 round setting. A clear single-discipline production task, explicit final baton
-or confirmed transfer can go directly to its owner. Between unresolved stages
+or confirmed transfer can go directly to its owner. A peer who receives a
+baton may explicitly pass it on to a fresh eligible specialist. Without a
+new baton, the directed stage ends the relay. Between unresolved stages
 the optional fast supervisor may choose one remaining specialist or conclude
 after a worker has answered. Never treat the opening brief as delivery. A
 directed completion does not mark uninvolved members as skipped.

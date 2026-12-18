@@ -1647,6 +1647,33 @@ test("a clear single-discipline task or direct baton skips unrelated stages and 
   assert.equal(relay.states.at(-1).notice, undefined);
 });
 
+test("a baton recipient can pass to a fresh specialist, including across a turn limit", async () => {
+  for (const maxTurns of [12, 2]) {
+    const replies = ["Brief ready.\n@江律 接棒", "Timing sheet ready.\n@陈默 接棒", "Analysis complete."];
+    const h = discussion({ mode: "handoff", names: ["洛音", "江律", "唐粒", "陈默"], preferences: { maxTurns },
+      completeTurn: async () => ({ text: replies.shift() }) });
+    await h.send("开始制作");
+    if (maxTurns === 2) {
+      assert.equal(h.states.at(-1).notice, "turnLimit");
+      assert.ok(h.states.at(-1).resumable);
+      await h.orchestrator.continue({ sessionId: groupId });
+      await settled(h.orchestrator);
+    }
+    assert.deepEqual(h.persisted.slice(1).map(m => m.senderEmployeeId), ["member-0", "member-1", "member-3"]);
+    assert.equal(h.states.at(-1).notice, undefined);
+    assert.ok(!h.states.at(-1).resumable);
+  }
+});
+
+test("a relay cannot loop back or extend a user mention", async () => {
+  const replies = ["@江律 接棒", "@洛音 接棒", "@陈默 接棒"];
+  const h = discussion({ mode: "handoff", names: ["洛音", "江律", "陈默"],
+    completeTurn: async () => ({ text: replies.shift() }) });
+  assert.deepEqual(await h.send("开始制作"), ["member-0", "member-1"]);
+  assert.equal(h.states.at(-1).notice, "noTargets");
+  assert.deepEqual(await h.send("@江律 核对结果"), ["member-1"]);
+});
+
 test("a handoff pipeline paused by a question resumes at the asking stage", async () => {
   let asked = false;
   const { send, states } = discussion({

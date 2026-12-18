@@ -107,7 +107,9 @@ single speaker; only the other target should be named as skipped.
 Switch back to Smart selection. With a simulated supervisor verify the second
 speaker sees the first reply and the host can end early or request a summary.
 Verify a final explicit handoff can invite a fresh peer but cannot override
-user targeting or loop. Run six members through each structured mode, repeat
+user targeting or loop. In Handoff, have A pass to B and B to D. Verify D
+answers once without C starting. Repeat with a two-turn budget and confirm
+Continue starts only D. Run six members through each structured mode, repeat
 with a short budget and verify rotation. Check a two-person debate ends with
 one review. Simulate a failed model pin, an empty response and a rate limit;
 preserve requested thinking and keep raw provider errors out of the transcript.
