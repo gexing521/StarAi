@@ -59,6 +59,7 @@ export type LightweightRouterFn = (input: LightweightRouterInput) => Promise<Lig
 export function employeeHandoff(
   replies: readonly (UiMessage | null)[], members: readonly EmployeeProfile[],
   config: GroupChatConfig, spoken: readonly string[],
+  requireVerb = false,
 ): string[] | undefined {
   let requested = false;
   const targets = new Set<string>();
@@ -66,7 +67,7 @@ export function employeeHandoff(
     if (reply?.status !== "complete") continue;
     const tail = groupHandoffTail(reply.content);
     const match = /^(?:请|請|交给|交給|over to\s+)?\s*(@[^@\n]{1,120}?)\s*(?:接棒|接力|接手|请接棒|請接棒|take over|please take over)[。.!！]?$/iu.exec(tail)
-      ?? /^(@[^@\s]{1,120})$/u.exec(tail);
+      ?? (requireVerb ? null : /^(@[^@\s]{1,120})$/u.exec(tail));
     if (!match) continue;
     requested = true;
     if (hasGroupBroadcastMention(match[1])) continue;

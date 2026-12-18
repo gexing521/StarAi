@@ -333,7 +333,8 @@ export async function runEmployeeTurn(
       // Keep the reply the user asked to replace; a failure is reported by the
       // caller. A reply deleted meanwhile is not brought back on screen.
       if (!replacedGone) emit({ type: "message_end", message: replace });
-      if (isAbortError(error) || signal.aborted) return null;
+      if (signal.aborted) return null;
+      if (isAbortError(error)) throw Object.assign(new Error("Reply regeneration interrupted"), { errorCode: "GROUP_INTERRUPTED" });
       throw error;
     }
 

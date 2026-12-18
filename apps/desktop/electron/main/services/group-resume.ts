@@ -1,7 +1,17 @@
 import {
-  clampGroupMaxRounds, type EmployeeProfile, type GroupChatConfig, type GroupRunState, type GroupTask, type UiMessage,
+  DEFAULT_GROUP_MAX_TURNS, clampGroupMaxRounds, type EmployeeProfile, type GroupChatConfig, type GroupRunState, type GroupTask, type UiMessage,
 } from "@pi-desktop/shared";
 import type { GroupCoordination } from "./group-coordination.ts";
+import type { GroupToolRun } from "./group-tools.ts";
+
+/** Isolated rewrites have a single turn. Live runs and explicit continuations start with fresh budgets. */
+export function initialRunState(sessionId: string, config: GroupChatConfig | undefined, maxRounds: number, round = 1): GroupRunState {
+  return {
+    sessionId, running: true, activeSpeakerIds: [], queuedSpeakerIds: [], completedSpeakerIds: [], failedSpeakerIds: [],
+    turnsStarted: 0, maxTurns: config ? config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS : 1, round, maxRounds,
+    ...(config?.maxRunTokens ? { tokensUsed: 0, maxRunTokens: config.maxRunTokens } : {}),
+  };
+}
 
 /**
  * Where a stopped or budget-limited run picks up again. It belongs to one
@@ -18,6 +28,10 @@ export type GroupResume = {
   alreadySpokenIds: string[];
   handoffIds: string[];
   intended: string[];
+  /** A manual relay paused before its last delivery was reviewed. Never resume from a different tail. */
+  pendingCueReview?: string;
+  /** Preserve receipts and effect guards across a pause, not the previous turn or token budget. */
+  tools?: GroupToolRun;
   /** The discussion stalled and the next round is the leader's closing summary. */
   closing?: boolean;
   /** The coordinator's task board as it stood, so a continuation runs only unfinished tasks. */
@@ -112,7 +126,7 @@ export function resumeAfterRun(params: {
   state: GroupRunState;
   request?: { id: string; mentionedEmployeeIds: readonly string[]; configKey: string };
   configKey: string;
-  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing" | "tasks" | "supervisedLeadId">;
+  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing" | "tasks" | "supervisedLeadId" | "pendingCueReview" | "tools">;
 }): GroupResume | null {
   const { request, state } = params;
   const next = params.cursor.next(params.maxRounds);

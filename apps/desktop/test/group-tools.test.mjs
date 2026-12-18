@@ -346,6 +346,24 @@ test("stop during group preparation prevents dispatch; a failed final response d
   assert.equal(history.at(-1).status, "error");
 });
 
+test("Host replaces a failed cue in place before a fresh peer, without automatic replay of a dispatched write", options, async t => {
+  const f = await fixture(t, [tools(write("once", "once.txt")), text(""), text("Artifact verified.\n@陆鸣 接棒"), text("Reviewed.")]);
+  const original = await f.send("@苏禾");
+  assert.equal(original.length, 2);
+  assert.equal(original[1].status, "error");
+  assert.equal(f.seen.length, 2);
+  await f.orchestrator.regenerate({ sessionId: f.sessionId, messageId: original[1].id });
+  await t.waitFor(() => assert.ok(!f.orchestrator.isRunning(f.sessionId)));
+  const { session } = await f.host.call("session.get", { id: f.sessionId });
+  assert.deepEqual(session.messages.slice(0, 2).map(m => m.id), original.map(m => m.id));
+  assert.deepEqual(session.messages.slice(1).map(m => [m.senderEmployeeId, m.routeMeta.round, m.status]),
+    [[presets[0].id, 1, "complete"], [presets[1].id, 2, "complete"]]);
+  assert.equal(f.seen.length, 4);
+  assert.match(JSON.stringify(f.seen.at(-1).messages), /Artifact verified/);
+  assert.deepEqual(f.executed.map(e => e.args.path), ["once.txt"]);
+  assert.equal(await readFile(join(f.projectPath, "once.txt"), "utf8"), "fixture");
+});
+
 test("allow-once applies to the requested file alone, and a custom tool subset cannot acquire media or writes", options, async t => {
   const f = await fixture(t, [tools(write("ok", "approved.txt")), text("written"), tools(write("blocked", "extra.txt"), image("img")), text("restricted")], "ask");
   const request = ask(f);

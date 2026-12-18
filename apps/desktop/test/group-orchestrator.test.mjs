@@ -87,6 +87,12 @@ function makeMockHarness({
       if (method === "tools.execute") return read?.(params);
       if (method === "session.get" && params.id !== session.id) return { session: referenced?.[params.id] };
       if (method === "session.get") return { session: { ...session, messages: [...persisted] } };
+      if (method === "session.replaceAssistantMessage") {
+        const index = persisted.findIndex(message => message.id === params.message.id);
+        if (index < 0) return { replaced: false };
+        persisted[index] = params.message;
+        return { replaced: true };
+      }
       if (method === "session.appendMessage") {
         persisted.push(params.message);
         return { ok: true };
@@ -1847,6 +1853,206 @@ test("a clear single-discipline task or direct baton skips unrelated stages and 
   } });
   assert.deepEqual(await relay.send("推进项目"), ["member-0", "member-2"]);
   assert.equal(relay.states.at(-1).notice, undefined);
+});
+
+test("Flash supervises a bare Handoff mention after an in-place retry of the failed tail", async () => {
+  const calls = [];
+  const h = supervisedHandoff({ respond: async ctx => {
+    calls.push(ctx);
+    if (calls.length === 1) throw Object.assign(new Error("interrupted"), { errorCode: "STREAM_FAILED" });
+    return { text: calls.length === 2 ? "Art sheet ready.\n\n@陈默 接棒" : "Verified." };
+  }, decide: n => n === 1 ? { action: "blocked" } : n === 2 ? { action: "continue", next: "member-3" } : { action: "done" } });
+  h.persisted.push({ id: "goal", role: "user", content: "Render the agreed video and verify the output." },
+    { id: "brief", role: "assistant", senderEmployeeId: "member-0", status: "complete", content: "Source checked.\n@唐粒 接棒" });
+  await h.send("@唐粒");
+  const target = h.persisted.at(-1);
+  assert.equal(target.status, "error");
+  assert.equal(target.routeMeta.kind, "mention");
+  const before = h.events.length;
+  await h.orchestrator.regenerate({ sessionId: groupId, messageId: target.id });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.persisted.slice(2).map(m => m.senderEmployeeId ?? m.role), ["user", "member-2", "member-3"]);
+  assert.equal(h.persisted[3].id, target.id);
+  assert.equal(h.persisted[3].status, "complete");
+  assert.equal(h.persisted[4].routeMeta.round, 2);
+  assert.match(JSON.stringify(calls[2].messages), /Art sheet ready/);
+  assert.equal(calls.length, 3);
+  const review = JSON.stringify(h.reviews[1].ctx.messages);
+  for (const value of ["Render the agreed video", "Source checked", "Art sheet ready", "member-3"]) assert.ok(review.includes(value), value);
+  const events = h.events.slice(before).map(e => e.event);
+  assert.equal(events.filter(e => e.type === "agent_start").length, 1);
+  assert.deepEqual(events.filter(e => e.type === "agent_end").map(e => e.messageIds), [h.persisted.slice(3).map(m => m.id)]);
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.equal(h.states.at(-1).turnsStarted, 2);
+});
+
+test("a Handoff cue submits the worker's suggestion for review, including dropped batons", async () => {
+  for (const [cue, verdict, expected] of [["@唐粒", { action: "continue", next: "member-1" }, ["member-2", "member-1"]],
+    ["@唐粒 继续", { action: "recover", next: "member-3" }, ["member-2", "member-3"]],
+    ["@{member-2} 接棒", { action: "wait" }, ["member-2"]], ["@唐粒", { action: "done" }, ["member-2"]]]) {
+    let calls = 0;
+    const h = supervisedHandoff({ respond: async () => ({ text: ++calls === 1
+      ? verdict.action === "recover" ? "Rendering still needed." : "Sheet ready.\n@陈默 接棒" : "Done." }),
+      decide: n => n === 1 ? verdict : { action: "done" } });
+    h.persisted.push({ id: "goal", role: "user", content: "Build the agreed deliverable." });
+    assert.deepEqual(await h.send(cue), expected, cue);
+    assert.equal(h.reviews.length, expected.length);
+    assert.equal(h.states.at(-1).notice, verdict.action === "wait" ? "awaitingUser" : undefined);
+  }
+});
+
+test("a Handoff cue falls back to a fresh baton across a budget cut without inviting the whole group", async () => {
+  const replies = ["Art ready.\n@陈默 接棒", "Verified."];
+  const h = discussion({ mode: "handoff", names: ["洛音", "江律", "唐粒", "陈默"], preferences: { maxTurns: 1 },
+    completeTurn: async () => ({ text: replies.shift() }) });
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@唐粒", mentionedEmployeeIds: ["member-2"] });
+  assert.equal(h.states.at(-1).notice, "turnLimit");
+  assert.equal(h.states.at(-1).resumable, true);
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.persisted.slice(1).map(m => m.senderEmployeeId), ["member-2", "member-3"]);
+  assert.ok(!h.states.at(-1).resumable);
+});
+
+test("a Handoff cue cannot reopen a historical reply, overrule a question or override a targeted task", async () => {
+  const baton = "Art ready.\n@陈默 接棒";
+  for (const [text, reply, notice] of [["@唐粒", "Done."], ["@唐粒", "@陈默"], ["@唐粒", "> @陈默 接棒"],
+    ["@唐粒", "@用户 现在继续吗？", "awaitingUser"], ["@唐粒", "@不存在 接棒", "noTargets"],
+    ["@唐粒 只要你回答", baton], ["@唐粒 核对色板", baton]]) {
+    const h = discussion({ mode: "handoff", names: ["唐粒", "陈默"], completeTurn: async () => ({ text: reply }) });
+    assert.deepEqual(await h.send(text), ["member-0"], text);
+    assert.equal(h.states.at(-1).notice, notice);
+  }
+  const h = discussion({ mode: "handoff", names: ["唐粒", "陈默", "江律"], completeTurn: async () => ({ text: baton }) });
+  assert.deepEqual(await h.send("@唐粒"), ["member-0", "member-1"]);
+  assert.equal(h.states.at(-1).notice, "noTargets");
+  h.persisted[1].status = "error";
+  await h.orchestrator.regenerate({ sessionId: groupId, messageId: h.persisted[1].id });
+  await settled(h.orchestrator);
+  assert.equal(h.persisted.length, 3);
+});
+
+function failedCue(h) {
+  const target = { id: "failed", role: "assistant", status: "error", content: "⚠️", senderEmployeeId: "member-2",
+    turnId: "group-run:retry", routeMeta: { kind: "mention", round: 1, maxRounds: 4, failure: "interrupted" } };
+  h.persisted.push({ id: "goal", role: "user", content: "Export and verify the video." },
+    { id: "request", role: "user", content: "@唐粒 继续" }, target);
+  return target;
+}
+
+test("failed cue rewrites restore the original on error, upstream abort or Stop, with no peer or resume", async () => {
+  for (const reason of ["error", "upstream", "stop"]) {
+    const h = supervisedHandoff({ respond: async (_ctx, opts) => {
+      opts.onText("partial draft");
+      if (reason === "stop") h.orchestrator.stop(groupId);
+      if (reason !== "error") throw new DOMException("interrupted", "AbortError");
+      throw new Error("fixture failure");
+    }, decide: () => ({ action: "continue", next: "member-3" }) });
+    const target = failedCue(h);
+    await h.orchestrator.regenerate({ sessionId: groupId, messageId: target.id });
+    await settled(h.orchestrator);
+    assert.equal(h.persisted.at(-1), target);
+    assert.equal(h.events.findLast(e => e.event.type === "message_end").event.message, target);
+    assert.deepEqual(h.events.filter(e => e.event.type === "agent_end").map(e => e.event.messageIds), [[]]);
+    assert.equal(h.reviews.length, 0);
+    assert.equal(h.states.at(-1).notice, reason === "stop" ? "stopped" : "regenerateFailed", reason);
+    assert.deepEqual(h.orchestrator.runStates(), []);
+  }
+});
+
+test("successful, stopped, non-tail and intervening cue replies remain single-message rewrites", async () => {
+  for (const variant of ["complete", "aborted", "page", "another reply", "directed task"]) {
+    const h = supervisedHandoff({ respond: async () => ({ text: "Sheet ready.\n@陈默 接棒" }),
+      decide: () => ({ action: "continue", next: "member-3" }) });
+    const target = failedCue(h);
+    if (variant === "page") h.session.hasMoreAfter = true;
+    else if (variant === "another reply") h.persisted.splice(-1, 0, { id: "peer", role: "assistant", content: "done", status: "complete" });
+    else if (variant === "directed task") h.persisted[1].content = "@唐粒 核对色板";
+    else target.status = variant;
+    const ids = h.persisted.map(m => m.id);
+    await h.orchestrator.regenerate({ sessionId: groupId, messageId: target.id });
+    await settled(h.orchestrator);
+    assert.deepEqual(h.persisted.map(m => m.id), ids, variant);
+    assert.equal(h.persisted.at(-1).status, "complete");
+    assert.equal(h.reviews.length, 0, variant);
+    assert.equal(h.states.at(-1).turnsStarted, 1);
+  }
+});
+
+test("a cue review deferred by a turn or token limit runs before a peer on explicit Continue", async () => {
+  for (const limit of ["turnLimit", "tokenLimit"]) {
+    let workers = 0;
+    const h = supervisedHandoff({ preferences: limit === "turnLimit" ? { maxTurns: 1 } : { maxRunTokens: 50_000 },
+      respond: async () => ++workers === 1 ? { text: "Art ready.\n@陈默 接棒", usage: { inputTokens: 50_000, outputTokens: 0, totalTokens: 50_000 } }
+        : { text: "Audio verified." }, decide: n => n === 1 ? { action: "continue", next: "member-1" } : { action: "done" } });
+    const target = failedCue(h);
+    await h.orchestrator.regenerate({ sessionId: groupId, messageId: target.id });
+    await settled(h.orchestrator);
+    assert.equal(h.reviews.length, 0);
+    assert.equal(h.states.at(-1).notice, limit);
+    assert.equal(h.states.at(-1).resumable, true);
+    await h.orchestrator.continue({ sessionId: groupId });
+    await settled(h.orchestrator);
+    assert.equal(h.persisted.at(-1).senderEmployeeId, "member-1", limit);
+    assert.equal(h.persisted.at(-1).routeMeta.round, 2);
+    assert.equal(workers, 2);
+    assert.equal(userRows(h.persisted), 2);
+    assert.match(JSON.stringify(h.reviews[0].ctx.messages), /Export and verify/);
+  }
+});
+
+test("deferred review can wait without a baton and never reviews a stale tail", async () => {
+  for (const stale of [true, false]) {
+    const h = supervisedHandoff({ preferences: { maxTurns: 1 }, respond: async () => ({ text: "Palette choice missing." }),
+      decide: () => ({ action: "wait", owner: "member-2" }) });
+    h.persisted.push({ id: "goal", role: "user", content: "Render the video." });
+    assert.deepEqual(await h.send("@唐粒"), ["member-2"]);
+    assert.equal(h.states.at(-1).resumable, true);
+    if (stale) {
+      h.persisted.push({ id: "other", role: "assistant", status: "complete", content: "Unrelated reply." });
+      await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), { errorCode: "INVALID_ARGUMENT" });
+      assert.equal(h.reviews.length, 0);
+    } else {
+      await h.orchestrator.continue({ sessionId: groupId });
+      await settled(h.orchestrator);
+      assert.equal(h.persisted.length, 3);
+      assert.equal(h.reviews.length, 1);
+      assert.equal(h.states.at(-1).notice, "awaitingUser");
+      assert.deepEqual(h.states.at(-1).awaitingSpeakerIds, ["member-2"]);
+    }
+    assert.deepEqual(h.orchestrator.runStates(), []);
+  }
+});
+
+test("a delayed cue decision cannot start a peer after Stop or a roster change", async () => {
+  for (const stop of [true, false]) {
+    const h = supervisedHandoff({ respond: async () => ({ text: "Art ready.\n@陈默 接棒" }), decide: () => {
+      if (stop) h.orchestrator.stop(groupId);
+      else h.orchestrator.configChanged(groupId, { ...h.session.groupConfig, mutedIds: ["member-3"] });
+      return { action: "continue", next: "member-3" };
+    } });
+    const target = failedCue(h);
+    await h.orchestrator.regenerate({ sessionId: groupId, messageId: target.id });
+    await settled(h.orchestrator);
+    assert.equal(h.reviews.length, 1);
+    assert.equal(h.persisted.length, 3);
+    assert.equal(h.persisted.at(-1).status, "complete");
+    if (stop) assert.equal(h.states.at(-1).notice, "stopped");
+    else assert.deepEqual(h.orchestrator.runStates(), []);
+  }
+});
+
+test("restricted audiences and pending choices cannot expand a Handoff mention", async () => {
+  for (const [text, options, expected] of [["@唐粒 @江律", {}, ["member-2", "member-1"]],
+    ["@唐粒", { preferences: { replyPolicy: "mentions" } }, ["member-2"]], ["@唐粒", { mutedIds: ["member-2"] }, []],
+    ["@唐粒", { mutedIds: ["member-3"] }, ["member-2"]], ["@唐粒 继续", { waiting: true }, ["member-2"]]]) {
+    const h = supervisedHandoff({ ...options, respond: async () => ({ text: "Sheet ready.\n@陈默 接棒" }),
+      decide: () => ({ action: "continue", next: "member-0" }) });
+    if (options.waiting) h.persisted.push({ id: "ask", role: "assistant", senderEmployeeId: "member-1", status: "complete",
+      content: "@用户 请选择颜色？" });
+    assert.deepEqual(await h.send(text), expected, text);
+    assert.equal(h.reviews.length, 0);
+  }
 });
 
 test("a baton recipient can pass to a fresh specialist, including across a turn limit", async () => {

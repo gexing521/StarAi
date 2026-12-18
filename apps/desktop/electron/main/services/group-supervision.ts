@@ -4,7 +4,8 @@ import type { GroupCoordination } from "./group-coordination.ts";
 import type { RequestDecision } from "./group-decision.ts";
 import type { GroupOrchestratorDeps } from "./group-deps.ts";
 import { employeeScope } from "./employee-scope.ts";
-import { parseRouterJsonResponse, type GroupRoundPlan } from "./group-router.ts";
+import type { RelayCue } from "./group-relay-cue.ts";
+import { parseRouterJsonResponse } from "./group-router.ts";
 import { GroupTaskBoard, validateGroupTasks } from "./group-task-board.ts";
 import { safeGroupText, type GroupToolRun } from "./group-tools.ts";
 
@@ -31,12 +32,12 @@ function terminalState(result: Terminal): Partial<GroupRunState> {
 }
 
 type Stage = {
-  round: number; plan: GroupRoundPlan; replies: UiMessage[]; remainingTurns: number; suggested?: string;
+  round: number; brief?: boolean; replies: UiMessage[]; remainingTurns: number; suggested?: string;
   coordination?: GroupCoordination | null; eligible: boolean; tools: GroupToolRun; intended: Set<string>;
   publish: (state: Partial<GroupRunState>) => void;
   onWait: (owner: string) => void;
 };
-type Transition = { kind: "end" | "local" } | { kind: "board"; coordination: SupervisedBoard }
+type Transition = { kind: "end" | "local" | "pause" } | { kind: "board"; coordination: SupervisedBoard }
   | { kind: "assign"; next: string; last: boolean };
 
 const POLICY = [
@@ -56,7 +57,7 @@ const BOARD = [
   'If a declared output is missing and a safe repair is possible use {"action":"recover","task":"task id","next":"eligible owner id"}. Do not re-run completed tasks.',
 ].join("\n");
 
-/** Only this request's settled replies, never raw attachments, provider diagnostics, tool arguments or partial streams. */
+/** Only settled employee replies; never raw attachments, provider diagnostics, tool arguments or partial streams. */
 function evidence(replies: readonly UiMessage[]) {
   return replies.filter(m => m.status === "complete" && m.senderEmployeeId).slice(-8).map(m => {
     const text = safeGroupText(m.content);
@@ -143,15 +144,20 @@ function interpret(raw: string, input: Review, roster: EmployeeProfile[], candid
 
 export function handoffSupervisor(params: {
   sessionId: string; userText: string; roster: EmployeeProfile[]; request: RequestDecision;
+  cue?: RelayCue; pendingCueReview?: string;
   record?: GroupOrchestratorDeps["recordDecision"]; signal: AbortSignal; current: () => boolean; overBudget: () => boolean;
 }) {
   const { sessionId, roster, request, record, signal, current } = params;
   const members = roster.map(m => ({ id: m.id, name: m.displayName, role: m.role, job: employeeScope(m).kind }));
   const query = safeGroupText(params.userText).slice(0, 1000);
+  const continuation = params.cue && {
+    goal: safeGroupText(params.cue.goal ?? "").slice(0, 900), prior: evidence(params.cue.prior),
+  };
   // A read-only opening brief cannot itself execute an explicit production request.
   const requiresWork = /(?:开始制作|开始执行|执行任务|制作并|制作成|直接生成|渲染|导出|\b(?:implement|render|export|build|produce)\b)/iu.test(query)
     && !/(?:只需|仅需|只要|仅提供|只提供|只做|只出|只写|plan only|do not (?:build|implement|execute))/iu.test(query);
   let recoveryUsed = false;
+  let pendingCueReview = params.pendingCueReview;
   let interruptedEnd: Terminal | undefined;
   const review = async (input: Review): Promise<Verdict | null> => {
     if (!current() || signal.aborted || params.overBudget() || interruptedEnd || (input.interrupted && recoveryUsed)) return null;
@@ -160,15 +166,21 @@ export function handoffSupervisor(params: {
     const candidates = interrupted ? [interrupted.owner] : members.filter(m => tasks || !seen.has(m.id)).map(m => m.id);
     if (!tasks && !candidates.length) return null;
     const system = [POLICY, phase === "brief" ? PLANNING : tasks ? BOARD : "",
+      continuation ? "The latest @ cue selected the first worker only. Check the preceding goal, prior results and current progress. Never restart an old task. A suggestion is not delivery. Require a concrete unfinished step for any further assignment; never treat a cue as approval." : "",
       interrupted ? "No work was committed by this attempt. Only recover the same owner if still needed; never reassign the interrupted operation." : "",
     ].filter(Boolean).join("\n");
     const replies = evidence(input.replies);
     const progress = tasks?.map(t => ({ id: t.id, assignee: t.assigneeId, title: t.title.slice(0, 80),
       status: t.status, note: t.note, dependsOn: t.dependsOn, missing: t.missingOutputs?.length }));
-    const state = { phase, round, remainingTurns: input.remainingTurns, members, candidates, suggested, interrupted, progress };
+    const state = { phase, round, remainingTurns: input.remainingTurns, members, candidates, suggested, interrupted, progress,
+      ...(continuation ? { continuation: { ...continuation, prior: [...continuation.prior] } } : {}) };
     // Preserve the tail (handoff, dependencies, unresolved question) even for a long brief.
     let transcript = JSON.stringify({ ...state, replies });
     const cost = () => groupTextCost(transcript) + groupTextCost(system) + groupTextCost(query);
+    while (cost() > 5600 && state.continuation?.prior.length) {
+      state.continuation.prior.shift();
+      transcript = JSON.stringify({ ...state, replies });
+    }
     while (cost() > 5600 && replies.length > 1) {
       replies.shift();
       transcript = JSON.stringify({ ...state, replies });
@@ -202,13 +214,24 @@ export function handoffSupervisor(params: {
 
   /** A reviewed stage can narrow the next assignment, never bypass local scheduling or produce a message. */
   async function settle(stage: Stage): Promise<Transition> {
-    const { coordination, replies, intended, round, plan, remainingTurns, suggested } = stage;
+    const { coordination, replies, intended, round, brief, remainingTurns, suggested } = stage;
     const board = coordination?.board;
     const local = { kind: "local" } as const;
-    if (!interruptedEnd && !stage.eligible) return local;
-    const result = interruptedEnd ?? await review({ phase: board ? "board" : plan.brief ? "brief" : "stage",
+    if (!interruptedEnd && (!stage.eligible || (!params.cue && !remainingTurns))) return local;
+    // A budget cut must not turn a suggestion into an assignment. An explicit
+    // Continue reviews this delivery before admitting any more workers.
+    if (params.cue && !interruptedEnd) {
+      pendingCueReview = replies.at(-1)?.id;
+      if (!remainingTurns || params.overBudget()) {
+        stage.publish({ notice: params.overBudget() ? "tokenLimit" : "turnLimit", queuedSpeakerIds: [] });
+        return { kind: "pause" };
+      }
+    }
+    const result = interruptedEnd ?? await review({ phase: board ? "board" : brief ? "brief" : "stage",
       round, replies, remainingTurns, suggested, tasks: board?.snapshot() });
-    if (!current() || !result) return local;
+    if (!current()) return local;
+    pendingCueReview = undefined;
+    if (!result) return local;
     if (result.action === "wait" || result.action === "done" || result.action === "blocked") {
       intended.clear();
       stage.publish(terminalState(result));
@@ -239,6 +262,7 @@ export function handoffSupervisor(params: {
   }
   return {
     settle,
+    get pendingCueReview() { return pendingCueReview; },
     async interrupt(input: Omit<Review, "phase"> & { interrupted: NonNullable<Review["interrupted"]> }) {
       const result = await review({ ...input, phase: "interruption" });
       if (!current() || params.overBudget()) return;

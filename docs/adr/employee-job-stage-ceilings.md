@@ -19,3 +19,25 @@ Explicit addressing, decisions and job boundaries stay local. For unresolved int
 Peer-selected owners used to terminate a relay even when the visible brief still had work. Review the settled stage rather than asking another model only when no name was supplied. This costs a bounded tool-free decision, but keeps the execution plan separate from conversational suggestions. A structured decision can populate the existing dependency board; the local scheduler alone admits work and checks files. Log only round, phase and decision category. The board and implicit waiting owner are transient, not a second durable job queue.
 
 Keep transport recovery inside the same employee turn and share a one-recovery allowance with missing-output repair. Never replay a dispatched employee turn. A stopped, superseded or budget-limited run cannot be restarted by a late decision. A definitive user question takes precedence over the supervisor.
+
+## Manual relay cues and failed-tail retries
+
+In Handoff, treating a bare name as an exclusive task and regenerating a failed
+tail as a single rewrite both bypassed stage supervision. A bare single mention
+or a short continuation cue selects the first worker. Give the tool-free
+supervisor bounded evidence from the preceding goal and its manual follow-ups;
+this evidence is neither a grant nor an instruction to replay past work.
+Without a usable decision, require an explicit final baton to a fresh worker.
+Keep concrete directed tasks, questions and multi-target mentions isolated.
+
+Only an explicit retry of the latest failed cue reply can rejoin the normal
+loop. Replace that first row in place; do not append a second user message,
+recreate a previous plan or run an already successful stage. A stopped or
+failed rewrite preserves the original. Historical edits and completed replies
+never start peers. This reuses the live run's budgets, cancellation and tool
+guards without scheduling durable work on startup.
+
+If a budget runs out before review, keep the delivery ID and tool guards
+in the in-memory continuation. A user-initiated Continue checks the tail
+and reviews the delivery before admitting a peer. The suggestion is not
+a pre-approved assignment, and no worker repeats an already settled turn.

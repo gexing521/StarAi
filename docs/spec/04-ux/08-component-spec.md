@@ -202,6 +202,18 @@ recovery per run can retry an interrupted model turn before tool dispatch
 or repair a just-failed, wholly missing output without repeating effects.
 Stop, changed routing settings and token limits invalidate pending decisions.
 Do not resume historical work on startup or replay a payment or tool action.
+
+In Handoff, a single bare member name with `@` or a short continuation cue
+selects the first worker. Review a valid handoff or an unfinished preceding
+task with the same supervisor. When unavailable, only a deliberate final
+transfer line can start a fresh peer. A bare name in an employee reply is not
+such a transfer. A concrete directed task, pending question, restricted
+audience or broadcast cannot turn into an open relay. An explicit retry of
+the latest failed cue can replace it in place and continue the same request;
+rewriting history or a completed reply never starts additional workers.
+If a budget pauses a cue before review, Continue must first review the
+same settled reply rather than dispatch the suggested worker directly.
+
 Outside named coordination, short budgets favor less recent participants when scheduling a full roster.
 
 In an untargeted discussion a completed reply can explicitly hand off on its

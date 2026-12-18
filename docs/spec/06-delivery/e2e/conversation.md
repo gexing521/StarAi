@@ -128,6 +128,20 @@ members still run unless stopped or capped. Limit two explicit targets to a
 single speaker; only the other target should be named as skipped.
 Switch back to Smart selection. With a simulated supervisor verify the second
 speaker sees the first reply and the host can end early or request a summary.
+
+In Handoff, select one worker with just a mention, interrupt the response,
+and retry the failed tail. Check one in-place replacement and one supervisor
+review of the new result with the preceding goal and relevant peer evidence.
+Let the simulated supervisor select another worker, recover a missing handoff,
+wait or finish. Verify one run end, no duplicate prompt, no replay on Stop or
+historical edits and no new grants. Without a supervisor, a real final baton
+can continue through the normal budget controls; a quoted example cannot.
+Exhaust either budget before review. Continue must review the settled tail
+before dispatch, or withdraw the offer if the tail changed. Verify with a
+real isolated Host that the failed row keeps its ID and the next worker
+sees the replacement, without automatically replaying a prior write.
+Coverage: `group-orchestrator.test.mjs` and `group-tools.test.mjs`.
+
 Verify a final explicit handoff can invite a fresh peer but cannot override
 user targeting or loop. In Handoff, have A pass to B and B to D. Verify D
 answers once without C starting. Repeat with a two-turn budget and confirm
