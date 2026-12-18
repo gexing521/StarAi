@@ -101,55 +101,16 @@ thinking ladder. Explicit session/model choices remain authoritative.
 
 For signed-in StarAI accounts, Electron Main sends chat to
 `https://starlinkaisite.com/pg/chat/completions` with the model and group from
-the bound account route. Generic groups identify the app with `User-Agent: StarAI`
-and `X-StarAI-Client: starai-desktop`. The installed desktop version is sent
-only in the JSON body of the separate, unauthenticated startup version check;
-it is not a chat or session request header.
+the bound account route. All groups, including Claude, use `User-Agent: StarAI`,
+`Origin`, `X-StarAI-Client: starai-desktop`, and `X-StarAI-Version` when a
+client version is configured. `Accept` is `text/event-stream` for streaming
+turns and `application/json` otherwise.
 
-Chat bound to a Claude group uses the captured Claude Code SDK CLI request
-profile. Its client-visible fields are `Accept:
-text/event-stream` for streaming turns and `application/json` otherwise,
-`User-Agent: claude-cli/2.1.332 (external, sdk-cli)`,
-`x-claude-code-session-id` with one UUID reused for the
-StarAiSession lifetime, `x-stainless-arch: arm64`, `x-stainless-lang: js`,
-`x-stainless-os: MacOS`, `x-stainless-package-version: 0.128.0`,
-`x-stainless-retry-count: 0`, `x-stainless-runtime: node`,
-`x-stainless-runtime-version: v26.12.1`, `x-stainless-timeout: 600`,
-`anthropic-beta: interleaved-thinking-2025-05-14,claude-code-20250219,effort-2025-11-24`,
-`anthropic-dangerous-direct-browser-access: true`,
-`anthropic-version: 2023-06-01`, and `x-app: cli`.
-The Claude request omits `Origin`, `X-StarAI-Client`, `X-StarAI-Version`, and
-`X-StarAI-Route`. `Authorization` remains the StarAI relay session credential.
-Claude streaming follows the request body `stream` field and its matching
-`Accept` value.
-
-Claude chat adds one system message containing the captured SDK CLI billing
-attribution (`cc_version=2.1.332.e7e; cc_entrypoint=sdk-cli`) and SDK identity
-text blocks before the original messages, and strips the conflicting default
-`You are StarAI, a coding agent.` persona prefix from subsequent system
-messages so the official Claude Code identity stands alone. The SDK identity
-block carries ephemeral cache control. Replaying a prepared request keeps a
-single identity message. Original workspace instructions, tool schemas, tool
-call IDs, tool results, and explicit token limits retain their original values. Claude groups expose
-Desktop-specific tool names under `mcp__starai__` because the restricted
-upstream rejects unnamespaced extension tools even with valid client headers.
-The accepted native names and existing `mcp__` names remain unchanged.
-Declarations, explicit tool choices, replayed assistant calls and named tool
-results use the same mapping. Long or colliding names receive deterministic
-hash suffixes within the 64-character name limit. JSON and SSE responses map
-only known tool names back to their local names, including names split across
-stream events; arguments, IDs, text, usage, stop reasons and cancellation are
-preserved. Other groups do not use this mapping.
-`metadata.user_id` is a JSON string containing a 64-character SHA-256 digest
-of the local persisted installation UUID as `device_id`, an empty
-`account_uuid`, and the header's session UUID as `session_id`. The device
-digest survives account logout and app restart. Forgetting the StarAI session
-rotates the session UUID. Logout or cancellation while loading the local
-installation identity prevents the pending chat from being sent.
-The relay's OpenAI-to-Claude conversion preserves `metadata.user_id` and
-system text-block cache controls. Other OpenAI metadata stays within the
-OpenAI request boundary. The Claude channel adapter forwards a supplied
-`x-claude-code-session-id` to the upstream request.
+Group classification does not change messages, metadata, tool names, tool
+choices or responses. The runtime uses the standard Chat Completions format
+for tool-result images across groups. Electron Main does not add a client
+persona, billing attribution or installation identity. Local diagnostic
+session IDs do not become upstream Claude Code headers or metadata.
 
 Managed chat can replay the serialized request once after a pre-dispatch HTTP
 401 JSON response with `success: false` and top-level `AUTH_TOKEN_EXPIRED` code.

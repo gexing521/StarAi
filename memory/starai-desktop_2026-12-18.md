@@ -37,3 +37,9 @@
 - Shared destination validation now feeds both runtime recovery and transcript reconciliation. Explicit creation requests that return virtual links without a potentially mutating tool share the bounded progress retry. Repeated missing delivery produces an error instead of a fabricated link.
 - Removed the versioned HTML-only fallback. Missing supported relative and virtual links use same-turn changes, a host-verified preview, a confirmed candidate, or an optional unsent retry draft. No permission changes or history migration.
 - Passed 1540 shared, 463 targeted runtime, 31 localization and 216 desktop tests (one Windows-only skip). Isolated Electron covered preview, cancel/confirm, draft and PDF paths. Desktop typecheck, lint, runtime bundle and desktop build passed.
+
+## Use the standard StarAI chat path for Claude groups
+
+- Removed group-specific client headers, prompt and metadata injection, and tool name translation from the desktop session. Local diagnostics and OAuth identity storage remain separate.
+- Removed the managed Claude tool image override in provider binding. Updated provider specs and regression coverage for group parity, restart and streamed tool replay.
+- Passed 110 StarAI desktop tests and 116 targeted runtime tests with local fixtures.

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { StarAiRequestObserver } from "./star-ai-request-capture.ts";
 import { readRelayFailure, type StarAiChatRoute } from "./star-ai-transport.ts";
 import {
@@ -26,9 +25,6 @@ import {
   type ThinkingLevel,
   type ThinkingProtocol,
 } from "@pi-desktop/shared";
-import { isStarAiClaudeGroup, STARAI_CLAUDE_CODE_HEADERS } from "./star-ai-claude-headers.ts";
-import { prepareStarAiClaudeRequest } from "./star-ai-claude-request.ts";
-import { prepareStarAiClaudeTools, restoreStarAiClaudeTools } from "./star-ai-claude-tools.ts";
 
 export const STARAI_ORIGIN = "https://starlinkaisite.com";
 export const STARAI_COOKIE = "new_api_refresh";
@@ -42,7 +38,6 @@ export function starAiError(code: string, message: string) {
 
 type AccountSession = { account: { id: number; name: string }; token: string; sid: string; expires: number };
 type RecordValue = Record<string, unknown>;
-type RequestOptions = { includeStarAiHeaders?: boolean };
 const record = (value: unknown): RecordValue =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : {};
 const invalid = () => starAiError("STARAI_INVALID_RESPONSE", "StarAI returned an invalid response.");
@@ -239,26 +234,20 @@ export class StarAiSession {
   private current: AccountSession | null = null;
   private pending: Promise<AccountSession | null> | null = null;
   private currencyCache: { config: StarAiCurrencyConfig; expiresAt: number } | null = null;
-  private groupServices = new Map<string, StarAiService>();
   private revision = 0;
   private readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   private readonly hasCookie: () => Promise<boolean>;
-  private readonly getInstallationId: () => Promise<string>;
   private readonly observeRequest?: StarAiRequestObserver;
   private readonly clientVersion?: string;
-  private unscopedSessionId = randomUUID();
 
   constructor(
     fetch: (url: string, init: RequestInit) => Promise<Response>,
     hasCookie: () => Promise<boolean>,
-    getInstallationId?: () => Promise<string>,
     observeRequest?: StarAiRequestObserver,
     clientVersion?: string,
   ) {
     this.fetch = fetch;
     this.hasCookie = hasCookie;
-    const installationId = randomUUID();
-    this.getInstallationId = getInstallationId ?? (() => Promise.resolve(installationId));
     this.observeRequest = observeRequest;
     this.clientVersion = clientVersion;
   }
@@ -268,18 +257,14 @@ export class StarAiSession {
     this.current = null;
     this.pending = null;
     this.currencyCache = null;
-    this.groupServices.clear();
-    this.unscopedSessionId = randomUUID();
   }
 
-  private request(path: string, init: RequestInit = {}, token?: string, options: RequestOptions = {}) {
+  private request(path: string, init: RequestInit = {}, token?: string) {
     const headers = new Headers(init.headers);
-    if (options.includeStarAiHeaders !== false) {
-      headers.set("Origin", STARAI_ORIGIN);
-      if (!headers.has("Accept")) headers.set("Accept", "application/json");
-      if (!headers.has("User-Agent")) headers.set("User-Agent", STARAI_CLIENT_NAME);
-      headers.set("X-StarAI-Client", STARAI_CLIENT_ID);
-    }
+    headers.set("Origin", STARAI_ORIGIN);
+    if (!headers.has("Accept")) headers.set("Accept", "application/json");
+    if (!headers.has("User-Agent")) headers.set("User-Agent", STARAI_CLIENT_NAME);
+    headers.set("X-StarAI-Client", STARAI_CLIENT_ID);
     if (this.clientVersion) headers.set("X-StarAI-Version", this.clientVersion);
     if (token) headers.set("Authorization", `Bearer ${token}`);
     return this.fetch(STARAI_ORIGIN + path, {
@@ -425,10 +410,6 @@ export class StarAiSession {
         ...(defaultThinkingLevel ? { defaultThinkingLevel } : {}),
       };
     });
-    const nextGroupServices = new Map<string, StarAiService>();
-    for (const group of items) {
-      if (group.service) nextGroupServices.set(group.id, group.service);
-    }
 
     const groups: StarAiGroup[] = [];
     // Only the site's published groups require an entitlement request. Limit concurrency for large accounts.
@@ -488,7 +469,6 @@ export class StarAiSession {
       groups.push(...batch.filter((group) => group.models.length > 0));
     }
     if (epoch !== this.revision) throw required();
-    this.groupServices = nextGroupServices;
     timing?.(legacy ? "legacy" : "bootstrap", performance.now() - started);
     return {
       groups,
@@ -576,33 +556,16 @@ export class StarAiSession {
     const epoch = this.revision;
     const session = await this.session();
     if (!session || session.account.id !== route.accountId) throw required();
-    const claudeCode = isStarAiClaudeGroup(route.group, this.groupServices.get(route.group));
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    let requestBody: RecordValue = { ...body, model: route.model, group: route.group };
-    let toolNames = new Map<string, string>();
-    if (claudeCode) {
-      const installationId = await this.getInstallationId();
-      if (this.current !== session) throw required();
-      signal.throwIfAborted();
-      const sessionId = route.sessionId ?? this.unscopedSessionId;
-      Object.assign(headers, STARAI_CLAUDE_CODE_HEADERS, {
-        "x-claude-code-session-id": sessionId,
-      });
-      headers.Accept = body.stream === true ? "text/event-stream" : "application/json";
-      requestBody = prepareStarAiClaudeRequest(requestBody, installationId, sessionId);
-      const prepared = prepareStarAiClaudeTools(requestBody);
-      requestBody = prepared.body;
-      toolNames = prepared.inbound;
-    } else if (body.stream === true) {
-      headers.Accept = "text/event-stream";
-    }
+    if (body.stream === true) headers.Accept = "text/event-stream";
+    const requestBody = { ...body, model: route.model, group: route.group };
     const serializedBody = JSON.stringify(requestBody);
     const send = (login: AccountSession) => {
       signal.throwIfAborted();
       if (epoch !== this.revision || this.current !== login) throw required();
       return this.request("/pg/chat/completions", {
         method: "POST", headers, signal, body: serializedBody,
-      }, login.token, { includeStarAiHeaders: !claudeCode });
+      }, login.token);
     };
     let result = await send(session);
     if (result.status === 401) {
@@ -623,7 +586,7 @@ export class StarAiSession {
       // Diagnostics must neither delay the response stream nor fail its caller.
       void observeChatResponse(this.observeRequest, route, requestBody, serializedBody, result).catch(() => {});
     }
-    return restoreStarAiClaudeTools(result, toolNames);
+    return result;
   }
 
   // Pin all phases of a call to the original login, including file preparation

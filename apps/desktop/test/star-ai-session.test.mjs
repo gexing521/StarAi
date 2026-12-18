@@ -49,7 +49,7 @@ test("first-party requests carry the installed version even on a reused login", 
   const account = new StarAiSession(async (url, init) => {
     seen.push(init.headers.get("X-StarAI-Version"));
     return url.endsWith(STARAI_REFRESH) ? sessionReply() : Response.json({ choices: [] });
-  }, async () => true, undefined, undefined, "0.0.21");
+  }, async () => true, undefined, "0.0.21");
   const route = { accountId: 42, model: "test", group: "default" };
   for (const group of ["default", "claude"]) {
     await account.submitChat({ ...route, group }, { messages: [] }, new AbortController().signal);
@@ -182,7 +182,7 @@ test("chat diagnostics receive the sent payload and allowed response metadata ev
       status: 400,
       headers: { "X-Oneapi-Request-Id": "relay-123", "Set-Cookie": "example=private" },
     });
-  }, async () => true, undefined, async (route, read) => {
+  }, async () => true, async (route, read) => {
     observations.push({ route, ...read() });
   });
   const signal = new AbortController().signal;
@@ -213,7 +213,7 @@ test("unavailable or stalled chat diagnostics leave streamed responses readable"
       const account = new StarAiSession(async (url) => {
         if (url.endsWith(STARAI_REFRESH)) return sessionReply();
         return new Response("data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
-      }, async () => true, undefined, observe);
+      }, async () => true, observe);
       const route = { accountId: 42, group: "default", model: "model-a" };
       const response = await account.submitChat(route, { messages: [], stream: true }, new AbortController().signal);
       assert.equal(await response.text(), "data: [DONE]\n\n");
@@ -223,63 +223,38 @@ test("unavailable or stalled chat diagnostics leave streamed responses readable"
   }
 });
 
-test("Claude groups send the Claude Code client identity and other groups keep the StarAI one", async () => {
+test("Claude and generic groups use identical StarAI headers and preserve the original chat payload", async () => {
   const requests = [];
   const account = new StarAiSession(async (url, init) => {
     if (url.endsWith(STARAI_REFRESH)) return sessionReply();
-    requests.push({ path: new URL(url).pathname, headers: init.headers });
+    assert.equal(url, STARAI_ORIGIN + "/pg/chat/completions");
+    requests.push({ headers: Object.fromEntries(init.headers), body: JSON.parse(init.body) });
     return Response.json({});
   }, async () => true);
   const signal = new AbortController().signal;
-  const route = { accountId: 42, model: "claude-haiku-5-5", group: "claude企业组" };
-  await account.submitChat(route, { messages: [], stream: true }, signal);
-  await account.submitChat({ ...route, group: "claude特价渠道" }, { messages: [] }, signal);
-  await account.submitChat({ ...route, group: "claude kiro企业正价号池" }, { messages: [] }, signal);
-  await account.submitChat({ ...route, group: "claude企业组不限客户端" }, { group: route.group, messages: [] }, signal);
-  await account.submitChat({ ...route, group: "auto" }, { messages: [] }, signal);
-  await account.submitChat({ ...route, group: "default" }, { messages: [] }, signal);
-
-  const [enterprise, special, kiro, unrestricted, auto, plain] = requests;
-  const claudeSessionIds = new Set();
-  const expectedClaudeHeaders = [
-    "accept", "anthropic-beta",
-    "anthropic-dangerous-direct-browser-access", "anthropic-version", "authorization",
-    "content-type", "user-agent", "x-app", "x-claude-code-session-id", "x-stainless-arch",
-    "x-stainless-lang", "x-stainless-os", "x-stainless-package-version", "x-stainless-retry-count",
-    "x-stainless-runtime", "x-stainless-runtime-version", "x-stainless-timeout",
-  ];
-  for (const bound of [enterprise, special, kiro, unrestricted]) {
-    assert.equal(bound.path, "/pg/chat/completions");
-    assert.deepEqual([...bound.headers.keys()].sort(), expectedClaudeHeaders);
-    assert.equal(bound.headers.get("Accept"), bound === enterprise ? "text/event-stream" : "application/json");
-    assert.equal(bound.headers.get("Content-Type"), "application/json");
-    assert.equal(bound.headers.get("User-Agent"), "claude-cli/2.1.332 (external, sdk-cli)");
-    assert.match(bound.headers.get("x-claude-code-session-id"), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
-    claudeSessionIds.add(bound.headers.get("x-claude-code-session-id"));
-    assert.equal(bound.headers.get("anthropic-beta"), "interleaved-thinking-2025-05-14,claude-code-20250219,effort-2025-11-24");
-    assert.equal(bound.headers.get("x-app"), "cli");
-    assert.equal(bound.headers.get("anthropic-version"), "2023-06-01");
-    assert.equal(bound.headers.get("anthropic-dangerous-direct-browser-access"), "true");
-    assert.equal(bound.headers.get("x-stainless-arch"), "arm64");
-    assert.equal(bound.headers.get("x-stainless-lang"), "js");
-    assert.equal(bound.headers.get("x-stainless-os"), "MacOS");
-    assert.equal(bound.headers.get("x-stainless-package-version"), "0.128.0");
-    assert.equal(bound.headers.get("x-stainless-runtime"), "node");
-    assert.equal(bound.headers.get("x-stainless-retry-count"), "0");
-    assert.equal(bound.headers.get("x-stainless-runtime-version"), "v26.12.1");
-    assert.equal(bound.headers.get("x-stainless-timeout"), "600");
-    assert.equal(bound.headers.has("Origin"), false);
-    assert.equal(bound.headers.has("X-StarAI-Client"), false);
-    assert.equal(bound.headers.has("X-StarAI-Version"), false);
-    assert.equal(bound.headers.has("X-StarAI-Route"), false);
-    assert.equal(bound.headers.get("Authorization"), "Bearer session-token");
+  const model = "claude-haiku-5-5";
+  const body = {
+    model: "ignored", group: "ignored", max_tokens: 128000,
+    messages: [
+      { role: "system", content: [{ type: "text", text: "You are StarAI, a coding agent.", cache_control: { type: "ephemeral" } }] },
+      { role: "developer", content: 'You are the "fixer" subagent inside StarAI, working on one task delegated by the main agent.' },
+      { role: "user", content: "Look up the answer." },
+    ],
+    metadata: { user_id: "caller-id", trace: "keep" },
+    tools: [{ type: "function", function: { name: "workspace_lookup", parameters: { type: "object" } } }],
+    tool_choice: { type: "function", function: { name: "workspace_lookup" } },
+  };
+  const original = structuredClone(body);
+  for (const group of ["default", "auto", "claude企业组", "claude特价渠道", "claude企业组不限客户端"]) {
+    await account.submitChat({ accountId: 42, model, group, sessionId: "chat-a" }, body, signal);
+    const sent = requests.at(-1);
+    assert.deepEqual(sent.headers, requests[0].headers);
+    assert.equal(sent.headers["user-agent"], "StarAI");
+    assert.equal(sent.headers["x-starai-client"], "starai-desktop");
+    assert.equal(sent.headers.origin, STARAI_ORIGIN);
+    assert.deepEqual(sent.body, { ...original, model, group });
   }
-  assert.equal(claudeSessionIds.size, 1);
-  for (const generic of [auto, plain]) {
-    assert.equal(generic.headers.get("User-Agent"), "StarAI");
-    assert.equal(generic.headers.has("x-app"), false);
-    assert.equal(generic.headers.has("anthropic-version"), false);
-  }
+  assert.deepEqual(body, original);
 });
 
 test("Claude enterprise chat negotiates SSE for streaming turns and JSON otherwise", async () => {
@@ -304,7 +279,7 @@ test("Claude enterprise chat negotiates SSE for streaming turns and JSON otherwi
     const reply = await account.submitChat(route, { messages, stream: true }, signal);
     assert.equal(reply.status, 200);
     assert.equal(reply.headers.get("Content-Type"), "text/event-stream");
-    assert.deepEqual(received.at(-1).slice(1), messages);
+    assert.deepEqual(received.at(-1), messages);
     messages.push({ role: "assistant", content: answer });
   }
   for (const body of [{ messages, stream: false }, { messages }]) {
@@ -314,218 +289,22 @@ test("Claude enterprise chat negotiates SSE for streaming turns and JSON otherwi
   }
 });
 
-test("Claude chats keep their own identity across interleaved turns and reconnects", async () => {
-  const chatA = "00a59ef4-55e9-4b36-a97a-a87127bb7e8a";
-  const chatB = "fa93853b-f1ae-4319-a239-078646eecc17";
-  const makeAccount = () => new StarAiSession(async (url, init) => {
-    if (url.endsWith(STARAI_REFRESH)) return sessionReply();
-    const metadata = JSON.parse(JSON.parse(init.body).metadata.user_id);
-    return Response.json({
-      header: init.headers.get("x-claude-code-session-id"),
-      metadata: metadata.session_id,
-    });
-  }, async () => true);
-  let account = makeAccount();
-  const transport = createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));
-  try {
-    const model = "claude-opus-5-5";
-    const binding = await transport.bind({ accountId: 42, group: "claude企业组", models: [model] });
-    binding.commit();
-    const send = async (chat) => {
-      const response = await fetch(binding.baseUrl + "/chat/completions", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + binding.secretValue, "Content-Type": "application/json", "x-session-affinity": chat },
-        body: JSON.stringify({ model, messages: [{ role: "user", content: "Hello" }] }),
-      });
-      assert.equal(response.status, 200);
-      assert.deepEqual(await response.json(), { header: chat, metadata: chat });
-    };
-    await Promise.all([send(chatA), send(chatB)]);
-    await send(chatA);
-    account = makeAccount();
-    await send(chatB);
-  } finally {
-    transport.close();
-  }
-});
-
-test("Claude requests without a chat use a fallback until the StarAI session is forgotten", async () => {
-  const ids = [];
-  const devices = [];
-  const account = new StarAiSession(async (url, init) => {
-    if (url.endsWith(STARAI_REFRESH)) return sessionReply();
-    ids.push(init.headers.get("x-claude-code-session-id"));
-    const metadata = JSON.parse(JSON.parse(init.body).metadata.user_id);
-    assert.equal(metadata.session_id, ids.at(-1));
-    devices.push(metadata.device_id);
-    return Response.json({});
-  }, async () => true);
-  const route = { accountId: 42, group: "claude企业组", model: "claude-haiku-5-5" };
-  const signal = new AbortController().signal;
-  await account.submitChat(route, { messages: [] }, signal);
-  account.forget();
-  await account.submitChat(route, { messages: [] }, signal);
-  assert.equal(ids.length, 2);
-  assert.notEqual(ids[0], ids[1]);
-  assert.equal(devices[0], devices[1]);
-});
-
-test("Claude identity survives retries and preserves the original system, metadata and real tools", async () => {
-  const requests = [];
-  const device = "12345678-1234-4234-8234-123456789abc";
-  const makeAccount = () => new StarAiSession(async (url, init) => {
-    if (url.endsWith(STARAI_REFRESH)) return sessionReply();
-    requests.push({ headers: init.headers, body: JSON.parse(init.body) });
-    return Response.json({});
-  }, async () => true, async () => device);
-  const account = makeAccount();
-  const route = { accountId: 42, group: "claude企业组", model: "claude-haiku-5-5" };
-  const signal = new AbortController().signal;
-  const body = {
-    model: "ignored-model", group: "ignored-group", stream: true, max_tokens: 128000,
-    messages: [
-      { role: "system", content: [{ type: "text", text: "Keep the workspace rules.", cache_control: { type: "ephemeral" } }] },
-      { role: "user", content: "Use the selected workspace tool." },
-    ],
-    tools: [{ type: "function", function: {
-      name: "workspace_lookup", description: "Look up a workspace value.",
-      parameters: { type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false },
-    } }],
-    tool_choice: { type: "function", function: { name: "workspace_lookup" } },
-    parallel_tool_calls: false,
-    metadata: { trace: "preserve-this", user_id: "replace-with-the-bound-identity" },
-  };
-  const original = structuredClone(body);
-  await account.submitChat(route, body, signal);
-  const first = requests[0];
-  assert.deepEqual(first.body.messages.slice(1), original.messages);
-  assert.deepEqual(first.body.messages[0], { role: "system", content: [
-    { type: "text", text: "x-anthropic-billing-header: cc_version=2.1.332.e7e; cc_entrypoint=sdk-cli;" },
-    {
-      type: "text",
-      text: "You are Claude Code, Anthropic's official CLI for Claude. You are an interactive agent that helps users with software engineering tasks. Use the instructions below and the tools available to you to assist the user.",
-      cache_control: { type: "ephemeral" },
-    },
-  ] });
-  assert.deepEqual(first.body.tools, [{ ...original.tools[0], function: {
-    ...original.tools[0].function, name: "mcp__starai__workspace_lookup",
-  } }]);
-  assert.deepEqual(first.body.tool_choice, { type: "function", function: { name: "mcp__starai__workspace_lookup" } });
-  assert.equal(first.body.parallel_tool_calls, false);
-  assert.equal(first.body.max_tokens, 128000);
-  assert.equal(first.body.model, route.model);
-  assert.equal(first.body.group, route.group);
-  assert.equal(first.body.metadata.trace, "preserve-this");
-  const identity = JSON.parse(first.body.metadata.user_id);
-  assert.match(identity.device_id, /^[0-9a-f]{64}$/);
-  assert.equal(identity.account_uuid, "");
-  assert.equal(identity.session_id, first.headers.get("x-claude-code-session-id"));
-  assert.deepEqual(body, original);
-
-  await account.submitChat(route, first.body, signal);
-  assert.deepEqual(requests[1].body, first.body);
-  await makeAccount().submitChat(route, original, signal);
-  const restarted = JSON.parse(requests[2].body.metadata.user_id);
-  assert.equal(restarted.device_id, identity.device_id);
-  assert.notEqual(restarted.session_id, identity.session_id);
-});
-
-test("Claude group requests strip the residual StarAI persona line while preserving instructions and cache_control", async () => {
-  const requests = [];
-  const account = new StarAiSession(async (url, init) => {
-    if (url.endsWith(STARAI_REFRESH)) return sessionReply();
-    requests.push(JSON.parse(init.body));
-    return Response.json({});
-  }, async () => true, async () => "12345678-1234-4234-8234-123456789abc");
-  const route = { accountId: 42, group: "claude企业组", model: "claude-opus-5-5" };
-  const signal = new AbortController().signal;
-  const body = {
-    model: "claude-opus-5-5",
-    messages: [
-      {
-        role: "system",
-        content: [
-          {
-            type: "text",
-            text: "You are StarAI, a coding agent. Answer in the user's language. Be concise, direct, and actionable.\n\nKeep the workspace rules.",
-            cache_control: { type: "ephemeral" },
-          },
-        ],
-      },
-      {
-        role: "system",
-        content: 'You are the "fixer" subagent inside StarAI, working on one task delegated by the main agent.',
-      },
-      { role: "system", content: "You are StarAI, a coding agent." },
-      { role: "user", content: "Hello" },
-    ],
-  };
-
-  await account.submitChat(route, body, signal);
-  const sent = requests[0];
-  assert.equal(sent.messages[0].content[1].text.startsWith("You are Claude Code, Anthropic's official CLI for Claude."), true);
-  assert.deepEqual(sent.messages[1], {
-    role: "system",
-    content: [
-      {
-        type: "text",
-        text: "Answer in the user's language. Be concise, direct, and actionable.\n\nKeep the workspace rules.",
-        cache_control: { type: "ephemeral" },
-      },
-    ],
-  });
-  assert.deepEqual(sent.messages[2], {
-    role: "system",
-    content: 'You are the "fixer" subagent, working on one task delegated by the main agent.',
-  });
-  // System message that became empty after stripping the persona is dropped.
-  assert.deepEqual(sent.messages[3], { role: "user", content: "Hello" });
-  assert.equal(sent.messages.length, 4);
-  assert.equal(JSON.stringify(sent.messages).includes("You are StarAI"), false);
-
-  // Idempotent on retries.
-  await account.submitChat(route, sent, signal);
-  assert.deepEqual(requests[1], sent);
-});
-
-test("a logout while loading the Claude device identity prevents a stale chat request", async () => {
+test("aborting a Claude chat during session refresh prevents dispatch", async () => {
   const started = Promise.withResolvers();
-  const identity = Promise.withResolvers();
-  const account = new StarAiSession(async (url) => {
-    assert.ok(url.endsWith(STARAI_REFRESH));
-    return sessionReply();
-  }, async () => true, () => {
-    started.resolve();
-    return identity.promise;
-  });
-  const pending = account.submitChat(
-    { accountId: 42, group: "claude企业组", model: "claude-haiku-5-5" },
-    { messages: [{ role: "user", content: "Hello" }] }, new AbortController().signal,
-  );
-  await started.promise;
-  account.forget();
-  identity.resolve("12345678-1234-4234-8234-123456789abc");
-  await assert.rejects(pending, { errorCode: "STARAI_LOGIN_REQUIRED" });
-});
-
-test("an abort while loading the Claude device identity prevents a chat request", async () => {
-  const started = Promise.withResolvers();
-  const identity = Promise.withResolvers();
+  const refresh = Promise.withResolvers();
   const abort = new AbortController();
   const account = new StarAiSession(async (url) => {
     assert.ok(url.endsWith(STARAI_REFRESH));
-    return sessionReply();
-  }, async () => true, () => {
     started.resolve();
-    return identity.promise;
-  });
+    return refresh.promise;
+  }, async () => true);
   const pending = account.submitChat(
     { accountId: 42, group: "claude企业组", model: "claude-haiku-5-5" },
     { messages: [{ role: "user", content: "Hello" }] }, abort.signal,
   );
   await started.promise;
   abort.abort();
-  identity.resolve("12345678-1234-4234-8234-123456789abc");
+  refresh.resolve(sessionReply());
   await assert.rejects(pending, { name: "AbortError" });
 });
 
@@ -538,8 +317,6 @@ test("Claude loopback streams a tool call and carries its result into the next t
   const toolCall = { id: "call_workspace", type: "function", function: {
     name: "workspace_lookup", arguments: '{"key":"answer"}',
   } };
-  const wireTool = { ...tool, function: { ...tool.function, name: "mcp__starai__workspace_lookup" } };
-  const wireCall = { ...toolCall, function: { ...toolCall.function, name: wireTool.function.name } };
   const messages = [
     { role: "system", content: "Keep the workspace rules." },
     { role: "user", content: "Look up the answer and repeat it." },
@@ -548,13 +325,14 @@ test("Claude loopback streams a tool call and carries its result into the next t
     if (url.endsWith(STARAI_REFRESH)) return sessionReply();
     const body = JSON.parse(init.body);
     requests.push(body);
-    assert.deepEqual(body.tools, [wireTool]);
-    assert.deepEqual(body.messages.slice(1), messages.map(message => message.role === "assistant"
-      ? { ...message, tool_calls: [wireCall] } : message));
-    assert.equal(JSON.parse(body.metadata.user_id).session_id, init.headers.get("x-claude-code-session-id"));
+    assert.deepEqual(body.tools, [tool]);
+    assert.deepEqual(body.messages, messages);
+    assert.equal(body.metadata, undefined);
+    assert.equal(init.headers.has("x-claude-code-session-id"), false);
+    assert.equal(init.headers.get("User-Agent"), "StarAI");
     const first = requests.length === 1;
     const events = [
-      { choices: [{ index: 0, delta: first ? { tool_calls: [{ index: 0, ...wireCall }] } : { content: "43" }, finish_reason: null }] },
+      { choices: [{ index: 0, delta: first ? { tool_calls: [{ index: 0, ...toolCall }] } : { content: "43" }, finish_reason: null }] },
       { choices: [{ index: 0, delta: {}, finish_reason: first ? "tool_calls" : "stop" }] },
       { choices: [], usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 } },
     ];
@@ -587,8 +365,7 @@ test("Claude loopback streams a tool call and carries its result into the next t
     assert.equal(second[0].choices[0].delta.content, "43");
     assert.equal(second[1].choices[0].finish_reason, "stop");
     assert.deepEqual(second[2].usage, { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 });
-    assert.equal(requests[0].metadata.user_id, requests[1].metadata.user_id);
-    assert.equal(requests[1].messages.length, messages.length + 1);
+    assert.deepEqual(requests[1].messages, messages);
   } finally {
     transport.close();
   }

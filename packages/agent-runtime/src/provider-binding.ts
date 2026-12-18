@@ -38,9 +38,7 @@ import {
   resolveNativeWebSearch,
   nativeWebSearchTransport,
   deepseekRequestCompat,
-  isStarAiProviderId,
   mistralRequestCompat,
-  starAiGroupService,
   zhipuRequestCompat,
   type ThinkingLevel,
 } from "@pi-desktop/shared";
@@ -434,11 +432,6 @@ export function buildProviderModel(
             ? { supportsReasoningEffort: catalog.supportsReasoningEffort }
             : {}),
           supportsDeveloperRole: catalogModel.compat?.supportsDeveloperRole === true,
-          // The managed provider's name is its site group ID (host-core star_ai.rs).
-          // This Completions relay forwards Claude-native blocks inside tool results.
-          ...(isStarAiProviderId(provider.id) && starAiGroupService(provider.name) === "claude"
-            ? { usesClaudeToolResultImages: true }
-            : {}),
         }
       : binding.api === "anthropic-messages" &&
           (catalogModel.thinkingProtocol === "adaptive" ||

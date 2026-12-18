@@ -88,10 +88,10 @@ describe("Pi 1.5 adapters through Desktop provider binding", () => {
   });
 
   it.each([
-    ["starai-managed-example", "claude企业组", true],
-    ["starai-managed-example", "GPT", false],
-    ["third-party", "claude企业组", false],
-  ] as const)("preserves image ownership on the managed Claude relay (%s, %s)", async (id, name, inline) => {
+    ["starai-managed-example", "claude企业组"],
+    ["starai-managed-example", "GPT"],
+    ["third-party", "claude企业组"],
+  ] as const)("uses standard Completions tool images regardless of group (%s, %s)", async (id, name) => {
     const provider: RuntimeProviderConfig = {
       id, name, modelId: "fixture", apiKey: "fixture", baseUrl: "https://fixture.invalid/v1",
       supportsReasoning: false, supportedThinkingLevels: ["off"],
@@ -99,7 +99,6 @@ describe("Pi 1.5 adapters through Desktop provider binding", () => {
     };
     const model = buildProviderModel(provider);
     const image = (data: string) => ({ type: "image" as const, mimeType: "image/png", data });
-    const toolImage = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
     const text = (value: string) => ({ type: "text" as const, text: value });
     const messages: Message[] = [
       { role: "user", content: "Read both files", timestamp: 1 },
@@ -122,10 +121,13 @@ describe("Pi 1.5 adapters through Desktop provider binding", () => {
     }).result();
     const toolMessages = wire.filter(message => message.role === "tool");
     expect(toolMessages.map(message => message.tool_call_id)).toEqual(["first", "second"]);
-    expect(toolMessages.map(message => message.content)).toEqual(inline
-      ? [[toolImage("YQ=="), text("caption")], [toolImage("Yg==")]]
-      : ["caption", "(see attached image)"]);
-    expect(wire.filter(message => message.role === "user")).toHaveLength(inline ? 2 : 3);
+    expect(toolMessages.map(message => message.content)).toEqual(["caption", "(see attached image)"]);
+    const userMessages = wire.filter(message => message.role === "user");
+    expect(userMessages).toHaveLength(3);
+    expect(userMessages[1]?.content).toEqual(expect.arrayContaining([
+      { type: "image_url", image_url: { url: "data:image/png;base64,YQ==" } },
+      { type: "image_url", image_url: { url: "data:image/png;base64,Yg==" } },
+    ]));
     expect(wire.at(-1)?.content).toEqual([
       text("Attached image(s) from tool result:"),
       { type: "image_url", image_url: { url: "data:image/png;base64,Yw==" } },

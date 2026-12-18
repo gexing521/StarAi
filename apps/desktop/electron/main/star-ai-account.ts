@@ -11,7 +11,6 @@ import {
 } from "@pi-desktop/shared";
 import type { BrowserWindow } from "electron";
 import type { HostProcess } from "./host-process";
-import { createInstallationIdentity } from "./installation-identity.ts";
 import { hasStarAiCookie, openStarAiLogin, starAiPartition } from "./star-ai-login";
 import type { StarAiRequestObserver } from "./star-ai-request-capture";
 import { closeStarAiTopUp, openStarAiTopUp } from "./star-ai-topup";
@@ -61,10 +60,9 @@ export function createStarAiAccount(
   },
 ) {
   const partition = starAiPartition();
-  const getInstallationId = createInstallationIdentity((method, params) => host().call(method, params));
   const account = new StarAiSession(
     (url, init) => partition.fetch(url, init), () => hasStarAiCookie(partition),
-    getInstallationId, options?.observeRequest, options?.clientVersion,
+    options?.observeRequest, options?.clientVersion,
   );
   const makeTransport = () => createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));
   type Bound = { accountId: string; route: Route; transport: ReturnType<typeof makeTransport>; baseUrl: string; secretValue: string };
