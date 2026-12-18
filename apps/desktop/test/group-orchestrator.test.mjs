@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { EMPLOYEE_STARTER_PRESETS, STARTER_EMPLOYEE_TEAMS, asksGroupUser, formatPromptPathText } from "@pi-desktop/shared";
+import { EMPLOYEE_STARTER_PRESETS, asksGroupUser, formatPromptPathText } from "@pi-desktop/shared";
 import { completeOneShot, genericModelConfig, modelConfigWithBinding } from "@pi-desktop/agent-runtime";
 import { createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
 import { referenceComposerFiles } from "../electron/main/composer-file-references.ts";
@@ -245,8 +245,9 @@ test("group paste excerpts are bounded and never follow another session or a red
   assert.equal(await readComposerPasteText(dataDir, groupId, brief.path, 8192), undefined);
 });
 
-test("named MV coordinator starts the crew with LRC and an MP3 reference, then reviews their actual work", async t => {
-  const team = STARTER_EMPLOYEE_TEAMS.find(row => row.leaderPresetId === "luoyin-mv");
+test("an existing seven-person MV crew still coordinates LRC and MP3 work through review", async t => {
+  const team = { leaderPresetId: "luoyin-mv", memberPresetIds: ["luoyin-mv", "jianglv-sound", "tangli-pixel",
+    "guchuan-board", "qifan-motion", "yinxing-video", "luzhou-editor"] };
   const members = team.memberPresetIds.map(id => {
     const p = EMPLOYEE_STARTER_PRESETS.find(row => row.id === id);
     return { record: makeSubagent(p), body: p.body };

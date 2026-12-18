@@ -48,7 +48,7 @@ import {
 } from "../components/employees/EmployeeAvatar";
 import { EmployeeEditorDrawer } from "../components/employees/EmployeeEditorDrawer";
 import { EmployeeImportDialog } from "../components/employees/EmployeeImportDialog";
-import { Button, cx } from "../components/ui";
+import { Button, Panel, cx } from "../components/ui";
 import { GroupCreateDialog } from "../features/chat/group/GroupCreateDialog";
 import { employeesApi } from "../lib/employees-api";
 import { useAppStore } from "../stores/app-store";
@@ -315,36 +315,40 @@ export function EmployeesPage() {
                 return {
                   id: p.id,
                   displayName: installed?.displayName ?? (english ? p.displayNameEn : p.displayName),
+                  role: installed?.role || (english ? p.roleEn : p.role),
                   avatarTone: installed?.avatarTone ?? p.avatarTone,
                   avatarGlyph: installed?.avatarGlyph ?? p.avatarGlyph,
                   avatarImage: installed?.avatarImage ?? starterPortrait(p.id),
                 };
               });
             return (
-              <div key={team.id} className="starter-team-card">
-                <div className="starter-team-top">
-                  <EmployeeAvatarCluster members={members} size="sm" max={4} />
-                  <span className="starter-team-mode">
-                    {t(`groupChat.modes.${team.mode}`)}
-                  </span>
-                </div>
-                <h3 className="starter-team-name">{team.name}</h3>
+              <Panel key={team.id} className="starter-team-card">
+                <header className="starter-team-top">
+                  <h3 className="starter-team-name">{team.name}</h3>
+                  <span className="starter-team-mode">{t(`groupChat.modes.${team.mode}`)}</span>
+                </header>
                 <p className="starter-team-desc">{team.description}</p>
-                <div className="starter-team-footer">
-                  <span className="emp-hint">
-                    {members.map((m) => m.displayName).join(" · ")}
+                <ul className="starter-team-members" aria-label={team.name}>
+                  {members.map(member => (
+                    <li className="starter-team-member" key={member.id} data-employee-id={member.id}>
+                      <EmployeeAvatar tone={member.avatarTone} glyph={member.avatarGlyph} image={member.avatarImage}
+                        employeeId={member.id} size="md" />
+                      <span className="starter-team-member-name" title={member.displayName}>{member.displayName}</span>
+                      <span className="starter-team-member-role" title={member.role}>{member.role}</span>
+                    </li>
+                  ))}
+                </ul>
+                <footer className="starter-team-footer">
+                  <span className="starter-team-meta">
+                    {t("groupChat.header.memberCount", { count: members.length })}
+                    {" · "}{t("employees.starterTeams.lead", { name: members.find(m => m.id === team.leaderPresetId)?.displayName })}
                   </span>
-                  <button
-                    type="button"
-                    className="emp-btn emp-btn--sm"
-                    disabled={busyAction !== null}
-                    onClick={() => void handleStarterTeam(team)}
-                  >
-                    <Users size={13} />
-                    <span>{t("employees.starterTeams.startGroup")}</span>
-                  </button>
-                </div>
-              </div>
+                  <Button type="button" size="sm" disabled={busyAction !== null} onClick={() => void handleStarterTeam(team)}
+                    aria-label={`${t("employees.starterTeams.startGroup")} · ${team.name}`}>
+                    <Users size={13} /><span>{t("employees.starterTeams.startGroup")}</span>
+                  </Button>
+                </footer>
+              </Panel>
             );
           })}
         </div>

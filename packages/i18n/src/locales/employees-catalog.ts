@@ -12,6 +12,7 @@ export const employeesEn = {
       selectForGroup: "Select for group chat",
     },
     starterTeams: {
+      lead: "Lead: {{name}}",
       title: "Starter Team Packs",
       installAll: "Install all starter employees",
       startGroup: "Start group",
@@ -349,6 +350,7 @@ export const employeesZhCN: EmployeesCatalog = {
       selectForGroup: "勾选用于拉群",
     },
     starterTeams: {
+      lead: "统筹：{{name}}",
       title: "开箱团队模板",
       installAll: "一键安装全部预设员工",
       startGroup: "一键建群",
@@ -688,6 +690,7 @@ export const employeesZhTW: EmployeesCatalog = {
       selectForGroup: "勾選用於拉群",
     },
     starterTeams: {
+      lead: "統籌：{{name}}",
       title: "開箱團隊範本",
       installAll: "一鍵安裝全部預設員工",
       startGroup: "一鍵建群",

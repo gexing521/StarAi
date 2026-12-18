@@ -12,9 +12,11 @@ Quick, Gemini stable and the highest numeric domestic multiplier respectively.
 Verify xhigh clamping, manual overrides and revocation. For recovery, start
 with missing staff and simulate a persistent write failure. Verify starter card
 images decode. Fail one member installation: show the error, create no group,
-then retry without overwriting existing staff. Start both creative teams and
-verify seven ordered members apiece, ten unique staff, director first and
-editor last. Install the remaining presets and check sixteen portraits.
+then retry without overwriting existing staff. Create all five teams. Verify
+the displayed names, roles and counts correspond to the created rosters in
+order (4, 4, 3, 3, 3), with the configured leader and mode. Verify one developer
+on each card and in each created group, last in handoffs. Check narrow and
+wide layout. Install the remaining presets and check sixteen portraits.
 Verify a missing personal photo falls back to the starter portrait on the
 employee card. Preserve a custom prompt; upgrade only untouched old text.
 Test a shared team import with a renamed starter and verify the bundled image.
@@ -115,7 +117,7 @@ handoff mode. Each speaker receives the brief, lyrics and audio path with no
 missing-file warning or text read of audio. Retry after deleting the audio:
 only the missing reference should degrade. Repeat with LRC and MP3 before
 `@洛音 你来统筹调度吧`
-in the seven-member MV crew. With eight or more speaker starts expect the
+in an existing seven-member MV crew. With eight or more speaker starts expect the
 director, six specialists in roster order, then the director's review. In
 five-round discussion verify widths 1/2/2/2/1. Check the brief and earlier
 contributions reach later rounds, the lyrics and audio reference remain visible,

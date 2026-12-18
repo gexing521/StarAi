@@ -15,3 +15,9 @@
 - Added job-specific responsibilities and exclusions to direct and group contexts without changing saved profiles. Group routing, task validation and tool dispatch now apply job and stage restrictions independently of employee names.
 - Verified read-only opening and review, recovery of worker permissions on clarification, retargeting, explicit scope responses, board validation, approvals and media handling. Unknown job titles default to read-only in groups. Direct tools retain their existing policy.
 - Passed 133 desktop, 17 shared and 31 localization tests, desktop typecheck/build and repository lint. No live model, paid generation or installer rebuild.
+
+## Compact starter teams with a development seat
+
+- Updated all five starter rosters to include one full-stack developer. Both creative teams have four members; product, release and decision teams have three. Handoffs end with the developer. Saved groups and the staff directory are unchanged.
+- Cards show the ordered roster with portraits, names and roles, plus mode, count and lead. The isolated Electron journey checks all five creation actions, a failed installation and three layout widths.
+- Passed 77 desktop tests, 6 shared tests, 31 localization tests, desktop typecheck/build and repository lint. No installer rebuild.

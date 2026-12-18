@@ -284,41 +284,32 @@
 }
 
 .starter-teams-grid {
+  container: starter-teams / inline-size;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
 }
 
 .starter-team-card {
+  grid-column: span 2;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  min-width: 0;
   padding: 14px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--ds-border-subtle);
-  background: var(--ds-bg-secondary);
-  transition: border-color 0.16s ease, transform 0.16s ease, background-color 0.16s ease;
+  gap: 6px;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.starter-team-card:hover {
-  border-color: var(--ds-border-strong);
-  background: var(--ds-bg-tertiary);
-}
+.starter-team-card:has(.starter-team-member:nth-child(4)) { grid-column: span 3; }
+.starter-team-card:focus-within { background: var(--ds-tile-hover); }
 
-.starter-team-top {
+.starter-team-top,
+.starter-team-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-}
-
-.starter-team-mode {
-  font-size: var(--text-xs);
-  color: var(--ds-text-muted);
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-  background: var(--ds-bg-primary);
-  border: 1px solid var(--ds-border-subtle);
+  flex-wrap: wrap;
+  gap: 6px 10px;
 }
 
 .starter-team-name {
@@ -328,20 +319,72 @@
   color: var(--ds-text-primary);
 }
 
+.starter-team-mode,
+.starter-team-meta,
+.starter-team-member-role {
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+}
+
 .starter-team-desc {
   margin: 0;
+  color: var(--ds-text-secondary);
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
-  color: var(--ds-text-secondary);
-  flex: 1;
+}
+
+.starter-team-members {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: auto 0 0;
+  padding: 10px 0;
+  list-style: none;
+}
+
+.starter-team-members:has(:nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.starter-team-member {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+}
+
+.starter-team-member-name {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+}
+
+.starter-team-member-name,
+.starter-team-member-role,
+.starter-team-meta {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .starter-team-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 4px;
+  border-top: 1px solid var(--ds-border-subtle);
+  padding-top: 10px;
+}
+
+.starter-team-footer .btn { margin-left: auto; }
+
+@container starter-teams (max-width: 875px) {
+  .starter-team-card { grid-column: span 3; }
+  .starter-team-card:last-child { grid-column: 1 / -1; }
+}
+
+@container starter-teams (max-width: 735px) {
+  .starter-team-card,
+  .starter-team-card:has(.starter-team-member:nth-child(4)) { grid-column: 1 / -1; }
+}
+
+@container starter-teams (max-width: 364px) {
+  .starter-team-members:has(:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* --- Filter Toolbar & Employee Grid --------------------------------------- */

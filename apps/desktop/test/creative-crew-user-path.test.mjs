@@ -12,6 +12,9 @@ const root = repositoryRoot();
 const desktop = join(root, "apps/desktop");
 const { build } = createRequire(join(root, "packages/agent-runtime/package.json"))("esbuild");
 const fixture = `
+import "./styles/tokens.css";
+import "./styles/ui-kit.css";
+import "./styles/employees.css";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import i18n from "i18next";
@@ -31,9 +34,9 @@ api.onPluginChanged = employeesApi.onGroupStateChanged = () => () => {};
 api.listUserSubagents = async () => ({ subagents: [...records.values()] });
 api.createUserSubagent = async input => {
   if (records.has(input.id)) throw Error("duplicate");
-  if (fail && input.id === "luzhou-editor") throw Error("storage unavailable");
+  if (fail && input.id === "chenmo-engineer") throw Error("storage unavailable");
   records.set(input.id, input);
-  if (input.id === "luzhou-editor") throw Error("concurrent create");
+  if (input.id === "chenmo-engineer") throw Error("concurrent create");
   return { subagent: input };
 };
 api.createSession = async session => { groups.push(session); return { session: { id: "group" } }; };
@@ -52,10 +55,29 @@ window.probe = async () => {
   const app = createRoot(document.querySelector("#root"));
   flushSync(() => app.render(<EmployeesPage />));
   await paint();
-  const teams = STARTER_EMPLOYEE_TEAMS.filter(t => t.id.endsWith("-crew"));
+  const teams = STARTER_EMPLOYEE_TEAMS;
   const card = team => all(".starter-team-card").find(el => el.textContent.includes(team.name));
   const start = async team => { card(team).querySelector("button").click(); await paint(); };
-  await portraits(".starter-team-card", STARTER_EMPLOYEE_TEAMS.reduce((n,t) => n + Math.min(t.memberPresetIds.length,4), 0));
+  await portraits(".starter-team-card", 17);
+  const grid = document.querySelector(".starter-teams-grid");
+  for (const [width, expected] of [[1024, "2,3"], [800, "2,2,1"], [320, "1,1,1,1,1"]]) {
+    grid.style.width = width + "px";
+    await paint();
+    const rows = new Map();
+    for (const team of teams) {
+      const el = card(team);
+      const y = el.getBoundingClientRect().top;
+      rows.set(y, (rows.get(y) ?? 0) + 1);
+      check(el.scrollWidth <= el.clientWidth, "overflow: " + team.name);
+      const people = [...el.querySelectorAll(".starter-team-member")];
+      check(people.map(p => p.dataset.employeeId).join() === team.memberPresetIds.join(), "displayed order");
+      check(people.filter(p => p.dataset.employeeId === "chenmo-engineer").length === 1, "missing developer on card");
+      check(people.every(p => p.querySelector(".starter-team-member-role").textContent), "missing role");
+      check(el.querySelector(".starter-team-meta").textContent.includes(people.length + " 人"), "member count");
+    }
+    check([...rows.values()].join() === expected, "layout at " + width);
+  }
+  grid.style.removeProperty("width");
   await start(teams[0]);
   check(groups.length === 0 && notices.includes("storage unavailable"), "partial group created");
   fail = false;
@@ -64,9 +86,10 @@ window.probe = async () => {
   for (const [i, team] of teams.entries()) {
     await start(team);
     const config = groups[i]?.groupConfig;
-    check(groups[i]?.title === team.name && config.mode === "handoff" && config.leaderId === team.leaderPresetId &&
-      config.memberIds.join() === team.memberPresetIds.join() && config.maxTurns >= 7, "incomplete handoff");
-    check(records.size === (i ? 10 : 7), "shared members");
+    check(groups[i]?.title === team.name && config.mode === team.mode && config.leaderId === team.leaderPresetId &&
+      config.memberIds.join() === team.memberPresetIds.join() && config.maxTurns >= config.memberIds.length, "incomplete roster");
+    check(config.memberIds.filter(id => id === "chenmo-engineer").length === 1, "missing developer in group");
+    check(records.size === new Set(teams.slice(0, i + 1).flatMap(t => t.memberPresetIds)).size, "shared members");
   }
   all("button").find(b => b.textContent.includes("一键安装全部预设员工")).click();
   await paint();
@@ -110,7 +133,7 @@ test("clean employee gallery, failed installation, shared crews and offline port
     await build({ stdin: { contents: fixture, resolveDir: join(desktop, "src"), loader: "tsx" },
       outfile: join(dir, "renderer.js"), bundle: true, platform: "browser", format: "esm", jsx: "automatic",
       define: { "process.env.NODE_ENV": '"production"' }, nodePaths: [join(desktop, "node_modules")] });
-    await writeFile(join(dir, "index.html"), '<!doctype html><meta charset="utf-8"><div id="root"></div><script type="module" src="renderer.js"></script>');
+    await writeFile(join(dir, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="renderer.css"><div id="root"></div><script type="module" src="renderer.js"></script>');
     const main = `
 import { app, BrowserWindow, protocol } from "electron";
 import { installGeneratedMediaProtocol, GENERATED_MEDIA_SCHEME_PRIVILEGES } from "./star-ai-media-protocol";

@@ -125,16 +125,16 @@ export const CREATIVE_PRESETS = [
 export const CREATIVE_TEAMS: StarterEmployeeTeam[] = [
   {
     id: "pixel-mv-crew", name: "像素 MV 制作组", nameEn: "Pixel MV Studio",
-    description: "歌曲叙事 → 卡点 → 像素美术 → 分镜 → 逐帧动画 → 制作 → 剪辑质检",
-    descriptionEn: "Song treatment, beat map, pixel art, boards, animation, production and finishing",
+    description: "歌曲定调 → 声音卡点 → 像素素材 → 程序合成",
+    descriptionEn: "Direction → sound cues → pixel art → code-based rendering",
     mode: "handoff", leaderPresetId: "luoyin-mv",
-    memberPresetIds: ["luoyin-mv", "jianglv-sound", "tangli-pixel", "guchuan-board", "qifan-motion", "yinxing-video", "luzhou-editor"],
+    memberPresetIds: ["luoyin-mv", "jianglv-sound", "tangli-pixel", "chenmo-engineer"],
   },
   {
     id: "short-drama-crew", name: "AI 短剧与漫剧组", nameEn: "AI Drama & Motion Comics",
-    description: "导演立项 → 剧本 → 角色场景 → 分镜 → 声音 → 视频制作 → 剪辑质检",
-    descriptionEn: "Direction, screenplay, visual bible, boards, sound, generation plan and finishing",
+    description: "导演立项 → 剧本创作 → 镜头制作 → 合成导出",
+    descriptionEn: "Direction → screenplay → video shots → assembly and export",
     mode: "handoff", leaderPresetId: "shenyan-director",
-    memberPresetIds: ["shenyan-director", "xiazhi-writer", "moran-art", "guchuan-board", "jianglv-sound", "yinxing-video", "luzhou-editor"],
+    memberPresetIds: ["shenyan-director", "xiazhi-writer", "yinxing-video", "chenmo-engineer"],
   },
 ];

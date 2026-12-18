@@ -1,8 +1,11 @@
 # 08. Component Spec
 
-**Creative starter teams.** Pixel MV Studio and AI Drama & Motion Comics
-each start a seven-person handoff led by the director and ending with
-finishing QC. Reuse shared staff by ID and install only missing profiles;
+**Starter teams.** Each of the five templates includes one full-stack developer.
+Pixel MV Studio hands off from direction to sound, pixel art and engineering.
+AI Drama & Motion Comics uses direction, writing, video production and engineering.
+Product, release and decision teams have three members each. Keep saved group
+rosters unchanged. Show every member and role, headcount,
+leader and collaboration mode. Reuse staff by ID and install only missing profiles;
 never open a partial team on installation failure. Desktop startup installs
 all sixteen presets locally without a click. Seed each ID once, preserving
 customizations and disabled state, retrying failed creations on next boot.
