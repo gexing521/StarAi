@@ -57,3 +57,7 @@
 - Prefer the live high-concurrency DeepSeek V4.1 Flash chat grant for Smart discussion and unresolved handoff decisions. Retain worker pins, explicit addresses and custom providers. No live model or paid API was used.
 - On master base `ba95fc39a`, 121 desktop group and employee tests, 12 shared tests and 17 runtime tests passed. Desktop build, typecheck and lint passed. Three isolated file-transfer cases passed again after an offline Host rebuild with Rust 1.95.0.
 - Updated the smoke fixtures to select Ask and seed a real revision before refreshing it. All 23 offline checks passed; two live checks were skipped. The separate architecture audit still reports three unchanged oversized Rust computer-use files.
+
+## Flash decision timeout
+
+- Increased the Flash request deadline from five to ten seconds for Smart discussion and Handoff. Worker requests, manual cancellation and fallback are unchanged.

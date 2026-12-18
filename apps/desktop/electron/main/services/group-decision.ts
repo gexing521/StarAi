@@ -23,7 +23,7 @@ export function groupDecisionRouter(
     if (signal.aborted || (pin && (launch.providerId !== pin.providerId || launch.modelId !== pin.modelId))) return null;
     const context = routerContext(launch.provider, config, buildSupervisorPrompt(input, handoff), input.recentTranscript, input.userText);
     if (!context) return null;
-    const deadline = pin ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : signal;
+    const deadline = pin ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : signal;
     const result = await meteredGroupCompletion(spend, onUsage => deps.completeTurn(launch.provider, context, "off", {
       signal: deadline, maxOutputTokens: 220, sessionId: groupAffinitySessionId(session.id, "__router__"), onUsage,
     }));

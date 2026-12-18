@@ -1715,7 +1715,8 @@ test("a settings change withdraws a stale Continue at once; an unrelated one kee
   assert.deepEqual(g.orchestrator.runStates(), []);
 });
 
-test("Flash steers only unresolved group decisions, with no tools and no change to worker models", async () => {
+test("Flash steers unresolved decisions with a ten-second timeout, no tools and unchanged worker models", async t => {
+  const timeout = t.mock.method(AbortSignal, "timeout");
   const flash = { providerId: "starai-managed-fixture", modelId: "deepseek-v4.1-flash" };
   for (const mode of ["discuss", "handoff"]) {
     const calls = [];
@@ -1735,6 +1736,7 @@ test("Flash steers only unresolved group decisions, with no tools and no change 
     await h.send("@林澈 说一下");
     assert.equal(calls.filter(c => c.max).length, 1);
   }
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [10_000, 10_000]);
 });
 
 test("Flash is bypassed for a confirmed transfer, and invalid or unavailable decisions use roster order", async () => {

@@ -164,7 +164,8 @@ an ordinary retry question and a baton across Continue. Attempt a source
 write as a designer: no denied content, troubleshooting or replay; the
 permitted specialist acts independently. Without a specialist, stop.
 
-Use a scripted high-concurrency Flash grant. Verify tool-free decisions,
+Use a scripted high-concurrency Flash grant. Verify a ten-second request
+timeout for tool-free decisions in Smart discussion and Handoff,
 untouched worker models, no decision for a confirmed transfer, no routing of
 custom-provider sessions to Flash, and local fallback on invalid selection,
 missing grant or failure. Stop and budget exhaustion prevent the next start.

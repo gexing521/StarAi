@@ -942,7 +942,7 @@ redirect custom providers, persist this selection, compare prices or change
 employee models. With no matching grant, keep the existing discussion router
 and use local roster order in Handoff. After dispatch, do not replay a decision
 on another model. Limit Flash to a tool-free, thinking-off, 220-token response
-with a five-second abort signal and charge reported usage to the run budget.
+with a ten-second abort signal and charge reported usage to the run budget.
 Malformed results, timeouts and unavailable candidates use local fallback.
 
 ### Desktop employee model defaults
