@@ -25,8 +25,12 @@ Check all starters and the New employee editor default to `auto`. Lower a
 permission, restart, and verify the choice survives; verify original defaults
 upgrade once without restoring deleted employees or replacing pinned models.
 With an isolated Host, scripted provider and local workspace, have the lead
-read and write a draft, a peer edit and run a command, and the lead read back
-the actual file. Probe a synthetic MP3, mux an MP4 beside it and verify audio
+read the input, a technical peer write, edit and run a command, and the lead
+read back the actual file. Check the same profile as an executor, an opening
+brief, a retry and a reviewer. A director cannot run commands and a writer can
+save a scene but not a script executable. Explicitly ask an engineer to author
+dialogue: expect a scope explanation without silent reassignment. Probe a
+synthetic MP3 with a technical worker, mux an MP4 beside it and verify audio
 and video streams when FFmpeg is available. Deny and allow individual actions;
 interrupt a pending approval, a running command and a simulated media job.
 Check cancellation, duplicate suppression, privacy and failed-response replay.

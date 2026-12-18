@@ -9,3 +9,9 @@
 - Reproduced a handoff advancing past a closing decision list. Shared detection now pauses for direct decisions with options and routes the answer back to the asker, including the first stage. Keep routing markers out of display and copy, and ignore mentions in code and Markdown quotes without editing the user message.
 - Group input accepts bounded UTF-8 composer pastes, distinguishes known containers and selected external files from text, and marks earlier references without reopening them. Updated the group UX and conversation scenarios.
 - Passed 173 desktop tests, 11 shared group tests, shared build, desktop typecheck/build and repository lint. Media references are not decoded file contents.
+
+## Employee job boundaries and group stage permissions
+
+- Added job-specific responsibilities and exclusions to direct and group contexts without changing saved profiles. Group routing, task validation and tool dispatch now apply job and stage restrictions independently of employee names.
+- Verified read-only opening and review, recovery of worker permissions on clarification, retargeting, explicit scope responses, board validation, approvals and media handling. Unknown job titles default to read-only in groups. Direct tools retain their existing policy.
+- Passed 133 desktop, 17 shared and 31 localization tests, desktop typecheck/build and repository lint. No live model, paid generation or installer rebuild.

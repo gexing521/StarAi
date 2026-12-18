@@ -1,4 +1,5 @@
 import { effectiveStarterBody } from "@pi-desktop/shared";
+import { employeeScopePrompt } from "./employee-scope.ts";
 import type {
   EmployeeKnowledgeSource,
   EmployeeProfile,
@@ -93,6 +94,7 @@ export async function buildEmployeeSystemContext(params: {
     sections.push(`# 人设与工作准则 (SOUL)\n${effectiveStarterBody(employee.id, body).trim()}`);
   }
 
+  sections.push(employeeScopePrompt(employee));
   const identity = sections.slice();
   // Layer 1: Always-on local knowledge (hard 8 KB cap)
   if (mergedSources.some((s) => s.alwaysOn)) {

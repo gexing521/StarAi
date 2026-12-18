@@ -146,6 +146,8 @@ export const employeesEn = {
     },
   },
   groupChat: {
+    scopeCode: "Software implementation is outside my role. Please assign it to an engineer.",
+    scopeStory: "Writing plots and dialogue is outside my role. Please assign this to a screenwriter.",
     memory: {
       title: "Group memory", budget: "Input per reply (estimated)", small: "Economy · 12K", medium: "Balanced · 24K", large: "Deep · 48K",
       automatic: "Auto by model",
@@ -481,6 +483,8 @@ export const employeesZhCN: EmployeesCatalog = {
     },
   },
   groupChat: {
+    scopeCode: "我不负责写代码或运行脚本，请把实现任务交给工程师。",
+    scopeStory: "我不负责创作剧情和对白，请把这项任务交给编剧。",
     memory: {
       title: "群记忆", budget: "每次发言的输入预算（估算）", small: "节省 · 12K", medium: "均衡 · 24K", large: "深度 · 48K",
       automatic: "按模型自动分配",
@@ -741,6 +745,8 @@ export const employeesZhTW: EmployeesCatalog = {
   },
   groupChat: {
     ...employeesZhCN.groupChat,
+    scopeCode: "我不負責寫程式或執行指令碼，請把實作任務交給工程師。",
+    scopeStory: "我不負責創作劇情和對白，請把這項任務交給編劇。",
     memory: {
       title: "群組記憶", budget: "每次發言的輸入預算（估算）", small: "節省 · 12K", medium: "均衡 · 24K", large: "深入 · 48K",
       automatic: "依模型自動分配",

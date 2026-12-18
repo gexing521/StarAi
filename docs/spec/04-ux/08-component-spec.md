@@ -98,11 +98,18 @@ does not invoke the routing model, change group settings or grant tools.
 The review must distinguish actual contributions from missing inputs and
 unexecuted steps, and verify actual files before claiming success.
 
+Use the configured job title, not employee ID or name, to describe what a
+member owns and what needs a different specialist. Smart discussion prefers
+a matching specialist for clear programming or screenwriting requests. An
+explicitly addressed mismatch explains the boundary without widening the
+audience. A brief or review is read-only regardless of the speaker's job.
+
 When the coordinator's brief ends with one fenced `group-tasks` JSON array,
 the main process runs that plan instead of the fixed roster schedule. Each
 task has an id, title, owner from the roster, dependencies and declared
 outputs (at most 12 tasks, 8 outputs each). The plan is accepted as a whole or
-not at all: unknown owners or dependencies, duplicates, cycles and oversize
+not at all: coordinator self-assignment, clear coding or screenwriting mismatches,
+unknown owners or dependencies, duplicates, cycles and oversize
 plans fall back to the fixed schedule. The block is replaced in the stored
 reply by a readable list. Each batch runs up to three ready tasks with
 distinct owners, in plan order; a task starts only after all its dependencies

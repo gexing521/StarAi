@@ -23,7 +23,7 @@ const baseUrl = "https://example.invalid/v1";
 const provider = { id: "fixture", name: "Fixture", modelId: "fixture", apiStyle: "responses", baseUrl, authKind: "none",
   supportsReasoning: false, supportedThinkingLevels: ["off"], modelConfig: genericModelConfig("fixture", baseUrl) };
 
-async function fixture(t, responses, permissionMode = "auto") {
+async function fixture(t, responses, permissionMode = "auto", roles = ["Software Engineer", "System Architect"]) {
   const dataDir = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-tools-"));
   const projectPath = join(dataDir, "test workspace");
   await mkdir(projectPath);
@@ -34,7 +34,7 @@ async function fixture(t, responses, permissionMode = "auto") {
   await host.handshake();
   assert.deepEqual((await host.call("agents.list")).subagents, []);
   sidecar.setHost(host);
-  const roster = [presets[0], presets[1]];
+  const roster = roles.map((role, index) => ({ ...presets[index], role }));
   for (const p of roster) {
     const subagent = { ...starterEmployeeInput(p, "zh-CN"), permissionPreset: "auto", tools: toolsForEmployeePermissionPreset("auto") };
     await host.call("agents.create", { subagent });
@@ -66,10 +66,36 @@ async function fixture(t, responses, permissionMode = "auto") {
   return { host, sidecar, projectPath, sessionId, send, events, seen, executed, orchestrator, faux };
 }
 
-test("group lead writes, peer edits and runs a command, lead verifies the actual file through the same Host", options, async t => {
-  const f = await fixture(t, [tools(tool("a", "Read", { path: "seed.txt" })), tools(tool("b", "Write", { path: "draft.txt", content: "draft" })),
-    text("Please finish the draft."), tools(tool("a", "Edit", { path: "draft.txt", old_string: "draft", new_string: "ready" })),
-    tools(tool("b", "Bash", { command: "cat draft.txt > result.txt" })), text("Check result.txt"),
+const assertReadOnly = context => {
+  assert.deepEqual(context.tools.map(t => t.name).sort(), ["Glob", "Grep", "Read"]);
+  assert.match(context.systemPrompt, /read-only stage/i);
+  assert.doesNotMatch(context.systemPrompt, /complete your assigned part now/i);
+};
+
+test("ordinary handoff restricts the opening stage, not a person or a resumed worker", options, async t => {
+  const f = await fixture(t, [
+    tools(write("w", "wrong.txt"), tool("cmd", "Bash", { command: "echo wrong" }), image("img")),
+    text("Brief"), text("@用户 Which format?"), tools(write("ok", "worker.txt")), text("done"),
+    text("revised brief"), tools(write("direct", "direct.txt")), text("delivered"),
+  ]);
+  const first = await f.send("Start the project");
+  assertReadOnly(f.seen[0]);
+  assert.equal(f.executed.length, 0);
+  assert.equal(first[2].senderEmployeeId, presets[1].id);
+  await f.send("Plain text");
+  assert.deepEqual(f.executed.map(e => e.args.path), ["worker.txt"]);
+  await f.orchestrator.regenerate({ sessionId: f.sessionId, messageId: first[1].id });
+  await t.waitFor(() => assert.ok(!f.orchestrator.isRunning(f.sessionId)));
+  assertReadOnly(f.seen.at(-1));
+  await f.send(`@${presets[0].displayName} write direct.txt`);
+  assert.deepEqual(f.executed.map(e => e.args.path), ["worker.txt", "direct.txt"]);
+});
+
+test("coordinator reads, peer writes, edits and runs a command, coordinator verifies read-only", options, async t => {
+  const f = await fixture(t, [tools(tool("a", "Read", { path: "seed.txt" })), text("Please finish the draft."),
+    tools(tool("b", "Write", { path: "draft.txt", content: "draft" })),
+    tools(tool("a", "Edit", { path: "draft.txt", old_string: "draft", new_string: "ready" })),
+    tools(tool("run", "Bash", { command: "cat draft.txt > result.txt" })), text("Check result.txt"),
     tools(tool("c", "Read", { path: "result.txt" })), text("verified")]);
   await writeFile(join(f.projectPath, "seed.txt"), "private-fixture-input");
   const history = await f.send();
@@ -84,7 +110,32 @@ test("group lead writes, peer edits and runs a command, lead verifies the actual
   assert.match(JSON.stringify(f.seen[3].messages), /draft.txt/);
   assert.match(JSON.stringify(f.seen.at(-1).messages.at(-1)), /ready/);
   assert.doesNotMatch(JSON.stringify([history, f.events, ...f.seen.slice(3)]), /private-fixture-input/);
-  assert.ok(f.seen.every(c => c.tools.some(tool => tool.name === "Bash") && !/no tools|tool-free/.test(c.systemPrompt)));
+  assertReadOnly(f.seen[0]);
+  assertReadOnly(f.seen.at(-1));
+  assert.ok(f.seen[2].tools.some(tool => tool.name === "Bash"));
+});
+
+test("a targeted director cannot run commands and a writer can only save documents", options, async t => {
+  const f = await fixture(t, [tools(write("a", "wrong.py"), tool("b", "Bash", { command: "echo wrong" })), text("brief"),
+    tools(write("c", "wrong.py"), write("d", "scene.md")), text("scene")], "auto", ["短剧导演", "Screenwriter"]);
+  await f.send("@苏禾 给出创作方向");
+  assertReadOnly(f.seen[0]);
+  assert.equal(f.executed.length, 0);
+  await f.send("@陆鸣 写一场对白");
+  assert.deepEqual(f.executed.map(call => call.args.path), ["scene.md"]);
+  assert.equal(existsSync(join(f.projectPath, "wrong.py")), false);
+});
+
+test("an explicit cross-job request explains the boundary without a model or a silent redirect", options, async t => {
+  const f = await fixture(t, [], "auto", ["软件工程师", "导演"]);
+  const story = await f.send("@苏禾 写一集短剧剧本");
+  assert.match(story.at(-1).content, /交给编剧/);
+  assert.equal(story.at(-1).senderEmployeeId, presets[0].id);
+  const code = await f.send("@陆鸣 写一段 Python 代码");
+  assert.match(code.at(-1).content, /交给工程师/);
+  assert.equal(code.at(-1).senderEmployeeId, presets[1].id);
+  assert.equal(f.seen.length, 0);
+  assert.equal(f.executed.length, 0);
 });
 
 const write = (id, path) => tool(id, "Write", { path, content: "fixture" });
@@ -99,7 +150,7 @@ const pending = f => f.host.call("permissions.pending", { sessionId: f.sessionId
 
 test("Host denials block writes and local media; interrupting an outstanding approval clears the real request", options, async t => {
   const f = await fixture(t, [tools(write("a", "blocked.txt")), text("denied"), tools(image("img")), text("no media"),
-    tools(write("b", "cancelled.txt")), text("replacement")], "ask");
+    tools(write("b", "cancelled.txt")), text("replacement")], "ask", ["Pixel Artist", "Developer"]);
   let started = 0;
   f.sidecar.setLocalTool("GenerateImages", async () => { started++; return { ok: true, content: {} }; });
   for (const name of ["Write", "GenerateImages"]) {
@@ -131,8 +182,8 @@ test("Host denials block writes and local media; interrupting an outstanding app
 });
 
 test("group media uses registered handlers once per kind across employees; free discovery and partial results stay distinct", options, async t => {
-  const f = await fixture(t, [tools(tool("list", "GenerateVideo", { listModels: true })), tools(image("img")), text("handoff"),
-    tools(image("dup"), video("video")), text("review"), tools(video("dup2")), text("done")]);
+  const f = await fixture(t, [text("brief"), tools(tool("list", "GenerateVideo", { listModels: true })), tools(image("img")), text("handoff"),
+    tools(image("dup"), video("video")), tools(video("dup2")), text("review"), text("done")], "auto", ["Director", "Animator", "Animator"]);
   const calls = [];
   f.sidecar.setLocalTool("GenerateImages", async input => {
     calls.push([input.sessionId, "images"]);
@@ -146,8 +197,8 @@ test("group media uses registered handlers once per kind across employees; free 
   });
   const history = await f.send("@苏禾 你来统筹调度，生成一张图片和一段视频");
   assert.deepEqual(calls, ["list", "images", "video"].map(name => [f.sessionId, name]));
-  assert.match(JSON.stringify(f.seen[1].messages.at(-1)), /fixture-model/);
-  assert.match(JSON.stringify(f.seen[3].messages), /frame.png/);
+  assert.match(JSON.stringify(f.seen[2].messages.at(-1)), /fixture-model/);
+  assert.match(JSON.stringify(f.seen[4].messages), /frame.png/);
   assert.match(JSON.stringify(f.seen.at(-1).messages), /movie.mp4/);
   assert.doesNotMatch(JSON.stringify([history, f.seen, f.events]), /private-provider-error|missing.png|private-token/);
 });
@@ -155,8 +206,8 @@ test("group media uses registered handlers once per kind across employees; free 
 test("native group audio separates discovery from one approved generation and hands off only saved paths", options, async t => {
   const audio = (id, args) => tool(id, "GenerateAudio", args);
   const request = { prompt: "piano", model: "starai-music", confirm: true };
-  const f = await fixture(t, [tools(audio("list", { listModels: true })), tools(audio("no", { prompt: "piano" })),
-    tools(audio("yes", request)), text("handoff"), tools(audio("dup", request)), text("review"), text("done")]);
+  const f = await fixture(t, [text("brief"), tools(audio("list", { listModels: true })), tools(audio("no", { prompt: "piano" })),
+    tools(audio("yes", request)), text("handoff"), tools(audio("dup", request)), text("review"), text("done")], "auto", ["Director", "Sound Designer", "Composer"]);
   const calls = [];
   f.sidecar.setLocalTool("GenerateAudio", async ({ args }) => {
     calls.push(args);
@@ -170,7 +221,7 @@ test("native group audio separates discovery from one approved generation and ha
 });
 
 test("stopAll aborts a local handler and the rest of its batch, and drops stale media", options, async t => {
-  const f = await fixture(t, [tools(image("img"), write("b", "late.txt"))]);
+  const f = await fixture(t, [tools(image("img"), write("b", "late.txt"))], "auto", ["Illustrator", "Engineer"]);
   const started = Promise.withResolvers();
   let cancelled = false;
   f.sidecar.setLocalTool("GenerateImages", async ({ signal }) => {
@@ -210,14 +261,14 @@ test("isolated MP3 to MP4 handoff: probe audio, mux a real file, verify both str
     [ffmpeg, ffprobe] = ["ffmpeg", "ffprobe"].map(name => execFileSync("which", [name], { encoding: "utf8" }).trim());
   } catch { return t.skip("Requires ffmpeg and ffprobe"); }
   const probe = `"${ffprobe}" -v error -show_entries stream=codec_type -of csv=p=0`;
-  const f = await fixture(t, [tools(tool("source", "Bash", { command: `${probe} 'test song.mp3'` })), text("source checked"),
+  const f = await fixture(t, [text("brief"), tools(tool("source", "Bash", { command: `${probe} 'test song.mp3'` })),
     tools(tool("mux", "Bash", { command: `"${ffmpeg}" -v error -nostdin -f lavfi -i color=blue:s=128x72:r=12 -i 'test song.mp3' -shortest -c:v mpeg4 -c:a aac 'test song.mp4'` })),
-    text("test song.mp4"), tools(tool("verify", "Bash", { command: `${probe} 'test song.mp4'` })), text("streams verified")]);
+    tools(tool("verify", "Bash", { command: `${probe} 'test song.mp4'` })), text("streams verified"), text("reviewed")]);
   execFileSync(ffmpeg, ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=duration=0.5", join(f.projectPath, "test song.mp3")]);
   await f.send("@苏禾 你来统筹调度，处理 test song.mp3 并在同目录生成 MP4");
   assert.equal(f.executed.length, 3);
-  assert.match(JSON.stringify(f.seen[1].messages.at(-1)), /audio/);
-  assert.match(JSON.stringify(f.seen.at(-1).messages.at(-1)), /video.*audio/);
+  assert.match(JSON.stringify(f.seen[2].messages.at(-1)), /audio/);
+  assert.match(JSON.stringify(f.seen[4].messages.at(-1)), /video.*audio/);
   const actual = execFileSync(ffprobe, ["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", join(f.projectPath, "test song.mp4")], { encoding: "utf8" });
   assert.deepEqual(actual.trim().split(/\s+/).sort(), ["audio", "video"]);
 });
@@ -288,7 +339,7 @@ test("concurrent speakers cannot overwrite a peer, repeat commands, or leak prov
     faux.setResponses([tools(write("a", path), tool("b", "Bash", { command: "echo fixture" }),
       tool("c", "Read", { path }), tool("d", "BrowserPreview", { path })), text("result password=hidden-credential")]);
     const input = {
-      profile: { id, displayName: id, permissionPreset: "auto", tools: toolsForEmployeePermissionPreset("auto") },
+      stage: "work", profile: { id, displayName: id, role: "Developer", permissionPreset: "auto", tools: toolsForEmployeePermissionPreset("auto") },
       session: { id: "group", mode: "agent" }, signal: new AbortController().signal, round: 1, turnId: "group-run:test",
       launch: { provider, commandShell: { id: "bash", dialect: "bash" }, thinkingLevel: "off" },
       deps: {

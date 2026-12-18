@@ -107,6 +107,8 @@ export type GroupTurnFailure = "empty" | "unavailable" | "rateLimit" | "context"
 
 export type GroupRouteMeta = {
   kind: GroupRouteKind;
+  /** Scheduler-owned handoff phase. A resumed worker can also be in round one. */
+  brief?: boolean;
   round?: number;
   maxRounds?: number;
   reason?: string;

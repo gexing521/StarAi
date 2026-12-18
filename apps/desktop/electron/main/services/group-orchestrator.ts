@@ -450,7 +450,7 @@ export class GroupOrchestrator {
       const kind: GroupRouteKind = route?.kind ?? "direct";
       const round = route?.round ?? 1;
       const maxRounds = route?.maxRounds ?? 1;
-      const routeMeta: GroupRouteMeta = { kind, round, maxRounds, ...(route?.reason ? { reason: route.reason } : {}) };
+      const routeMeta: GroupRouteMeta = { kind, round, maxRounds, brief: route?.brief, ...(route?.reason ? { reason: route.reason } : {}) };
       const runId = target.turnId?.trim() || `group-run:${randomUUID()}`;
       const state: GroupRunState = {
         sessionId, running: true, activeSpeakerIds: [], queuedSpeakerIds: [employeeId],
@@ -693,7 +693,7 @@ export class GroupOrchestrator {
           const loaded = membersById.get(emp.id);
           if (!loaded) return null;
           const routeMeta: GroupRouteMeta = {
-            kind: plan.routeKind,
+            kind: plan.routeKind, ...(plan.routeKind === "handoff" ? { brief: !!plan.brief } : {}),
             round,
             maxRounds,
             ...(plan.reason ? { reason: plan.reason } : {}),

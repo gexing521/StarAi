@@ -5,6 +5,7 @@ import {
   type EmployeeProfile, type GroupTask, type UiMessage,
 } from "@pi-desktop/shared";
 import type { GroupRoundPlan } from "./group-router.ts";
+import { taskFitsJob } from "./employee-scope.ts";
 
 /**
  * A coordinator turns a request into a dependency-ordered task board. Its
@@ -83,6 +84,7 @@ export function parseTaskPlan(text: string, roster: readonly EmployeeProfile[]):
       outputs.length > MAX_GROUP_TASK_OUTPUTS ||
       deps.some((d) => typeof d !== "string") ||
       outputs.some((o) => typeof o !== "string" || !o.trim() || o.length > PATH_LIMIT || o.includes("\u0000"))) return null;
+    if (!taskFitsJob(owner, title, outputs)) return null;
     tasks.push({
       id, title, assigneeId: owner.id, status: "pending",
       dependsOn: [...new Set((deps as string[]).map((d) => d.trim()))],
@@ -149,7 +151,8 @@ export class GroupTaskBoard {
 
   /** Rebuild a stopped board; null when an owner left the group or became unavailable. */
   static restore(tasks: readonly GroupTask[], lead: EmployeeProfile, roster: readonly EmployeeProfile[]): GroupTaskBoard | null {
-    if (!tasks.length || tasks.some((t) => !roster.some((m) => m.id === t.assigneeId))) return null;
+    if (!tasks.length || tasks.some(t => t.assigneeId === lead.id || !roster.some(m =>
+      m.id === t.assigneeId && taskFitsJob(m, t.title, t.outputs ?? [])))) return null;
     return new GroupTaskBoard(tasks, lead, roster);
   }
 

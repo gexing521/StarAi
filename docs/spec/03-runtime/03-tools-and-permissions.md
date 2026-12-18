@@ -8,6 +8,19 @@ restrictions. Group employees get the intersection of their preset and tool
 list. Only a full local `auto` set offers the registered media tools. Remote,
 non-Agent or explicitly non-tool models remain discussion-only in groups.
 
+**Group job and stage ceilings.** Job titles, not personal names or IDs,
+select a professional scope. Direct and group prompts name responsibilities,
+exclusions and handoff guidance. In groups the opening multi-member brief,
+explicit coordination, review and summary can only Read, Glob and Grep.
+Directors and unknown titles have that ceiling even outside those stages.
+Only engineering and architecture can run commands or write source files.
+Other recognized contributors may write bounded document formats. Image,
+audio and video generation require the matching discipline as well as the
+existing full preset. Check both tool exposure and dispatch; no role grants
+anything. Regeneration preserves the optional handoff `brief` flag; missing
+flags on old first-round multi-stage handoffs default to a brief. A worker
+answering a clarification is not automatically a coordinator.
+
 Serialize calls per group, reject competing same-round file edits and identical
 commands, and allow only one image batch and one video generation attempt per
 send, including failures. Video model discovery does not consume the attempt.

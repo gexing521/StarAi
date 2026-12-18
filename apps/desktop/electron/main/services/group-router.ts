@@ -10,11 +10,13 @@ import {
 } from "@pi-desktop/shared";
 import { discussionIntent, type GroupParticipationHistory } from "./group-discussion.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
+import { employeeScope, requestedDiscipline } from "./employee-scope.ts";
 
 export type GroupRoundPlan = {
   speakers: EmployeeProfile[];
   parallel: boolean;
   routeKind: GroupRouteKind;
+  brief?: boolean;
   doneAfterRound: boolean;
   instruction?: string;
   allowHandoff?: boolean;
@@ -191,6 +193,7 @@ export async function planGroupRound(params: {
     const instruction = round > 1 ? "Build on the previous contributions from your professional perspective without repeating them."
       : askers.length ? answered : "Break down the goal and provide a structured starting point for your peers.";
     return { ...plan(next ? [next] : [], "handoff", instruction, { more: stage + 1 < ordered.length }),
+      brief: stage === 0 && ordered.length > 1,
       ...(start ? { intendedIds: ordered.slice(start).map((m) => m.id) } : {}) };
   }
   if (config.mode === "debate") {
@@ -211,6 +214,11 @@ export async function planGroupRound(params: {
     return plan(fresh.filter((m) => params.handoffIds?.includes(m.id)), "handoff", followUp, { allowHandoff: true });
   }
   if (!available.length) return plan([], "router");
+  if (round === 1 && intent === "task" && config.replyPolicy !== "everyone") {
+    const required = requestedDiscipline(userText);
+    const specialist = required && [...available].sort(byRecency).find(m => employeeScope(m)[required]);
+    if (specialist) return plan([specialist], "router", undefined, { allowHandoff: true });
+  }
   if (llmRouter) {
     const routed = await llmRouter({ userText, recentTranscript, activeMembers: available, alreadySpokenIds,
       recentSpeakerIds: participation.recent, remainingTurns, round, maxRounds, topic: config.topic }).catch(() => null);

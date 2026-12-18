@@ -56,7 +56,7 @@ export type GroupCoordination = {
 const TASK_PLAN_INSTRUCTION = [
   "Then add one task plan as a fenced ```group-tasks block holding a JSON array, for example",
   '[{"id":"t1","title":"Storyboard","assignee":"<member id>","dependsOn":[],"outputs":["shots.md"]}].',
-  `Use only member ids from the roster, at most ${MAX_GROUP_TASKS} tasks. Declare dependsOn only where a task needs another task's result,`,
+  `Assign only to other members within their professional scope, never yourself. Report missing expertise. Use roster ids, at most ${MAX_GROUP_TASKS} tasks. Declare dependsOn only where a task needs another task's result,`,
   "and outputs only for files that must exist, relative to the project. Independent tasks run in parallel; a task waits until its inputs are done",
   "and their outputs exist, and a failed input blocks it. Omit the block when the request needs no task breakdown.",
 ].join(" ");
@@ -82,12 +82,12 @@ export function planCoordination({ config, members, userText, mentionedEmployeeI
   const adoptPlan = (text: string, settled: boolean): string => {
     if (!settled) return stripTaskPlan(text);
     const planned = parseTaskPlan(text, active);
-    if (!planned) return stripTaskPlan(text) || text;
+    if (!planned || planned.some(task => task.assigneeId === lead.id)) return stripTaskPlan(text) || text;
     coordination.board = new GroupTaskBoard(planned, lead, active);
     return renderTaskPlan(text, planned, active);
   };
   coordination.rounds.push({
-    speakers: [lead], routeKind: "handoff", parallel: false, doneAfterRound: false,
+    speakers: [lead], routeKind: "handoff", brief: true, parallel: false, doneAfterRound: false,
     instruction: maxTurns === 1
       ? "Only your turn fits the speaker budget. Provide a brief without promising that peers will respond."
       : `You are the requested coordinator. Define the goal and assign concrete contributions to the listed peers. They are scheduled automatically. Identify missing inputs without pretending to have accessed them. ${TASK_PLAN_INSTRUCTION}`,

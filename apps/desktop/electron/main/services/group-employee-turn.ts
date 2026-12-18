@@ -11,6 +11,8 @@ import {
   type UiMessage,
 } from "@pi-desktop/shared";
 import { buildEmployeeSystemContext, parseEmployeeModelPin } from "./employee-prompt-helper.ts";
+import { catalogs } from "@pi-desktop/i18n";
+import { employeeScope, groupStage, requestedDiscipline } from "./employee-scope.ts";
 import { applyEmployeeMemoryIteration, type KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import { boundedGroupContext, inputBudget } from "./group-context.ts";
 import { groupTurnFailure, isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
@@ -172,6 +174,16 @@ export async function runEmployeeTurn(
   });
 
   try {
+    const required = routeMeta.kind === "mention" ? requestedDiscipline(params.queryHint) : undefined;
+    if (required && !employeeScope(profile)[required]) {
+      signal.throwIfAborted();
+      const copy = catalogs[/\p{Script=Han}/u.test(params.queryHint) ? "zh-CN" : "en"].groupChat;
+      const message = settled(required === "code" ? copy.scopeCode : copy.scopeStory, "complete");
+      emit({ type: "message_start", message: settled("", "streaming") });
+      await persist(message);
+      emit({ type: "message_end", message });
+      return message;
+    }
     const pinned = parseEmployeeModelPin(profile.model);
     const overrideThinking = profile.thinkingLevel === "omit" ? "off" : profile.thinkingLevel;
     const launch = { sessionId, session, employee: profile, overrideThinking };
@@ -188,7 +200,8 @@ export async function runEmployeeTurn(
     if (params.input.hasImages && !visionFromModelConfig(resolvedLaunch.provider.modelConfig)) warnings.add("noVision");
     signal.throwIfAborted();
 
-    const worker = run.tools.forEmployee({ session, profile, round, launch: resolvedLaunch,
+    const stage = groupStage(routeMeta);
+    const worker = run.tools.forEmployee({ session, profile, round, stage, launch: resolvedLaunch,
       signal, turnId: run.turnId, deps });
     const ctx = await buildEmployeeSystemContext({
       employee: profile,
@@ -202,7 +215,9 @@ export async function runEmployeeTurn(
         peerRoster: params.peerRoster,
         round,
         maxRounds: params.maxRounds,
-        instruction,
+        instruction: stage === "work" ? instruction : [instruction, stage === "brief"
+          ? "Read-only stage: briefly define scope, owners, dependencies and acceptance. Hand off now. Do not implement or assign yourself production tasks."
+          : "Read-only stage: review available evidence, flag gaps and return fixes to the responsible specialist. Do not implement."].filter(Boolean).join(" "),
         allowHandoff: params.allowHandoff,
         toolContext: worker?.toolContext,
       },
