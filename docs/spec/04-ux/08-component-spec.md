@@ -21,7 +21,7 @@ import downgrades and user edits. Never reset subsequent changes.
 Later deletion sticks. Offer manual restore only for missing staff after the
 roster loads. Staff prefer `xhigh` within supported capabilities. Resolve
 automatic model labels and runtime routes from the same authorized chat
-directory: GPT top, Claude Quick, Gemini stable, or the highest effective
+directory: GPT top, `claude-ccmax[0注入现签]`, Gemini stable, or the highest effective
 numeric group multiplier for the specific domestic model. Manual pins win;
 missing preferred grants inherit the session default. Never persist account
 routes as employee defaults. The sixteen presets have versioned

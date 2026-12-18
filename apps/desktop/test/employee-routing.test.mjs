@@ -9,7 +9,7 @@ function group(id, model, ratio = 1) {
   return { id: `starai-managed-${id}`, enabled: true, starAiGroup: { id, ratio, chatModels: [model] }, models: [{ id: model }] };
 }
 const providers = [group("vip用户gpt", gpt, 3), group("gpt顶级渠道[推荐]", gpt, .3),
-  group("claude特价渠道", opus), group("Claude[Quick渠道超高智商][推荐]", opus, .5),
+  group("claude [kiro企业超高智商]", opus, .7), group("claude-ccmax[0注入现签]", opus, 1.3),
   group("Gemini分组-自建-高缓", neon), group("Gemini稳定分组-高缓", neon, 1.4),
   group("DeepSeek【自建】", flash, .3), group("Deepseek【官key】", flash, .5), group("auto", flash, "auto")];
 
@@ -42,6 +42,21 @@ test("all 16 presets request xhigh and use the designated group independent of d
     assert.equal(role.model.modelId, expected);
     assert.equal(role.thinkingLevel, "xhigh");
   }
+});
+
+test("Claude employees use only the authorized ccmax group unless manually pinned", () => {
+  const name = "linche-designer";
+  const target = providers[3];
+  const quick = group("Claude[Quick渠道超高智商][推荐]", opus, .5);
+  const alternatives = [quick, providers[2], group("claude-ccmax[other]", opus, 2)];
+  assert.deepEqual(employeeRoute(name, [...alternatives, target]), { providerId: target.id, modelId: opus });
+  assert.equal(employeeRoute(name, alternatives), undefined);
+  for (const unavailable of [{ ...target, enabled: false }, { ...target, models: [] },
+    { ...target, starAiGroup: { ...target.starAiGroup, chatModels: [] } }]) {
+    assert.equal(employeeRoute(name, [unavailable, ...alternatives]), undefined);
+  }
+  const pinned = { name, source: "user", model: { providerId: quick.id, modelId: opus } };
+  assert.deepEqual(employeeDelegate(pinned, [target, quick]), pinned);
 });
 
 test("eligible account routes only; domestic ranking uses the effective price of that model", () => {

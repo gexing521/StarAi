@@ -62,8 +62,9 @@ test("upgrade changes only unmodified starter effort once, including English pro
 
 const gpt = "gpt-6.3-astra", opus = "claude-opus-5-5", neon = "gemini-4-neon", flash = "deepseek-v4.1-flash";
 function directory(accountId) {
-  return [["vip用户gpt", gpt, 3], ["gpt顶级渠道[推荐]", gpt, .3], ["Claude[Quick渠道超高智商][推荐]", opus, .5],
-    ["Gemini稳定分组-高缓", neon, 1.4], ["DeepSeek【自建】", flash, .3], ["Deepseek【官key】", flash, .5]]
+  return [["vip用户gpt", gpt, 3], ["gpt顶级渠道[推荐]", gpt, .3], ["claude-ccmax[0注入现签]", opus, 1.3],
+    ["Gemini稳定分组-高缓", neon, 1.4], ["DeepSeek【自建】", flash, .3], ["Deepseek【官key】", flash, .5],
+    ["Claude[Quick渠道超高智商][推荐]", opus, .5], ["claude [kiro企业超高智商]", opus, .7]]
     .map(([id, model, ratio], i) => ({ id, ratio, models: [model], chatModels: [model],
       providerId: "starai-managed-" + createHash("sha256").update(`${accountId}\0${id}`).digest("hex"),
       baseUrl: `http://127.0.0.1:${41000 + i}/v1`, secretValue: "local-fixture-only-not-a-real-key-" + i }));
@@ -131,7 +132,8 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
   await host.call("agents.update", { id: "chenmo-engineer", subagent: { thinkingLevel: "xhigh", model: "" } });
   const next = directory("43");
   next[4].ratio = 1.5;
-  await publish("43", next.filter((_, i) => i !== 1));
+  await publish("43", next.filter((_, i) => i !== 1 && i !== 2));
+  assert.equal((await launch(sessions[1])).provider.id, next[0].providerId);
   assert.equal((await launch(sessions[3])).provider.id, next[4].providerId);
   assert.equal((await launch(sessions[0])).provider.id, next[0].providerId);
   await host.call("providers.starAiSuspend");
