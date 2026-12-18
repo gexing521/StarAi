@@ -2379,6 +2379,11 @@ this does not claim an installed full-app settings journey.
   primary project HTML, secondary project-folder HTML, project scratch HTML
   and an isolated session's worktree HTML. Repeat with a `file:` URL containing
   Unicode/spaces. Interact with each rendered page using native pointer input.
+  In `markdown-chat-reference-user-path.test.mjs` click distinct local pages
+  by ordinary filename and by sandbox and computer output URLs. Assert each
+  resolved path reaches the side browser. Click a nested PDF with Unicode and
+  spaces and check the file tab. A missing output reports its filename; a
+  traversal destination reports an error without a lookup or native navigation.
   Try a missing file, an outside HTML file, an outside text file whose folder
   and name contain spaces and CJK characters, an outside file under a `.ssh`
   folder, an outside extensionless file and the extensionless `.ssh/config`,

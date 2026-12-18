@@ -139,17 +139,38 @@ export function markdownSessionId(value: string): string | null {
   return id && formatSessionLink(id) === value ? id : null;
 }
 
+// Virtual output mounts are not local absolute paths or native protocols.
+// Keep the entire relative path; never derive a lookup from the link label.
+const VIRTUAL_OUTPUT_FILE = /\.(?:html?|pdf|docx|xlsx|pptx|md|txt|csv|tsv|json|svg|png|jpe?g|gif|webp|mp3|wav|ogg|m4a|mp4|mov|webm|zip)$/i;
+
+function virtualOutputHref(url: string): string | null {
+  const match = /^(?:sandbox:\/(?:\/\/)?mnt\/data\/|computer:\/\/\/mnt\/user-data\/outputs\/)([^?#]+)(#.*)?$/i.exec(url);
+  if (!match || /%2f|%5c/i.test(match[1])) return null;
+  const anchor = match[2] ? positionAtEnd(match[2]) : null;
+  if (match[2] && anchor?.path !== "") return null;
+  let path: string;
+  try {
+    path = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  if (!VIRTUAL_OUTPUT_FILE.test(path) || /[\\:\p{Cc}]/u.test(path) || path.startsWith("~")) return null;
+  if (path.split("/").some(part => !part || part !== part.trim() || part === "." || part === "..")) return null;
+  return fileTargetHref({ path, ...anchor?.position });
+}
+
 function normalizeMarkdownFilePath(url: string): string {
   if (markdownSessionId(url)) return encodeURIComponent(url);
+  if (/^(?:sandbox|computer):/i.test(url)) return virtualOutputHref(url) ?? url;
   // Convert file URLs to references before sanitization, never native links.
   // Main still verifies the resulting path against its allowed roots.
   if (/^file:/i.test(url)) {
     try {
       const file = new URL(url);
       if (file.hostname && file.hostname !== "localhost") return url;
-      if (file.search || file.hash) return url;
+      if (file.search || (file.hash && positionAtEnd(file.hash)?.path !== "")) return url;
       const pathname = file.pathname.replace(/^\/(?=[A-Za-z]:\/)/, "");
-      const target = markdownFileDestination(pathname);
+      const target = markdownFileDestination(pathname + file.hash);
       if (!target || !isAbsoluteFilePath(target.path) || !isLikelyFilePath(target.path)) return url;
       return fileTargetHref(target);
     } catch {

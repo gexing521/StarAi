@@ -19,6 +19,10 @@ test("Chromium file click, reveal and missing link keep the Markdown destination
   try {
     await mkdir(join(dir, "docs"));
     await mkdir(join(dir, "profile"));
+    for (const page of ["bike_rides_bajie_on_train.html", "first.html", "docs/second.htm"]) {
+      await writeFile(join(dir, page), "<!doctype html><title>Local preview</title>");
+    }
+    await writeFile(join(dir, "docs", "报告 one.pdf"), "%PDF-1.4\n");
     await Promise.all(["report.md", "report.md#L12"].map(name => writeFile(join(dir, "docs", name), name)));
     await build({
       entryPoints: [join(appDir, "test/fixtures/markdown-chat-reference.jsx")],

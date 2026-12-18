@@ -1598,6 +1598,12 @@ Project drag/drop follows these patterns:
   resolved absolute path after file-reference resolution checks its roots.
   No project is required to open a scratch artifact. Missing workspace state
   is normalized consistently across asynchronous session-change guards.
+  Markdown links to common generated pages, documents, media and ZIP files
+  under `sandbox:/mnt/data/` or `computer:///mnt/user-data/outputs/` use
+  the full validated output-relative path and the same session resolver,
+  never the label or a native scheme. Valid line anchors on these and
+  local `file:` URLs preserve source navigation. Rejected destinations
+  report a lookup error on click in local sessions without navigating.
   Local `file:` Markdown URLs are converted to file references before
   sanitization, not admitted as native links. `path:line[:column]`,
   `path:line-range` and GitHub `path#Lline[-Lend]` retain source navigation

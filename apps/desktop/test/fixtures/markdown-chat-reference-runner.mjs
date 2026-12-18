@@ -67,6 +67,24 @@ async function run() {
   await waitFor(() => evaluate('chatResult().toast === "No file matches docs/missing.md"'), "missing-file notice");
   await click("a", "rejected");
   assert.deepEqual(requests.map(({ ref, literalPath }) => [ref, literalPath]), [[literal, true], [literal, true], ["docs/missing.md", true]]);
+  const name = "bike_rides_bajie_on_train.html";
+  for (const [label, ref] of [["plain HTML", "first.html"], [name, name], ["computer output", "docs/second.htm"]]) {
+    const before = requests.length;
+    await click("a", label);
+    await waitFor(() => requests.length === before + 1, `resolve ${label}`);
+    assert.equal(requests.at(-1).ref, ref);
+    assert.equal(requests.at(-1).sessionId, "chat-fixture");
+    await waitFor(async () => (await evaluate("chatResult().pages")).includes(join(dir, ref)), `side browser tab for ${ref}`);
+  }
+  await click("a", "PDF output");
+  await waitFor(() => evaluate('chatResult().file?.path === "docs/报告 one.pdf"'), "document tab");
+  await click("a", "missing output");
+  await waitFor(() => evaluate('chatResult().toast === "No file matches no-page.html"'), "missing output feedback");
+  const before = requests.length;
+  await click("a", "blocked HTML");
+  await waitFor(() => evaluate('chatResult().toast === "Could not check this file reference."'), "invalid link feedback");
+  assert.equal(requests.length, before);
+  assert.deepEqual(urls, ["https://example.invalid/doc"]);
   assert.deepEqual(nativeNavigations, []);
   wc.debugger.detach(); win.destroy();
 }

@@ -135,6 +135,8 @@ test("positioned HTML references preserve source navigation through Markdown san
     "`animation.html:12:3`",
     "[Source](animation.html:12:3)",
     "[Source](<D:/person/animation.html:12:3>)",
+    "[Source](file:///D:/person/animation.html#L12:3)",
+    "[Source](sandbox:/mnt/data/animation.html#L12:3)",
   ]) {
     const markup = renderSanitizedMarkdown(source);
     const href = markup.match(/<a href="([^"]+)"/)?.[1];
@@ -156,6 +158,30 @@ test("file URL links survive sanitization only as references for main-process re
     const markup = renderSanitizedMarkdown("[Open animation](<" + url + ">)");
     assertMarkdownLinkClick(markup, path);
     assert.doesNotMatch(markup, /href="file:/i);
+  }
+});
+
+test("virtual output links retain the relative path without trusting the label or a native scheme", () => {
+  for (const prefix of ["sandbox:/mnt/data/", "sandbox:///mnt/data/", "computer:///mnt/user-data/outputs/"]) {
+    const markup = renderSanitizedMarkdown(`[other.html](${prefix}exports/%E9%A1%B5%20one.htm)`);
+    assertMarkdownLinkClick(markup, "exports/页 one.htm");
+    assert.doesNotMatch(markup, /href="(?:sandbox|computer):/i);
+  }
+  for (const ext of ["pdf", "docx", "xlsx", "pptx", "csv", "txt", "md", "png", "svg", "mp3", "mp4", "zip"]) {
+    const markup = renderSanitizedMarkdown(`[download][out]\n\n[out]: computer:///mnt/user-data/outputs/docs/报告%20one.${ext}`);
+    assertMarkdownLinkClick(markup, `docs/报告 one.${ext}`);
+  }
+  assertMarkdownLinkClick(renderSanitizedMarkdown("[open](sandbox:/mnt/data/a%23b%25.txt)"), "a#b%.txt");
+});
+
+test("invalid virtual destinations stay inert rather than falling back to the label", () => {
+  for (const url of ["sandbox:/mnt/data/../page.html", "sandbox:/mnt/data/%2e%2e/page.html",
+    "sandbox:/mnt/data/%2Fpage.html", "sandbox:/mnt/data/C%3A/page.html", "sandbox:/mnt/data/%5cpage.html",
+    "computer://other/mnt/user-data/outputs/page.html", "sandbox:/mnt/data/page.html?x=1",
+    "sandbox:/mnt/data//page.html", "sandbox:/mnt/data/page.exe", "sandbox:/elsewhere/page.html",
+    "sandbox:/mnt/data/a%00b.pdf", "sandbox:/mnt/data/%ZZ.pdf", "sandbox:/mnt/data/a.pdf#wrong",
+    "sandbox:/mnt/data/../report.docx", "sandbox:/mnt/data/~user/plot.png", "sandbox:/mnt/data/.env"]) {
+    assert.doesNotMatch(renderSanitizedMarkdown(`[local.html](${url})`), /href=/, url);
   }
 });
 

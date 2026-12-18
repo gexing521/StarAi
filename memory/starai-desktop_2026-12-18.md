@@ -21,3 +21,8 @@
 - Updated all five starter rosters to include one full-stack developer. Both creative teams have four members; product, release and decision teams have three. Handoffs end with the developer. Saved groups and the staff directory are unchanged.
 - Cards show the ordered roster with portraits, names and roles, plus mode, count and lead. The isolated Electron journey checks all five creation actions, a failed installation and three layout widths.
 - Passed 77 desktop tests, 6 shared tests, 31 localization tests, desktop typecheck/build and repository lint. No installer rebuild.
+
+## Generated chat links and feedback
+
+- `chat-links.ts` maps supported virtual output links to validated session file references before sanitization and preserves local source anchors. `Markdown.tsx` reports rejected destinations in local chat.
+- Isolated Electron clicks covered three distinct HTML paths, a nested PDF, missing files and rejected traversal. Desktop typecheck, lint and build passed. The plain-text scanner benchmark passed in isolation after exceeding the threshold under parallel load.
