@@ -62,6 +62,7 @@ import { useComposerSuggestion } from "../features/chat/composer/hooks/useCompos
 import { useComposerSubmit } from "../features/chat/composer/hooks/useComposerSubmit";
 import { useComposerTransforms } from "../features/chat/composer/hooks/useComposerTransforms";
 import { ComposerInput } from "../features/chat/composer/ComposerInput";
+import { ChatQuotes } from "../features/chat/composer/ChatQuotes";
 import { useComposerModelMenu } from "../features/chat/composer/hooks/useComposerModelMenu";
 import { useVoiceInput } from "../features/voice/useVoiceInput";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
@@ -447,7 +448,7 @@ export function Composer({
       ) &&
       (provider.hasSecret || provider.authKind === "none");
   const enterToSend = settings?.enterToSend ?? true;
-  const hasDraftContent = Boolean(value.trim() || activeFileReferences.length);
+  const hasDraftContent = Boolean(value.trim() || activeFileReferences.some(item => item.kind !== "quote"));
 
   useEffect(() => {
     if (!controlsBlocked) return;
@@ -631,6 +632,8 @@ export function Composer({
               onAccept={completions.acceptCompletion}
             />
           ) : null}
+          <ChatQuotes draft={draft} blocked={inputBlocked || nativeSession || !attachmentsAllowed}
+            onEdit={invalidateComposerTransforms} />
           <ComposerInput
             imagePreview={draft.imagePreview}
             directoryReferences={activeFileReferences.filter((reference) => reference.kind === "directory")}

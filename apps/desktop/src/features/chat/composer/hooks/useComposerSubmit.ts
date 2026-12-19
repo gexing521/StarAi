@@ -86,7 +86,8 @@ export function useComposerSubmit({
     // so the steer shortcut would otherwise find no draft and do nothing. With
     // the composer empty it sends the first waiting row now instead, which is
     // the same promotion its own Send now button performs.
-    if (!serializedContent) {
+    if (!serializedContent && !activeFileReferences.some(item => item.kind === "image" && item.quoted)) {
+      if (activeFileReferences.some(item => item.kind === "quote")) return;
       const waiting = steering && !sendBlocked ? nextSendableQueuedPrompt(queuedPrompts) : undefined;
       if (waiting) await sendQueuedNow(waiting.id);
       return;

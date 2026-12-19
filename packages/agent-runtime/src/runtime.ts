@@ -366,7 +366,7 @@ import {
   type ProviderTransportHealth,
 } from "./provider-transport-recovery.js";
 
-import { fileLineLabel, MAX_FILE_LINE_REFERENCES, parseFileLineRange } from "@pi-desktop/shared";
+import { fileLineLabel, MAX_FILE_LINE_REFERENCES, messageQuoteBlock, parseFileLineRange } from "@pi-desktop/shared";
 
 export type { RuntimeProviderConfig } from "./provider-binding.js";
 
@@ -378,8 +378,6 @@ export type RuntimePromptAttachment = Omit<AgentPromptAttachment, "kind"> & {
   kind: AgentPromptAttachment["kind"] | "session";
   /** Base64 payload is transient and only crosses the sidecar for this turn. */
   data?: string;
-  /** Bounded excerpt of a referenced conversation (`kind: "session"`). */
-  text?: string;
   /** Set by the runtime when an explicit line reference could not be read. */
   fileReferenceError?: "blocked" | "failed";
 };
@@ -447,17 +445,14 @@ function promptImages(input: RuntimePrompt): RuntimePromptAttachment[] {
   );
 }
 
-/**
- * The prompt the model receives. An image the user placed between words carries
- * the `@path` the Composer serialized, so it becomes a block at that position
- * instead of following every text block (the pre-placement behavior, which is
- * still what an image without an `inlinePath` gets).
- */
+/** Resolve inline images in the user's own words before adding inert message quotes. */
 function promptContent(input: string | RuntimePrompt): UserMessage["content"] {
   if (typeof input === "string") return input;
   const text = promptText(input);
   const images = promptImages(input);
-  if (!images.length) return text;
+  const quotes = (input.attachments ?? []).flatMap(item => item.kind === "quote" && item.text
+    ? [messageQuoteBlock(item.text)] : []).join("\n\n");
+  if (!images.length) return quotes ? [text, quotes].filter(Boolean).join("\n\n") : text;
   const { parts, trailing } = splitInlineContent(text, images);
   const blocks: Array<{ type: "text"; text: string } | ImageContent> = parts.flatMap(
     (part): Array<{ type: "text"; text: string } | ImageContent> =>
@@ -468,6 +463,7 @@ function promptContent(input: string | RuntimePrompt): UserMessage["content"] {
         : [promptImageBlock(part.attachment)],
   );
   blocks.push(...trailing.map(promptImageBlock));
+  if (quotes) blocks.push({ type: "text", text: quotes });
   return blocks;
 }
 

@@ -18,7 +18,7 @@ export function attachImageTokens(
 ): { text: string; references: ComposerFileReference[] } {
   let nextText = text;
   const nextReferences = references.map((reference) => {
-    if (!isImageReference(reference)) return reference;
+    if (!isImageReference(reference) || reference.quoted) return reference;
     const token = reference.token ?? nextToken();
     if (!nextText.includes(token)) nextText += token;
     return reference.token ? reference : { ...reference, token };

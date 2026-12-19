@@ -167,6 +167,7 @@ const { useChatFileMenu, useChatFileMenuItems } = loadModule(
       IconExternal: () => null,
       IconFolderOpen: () => null,
       IconGlobe: () => null,
+      IconImage: () => null,
     },
     "@pi-desktop/shared": sharedPackage,
     "../lib/chat-links": {
@@ -181,6 +182,8 @@ const { useChatFileMenu, useChatFileMenuItems } = loadModule(
     },
     "./use-preview-target": previewTarget,
     "./use-chat-session-capability": nativeCapability,
+    "../plugins/renderer-slots/use-slots": { useSlotSessionId: () => state.activeSessionId },
+    "../lib/chat-quote": { requestChatQuote: () => assert.fail("only images can be quoted") },
   },
 );
 
@@ -525,7 +528,7 @@ test("every transcript surface that names a file opens that item", () => {
     shared,
     /const \{ fileMenu, openFileMenu, closeFileMenu \} = useChatFileMenu\(\)/,
   );
-  assert.match(shared, /onContextMenu=\{\(event\) => openFileMenu\(event, \{ path \}\)/);
+  assert.match(shared, /onContextMenu=\{\(event\) => openFileMenu\(event, \{ path, quoteImage \}\)/);
   // An image attachment is the same chip as any other attachment now, so that
   // chip carries the file menu and the shared preview card hangs off it.
   assert.match(
@@ -549,7 +552,7 @@ test("every transcript surface that names a file opens that item", () => {
   // Inline-code refs are links too: one menu follows the link destination,
   // never the label. Standalone images keep their own file menu.
   assert.match(markdown, /openFileMenu\(event, \{ path: ref, baseDir \}\)/);
-  assert.match(markdown, /openFileMenu\(event, \{ path: localRef, baseDir \}\)/);
+  assert.match(markdown, /openFileMenu\(event, \{ path: localRef, baseDir, quoteImage: dataUrl && !offline/);
   assert.match(markdown, /onContextMenu=\{onLocalContextMenu\}/);
   // A local image that cannot be shown inline keeps a chip, and both carry the
   // menu only when local tools are allowed and the reference resolved to a file.

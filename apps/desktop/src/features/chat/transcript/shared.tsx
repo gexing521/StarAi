@@ -15,7 +15,7 @@ import type {
 import { formatCompactTokenCount } from "@pi-desktop/shared";
 import { resolveChatErrorPresentation } from "../../../lib/chat-error-presentation";
 import { useOpenChatFileRef, useOpenPreviewTarget } from "../../../hooks/use-preview-target";
-import { useChatFileMenu } from "../../../hooks/use-chat-file-menu";
+import { useChatFileMenu, type ChatFileMenuTarget } from "../../../hooks/use-chat-file-menu";
 import { ContextMenu } from "../../../components/ContextMenu";
 import { ImageHoverCard, type ImageHoverAnchor } from "../../../components/ImageHoverCard";
 import { useDisclosureAnchorNotifier } from "../../../lib/disclosure-anchor-context";
@@ -445,6 +445,7 @@ export function FileRefChip({
   path,
   kind,
   mimeType,
+  quoteImage,
   onOpen,
   line,
   column,
@@ -454,6 +455,7 @@ export function FileRefChip({
   path: string;
   kind?: "image" | "file";
   mimeType?: string;
+  quoteImage?: ChatFileMenuTarget["quoteImage"];
   onOpen: (
     path: string,
     baseDir?: string,
@@ -476,7 +478,7 @@ export function FileRefChip({
         title={`${html ? t("chat.previewUrl") : t("chat.openFile")} — ${path}`}
         aria-label={`${name} — ${path}`}
         onClick={() => onOpen(path, undefined, mimeType, { line, column })}
-        onContextMenu={(event) => openFileMenu(event, { path })}
+        onContextMenu={(event) => openFileMenu(event, { path, quoteImage })}
       >
         <span className="composer-chip-icon" aria-hidden>
           <Icon size={13} />
@@ -590,6 +592,7 @@ export function MessageAttachmentImage({
           path={attachment.ref}
           kind="image"
           mimeType={attachment.mimeType}
+          quoteImage={dataUrl ? { dataUrl, name: attachment.name, localReference: attachment.localReference } : undefined}
           onOpen={onOpenFile}
         />
       </span>

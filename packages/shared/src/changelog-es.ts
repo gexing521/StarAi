@@ -4,6 +4,7 @@ export const esEntries: ChangelogEntry[] = [
   {
     version: "0.0.22",
     highlights: [
+      "Haz clic derecho en un mensaje, texto seleccionado o imagen para citarlo al preguntar. Puedes quitar cada cita sin perder el borrador.",
       "En los chats de grupo, cada integrante aprovecha la ventana de contexto de su modelo. Los mensajes antiguos solo se condensan cuando hace falta.",
       "Siete perfiles pasan de Opus 5.5 a MiniMax M4 con tarifa reducida. Los miembros nuevos y predefinidos usan por defecto el nivel de razonamiento más alto que admite su modelo.",
       "Las tareas largas pueden superar las 16 rondas o 32 llamadas a herramientas. Puedes detenerlas en cualquier momento.",

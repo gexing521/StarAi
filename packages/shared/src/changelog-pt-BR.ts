@@ -4,6 +4,7 @@ export const ptBREntries: ChangelogEntry[] = [
   {
     version: "0.0.22",
     highlights: [
+      "Clique com o botão direito em uma mensagem, seleção de texto ou imagem para citá-la em outra pergunta. Remova cada citação sem perder o rascunho.",
       "Nas conversas em grupo, cada integrante aproveita a janela de contexto do próprio modelo. As mensagens antigas só são condensadas quando necessário.",
       "Sete perfis passam do Opus 5.5 para o MiniMax M4 com tarifa reduzida. Integrantes novos e predefinidos usam por padrão o nível de raciocínio mais alto aceito pelo modelo.",
       "Tarefas longas podem passar de 16 rodadas ou 32 chamadas de ferramentas. Você ainda pode pará-las a qualquer momento.",

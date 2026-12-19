@@ -2420,7 +2420,13 @@ Single message render — either user (plaintext) or assistant (markdown streami
   Regenerate / Branch / revision items). Right-clicking empty transcript
   space, a system row, or a permission/outcome card opens a conversation
   menu: Copy conversation, Select conversation text, Scroll to top, Jump to
-  latest. Quote, Annotate, and Open side chat stay retired (ADR 0268). A
+  latest. In an active local chat, Quote message uses the user body or the
+  assistant's copyable answer; Quote selected text captures only that row's
+  body selection. Quote image uses the original contained image, not its
+  thumbnail. The composer lists removable, expandable excerpts and image
+  previews above the untouched editor. No auto-send, fork or side chat.
+  Annotations and side chats stay retired (ADR 0268, as amended by
+  [in-chat quotes](../../adr/in-chat-quotes.md)). A
   streaming or empty assistant turn that would produce no items opens
   nothing. Copy on a speaking-turn menu writes the live selection in that
   turn captured when the menu opened; a collapsed caret, or a selection

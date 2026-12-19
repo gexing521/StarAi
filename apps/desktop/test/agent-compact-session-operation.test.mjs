@@ -82,6 +82,7 @@ function buildHarness({ hostCall, sidecarCall, resolveSessionMessageInput }) {
       appendPromptFallbackPaths: () => [],
       durableUserMessageId: () => "user-message",
       preparePromptAttachments: async () => [],
+      runtimePromptAttachments: () => [],
     },
     "../session-references": { resolveSessionReferences: async () => [] },
     "../agent-mentions": { resolvePromptAgentMentions: async () => [] },

@@ -88,6 +88,9 @@ export async function prepareGroupInput(
           }
         }
         if (!item.inlineData) warnings.add("imageUnavailable");
+      } else if (attachment.kind === "quote") {
+        // Literal text, never a path to open or a session to resolve.
+        item.excerpt = attachment.text;
       } else if (attachment.kind === "session") {
         item.excerpt = attachment.text?.slice(0, sessionChars);
         sessionChars -= item.excerpt?.length ?? 0;

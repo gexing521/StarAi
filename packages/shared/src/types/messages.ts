@@ -73,7 +73,7 @@ export { addUsage, contextOccupancyTokens, withUsageIdentity } from "../message-
 export type MessageAttachment = {
   localReference?: string;
   lineRange?: import("../file-line-reference.js").FileLineRange;
-  kind: "image" | "file" | "session";
+  kind: "image" | "file" | "session" | "quote";
   name: string;
   /** Workspace-relative path, absolute scratch or project line-reference path, or a session id. */
   ref: string;
@@ -82,7 +82,8 @@ export type MessageAttachment = {
   /**
    * Bounded excerpt of a referenced conversation, written by Electron main when
    * the prompt carries a `pi-desktop://session/<id>` link. The model reads it
-   * with the user's message; other attachment kinds never carry it.
+   * with the user's message. A `quote` instead stores a literal snippet of
+   * the current conversation with an empty ref and no filesystem semantics.
    */
   text?: string;
   /**
@@ -100,7 +101,7 @@ export type MessageAttachment = {
 export function isRenderableAttachment(
   attachment: MessageAttachment,
 ): attachment is MessageAttachment & { kind: "image" | "file" } {
-  return attachment.kind !== "session";
+  return attachment.kind === "image" || attachment.kind === "file";
 }
 
 /** Estimated context footprint for one tool call and its returned result. */

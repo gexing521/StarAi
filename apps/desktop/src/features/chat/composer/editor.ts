@@ -44,6 +44,8 @@ export function createFileReference(
   sessionId = "",
   metadata?: {
     size?: number;
+    text?: string;
+    quoted?: boolean;
     localReference?: string;
     kind?: ComposerFileReference["kind"];
     mimeType?: string;
@@ -64,6 +66,8 @@ export function createFileReference(
         : fileReferenceLabel(path, preferredName),
     kind: metadata?.kind ?? (isImageFilePath(path) ? "image" : "file"),
     ...(metadata?.size !== undefined ? { size: metadata.size } : {}),
+    ...(metadata?.kind === "quote" ? { text: metadata.text } : {}),
+    ...(metadata?.kind === "image" && metadata.quoted ? { quoted: true } : {}),
     ...(metadata?.localReference ? { localReference: metadata.localReference } : {}),
     ...(metadata?.mimeType ? { mimeType: metadata.mimeType } : {}),
     ...(metadata?.token ? { token: metadata.token } : {}),

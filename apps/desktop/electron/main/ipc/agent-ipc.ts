@@ -8,7 +8,7 @@ import { modeContinuationOrigin, type ModeRunCoordinator, type PreparedModeTurn 
 import { toSidecarModeDefinition } from "../runtime/mode-sidecar-definition";
 import { goalPromptMode, goalStartRequested } from "../runtime/goal-start";
 import { expandSlashInvocation, visionFromModelConfig, type ComposerTemplate } from "@pi-desktop/agent-runtime";
-import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments";
+import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, runtimePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments";
 import { resolveSessionReferences } from "../session-references";
 import { resolvePromptAgentMentions } from "../agent-mentions";
 import { executionFromResponse, resolveSessionMessageInput } from "@pi-desktop/host-runtime";
@@ -197,12 +197,7 @@ export function registerAgentIpc({
       sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
       content: appendPromptFallbackPaths(steerContent, prepared),
       ...(mcpExpansion ? { mcpServerIds: mcpExpansion.mcpServerIds, mcpToolNames: mcpExpansion.mcpToolNames } : {}),
-      attachments: prepared.filter((attachment) => attachment.inlineData || attachment.message.lineRange).map((attachment) => ({
-        path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,
-        mimeType: attachment.message.mimeType, size: attachment.message.size, data: attachment.inlineData,
-        ...(attachment.message.lineRange ? { lineRange: attachment.message.lineRange } : {}),
-        ...(attachment.message.inlinePath ? { inlinePath: attachment.message.inlinePath } : {}),
-      })),
+      attachments: runtimePromptAttachments(prepared),
     });
   });
 
@@ -669,20 +664,7 @@ export function registerAgentIpc({
           ...(mcpExpansion ? { mcpServerIds: mcpExpansion.mcpServerIds, mcpToolNames: mcpExpansion.mcpToolNames } : {}),
           ...(sessionMessage ? { sessionMessage: sessionMessage.origin } : {}),
           attachments: [
-            ...preparedAttachments
-              .filter((attachment) => attachment.inlineData || attachment.message.lineRange)
-              .map((attachment) => ({
-                path: attachment.message.ref,
-                name: attachment.message.name,
-                kind: attachment.message.kind,
-                mimeType: attachment.message.mimeType,
-                size: attachment.message.size,
-                data: attachment.inlineData,
-                ...(attachment.message.lineRange ? { lineRange: attachment.message.lineRange } : {}),
-                ...(attachment.message.inlinePath
-                  ? { inlinePath: attachment.message.inlinePath }
-                  : {}),
-              })),
+            ...runtimePromptAttachments(preparedAttachments),
             // A referenced conversation crosses the sidecar as quoted text for
             // this turn; the durable record above keeps it for later turns.
             ...sessionReferences.map((attachment) => ({

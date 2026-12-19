@@ -307,6 +307,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         },
       }),
       groupMemoryText: complete ? groupSenderMessage?.content : undefined,
+      quoteText: hasFinalReply ? content : undefined,
     });
   };
 

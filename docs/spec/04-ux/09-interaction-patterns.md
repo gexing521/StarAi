@@ -475,6 +475,13 @@ may be retained while exactly one workspace supplies the visible shell context.
   flipping, and close on outside press, Escape, Tab, window blur, or a
   scroll of anything behind them. An empty item list never opens a
   surface.
+- Quoting targets the active local conversation only. Freeze the body selection
+  before a menu takes focus. Picking a quote adds it to the current draft and
+  focuses the editor without inserting text or discarding existing attachments.
+  Show a one-line expandable text preview or an image thumbnail above the
+  editor. Each has its own keyboard-accessible Remove action. Do not dispatch
+  a text quote without a question. Text inside a quote is never autocompleted,
+  parsed as a command or used to look up a session, member, skill or file.
 
 ### 1.6 Local profile footer
 

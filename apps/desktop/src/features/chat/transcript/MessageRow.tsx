@@ -44,6 +44,7 @@ import {
 } from "./TranscriptMenu";
 import { getExtraMessageAttachments } from "./extra-attachments";
 import { directionAttr } from "../../../lib/text-direction";
+import { SentMessageQuotes } from "../composer/ChatQuotes";
 
 function InlineAttachment({ attachment, onOpen }: {
   attachment: MessageAttachment;
@@ -288,7 +289,7 @@ export const MessageRow = memo(function MessageRow({
   };
   const retryEdit = async () => {
     const next = editValue.trim();
-    if (!editableUserMessage || retryingEdit || (!next && !message.attachments?.length)) return;
+    if (!editableUserMessage || retryingEdit || (!next && !message.attachments?.some(item => item.kind !== "quote"))) return;
     setRetryingEdit(true);
     const saved = await editUserMessage(message.id, next, message.attachments);
     setRetryingEdit(false);
@@ -322,6 +323,7 @@ export const MessageRow = memo(function MessageRow({
           void activateMessageRevision(message.id, index),
       }),
       groupMemoryText: editing ? undefined : message.content,
+      quoteText: editing || isSessionMessage ? undefined : message.command || directories.text,
     });
   };
   const target = useContext(TranscriptSearchContext);
@@ -398,7 +400,7 @@ export const MessageRow = memo(function MessageRow({
                   <button
                     type="submit"
                     className="send-btn message-edit-submit"
-                    disabled={retryingEdit || (!editValue.trim() && !message.attachments?.length)}
+                    disabled={retryingEdit || (!editValue.trim() && !message.attachments?.some(item => item.kind !== "quote"))}
                   >
                     {retryingEdit ? t("chat.retryingEdit") : t("chat.retryEdit")}
                   </button>
@@ -406,6 +408,7 @@ export const MessageRow = memo(function MessageRow({
               </form>
             ) : isUser ? (
               <>
+                <SentMessageQuotes attachments={message.attachments} />
                 {directories.paths.length ? (
                   <div className="directory-reference-list">
                     {directories.paths.map((path, index) => (

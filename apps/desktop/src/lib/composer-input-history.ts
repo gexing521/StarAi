@@ -39,6 +39,10 @@ function historyStorage(): Storage | null {
 function readReference(value: unknown): HistoryReference | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
+  if (row.kind === "quote") {
+    return row.path === "" && typeof row.text === "string" && row.text.trim()
+      ? { kind: "quote", path: "", name: "Quote", text: row.text } : null;
+  }
   if (typeof row.path !== "string" || !row.path || typeof row.name !== "string") return null;
   const kind = row.kind === "image" || row.kind === "file" || row.kind === "directory" || row.kind === "skill"
     ? row.kind : undefined;
@@ -47,6 +51,7 @@ function readReference(value: unknown): HistoryReference | null {
     path: row.path,
     name: row.name,
     kind,
+    ...(kind === "image" && row.quoted === true ? { quoted: true } : {}),
     ...(typeof row.size === "number" && Number.isSafeInteger(row.size) && row.size >= 0 ? { size: row.size } : {}),
     ...(typeof row.localReference === "string" ? { localReference: row.localReference } : {}),
     ...(lineRange ? { lineRange } : {}),
@@ -122,7 +127,8 @@ function sameContent(left: ComposerHistoryEntry, right: ComposerHistoryEntry): b
     left.text === right.text &&
     left.fileReferences.length === right.fileReferences.length &&
     left.fileReferences.every(
-      (reference, index) => reference.path === right.fileReferences[index]?.path,
+      (reference, index) => reference.path === right.fileReferences[index]?.path &&
+        reference.text === right.fileReferences[index]?.text && reference.quoted === right.fileReferences[index]?.quoted,
     )
   );
 }

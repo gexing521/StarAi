@@ -102,6 +102,7 @@ export function createQueueSlice({
       draft: queuedDrafts.get(entry.id) ?? {
         text: entry.content,
         fileReferences: (entry.attachments ?? []).map((attachment) => {
+          if (attachment.kind === "quote" || attachment.quoted) return { ...attachment };
           const token = attachment.lineRange
             ? fileLineLabel(attachment.path, attachment.lineRange)
             : formatFileInsert(attachment.path, "file").trim();

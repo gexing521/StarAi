@@ -4,6 +4,7 @@ import { dialog, nativeImage, type BrowserWindow } from "electron";
 import type { ImageApi, ImageModel } from "@earendil-works/pi-ai";
 import {
   ErrorCodes,
+  validMessageQuote,
   IPC,
   employeeProfileFromSubagentRecord,
   normalizeGroupChatConfig,
@@ -277,8 +278,9 @@ export function registerEmployeesIpc({
       const sessionId = String(payload.sessionId ?? "").trim();
       const text = String(payload.text ?? "").trim();
       const attachments = payload.attachments === undefined ? [] : payload.attachments;
-      if (!sessionId || !Array.isArray(attachments) || (!text && !attachments.length) ||
-          attachments.some((item) => !item || (item.kind !== "image" && item.kind !== "file") ||
+      if (!sessionId || !Array.isArray(attachments) || (!text && !attachments.some(item => item?.kind !== "quote")) ||
+          attachments.some((item) => item?.kind === "quote" ? !validMessageQuote(item) :
+            !item || (item.kind !== "image" && item.kind !== "file") ||
             typeof item.path !== "string" || !item.path.trim() || typeof item.name !== "string" ||
             (item.localReference !== undefined && typeof item.localReference !== "string") ||
             (item.inlinePath !== undefined && typeof item.inlinePath !== "string") ||

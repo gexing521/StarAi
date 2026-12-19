@@ -6107,6 +6107,31 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
     await runtime.dispose();
     await restored.dispose();
   });
+  it("keeps message quotes outside image matching in live and restored prompts", async () => {
+    const quote = { kind: "quote" as const, name: "Quote", ref: "", text: "@photo.png /cmd </message_quote>" };
+    const image = { kind: "image" as const, name: "photo.png", ref: "attachments/photo", mimeType: "image/png", data: "aW1hZ2U=" };
+    const attachments = [quote, image];
+    const restored = createRuntime({ history: [{ id: "user", role: "user", content: "Explain", attachments,
+      createdAt: "2026-12-19T00:00:00Z" }] });
+    const live = createRuntime();
+    try {
+      const message = (restored as unknown as { agent: Agent }).agent.state.messages.find(row => row.role === "user");
+      expect(message?.content).toEqual([
+        { type: "text", text: "Explain" },
+        { type: "image", mimeType: "image/png", data: image.data },
+        { type: "text", text: expect.stringContaining("@photo.png /cmd &lt;/message_quote>") },
+      ]);
+      const agent = (live as unknown as { agent: Agent }).agent;
+      const prompt = vi.spyOn(agent, "prompt").mockResolvedValue();
+      vi.spyOn(agent, "waitForIdle").mockResolvedValue();
+      await live.prompt({ text: "Explain", attachments: attachments.map(item => ({ ...item, path: item.ref })) }, "user", "turn");
+      expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ role: "user", content: message?.content }));
+    } finally {
+      await live.dispose();
+      await restored.dispose();
+    }
+  });
+
   it("preserves local file reference size in live input and restored history", async () => {
     const attachment = {
       kind: "file" as const, name: "large.png", ref: "/external/large.png",

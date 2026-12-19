@@ -33,10 +33,13 @@ import { pluginWorkPanelTab } from "../../../lib/work-panel-tabs";
 import { useAppStore } from "../../../stores/app-store";
 import { copySelectionOrFallback } from "../../../lib/chat-transcript-text";
 import { groupMemoryItems } from "../group/group-memory-items";
+import { requestChatQuote } from "../../../lib/chat-quote";
+import { sessionAllows } from "../../../lib/remote-session-safety";
+import { selectedMessageText } from "./quote-selection";
 
 export type OpenTranscriptMenu = (
   event: ReactMouseEvent<HTMLElement>,
-  request: ContextMenuRequest & { groupMemoryText?: string },
+  request: ContextMenuRequest & { groupMemoryText?: string; quoteText?: string },
 ) => void;
 
 /**
@@ -55,9 +58,22 @@ export function TranscriptMenuProvider({ children, sessionId }: {
 }) {
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
   const { t } = useTranslation();
-  const openTranscriptMenu: OpenTranscriptMenu = useCallback((event, { groupMemoryText, ...request }) => {
+  const openTranscriptMenu: OpenTranscriptMenu = useCallback((event, { groupMemoryText, quoteText, ...request }) => {
     const memory = (selection: string) => groupMemoryItems(t, sessionId, groupMemoryText, selection);
     const state = useAppStore.getState();
+    const session = state.sessions.find(item => item.id === sessionId);
+    if (sessionId && quoteText?.trim() && session && sessionId === state.activeSessionId && !state.selectingSessionId &&
+        session.source !== "pi-native" && sessionAllows(session, "canAttach") && sessionAllows(session, "canPrompt")) {
+      const selected = selectedMessageText(event.currentTarget, event.target);
+      const items = [...request.items];
+      items.splice(1, 0, {
+        id: selected ? "quote-selection" : "quote-message",
+        label: t(selected ? "chat.quoteSelection" : "chat.quoteMessage"),
+        icon: <span aria-hidden="true" className="chat-quote-mark" />,
+        onSelect: () => requestChatQuote(sessionId, { kind: "text", text: selected || quoteText }),
+      });
+      request.items = items;
+    }
     const views = state.pluginViews.filter((view) => view.acceptsTranscriptSelection);
     if (views.length === 0) {
       openContextMenu(event, request, memory);
@@ -145,12 +161,19 @@ export function useChatTextActions() {
       element.select();
       return;
     }
-    const selection = window.getSelection();
-    if (!element || !selection) return;
-    const range = document.createRange();
-    range.selectNodeContents(element);
-    selection.removeAllRanges();
-    selection.addRange(range);
+    if (!element) return;
+    const body = element.matches(".message-bubble")
+      ? element.querySelector(".message-user-text, .prose-chat") ?? element : element;
+    // The menu restores the previous focus on close. If that was the
+    // contenteditable, Chromium would collapse an earlier selection there.
+    requestAnimationFrame(() => {
+      const selection = window.getSelection();
+      if (!body.isConnected || !selection || !body.getClientRects().length) return;
+      const range = document.createRange();
+      range.selectNodeContents(body);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
   }, []);
 
   return { copyText, selectText };

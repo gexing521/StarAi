@@ -22,6 +22,8 @@ import { MAX_FILE_BYTES } from "./composer-paste.ts";
 import { readComposerSourceImage, resolveComposerFileReference } from "./composer-file-references.ts";
 import {
   ErrorCodes,
+  MESSAGE_QUOTE_LIMIT,
+  validMessageQuote,
   appendLocalFileReferenceContext,
   fileLineLabel,
   MAX_FILE_LINE_REFERENCES,
@@ -288,6 +290,13 @@ export async function preparePromptAttachments(
   promptContent: string,
 ): Promise<PreparedPromptAttachment[]> {
   const prepared: PreparedPromptAttachment[] = [];
+  let quoteChars = 0;
+  for (const item of attachments) {
+    if (item.kind !== "quote") continue;
+    if (!validMessageQuote(item) || (quoteChars += item.text!.length) > MESSAGE_QUOTE_LIMIT) {
+      throw Object.assign(new Error("Invalid or oversized message quote"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+  }
   if (attachments.filter(attachment => attachment.lineRange !== undefined).length > MAX_FILE_LINE_REFERENCES) {
     throw Object.assign(new Error("Too many file line references"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
   }
@@ -295,9 +304,13 @@ export async function preparePromptAttachments(
   // `@path` text the prompt holds.
   const inlineSpans = locateInlinePromptPaths(
     promptContent,
-    attachments.map(attachmentMarkerPath),
+    attachments.map(item => item.kind === "quote" || item.quoted ? undefined : attachmentMarkerPath(item)),
   );
   for (const [index, attachment] of attachments.entries()) {
+    if (attachment.kind === "quote") {
+      prepared.push({ message: { kind: "quote", ref: "", name: "Quote", text: attachment.text }, fallbackPath: "" });
+      continue;
+    }
     if (attachment.lineRange !== undefined) {
       if (attachment.localReference !== undefined) {
         throw Object.assign(new Error("File references cannot combine a line range and local reference"), {
@@ -445,6 +458,7 @@ export function appendPromptFallbackPaths(
   attachments: readonly PreparedPromptAttachment[],
 ): string {
   const paths = attachments
+    .filter(({ message }) => message.kind !== "quote")
     .filter((attachment) => !attachment.inlineData && !attachment.message.localReference && !attachment.message.lineRange)
     // A path the prompt already names at the user's own position needs no second
     // copy at the end; a rewritten fallback (a replayed copy) still travels.
@@ -458,4 +472,16 @@ export function appendPromptFallbackPaths(
   const text = content.trim();
   return appendLocalFileReferenceContext([text, paths].filter(Boolean).join("\n"),
     attachments.map(attachment => ({ ...attachment.message, path: attachment.fallbackPath })));
+}
+
+/** Normal sends and steering must expose the same attachment subset to the sidecar. */
+export function runtimePromptAttachments(prepared: readonly PreparedPromptAttachment[]) {
+  return prepared.filter(({ message, inlineData }) => inlineData || message.lineRange || message.kind === "quote")
+    .map(({ message, inlineData }) => ({
+      path: message.ref, name: message.name, kind: message.kind,
+      mimeType: message.mimeType, size: message.size, data: inlineData,
+      ...(message.kind === "quote" ? { text: message.text } : {}),
+      ...(message.lineRange ? { lineRange: message.lineRange } : {}),
+      ...(message.inlinePath ? { inlinePath: message.inlinePath } : {}),
+    }));
 }

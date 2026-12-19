@@ -4,6 +4,7 @@ export const deEntries: ChangelogEntry[] = [
   {
     version: "0.0.22",
     highlights: [
+      "Zitiere eine Nachricht, markierten Text oder ein Bild per Rechtsklick für eine Rückfrage. Entferne einzelne Zitate über dem Eingabefeld, ohne deinen Entwurf zu verlieren.",
       "Im Gruppenchat nutzt jedes Teammitglied das Kontextfenster seines Modells. Ältere Nachrichten werden nur bei Bedarf gekürzt.",
       "Sieben Vorlagen nutzen jetzt MiniMax M4 im Sondertarif statt Opus 5.5. Neue und voreingestellte Teammitglieder verwenden standardmäßig die höchste vom Modell unterstützte Denkstufe.",
       "Lange Aufgaben können über 16 Werkzeugrunden oder 32 Aufrufe hinaus fortgesetzt werden. Du kannst sie jederzeit stoppen.",

@@ -67,7 +67,11 @@ export type AgentPromptAttachment = {
   localReference?: string;
   path: string;
   name: string;
-  kind: "image" | "file";
+  kind: "image" | "file" | "quote";
+  /** Only for `quote`: literal context, never a path or a command. */
+  text?: string;
+  /** Keep a quoted image outside the inline editor on queue restoration. */
+  quoted?: boolean;
   lineRange?: import("../file-line-reference.js").FileLineRange;
   mimeType?: string;
   size?: number;

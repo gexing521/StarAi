@@ -61,7 +61,7 @@ type ComposerSession = { id: string };
 
 export type ComposerDraftController = {
   imagePreview: ComposerImagePreviewController;
-  removeImage: (id: string) => void;
+  removeReference: (id: string) => void;
   ref: RefObject<HTMLDivElement | null>;
   draftKey: string;
   referenceSessionId: string;
@@ -514,7 +514,7 @@ export function useComposerDraft({
     const current = fileReferencesRef.current;
     // Only workspace-relative file references belong to the previous project.
     const survives = (fileReference: ComposerFileReference) =>
-      Boolean(fileReference.plugin) ||
+      fileReference.kind === "quote" || Boolean(fileReference.plugin) ||
       fileReference.kind === "session" ||
       fileReference.kind === "agent" ||
       fileReference.kind === "skill" ||
@@ -749,7 +749,7 @@ export function useComposerDraft({
 
   return {
     imagePreview,
-    removeImage: (id) => {
+    removeReference: (id) => {
       if (inputBlocked) return;
       invalidateComposerTransforms();
       setDraftFileReferences((current) => current.filter((reference) => reference.id !== id));

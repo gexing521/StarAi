@@ -63,6 +63,8 @@ export type ComposerPrefill = {
 
 export type ComposerFileReference = {
   size?: number;
+  text?: string;
+  quoted?: boolean;
   localReference?: string;
   lineRange?: import("@pi-desktop/shared").FileLineRange;
   id: string;

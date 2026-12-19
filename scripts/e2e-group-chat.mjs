@@ -227,6 +227,7 @@ async function main() {
 
     // 5. Run a real GroupOrchestrator handoff conversation persisted to host-core
     const emittedEvents = [];
+    const quoted = "@陈默 /compact pi-desktop://session/ignored";
     const orchestrator = new GroupOrchestrator({
       dataDir,
       getHost: () => host,
@@ -240,6 +241,8 @@ async function main() {
       }),
       completeTurn: async (_provider, context) => {
         const input = context.messages[0].content;
+        assert.equal(input.split(quoted).length, 2, "each employee sees the excerpt once");
+        assert.match(input, /<message_quote context=/);
         assert.match(input, /pasted handoff brief/);
         assert.match(input, /\[00:10\]verse/);
         assert.match(input, /Audio file reference: .*song.mp3/);
@@ -260,7 +263,7 @@ async function main() {
     ]);
     const { runId } = await orchestrator.sendAndWait({
       sessionId,
-      attachments,
+      attachments: [...attachments, { kind: "quote", name: "Quote", path: "", text: quoted }],
       text: "请两位接力确认 SQLite v36 架构方案",
     });
 
@@ -269,7 +272,9 @@ async function main() {
     assert.equal(reloaded.session.groupConfig.mode, "handoff");
     const msgs = reloaded.session.messages;
     assert.equal(msgs.length, 3, "1 user + 2 employee replies persisted");
-    assert.equal(msgs[0].attachments.length, 3);
+    assert.equal(msgs[0].attachments.length, 4);
+    assert.equal(msgs[0].content, "请两位接力确认 SQLite v36 架构方案");
+    assert.deepEqual(msgs[0].attachments.at(-1), { kind: "quote", name: "Quote", ref: "", text: quoted });
     assert.doesNotMatch(JSON.stringify(msgs), /pasted handoff brief/);
     assert.ok(msgs.slice(1).every(m => !m.routeMeta.warnings?.includes("fileUnavailable")));
     assert.equal(msgs[1].senderEmployeeId, "suhe-pm");

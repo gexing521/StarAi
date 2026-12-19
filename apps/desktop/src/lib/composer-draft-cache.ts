@@ -22,6 +22,8 @@ export const HOME_DRAFT_KEY = "__home__";
 
 export type ComposerDraftFileInput = {
   size?: number;
+  text?: string;
+  quoted?: boolean;
   localReference?: string;
   lineRange?: import("@pi-desktop/shared").FileLineRange;
   sessionId?: string;
@@ -36,6 +38,8 @@ export type ComposerDraftFileInput = {
 /** The draft-snapshot form of a live reference: its fields without session or id. */
 export function draftFileReference({
   size,
+  text,
+  quoted,
   localReference,
   path,
   name,
@@ -47,6 +51,8 @@ export function draftFileReference({
 }: ComposerDraftFileInput): ComposerDraftFileReference {
   return {
     ...(size !== undefined ? { size } : {}),
+    ...(kind === "quote" ? { text } : {}),
+    ...(kind === "image" && quoted ? { quoted: true } : {}),
     ...(localReference ? { localReference } : {}),
     path,
     name,
@@ -82,6 +88,7 @@ export function sameDraftFileReference(
     a.kind === b.kind &&
     a.mimeType === b.mimeType &&
     a.size === b.size &&
+    a.text === b.text && a.quoted === b.quoted &&
     a.localReference === b.localReference &&
     a.token === b.token &&
     a.lineRange?.start === b.lineRange?.start &&

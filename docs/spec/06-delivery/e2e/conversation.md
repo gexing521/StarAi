@@ -2556,6 +2556,22 @@ this does not claim an installed full-app settings journey.
 - **Milestone**: M5
 - **Status**: Unit-covered (`transcript-style.test.mjs`); full visual scenario Draft
 
+## E2E-CHAT-follow-up-quote: Quote into the current draft
+
+- **Steps**: In a local chat, type a question and attach a file. Right-click a
+  user message, a selected part of a reply, then a displayed image. Expand and
+  remove one quote. Switch away and back. Reject one send, retry, recall the
+  draft and edit a queued follow-up. Repeat in a group with a quoted mention,
+  slash command, path and session URL. Try a selection crossing two rows.
+- **Expected**: No implicit send, file grant, branch, command, member routing or
+  session fetch. Only the source body is selectable as a quote. Keep previews
+  and the original question together, including on rejection and recall, never
+  in another chat. Only the question participates in routing. Deliver quotes
+  once as context, with original image bytes for vision and the existing safe
+  fallback otherwise. Keep bytes out of saved messages. Preserve existing menus.
+- **Automated checks**: `chat-quote-user-path.test.mjs`, `chat-quote-transport.test.mjs`.
+- **Specs linked**: `04-ux/08-component-spec.md`, `04-ux/09-interaction-patterns.md`.
+
 ## E2E-CHAT-transcript-context-menu: Right-click a message or the transcript
 
 - **Preconditions**: A session contains a completed user prompt and a
@@ -2569,8 +2585,8 @@ this does not claim an installed full-app settings journey.
   a markdown link in the answer. 8) Edit the user message, replace its content,
   select a phrase, and right-click Copy. Repeat with a collapsed caret and
   Select message text, then cancel editing and copy the saved message.
-- **Expected**: The user menu lists Copy, Select message text, Edit, and
-  a separated Delete; the assistant menu lists Copy, Select message text,
+- **Expected**: The user menu lists Copy, Quote, Select message text, Edit, and
+  a separated Delete; the assistant menu lists Copy, Quote, Select message text,
   Regenerate, and Branch. Copy writes the live selection in the
   right-clicked turn when the menu opened over one; a collapsed caret
   or a selection outside that row falls back to the whole turn. Copy
@@ -2578,7 +2594,7 @@ this does not claim an installed full-app settings journey.
   text highlights the bubble. Escape and Tab dismiss the menu without
   running an item.
   A link still offers Open in default browser, Open in work panel, and
-  Copy link address. Quote, Annotate, and Open side chat are absent
+  Copy link address. Annotate and Open side chat are absent
   (ADR 0268). The surface is a viewport-fixed body-level layer and does
   not resize the transcript. During editing, Copy uses the selected draft text
   or the full draft with a collapsed caret; Select message text selects the

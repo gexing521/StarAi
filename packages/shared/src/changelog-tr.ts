@@ -4,6 +4,7 @@ export const trEntries: ChangelogEntry[] = [
   {
     version: "0.0.22",
     highlights: [
+      "Bir mesaja, seçili metne veya görsele sağ tıklayıp alıntı yaparak soru sorun. Taslağı kaybetmeden alıntıları tek tek kaldırabilirsiniz.",
       "Grup sohbetlerinde her ekip üyesi kendi modelinin bağlam penceresini kullanır. Eski mesajlar yalnızca gerektiğinde kısaltılır.",
       "Yedi hazır profil artık Opus 5.5 yerine indirimli gruptaki MiniMax M4’ü kullanıyor. Hazır ve yeni ekip üyeleri varsayılan olarak modelin desteklediği en yüksek akıl yürütme düzeyini kullanır.",
       "Uzun görevler artık 16 turdan veya 32 araç çağrısından sonra da devam edebilir. Çalışmayı istediğiniz an durdurabilirsiniz.",

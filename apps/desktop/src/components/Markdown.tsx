@@ -706,7 +706,7 @@ function MarkdownImage({
   const onLocalContextMenu =
     localToolsAllowed && localRef && openFileMenu
       ? (event: React.MouseEvent<HTMLElement>) =>
-          openFileMenu(event, { path: localRef, baseDir })
+          openFileMenu(event, { path: localRef, baseDir, quoteImage: dataUrl && !offline ? { dataUrl } : undefined })
       : undefined;
   if (inlineDataUrl) {
     return (

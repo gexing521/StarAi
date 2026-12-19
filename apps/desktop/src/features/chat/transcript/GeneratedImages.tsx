@@ -6,6 +6,8 @@ import { toolResultPayload } from "../../../lib/tool-presentation";
 import { useAppStore } from "../../../stores/app-store";
 import { Button, TooltipButton } from "../../../components/ui";
 import { IconDownload } from "../../../components/icons";
+import { ContextMenu } from "../../../components/ContextMenu";
+import { useChatFileMenu } from "../../../hooks/use-chat-file-menu";
 import { GeneratedImageViewer } from "./GeneratedImageViewer";
 import { GeneratedImageThumbnail, type GeneratedImageRef } from "./GeneratedImageThumbnail";
 import { generatedImageDownloadName } from "./generated-image-download";
@@ -24,12 +26,14 @@ function ImageResult({
   const { t } = useTranslation();
   const dataUrl = useReferencedImageDataUrl(path, mimeType);
   const downloadName = generatedImageDownloadName(dataUrl, index);
+  const { fileMenu, openFileMenu, closeFileMenu } = useChatFileMenu();
   return (
     <figure className="generated-image-card">
       <TooltipButton
         type="button"
         className="generated-image-preview"
         onClick={(event) => onOpen(event.currentTarget)}
+        onContextMenu={dataUrl ? event => openFileMenu(event, { path, quoteImage: { dataUrl, name: downloadName ?? undefined } }) : undefined}
         tooltip={t("settings.generatedImage", { index: index + 1 })}
       >
         {dataUrl ? (
@@ -38,6 +42,7 @@ function ImageResult({
           <span>{t("settings.imagePreviewUnavailable")}</span>
         )}
       </TooltipButton>
+      <ContextMenu state={fileMenu} onClose={closeFileMenu} />
       <figcaption className="generated-image-actions">
         {downloadName && dataUrl ? (
           <a href={dataUrl} download={downloadName} aria-label={t("settings.downloadGeneratedImage")} title={t("settings.downloadGeneratedImage")}>

@@ -1,6 +1,6 @@
 import type { Context, ImageContent, Message as PiMessage, TextContent, UserMessage } from "@earendil-works/pi-ai";
 import { visionFromModelConfig, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
-import { projectGroupHistoryForEmployee, splitInlineContent, type EmployeeProfile, type GroupRouteKind, type ProjectedHistoryMessage, type UiMessage } from "@pi-desktop/shared";
+import { messageQuoteBlock, projectGroupHistoryForEmployee, splitInlineContent, type EmployeeProfile, type GroupRouteKind, type ProjectedHistoryMessage, type UiMessage } from "@pi-desktop/shared";
 import type { GroupInput } from "./group-input.ts";
 
 /** One roster line shared by every member prompt of a run. */
@@ -57,6 +57,10 @@ function userContent(
     const items = sources.map((source) => ({ ...source, inlinePath: source.message.inlinePath }));
     const { parts, trailing } = splitInlineContent(turn.content.slice(start, end), items);
     const addSource = ({ message, inlineData, excerpt, reference }: typeof items[number]) => {
+      if (message.kind === "quote") {
+        if (excerpt) addText(`\n\n${messageQuoteBlock(excerpt)}\n`);
+        return;
+      }
       if (message.kind === "image" && vision && inlineData) {
         blocks.push({ type: "image", data: inlineData, mimeType: message.mimeType || "image/png" });
         return;
