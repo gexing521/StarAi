@@ -76,6 +76,70 @@ const assertReadOnly = context => {
   assert.doesNotMatch(context.systemPrompt, /complete your assigned part now/i);
 };
 
+test("Host rechecks a legacy unsupported wait in place after Continue without replaying tools", options, async t => {
+  const f = await fixture(t, [text("Opening brief."), tools(write("once", "measured.txt")), text("Measurements recorded."),
+    text("Decision logged."), text(`Internal timing conflict for the director.\n@${presets[1].id} 接棒`)],
+    "auto", ["Director", "Software Engineer", "Pixel Artist", "Music Designer"]);
+  const { host, sessionId } = f;
+  const ledger = async () => (await host.call("groupRuns.get", { sessionId })).run;
+  const { session } = await host.call("session.get", { id: sessionId });
+  await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...session.groupConfig, maxTurns: 12, continuousHandoff: false } });
+  await host.call("session.appendMessage", { sessionId, message: { id: "goal", role: "user", status: "complete",
+    createdAt: new Date().toISOString(), content: "Verify the animation timing and measured.txt." } });
+  await host.call("session.appendMessage", { sessionId, message: { id: "prior", role: "assistant", status: "complete",
+    createdAt: new Date().toISOString(), content: "Earlier check.", senderEmployeeId: presets[1].id,
+    routeMeta: { kind: "handoff", round: 8, maxRounds: 8, returnReview: true, brief: false } } });
+  const audits = [];
+  const run = decide => new GroupOrchestrator({ ...f.orchestrator.deps,
+    resolveDecisionPin: async () => ({ providerId: "starai-managed-test", modelId: "deepseek-v4.1-flash" }),
+    resolveEmployeeLaunch: async ({ overridePin }) => ({ provider, ...overridePin, thinkingLevel: "off" }),
+    completeTurn: async (_p, ctx, _effort, opts) => {
+      assert.ok(opts.maxOutputTokens && !ctx.tools?.length);
+      audits.push(ctx.messages[0].content);
+      return { text: JSON.stringify(decide()) };
+    },
+  });
+  const order = [1, 0, 2];
+  await run(() => order.length ? { action: "continue", next: presets[order.shift()].id } : { action: "done" })
+    .sendAndWait({ sessionId, text: "继续" });
+  const original = await ledger();
+  const history = async () => (await host.call("session.get", { id: sessionId })).session.messages;
+  const messages = await history();
+  assert.deepEqual(messages.slice(3).map(m => m.senderEmployeeId), [0, 1, 0, 2].map(n => presets[n].id));
+  assert.deepEqual(f.executed.map(e => e.args.path), ["measured.txt"]);
+  const owner = presets[2].id;
+  const waiting = { ...original, status: "waiting", seq: original.seq + 1, resume: null,
+    state: { ...original.state, seq: original.seq + 1, notice: "awaitingUser", awaitingSpeakerIds: [owner] },
+    waiting: { owner, lastId: messages.at(-1).id, configKey: original.configKey } };
+  assert.equal((await host.call("groupRuns.upsert", waiting)).ok, true);
+  audits.length = 0;
+  const restart = run(() => ({ action: "wait" }));
+  const [offer] = await restart.hydrateFromHost();
+  assert.equal(offer?.notice, "reviewPending");
+  assert.equal(offer.resumable, true);
+  assert.deepEqual(offer.awaitingSpeakerIds ?? [], []);
+  assert.equal((await ledger()).status, "waiting");
+  assert.equal(audits.length, 0);
+  await restart.continue({ sessionId });
+  await t.waitFor(() => assert.ok(!restart.isRunning(sessionId)));
+  assert.equal(audits.length, 2);
+  assert.match(audits[0], /Verify the animation timing/);
+  assert.match(audits[0], /Internal timing conflict/);
+  assert.match(audits[0], /"round":4/);
+  const paused = await ledger();
+  assert.equal(paused.status, "paused");
+  assert.equal(paused.resume.pendingCueReview, messages.at(-1).id);
+  assert.deepEqual(paused.toolState, original.toolState);
+  const next = run(() => ({ action: "done" }));
+  await next.hydrateFromHost();
+  await next.continue({ sessionId });
+  await t.waitFor(() => assert.ok(!next.isRunning(sessionId)));
+  assert.equal((await ledger()).status, "completed");
+  assert.deepEqual((await history()).map(m => m.id), messages.map(m => m.id));
+  assert.equal(f.seen.length, 5);
+  assert.deepEqual(f.executed.map(e => e.args.path), ["measured.txt"]);
+});
+
 test("Host reopens a completed cue for review only and never repeats the engineer's write", options, async t => {
   const f = await fixture(t, [tools(write("once", "verified.txt")), text("Data import verified. Artwork still needed.")]);
   const { host, sessionId } = f;

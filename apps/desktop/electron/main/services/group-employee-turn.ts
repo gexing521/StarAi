@@ -334,7 +334,6 @@ export async function runEmployeeTurn(
     }
     run.onRetry?.(undefined);
     stream.close();
-    if (completion.protocolSignals) params.onProtocolSignals?.(completion.protocolSignals);
 
     signal.throwIfAborted();
     let finalContent = completion.text;
@@ -353,6 +352,19 @@ export async function runEmployeeTurn(
       const proposal = groupUserQuestion(finalContent, params.members)?.handoff;
       if (proposal) meta.proposedHandoff = proposal;
     }
+    const ask = completion.protocolSignals?.askUser;
+    if (ask) {
+      meta.askedUser = true;
+      // Show the employee's actual question if the closing text omitted it.
+      // Presentation happens after proposal parsing: it cannot authorize a transfer.
+      const plain = (value: string) => stripEmployeeMemoryTags(safeGroupText(value), { stripIncompleteTail: true })
+        .replace(/\s+/gu, " ").trim();
+      const question = plain(ask.question);
+      const options = (ask.options ?? []).map(plain).filter(Boolean);
+      if (!question) throw Object.assign(new Error("Empty group question"), { errorCode: "EMPTY_COMPLETION" });
+      if (!finalContent.includes(question)) finalContent += `\n\n${question}`;
+      if (options.some(option => !finalContent.includes(option))) finalContent += `\n\n${options.map(o => `- ${o}`).join("\n")}`;
+    }
     const thinking = stream.thinking();
     const finalMsg: UiMessage = {
       ...(thinking ? { thinking } : {}),
@@ -360,6 +372,7 @@ export async function runEmployeeTurn(
       ...(completion.usage ? { usage: completion.usage } : {}),
     };
     await persist(finalMsg);
+    if (completion.protocolSignals) params.onProtocolSignals?.(completion.protocolSignals);
     // Remember only what a stored reply said.
     if (extracted?.hasDirectives) {
       try {

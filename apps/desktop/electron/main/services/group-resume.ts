@@ -39,6 +39,10 @@ export type GroupResume = {
   postPlan?: boolean;
   /** Recheck only the exact delivery at the tail of this relay. */
   pendingCueReview?: string;
+  /** Never dispatch a local fallback after an unsupported wait, even in standard mode. */
+  reviewRequired?: boolean;
+  /** In-memory binding for a legacy wait. Consumed only by explicit Continue. */
+  waitReviewKey?: string;
   /** Evidence for the pending review only, never a dispatch instruction. */
   pendingSuggestion?: string;
   /** Preserve receipts and effect guards across a pause, not the previous turn or token budget. */
@@ -152,7 +156,7 @@ export function resumeAfterRun(params: {
   state: GroupRunState;
   request?: { id: string; mentionedEmployeeIds: readonly string[]; configKey: string };
   configKey: string;
-  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing" | "tasks" | "supervisedLeadId" | "pendingCueReview" | "pendingSuggestion" | "supervised" | "postPlan" | "tools">;
+  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing" | "tasks" | "supervisedLeadId" | "pendingCueReview" | "pendingSuggestion" | "reviewRequired" | "supervised" | "postPlan" | "tools">;
 }): GroupResume | null {
   const { request, state } = params;
   // After the last possible review a decision alone may still be pending.

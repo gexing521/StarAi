@@ -810,9 +810,103 @@ test("Flash converts a prose brief to parallel dependencies, returns work to the
   assert.doesNotMatch(JSON.stringify(h.persisted), /"action"|__router__/);
 });
 
+test("an internal decision is not a user wait; only a corrected supervision can return it to a peer", async () => {
+  for (const continuousHandoff of [false, true]) {
+    const replies = ["Brief ready.", "待确认：起始帧有冲突，要洛音定。已交接陈默重渲。", "Timing verified."];
+    const observations = [];
+    const h = supervisedHandoff({ preferences: { continuousHandoff }, respond: async () => ({ text: replies.shift() }),
+      recordDecision: (_id, data) => observations.push(data),
+      decide: n => [{ action: "continue", next: "member-2" }, { action: "wait", owner: "member-2" },
+        { action: "continue", next: "member-0" }, { action: "done" }][n - 1] });
+    assert.deepEqual(await h.send("核对时间轴"), ["member-0", "member-2", "member-0"]);
+    assert.equal(h.persisted.at(-1).routeMeta.returnReview, true);
+    assert.equal(observations[1].issue, "unsubstantiatedWait");
+    assert.equal(observations[2].correction, true);
+    assert.ok(!h.states.some(s => s.notice === "awaitingUser"));
+    assert.doesNotMatch(h.reviews[2].ctx.messages[0].content, /"action":"wait"/u);
+  }
+});
+
+test("unsupported waits pause for review without following a suggested baton or restarting a brief", async () => {
+  for (const continuousHandoff of [false, true]) {
+    let valid = false;
+    const h = supervisedHandoff({ preferences: { continuousHandoff },
+      respond: async () => ({ text: "待确认：内部版本选择。\n> 你想用哪个格式？\n@江律 接棒" }),
+      decide: () => valid ? { action: "done" } : { action: "wait" } });
+    assert.deepEqual(await h.send("只需提供分工表"), ["member-0"]);
+    assert.equal(h.states.at(-1).notice, "reviewPending");
+    assert.equal(h.states.at(-1).resumable, true);
+    assert.equal(h.states.at(-1).awaitingSpeakerIds, undefined);
+    assert.equal(h.reviews.length, 2);
+    valid = true;
+    await h.orchestrator.continue({ sessionId: groupId });
+    await settled(h.orchestrator);
+    assert.equal(h.reviews.length, 3);
+    assert.equal(h.persisted.length, 2);
+    assert.equal(h.states.at(-1).notice, undefined);
+  }
+});
+
+test("wait correction cannot use a stale owner, overrun the budget, ignore Stop or skip a real approval", async () => {
+  for (const variant of ["owner", "budget", "stop", "offline", "permission", "protocol"]) {
+    let online = true;
+    const replies = ["Brief ready.", "@洛音 请确认帧号。"];
+    const h = supervisedHandoff({ preferences: { maxRunTokens: 50_000 },
+      resolveDecisionPin: async () => online ? { providerId: "starai-managed-test", modelId: "deepseek-v4.1-flash" } : undefined,
+      respond: async () => variant === "permission" ? { text: "请您确认是否允许支付本次费用。" } : variant === "protocol"
+        ? { text: "The draft is ready.", protocolSignals: { askUser: { question: "Export format:", options: ["PNG", "JPG"] } } }
+        : { text: replies.shift() },
+      decide: (n, _ctx, opts) => {
+        if (n === 1) return { action: "continue", next: "member-2" };
+        if (n === 2 && variant === "budget") opts.onUsage({ totalTokens: 50_000 });
+        if (n === 3 && variant === "stop") h.orchestrator.stop(groupId);
+        return { action: "wait", owner: variant === "owner" ? "member-0" : "member-2" };
+      } });
+    const real = variant === "permission" || variant === "protocol";
+    assert.deepEqual(await h.send("核对时间轴"), real ? ["member-0"] : ["member-0", "member-2"], variant);
+    assert.equal(h.reviews.length, real ? 0 : variant === "budget" ? 2 : 3, variant);
+    assert.equal(h.states.at(-1).notice, real ? "awaitingUser" : ({ stop: "stopped", budget: "tokenLimit" }[variant] ?? "reviewPending"));
+    if (variant === "protocol") {
+      assert.match(h.persisted.at(-1).content, /Export format:\n\n- PNG\n- JPG/u);
+      assert.equal(h.persisted.at(-1).routeMeta.askedUser, true);
+      assert.equal(h.persisted.length, 2);
+      assert.deepEqual(await h.send("继续接力"), []);
+      assert.equal(h.states.at(-1).notice, "awaitingUser");
+      assert.equal(h.reviews.length, 0);
+    }
+    if (variant === "offline") {
+      online = false;
+      await h.orchestrator.continue({ sessionId: groupId });
+      await settled(h.orchestrator);
+      assert.equal(h.states.at(-1).notice, "reviewPending");
+      assert.equal(h.persisted.length, 3);
+    }
+  }
+});
+
+test("displaying a structured question neither duplicates it nor creates a proposed transfer", async () => {
+  const question = "是否请 @陈默 开始制作？";
+  for (const visible of [true, false]) {
+    let first = true;
+    const h = supervisedHandoff({ respond: async () => {
+      if (!first) return { text: "Answer received." };
+      first = false;
+      return { text: visible ? "Export format:\n\n- PNG\n- JPG" : "Ready.", protocolSignals: { askUser: visible
+        ? { question: "Export format:", options: ["PNG", "JPG"] } : { question } } };
+    }, decide: () => ({ action: "done" }) });
+    assert.deepEqual(await h.send("核对时间轴"), ["member-0"]);
+    assert.equal(h.persisted.at(-1).content, visible ? "Export format:\n\n- PNG\n- JPG" : `Ready.\n\n${question}`);
+    assert.equal(h.persisted.at(-1).routeMeta.proposedHandoff, undefined);
+    assert.equal(h.states.at(-1).notice, "awaitingUser");
+    assert.equal(h.reviews.length, 0);
+    if (!visible) assert.equal((await h.send("好"))[0], "member-0");
+  }
+});
+
 test("Flash wait and done add no messages; explicit questions, direct mentions and Stop outrank it", async () => {
   for (const action of ["wait", "done", "stop"]) {
-    const h = supervisedHandoff({ respond: async () => ({ text: "Next step recorded.\n@江律 接棒" }),
+    const h = supervisedHandoff({ respond: async () => ({ text: action === "wait"
+      ? "Need your final format selection." : "Next step recorded.\n@江律 接棒" }),
       decide: () => {
         if (action === "stop") h.orchestrator.stop(groupId);
         return action === "stop" ? { action: "continue", next: "member-1" } : { action };
@@ -896,8 +990,9 @@ test("an interrupted stage can settle silently on prior evidence, but cannot sil
       if (++calls === 1) return { text: "Prior delivery" };
       throw Object.assign(new Error("transport"), { errorCode: "NETWORK_ERROR" });
     }, decide: n => n === 1 ? { action: "continue", next: "member-1" } : { action } });
-    assert.deepEqual(await h.send("核对已有交付"), ["member-0"]);
-    assert.equal(h.states.at(-1).notice, action === "wait" ? "awaitingUser" : undefined);
+    assert.deepEqual(await h.send("核对已有交付"), action === "wait" ? ["member-0", "member-1"] : ["member-0"]);
+    assert.notEqual(h.states.at(-1).notice, "awaitingUser");
+    if (action === "wait") assert.equal(h.persisted.at(-1).status, "error");
     assert.equal(calls, 2);
   }
   for (const action of ["recover", "done"]) {
@@ -1894,7 +1989,8 @@ test("a Handoff cue submits the worker's suggestion for review, including droppe
     ["@{member-2} 接棒", { action: "wait" }, ["member-2"]], ["@唐粒", { action: "done" }, ["member-2"]]]) {
     let calls = 0;
     const h = supervisedHandoff({ respond: async () => ({ text: ++calls === 1
-      ? verdict.action === "recover" ? "Rendering still needed." : "Sheet ready.\n@陈默 接棒" : "Done." }),
+      ? verdict.action === "recover" ? "Rendering still needed." : verdict.action === "wait"
+        ? "Need your approval before rendering." : "Sheet ready.\n@陈默 接棒" : "Done." }),
       decide: n => n === 1 ? verdict : { action: "done" } });
     h.persisted.push({ id: "goal", role: "user", content: "Build the agreed deliverable." });
     assert.deepEqual(await h.send(cue), expected, cue);
@@ -2008,7 +2104,8 @@ test("an explicit resume handoff rechecks a prior cue delivery before any employ
     const ctx = h.reviews[0].ctx;
     assert.match(JSON.stringify(ctx.messages), /Missing: pixel data/);
     assert.match(JSON.stringify(ctx.messages), /Produce the final video/);
-    assert.equal(h.states.at(-1).notice, { wait: "awaitingUser", invalid: "reviewPending" }[action]);
+    assert.equal(h.states.at(-1).notice, action === "invalid" ? "reviewPending" : undefined);
+    if (action === "wait") assert.equal(h.reviews.length, 2, "internal dependency requires correction");
     if (action === "invalid") {
       await h.orchestrator.continue({ sessionId: groupId });
       await settled(h.orchestrator);
@@ -2033,7 +2130,7 @@ test("an explicit resume handoff cannot override questions, failed replies or a 
 });
 
 test("a dropped relay cannot turn a stale confirmation into a new assignment", async () => {
-  const h = supervisedHandoff({ respond: async () => ({ text: "Pending a decision on delivery." }),
+  const h = supervisedHandoff({ respond: async () => ({ text: "Pending your decision on delivery." }),
     decide: () => ({ action: "wait", owner: "member-3" }) });
   missingArt(h);
   assert.deepEqual(await h.send("@陈默"), ["member-3"]);
@@ -2145,7 +2242,7 @@ test("a cue review deferred by a turn or token limit runs before a peer on expli
 
 test("deferred review can wait without a baton and never reviews a stale tail", async () => {
   for (const stale of [true, false]) {
-    const h = supervisedHandoff({ preferences: { maxTurns: 1 }, respond: async () => ({ text: "Palette choice missing." }),
+    const h = supervisedHandoff({ preferences: { maxTurns: 1 }, respond: async () => ({ text: "Need your palette choice." }),
       decide: () => ({ action: "wait", owner: "member-2" }) });
     h.persisted.push({ id: "goal", role: "user", content: "Render the video." });
     assert.deepEqual(await h.send("@唐粒"), ["member-2"]);
@@ -2469,7 +2566,8 @@ test("full relay reviews the fourth delivery, returns to the director and audits
 
 test("full relay can redirect without a baton, wait, close or stop even after every member spoke", async () => {
   for (const action of ["recover", "wait", "done", "stop", "change"]) {
-    const h = fullRelay({ delivery: action === "recover" ? "Missing internal signoff." : lastDelivery,
+    const h = fullRelay({ delivery: action === "recover" ? "Missing internal signoff."
+      : action === "wait" ? "Awaiting your approval of the final cost." : lastDelivery,
       finish: n => {
         if (n > 4) return { action: "done" };
         if (action === "stop") h.orchestrator.stop(groupId);

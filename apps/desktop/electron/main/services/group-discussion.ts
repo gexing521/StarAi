@@ -32,11 +32,13 @@ export function groupParticipationHistory(
     if (!inLastTurn) continue;
     previous.unshift(msg.senderEmployeeId);
     const question = groupUserQuestion(msg.content, members);
-    if (!question) continue;
+    if (!question && !msg.routeMeta?.askedUser) continue;
     awaiting.unshift(msg.senderEmployeeId);
     if (latest) {
       const saved = msg.routeMeta?.proposedHandoff;
-      const handoff = saved && saved.targetId !== question.handoff?.targetId ? {} : question.handoff;
+      // A displayed protocol question is not itself a transfer proposal.
+      const handoff = msg.routeMeta?.askedUser && !saved ? undefined
+        : saved && saved.targetId !== question?.handoff?.targetId ? {} : question?.handoff;
       pending = { askerId: msg.senderEmployeeId, handoff, directed: msg.routeMeta?.directed };
     }
   }

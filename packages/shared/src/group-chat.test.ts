@@ -30,6 +30,22 @@ describe("group chat contracts and perspective projection", () => {
     ]) expect(asksGroupUser(text), text).toBe(false);
   });
 
+  it("only corroborates user dependencies, not internal decisions or quoted instructions", () => {
+    const members = [{ id: "art", displayName: "唐粒" }, { id: "director", displayName: "洛音" }];
+    for (const text of ["请您确认本次费用。", "需要用户授权后再运行。", "請確認是否允許寫入", "Please approve the cost."]) {
+      expect(asksGroupUser(text, members), text).toBe(true);
+    }
+    for (const text of ["Awaiting your approval of the cost.", "Need your color selection.", "等待您的决定。"]) {
+      expect(groupUserQuestion(text, members, "supervised"), text).toBeDefined();
+    }
+    for (const text of ["要洛音定，暂标待确认。", "@洛音 请确认下一帧。", "@唐粒 你选哪一个？", "示例：请确认费用。",
+      "@用户", "**@User**:", "交接完成。\n@用戶：",
+      "Waiting for art approval.", "> Please confirm the cost.", "```\nNeed your approval.", "    需要您的授权。", "`请确认费用。`",
+      "@洛音 Need your approval.", "待确认：重渲时间。", "需要确认费用。", "We already have your approval."]) {
+      expect(groupUserQuestion(text, members, "supervised"), text).toBeUndefined();
+    }
+  });
+
   it("distinguishes a proposed handoff from an ordinary decision and quoted or peer text", () => {
     const members = [{ id: "dev", displayName: "陈默" }, { id: "pm", displayName: "苏禾" }];
     for (const question of [

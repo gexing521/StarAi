@@ -82,7 +82,7 @@ export class GroupOrchestrator {
   constructor(deps: GroupOrchestratorDeps) { this.deps = deps; }
   /** Restore paused/waiting runs from the SQLite run ledger after restart. */
   async hydrateFromHost(): Promise<GroupRunState[]> {
-    await this.ledger.hydrateAll(this.deps.getHost(), id => this.activeRuns.has(id));
+    await this.ledger.hydrateAll(this.deps.getHost(), id => this.isRunning(id));
     return this.runStates();
   }
   private persistRun(activeRun: ActiveGroupRun, allowReplace = false): void {
@@ -155,7 +155,7 @@ export class GroupOrchestrator {
     if (this.resumes.get(sessionId) !== resume) return;
     this.resumes.delete(sessionId);
     this.deps.emitGroupState({ ...resume.state, resumable: false });
-    this.ledger.clear(this.deps.getHost(), sessionId);
+    if (!resume.waitReviewKey) this.ledger.clear(this.deps.getHost(), sessionId);
   }
 
   async send(input: GroupSendInput): Promise<{ ok: true; runId: string; userMessageId: string }> {
@@ -449,7 +449,9 @@ export class GroupOrchestrator {
       const loadedMembers = await loadGroupMembers(host, config.memberIds);
       controller.signal.throwIfAborted();
       const profiles = loadedMembers.map(m => m.profile);
-      const schedule = !session.hasMoreAfter && resumeSchedule(config, profiles, resume, messages);
+      const valid = await this.ledger.matchesWait(host, session, profiles, resume);
+      controller.signal.throwIfAborted();
+      const schedule = valid && !session.hasMoreAfter && resumeSchedule(config, profiles, resume, messages);
       if (!schedule) {
         // An edit, a deletion or a changed roster made the stopped plan meaningless.
         this.withdraw(sessionId, resume);
@@ -538,7 +540,7 @@ export class GroupOrchestrator {
       activeRun.request?.configKey === resumeConfigKey(config);
     const supervisor = handoffSupervisor({ sessionId, userText, cue, members: profiles, continuous,
       pendingCueReview: resume ? resume.pendingCueReview : cue?.review?.id,
-      supervised: resume?.supervised, pendingSuggestion: resume ? resume.pendingSuggestion : cue?.suggested,
+      supervised: resume?.supervised, reviewRequired: resume?.reviewRequired, pendingSuggestion: resume ? resume.pendingSuggestion : cue?.suggested,
       signal, request, current, overBudget: overTokenBudget, record: this.deps.recordDecision,
       roster: profiles.filter(m => m.enabled !== false && !config.mutedIds?.includes(m.id)) });
     const { replies } = relay;
@@ -565,7 +567,7 @@ export class GroupOrchestrator {
         if (remainingTurns <= 0) break;
         if (supervisor.pendingCueReview) {
           const step = await settle(round - 1, remainingTurns, true, supervisor.pendingSuggestion ?? handoffIds[0],
-            continuous && replies().at(-1)?.routeMeta?.brief);
+            replies().at(-1)?.routeMeta?.brief);
           if (!current() || step.kind === "pause") break;
           if (step.kind === "board") { coordination = step.coordination; handoffIds = []; }
           if (step.kind === "assign") handoffIds = [step.next];
@@ -772,7 +774,7 @@ export class GroupOrchestrator {
         state: activeRun.state, request: activeRun.request, configKey: resumeConfigKey(config),
         progress: { alreadySpokenIds: [...alreadySpokenIds], handoffIds: [...handoffIds], intended: [...intended], closing,
           pendingCueReview: supervisor.pendingCueReview, pendingSuggestion: supervisor.pendingSuggestion,
-          supervised: supervisor.supervised, tools: activeRun.tools, postPlan,
+          supervised: supervisor.supervised, reviewRequired: supervisor.reviewRequired, tools: activeRun.tools, postPlan,
           ...(postPlan ? { tasks: activeRun.state.tasks } : coordination?.board
             ? { tasks: coordination.board.snapshot(), supervisedLeadId: coordination.supervisedLeadId } : {}) } });
       if (resume) {

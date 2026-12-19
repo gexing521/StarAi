@@ -11,7 +11,7 @@ export const deEntries: ChangelogEntry[] = [
       "Im Gruppenchat kannst du Denkzusammenfassungen des Modells aufklappen. Solange die Verbindung Lebenszeichen sendet, bricht sie nach drei Minuten ohne Text nicht mehr ab.",
       "Im Eingabefeld erscheinen @Pfade als kurze Datei- oder Ordnernamen. Zeige mit der Maus darauf, um den ganzen Pfad zu sehen, oder klicke zum Bearbeiten.",
       "Übergaben haben standardmäßig kein Runden- oder Beitragslimit mehr. Die Gruppeninfo zeigt die Zahlen und bietet den Standardmodus und ein Tokenbudget. Bei Rückfragen oder Wiederholungen ohne Fortschritt pausiert die Arbeit.",
-      "Pausiert eine Übergabe ohne Entscheidung, prüft „Fortsetzen“ das letzte Ergebnis erneut, ohne die Arbeit zu wiederholen.",
+      "Bei einer Übergabe wurde fälschlich auf deine Antwort gewartet, obwohl ein Teammitglied entscheiden sollte. Mit „Fortsetzen“ lässt du das letzte Ergebnis erneut prüfen, ohne die Arbeit zu wiederholen.",
       "Wird eine Antwort abgeschnitten, kann StarAI einen neuen Versuch starten, ohne unvollständige Werkzeugaufrufe auszuführen. Das Team sieht, wessen Antwort fehlt.",
     ],
   },

@@ -11,7 +11,7 @@ export const enEntries: ChangelogEntry[] = [
       "Expand model-provided thinking summaries in group chats. A live stream with heartbeats no longer times out after three minutes without text.",
       "The composer shows @paths as compact file or folder labels. Hover for the full path or click to edit.",
       "Handoff now defaults to unlimited rounds and turns. Open group info to see counts, switch to Standard or set a token budget. Work pauses for confirmation or repeated reports without progress.",
-      "If a handoff pauses without a decision, select Continue to review the last delivery again without repeating the work.",
+      "Fixed a handoff issue that asked you to reply when a teammate needed to decide. Select Continue to recheck a paused delivery without repeating the work.",
       "If a reply is cut off, StarAI can try again without running incomplete tool calls. Teammates can see whose reply is missing.",
     ],
   },

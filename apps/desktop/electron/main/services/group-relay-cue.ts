@@ -90,7 +90,11 @@ export function relayCue(config: GroupChatConfig, members: readonly EmployeeProf
   const plain = !mentioned.length && continuation.test(request.content.trim());
   if (requestsRelayReview(config, request, mentioned) || plain) {
     const review = history[start - 1], previous = history[start - 2];
-    if (review?.routeMeta?.kind === "handoff") return legacyReturn(config, members, history, start);
+    // A resumed plain continuation may already have delivered its own brief.
+    // Only a reopened old pass should import a previous chain as live attempts.
+    if (review?.routeMeta?.kind === "handoff" && !(plain && history[start + 1]?.routeMeta?.brief)) {
+      return legacyReturn(config, members, history, start);
+    }
     // A plain continuation keeps the ordinary opening stage but supplies the real goal to its supervisor.
     if (plain) {
       const evidence = precedingGoal(history, start, members);

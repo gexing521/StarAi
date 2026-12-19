@@ -275,6 +275,13 @@ dependency board: run sound and art together, measure after sound, then send
 verification back to sound. Stop and Continue without recreating done tasks.
 Reject cycles, unknown owners, missing outputs marked done, and a second repair.
 Simulate an implicit wait and answer without a mention; only the owner reacts.
+Return wait on an internal peer decision. Verify one tool-free correction
+within budget, then a review pause if still unsupported, even with a fresh
+baton. Stop, direct requests for cost approval and GroupAskUser take priority.
+Restart with a v36 supervisor wait on an intact internal transfer. Verify
+no startup writes or calls. Continue must check the same goal and delivery
+before assignment, preserve tool receipts, and reject a changed owner,
+roster, request, ledger or delivery. Never synthesize a user answer.
 Force a pre-tool transport error, recover once inside the same turn, and
 verify no error bubble on success. A stalled directed turn can transfer to a
 fresh eligible peer. Done and wait never add supervisor messages. Verify no

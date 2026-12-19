@@ -11,7 +11,7 @@ export const trEntries: ChangelogEntry[] = [
       "Grup sohbetlerinde modelin sunduğu düşünme özetlerini genişletebilirsiniz. Bağlantı sinyali gelmeye devam ettiği sürece üç dakika metin gelmemesi bağlantıyı kesmez.",
       "Mesaj alanında @yollar kısa dosya veya klasör adlarıyla gösterilir. Tam yolu görmek için üzerine gelin, düzenlemek için tıklayın.",
       "Görev devrinde artık varsayılan olarak tur ve söz hakkı sınırı yok. Sayıları görmek, standart moda dönmek veya token bütçesi belirlemek için grup bilgilerini açın. Onay gerektiğinde veya ilerleme olmadan raporlar tekrarlandığında çalışma duraklar.",
-      "Görev devri karar alınamadan duraklarsa işi tekrarlamadan son teslimi yeniden incelemek için Devam et’i seçin.",
+      "Bir ekip üyesinin karar vermesi gerekirken sizden yanıt istenmesine neden olan sorunu düzelttik. Görev devri duraklarsa işi tekrarlamadan son teslimi yeniden incelemek için Devam et’i seçin.",
       "Yanıt yarıda kesilirse StarAI eksik araç çağrılarını çalıştırmadan yeniden deneyebilir. Ekip hangi üyenin yanıt veremediğini görebilir.",
     ],
   },

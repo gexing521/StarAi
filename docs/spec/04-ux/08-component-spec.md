@@ -219,7 +219,14 @@ when the paused run previously exhausted its ordinary budget. Neither the
 switch nor restoring an offer starts execution. Stop and questions still win.
 
 Done and waiting add no chat rows or reminders. A waiting state identifies
-the owner for an unaddressed answer in the same session. A missing output
+the owner for an unaddressed answer in the same session. Require evidence of
+a question or request for the user's input from that reporter, not merely a
+supervisor decision. Include any omitted structured question and choices
+in the reporter's reply, not in a new turn. A peer decision is not user
+approval. If correction fails, show the review pause and Continue, not a
+request to reply. For a
+verified legacy internal transfer, restore this offer without running work.
+Continue rechecks the same delivery and does not grant consent. A missing output
 or unfinished dependency cannot be declared delivered. One additional safe
 recovery per run can retry an interrupted model turn before tool dispatch
 or repair a just-failed, wholly missing output without repeating effects.

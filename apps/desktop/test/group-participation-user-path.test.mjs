@@ -256,7 +256,7 @@ window.groupProbe = async () => {
   check(!status().includes("2/5") && status().includes("已停止讨论"), "a stale snapshot replaced a live state");
   state({ notice: "reviewPending", resumable: true });
   await nextPaint();
-  check(status().includes("重新审核") && find('[data-testid="group-continue"]'), "missing review-only retry");
+  check(status().includes("让系统重新审核") && !status().includes("等你回复") && find('[data-testid="group-continue"]'), "missing review-only retry");
   useAppStore.setState({ runningSessions: {} });
   await nextPaint();
   await click(find('[data-testid="group-continue"]'));

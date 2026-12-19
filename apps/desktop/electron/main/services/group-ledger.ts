@@ -1,4 +1,6 @@
-import type { GroupChatConfig, GroupRunState } from "@pi-desktop/shared";
+import type { EmployeeProfile, GroupChatConfig, GroupRunState, SessionDetail } from "@pi-desktop/shared";
+import { loadGroupMembers, loadGroupSession } from "./group-session.ts";
+import { legacyWaitReview } from "./group-wait-review.ts";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import type { GroupResume } from "./group-resume.ts";
 import { GroupToolQueue, GroupToolRun, type GroupToolStateSnapshot } from "./group-tools.ts";
@@ -175,10 +177,24 @@ export class GroupRunLedgerStore {
     this.toolQueue = toolQueue;
   }
 
-  private adopt(row: GroupRunLedgerRecord, isActive: (sessionId: string) => boolean): void {
-    if (isActive(row.sessionId)) return;
-    if (row.waiting && !this.waiting.has(row.sessionId)) {
-      this.waiting.set(row.sessionId, row.waiting);
+  private async adopt(host: KnowledgeHostClient, row: GroupRunLedgerRecord, isActive: (sessionId: string) => boolean) {
+    if (isActive(row.sessionId) || this.resumes.has(row.sessionId) || this.waiting.has(row.sessionId)) return;
+    if (row.waiting && row.status === "waiting") {
+      const { sessionId } = row;
+      this.waiting.set(sessionId, row.waiting);
+      if (row.resume || !row.toolState || row.state.routeKind !== "handoff" || row.state.tasks?.length) return;
+      try {
+        const session = await loadGroupSession(host, sessionId);
+        if (session.messages.at(-1)?.id !== row.waiting.lastId) return;
+        const members = await loadGroupMembers(host, session.groupConfig!.memberIds);
+        const offer = legacyWaitReview(row, session, members.map(m => m.profile), this.toolQueue);
+        if (!offer || isActive(sessionId) || this.waiting.get(sessionId) !== row.waiting) return;
+        this.waiting.delete(sessionId);
+        this.resumes.set(sessionId, offer);
+      } catch {
+        // History or profiles may be unavailable during startup. Keep the original answer binding.
+      }
+      return;
     }
     if (row.resume && !this.resumes.has(row.sessionId)) {
       const restored = deserializeGroupResume(row.resume, row.toolState, this.toolQueue);
@@ -188,15 +204,22 @@ export class GroupRunLedgerStore {
 
   async hydrateAll(host: KnowledgeHostClient | null | undefined, isActive: (sessionId: string) => boolean): Promise<void> {
     if (!host) return;
-    this.hydrated = true;
     const rows = await listGroupRunRecords(host);
-    for (const row of rows) this.adopt(row, isActive);
+    for (const row of rows) await this.adopt(host, row, isActive);
+    this.hydrated = true;
   }
 
   async ensureSession(host: KnowledgeHostClient | null | undefined, sessionId: string, isActive: (id: string) => boolean): Promise<void> {
-    if (this.hydrated || this.resumes.has(sessionId) || this.waiting.has(sessionId)) return;
+    if (!host || this.hydrated || this.resumes.has(sessionId) || this.waiting.has(sessionId)) return;
     const row = await loadGroupRunRecord(host, sessionId);
-    if (row) this.adopt(row, isActive);
+    if (row) await this.adopt(host, row, isActive);
+  }
+
+  async matchesWait(host: KnowledgeHostClient, session: SessionDetail, members: EmployeeProfile[], resume: GroupResume) {
+    if (!resume.waitReviewKey) return true;
+    const row = await loadGroupRunRecord(host, session.id);
+    return !!row && this.resumes.get(session.id) === resume &&
+      legacyWaitReview(row, session, members, this.toolQueue)?.waitReviewKey === resume.waitReviewKey;
   }
 
   persist(

@@ -11,7 +11,7 @@ export const esEntries: ChangelogEntry[] = [
       "En los chats de grupo puedes desplegar los resúmenes de razonamiento que ofrece el modelo. Si la conexión sigue enviando señales de actividad, ya no se corta tras tres minutos sin texto.",
       "Las @rutas se muestran como etiquetas cortas de archivo o carpeta. Pasa el cursor para ver la ruta completa o haz clic para editarla.",
       "El relevo ya no limita las rondas ni las intervenciones de forma predeterminada. En la información del grupo puedes ver los recuentos, volver al modo estándar o fijar un presupuesto de tokens. El trabajo se pausa si hace falta confirmación o se repiten informes sin avances.",
-      "Si el relevo se pausa sin una decisión, pulsa Continuar para revisar la última entrega sin repetir el trabajo.",
+      "Corregimos un error que pedía tu respuesta cuando debía decidir otro miembro del equipo. Si el relevo se pausa, pulsa Continuar para revisar la última entrega sin repetir el trabajo.",
       "Si se corta una respuesta, StarAI puede volver a intentarlo sin ejecutar llamadas incompletas. El equipo sabe quién no ha podido responder.",
     ],
   },

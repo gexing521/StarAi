@@ -228,13 +228,14 @@ async function main() {
 
     // 5. Run a real GroupOrchestrator handoff conversation persisted to host-core
     const emittedEvents = [];
+    const notices = [];
     const quoted = "@陈默 /compact pi-desktop://session/ignored";
     let reviews = 0;
     const orchestrator = new GroupOrchestrator({
       dataDir,
       getHost: () => host,
       emitAgentEvent: (env) => emittedEvents.push(env),
-      emitGroupState: () => {},
+      emitGroupState: state => notices.push(state.notice),
       resolveDecisionPin: async () => ({ providerId: "starai", modelId: "claude-sonnet-4-6" }),
       resolveEmployeeLaunch: async () => ({
         provider: { id: "starai", name: "StarAI", modelId: "claude-sonnet-4-6", apiKey: "mock" },
@@ -244,7 +245,9 @@ async function main() {
       }),
       completeTurn: async (_provider, context, _thinking, options) => {
         if (options.maxOutputTokens) {
-          const decision = ++reviews === 1 ? { action: "continue", next: "chenmo-eng" } : { action: "done" };
+          const decision = [{ action: "wait", owner: "suhe-pm" }, { action: "continue", next: "chenmo-eng" },
+            { action: "done" }][reviews++];
+          assert.ok(!context.tools?.length, "a review cannot use tools");
           return { text: JSON.stringify(decision) };
         }
         const input = context.messages[0].content;
@@ -301,7 +304,8 @@ async function main() {
     assert.equal(run.state.turnsStarted, 2);
     assert.equal(run.state.continuousHandoff, true);
     assert.equal(run.state.maxTurns, undefined);
-    assert.equal(reviews, 2);
+    assert.equal(reviews, 3, "one correction, then the final delivery review");
+    assert.ok(!notices.includes("awaitingUser"), "a peer assignment is not a question for the user");
     assert.ok(msgs.slice(1).every(m => m.routeMeta.continuousHandoff && m.routeMeta.maxRounds === undefined));
     assert.deepEqual(run.state.completedSpeakerIds, ["suhe-pm", "chenmo-eng"]);
     assert.ok(!run.resume && !run.waiting, "a completed run has no outstanding checkpoint");

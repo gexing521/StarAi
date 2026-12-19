@@ -207,6 +207,58 @@ test("durable ledger restores paused run and continues after creating a fresh or
   }
 });
 
+test("legacy wait offers require the original live handoff, intact guards and no unresolved question", async () => {
+  const sessionId = "g-wait";
+  for (const variant of ["question", "protocol", "payment", "ambiguous", "owner", "tasks", "guards", "missing goal", "mention", "failed",
+    "changed tail", "same id", "new request", "changed roster", "changed ledger", "missing member", "valid"]) {
+    const members = [makeEmployee("a", "Alice", "Product Director"), makeEmployee("b", "Bob", "Software Engineer")];
+    const session = { id: sessionId, sessionKind: "group", mode: "agent",
+      groupConfig: { memberIds: ["a", "b"], leaderId: "a", mode: "handoff", maxTurns: 12, maxRounds: 4 },
+      messages: [{ id: "ask", role: "user", status: "complete", content: "Review the existing assets together." },
+        { id: "report", role: "assistant", senderEmployeeId: "a", status: "complete", content: "Ready.\n@Bob 接棒",
+          routeMeta: { round: 1, maxRounds: 4, kind: "handoff", brief: true } }] };
+    const host = makeInMemoryHost(session, members);
+    const configKey = JSON.stringify(["handoff", ["a", "b"], [], "a", "smart", 4]);
+    const row = { sessionId, runId: "old", seq: 8, status: "waiting", requestId: "ask", configKey,
+      state: { sessionId, runId: "old", seq: 8, running: false, notice: "awaitingUser", round: 1, turnsStarted: 1,
+        completedSpeakerIds: ["a"], routeKind: "handoff", awaitingSpeakerIds: ["a"] },
+      waiting: { owner: "a", lastId: "report", configKey },
+      toolState: { paid: ["GenerateVideo"], commands: ["prior"], changes: ["write"], receipts: ["recorded"], unsafeToRepeat: ["1:a"] } };
+    host.ledger.set(sessionId, row);
+    const [request, report] = session.messages;
+    if (variant === "question") report.content += "\n@用户 继续吗？";
+    if (variant === "protocol") report.routeMeta.askedUser = true;
+    if (variant === "payment") report.content = "请确认费用。\n@Bob 接棒";
+    if (variant === "ambiguous") report.content = "Awaiting a decision.";
+    if (variant === "owner") row.waiting.owner = "b";
+    if (variant === "tasks") row.state.tasks = [{ id: "pending" }];
+    if (variant === "guards") delete row.toolState.changes;
+    if (variant === "missing goal") request.content = "继续";
+    if (variant === "mention") request.content = "@Alice check this only";
+    if (variant === "failed") report.status = "error";
+    const before = structuredClone(row);
+    let launches = 0;
+    const restart = new GroupOrchestrator({ getHost: () => host, emitAgentEvent() {}, emitGroupState() {},
+      resolveDecisionPin: async () => { launches++; }, resolveEmployeeLaunch: async () => { launches++; } });
+    const [offer] = await restart.hydrateFromHost();
+    assert.deepEqual(host.ledger.get(sessionId), before);
+    assert.equal(launches, 0);
+    if (["changed tail", "same id", "new request", "changed roster", "changed ledger", "missing member", "valid"].includes(variant)) {
+      assert.equal(offer?.notice, "reviewPending", variant);
+      if (variant === "changed tail") session.messages.push({ ...report, id: "another" });
+      if (variant === "same id") report.content = "Different content.\n@Bob 接棒";
+      if (variant === "new request") session.messages.push({ ...request, id: "next" });
+      if (variant === "changed roster") session.groupConfig.mutedIds = ["b"];
+      if (variant === "changed ledger") row.runId = "newer";
+      if (variant === "missing member") members[1].enabled = false;
+      if (variant === "valid") continue;
+    } else assert.ok(!offer?.resumable, variant);
+    await assert.rejects(restart.continue({ sessionId }), { errorCode: "INVALID_ARGUMENT" }, variant);
+    assert.equal(launches, 0);
+    assert.ok(host.ledger.has(sessionId));
+  }
+});
+
 test("explicit groupDisciplines unlocks tools for custom titles and applyRoundProtocol prioritizes structured signals", () => {
   const locked = makeEmployee("c1", "Custom1", "Growth Partner");
   assert.equal(employeeScope(locked).kind, "custom");

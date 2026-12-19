@@ -144,6 +144,8 @@ export type GroupRouteMeta = {
   continuousHandoff?: boolean;
   /** Bind an approval to the original recipient, not a later reuse of the same name. */
   proposedHandoff?: GroupHandoff;
+  /** A settled GroupAskUser call, even when the text has no routing marker. */
+  askedUser?: boolean;
   /** A single owner, not a position in a fixed pipeline. */
   directed?: boolean;
   round?: number;
@@ -540,8 +542,12 @@ function transferProposal(question: string, lines: string[], index: number, memb
 
 function directDecision(line: string, choices: number): boolean {
   const question = decisionText(line);
+  // A direct request for consent or material need not end in a question mark.
+  if (/^(?:[请請](?:您|你|用[户戶])?|(?:需要|需|等待)(?:您|你|用[户戶])的?)(?:[确確][认認]|授[权權]|批准|[选選][择擇]|提供|上[传傳])/u.test(question)
+    || /^please (?:confirm|authorize|approve|choose|select|provide|upload)\b/iu.test(question)) return true;
   if (choices >= 2 && /^(?:[请請](?:你|您)?[选選]|[选選](?:哪|一)|(?:please )?(?:choose|pick|select)\b)/iu.test(question)) return true;
   if (!/[?？]$/u.test(question)) return false;
+  if (/^(?:是否(?:同意|允[许許]|授[权權]|批准|[确確][认認]支付)|(?:may|can) I\b)/iu.test(question)) return true;
   if (namedTransfer.test(question) || startQuestion.test(question)) return true;
   // A question mark alone is common in headings, examples and peer discussion.
   return /^(?:[请請][问問][，, ]*)?(?:[你您](?:想|希望|要|需要|更|打算|[选選]|[觉覺]得|偏[好向]|[倾傾]向|方便|能否|可以|决定|決定)|(?:是否|还|還)?需要我|要不要|要我|是否[继繼][续續]|可以[继繼][续續]|[选選]哪)/u.test(question)
@@ -549,8 +555,12 @@ function directDecision(line: string, choices: number): boolean {
     || (choices >= 2 && /^(?:哪|如何|怎么|怎麼|which\b|what\b)/iu.test(question));
 }
 
+// A reported dependency on the reader's input can corroborate a supervisor wait,
+// but a status report alone is not an instruction to stop the whole group.
+const pendingUserInput = /^(?:(?:I |we )?(?:need|require|awaiting|waiting for|pending) your (?:[\p{L}-]+ ){0,5}(?:selection|choice|decision|approval|confirmation|permission|authorization|input|file|upload|response|answer)\b|(?:等待|[静靜]候|待|需(?:要)?)(?:您|你|用[户戶])的?(?:[决決]定|答[复覆]|回[复覆]|[选選][择擇]|意[见見]|素材|文件))/iu;
+
 /** A final decision can precede a list/table. Only explicit routing markers are hidden in the UI. */
-export function groupUserQuestion(text: string, members: readonly GroupMentionMember[] = []):
+export function groupUserQuestion(text: string, members: readonly GroupMentionMember[] = [], mode: "direct" | "supervised" = "direct"):
   { marker?: [number, number]; handoff?: GroupHandoff } | undefined {
   const lines = text.trimEnd().split("\n");
   let choices = 0;
@@ -565,9 +575,11 @@ export function groupUserQuestion(text: string, members: readonly GroupMentionMe
   if (!line || /^(?: {4}|\t)/.test(line)) return;
   const prefix = /^ {0,3}(?:(\*\*|__))?@([^\s,，、:：*_]+)\1(?=$|[\s,，、:：])[,，、:：]?\s*/u.exec(line);
   const handle = GROUP_USER_HANDLES.find(name => name === prefix?.[2]?.toLowerCase());
+  if (handle && prefix && !line.slice(prefix[0].length).trim() && !choices) return;
   if (handle && members.some(member => [member.id, member.name, member.displayName]
     .some(alias => alias?.trim().toLowerCase() === handle))) return;
-  if (!handle && !directDecision(line.trimStart(), choices)) return;
+  if (!handle && !directDecision(line.trimStart(), choices) &&
+      !(mode === "supervised" && pendingUserInput.test(decisionText(line)))) return;
 
   // Do not turn a quoted protocol example in an unfinished code fence into a pause.
   let fence = "";

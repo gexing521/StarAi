@@ -11,7 +11,7 @@ export const ptBREntries: ChangelogEntry[] = [
       "Nos chats em grupo, expanda os resumos de raciocínio fornecidos pelo modelo. Enquanto houver sinais de atividade, a conexão não cai após três minutos sem texto.",
       "O campo de mensagem mostra @caminhos como nomes curtos de arquivos ou pastas. Passe o mouse para ver o caminho completo ou clique para editar.",
       "O repasse agora funciona sem limite de rodadas ou falas por padrão. Nas informações do grupo, consulte as contagens, volte ao modo padrão ou defina um orçamento de tokens. A execução pausa quando exige confirmação ou os relatos se repetem sem progresso.",
-      "Se a passagem de tarefa pausar sem uma decisão, selecione Continuar para revisar a última entrega sem refazer o trabalho.",
+      "Corrigimos um problema que pedia sua resposta quando a decisão cabia a outro membro da equipe. Se a passagem de tarefa pausar, selecione Continuar para revisar a última entrega sem refazer o trabalho.",
       "Se uma resposta for cortada, o StarAI pode tentar de novo sem executar chamadas incompletas. A equipe sabe quem não conseguiu responder.",
     ],
   },

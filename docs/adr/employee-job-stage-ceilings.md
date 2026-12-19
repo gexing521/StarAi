@@ -43,6 +43,23 @@ ledger. Hydration restores an offer, not a running job. Continue validates
 the request, routing configuration and tail before reviewing. A pending
 decision may outlive the last speaker slot without adding a new slot.
 
+## Evidence for a user wait
+
+An eligible reporter alone did not establish a user dependency: the model
+could turn an internal decision into a request for approval. Check the
+reporter's settled text for an actual request or a dependency on the
+reader's input. Direct questions and structured questions still stop the
+round before supervision. An unsupported wait gets at most one metered
+correction. Retain a required review across pauses if it fails, rather than
+following a local suggestion or treating silence as permission.
+
+Old supervisor waits lack a resume cursor. Project a review offer only for
+an intact sequential pass with a clear internal transfer, no apparent
+approval, and the original effect guards. Keep this projection in memory;
+on Continue recheck the ledger, goal, reporter, roster and deliveries before
+using the existing review path. This intentionally leaves ambiguous waits
+alone. It needs no migration and makes no model calls on startup.
+
 ## Review failure is not completion
 
 When a cue has a goal but no transfer line, a missing decision used to

@@ -11,7 +11,7 @@ export const frEntries: ChangelogEntry[] = [
       "Dans les discussions de groupe, dépliez les résumés de raisonnement fournis par le modèle. Tant que le serveur envoie des signaux de présence, trois minutes sans texte ne coupent plus la connexion.",
       "La zone de saisie affiche les @chemins sous forme de noms de fichiers ou de dossiers abrégés. Survolez un nom pour voir le chemin complet ou cliquez pour le modifier.",
       "Par défaut, le relais ne limite plus les tours ni les interventions. Consultez les compteurs, repassez en mode standard ou fixez un budget de jetons dans les informations du groupe. Le travail s’interrompt si une confirmation est nécessaire ou si les rapports se répètent sans progrès.",
-      "Si le relais est suspendu faute de décision, choisissez Continuer pour réexaminer le dernier résultat sans refaire le travail.",
+      "Le relais attendait parfois votre réponse alors qu’un membre de l’équipe devait décider. En cas de pause, choisissez Continuer pour réexaminer le dernier résultat sans refaire le travail.",
       "Si une réponse est tronquée, StarAI peut réessayer sans exécuter les appels d’outils incomplets. L’équipe sait qui n’a pas pu répondre.",
     ],
   },

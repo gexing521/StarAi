@@ -51,7 +51,7 @@ export type GroupOrchestratorDeps = GroupToolDeps & {
   recordDecision?: (sessionId: string, data: {
     round: number; phase: "brief" | "stage" | "board" | "interruption";
     result: "done" | "wait" | "continue" | "recover" | "plan" | "blocked" | "fallback" | "unavailable" | "cancelled";
-    issue?: "format" | "recipient" | "schema" | "incomplete" | "provider" | "timeout";
+    issue?: "format" | "recipient" | "schema" | "incomplete" | "unsubstantiatedWait" | "provider" | "timeout";
     correction?: boolean;
     returnAssignment?: boolean;
   }) => void;
