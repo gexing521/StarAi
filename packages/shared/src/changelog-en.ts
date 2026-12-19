@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
-    version: "0.0.23",
+    version: "0.0.24",
     highlights: [
       "Right-click a message, selected text or image to quote it in a follow-up. Remove individual quotes above the input without losing your draft.",
       "Seven presets now use MiniMax M4 on the discount plan instead of Opus 5.5. Preset and new teammates default to the highest reasoning level their model supports.",

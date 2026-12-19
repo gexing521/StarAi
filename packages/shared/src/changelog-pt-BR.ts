@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
-    version: "0.0.23",
+    version: "0.0.24",
     highlights: [
       "Clique com o botão direito em uma mensagem, seleção de texto ou imagem para citá-la em outra pergunta. Remova cada citação sem perder o rascunho.",
       "Sete perfis passam do Opus 5.5 para o MiniMax M4 com tarifa reduzida. Integrantes novos e predefinidos usam por padrão o nível de raciocínio mais alto aceito pelo modelo.",

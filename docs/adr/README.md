@@ -430,3 +430,6 @@ git history.
 | plugin-transcript-selection-views | [Docked views can accept transcript selections](plugin-transcript-selection-views.md) | Accepted (issue #2395) |
 | opt-in-background-job-continuation | [Opt-in background job continuation](opt-in-background-job-continuation.md) | Proposed (#2143) |
 | plugin-turn-observation-model-context-and-suggestion-targets | [Publish turn observations, scoped model context, and Composer suggestion targets](plugin-turn-observation-model-context-and-suggestion-targets.md) | Accepted (#2470) |
+| employee-job-stage-ceilings | [Employee job scope and group stage ceilings](employee-job-stage-ceilings.md) | Accepted |
+| group-chat-v2-architecture | [StarAI Group Chat v2 Resilience, Durable Run Ledger, and Structured Protocol](group-chat-v2-architecture.md) | Accepted |
+| in-chat-quotes | [In-chat quotes as inert prompt attachments](in-chat-quotes.md) | Accepted; amends only the quote portion of ADR 0268 |

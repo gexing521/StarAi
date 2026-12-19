@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
-    version: "0.0.23",
+    version: "0.0.24",
     highlights: [
       "Haz clic derecho en un mensaje, texto seleccionado o imagen para citarlo al preguntar. Puedes quitar cada cita sin perder el borrador.",
       "Siete perfiles pasan de Opus 5.5 a MiniMax M4 con tarifa reducida. Los miembros nuevos y predefinidos usan por defecto el nivel de razonamiento más alto que admite su modelo.",
