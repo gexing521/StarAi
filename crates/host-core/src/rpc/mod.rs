@@ -5,6 +5,7 @@ mod config_sync_rpc;
 mod employee_rpc;
 mod file_batches;
 mod gen_ui;
+mod group_runs_rpc;
 mod market_browse_rpc;
 mod modes_rpc;
 mod plugin_reviews_rpc;
@@ -2997,6 +2998,22 @@ async fn handle_request(
         "employee.knowledgeIndex" => employee_rpc::knowledge_index(&params),
         "employee.knowledgeSearch" => employee_rpc::knowledge_search(&params),
         "employee.knowledgeRead" => employee_rpc::knowledge_read(&params),
+        "groupRuns.get" => {
+            let st = state.lock().await;
+            group_runs_rpc::get(&st.db, &params)
+        }
+        "groupRuns.list" => {
+            let st = state.lock().await;
+            group_runs_rpc::list(&st.db)
+        }
+        "groupRuns.upsert" => {
+            let st = state.lock().await;
+            group_runs_rpc::upsert(&st.db, &params)
+        }
+        "groupRuns.delete" => {
+            let st = state.lock().await;
+            group_runs_rpc::delete(&st.db, &params)
+        }
         "session.fork" => {
             let session_id = params
                 .get("sessionId")

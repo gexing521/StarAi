@@ -38,12 +38,13 @@ export function optimisticUserMessage(
   });
   const spans = locateInlinePromptPaths(
     content,
-    rendered.map(({ reference }) => reference.path),
+    rendered.map(({ reference }) => reference.quoted ? undefined : reference.path),
   );
   const attachments: MessageAttachment[] = rendered.map(({ reference, kind }, index) => ({
     kind,
     name: reference.name,
     ref: reference.path,
+    ...(kind === "quote" ? { text: reference.text } : {}),
     ...(reference.size !== undefined ? { size: reference.size } : {}),
     ...(reference.localReference ? { localReference: reference.localReference } : {}),
     ...(reference.mimeType ? { mimeType: reference.mimeType } : {}),

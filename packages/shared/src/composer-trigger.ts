@@ -239,11 +239,12 @@ type ComposerReferencePluginPart = { readonly kind?: string; readonly send?: str
  */
 export function serializeComposerFileReferences(
   draft: string,
-  references: ReadonlyArray<{ path: string; kind?: string; token?: string; plugin?: ComposerReferencePluginPart }>,
+  references: ReadonlyArray<{ path: string; kind?: string; token?: string; quoted?: boolean; plugin?: ComposerReferencePluginPart }>,
 ): string {
   const content = serializeInlineComposerFileReferences(draft, references);
   const paths = references
-    .filter((reference) => !reference.token && reference.kind !== "session" && reference.kind !== "directory" && !composerMentionText(reference))
+    .filter((reference) => !reference.token && reference.kind !== "session" && reference.kind !== "directory" &&
+      reference.kind !== "quote" && !reference.quoted && !composerMentionText(reference))
     .map((reference) => formatFileInsert(reference.path, "file"))
     .join("")
     .trim();
@@ -311,6 +312,7 @@ export function serializeInlineComposerFileReferences(
 ): string {
   let content = draft;
   for (const reference of references) {
+    if (reference.kind === "quote") continue;
     const token = reference.token?.trim();
     if (!token || !content.includes(token)) continue;
     const send = reference.plugin?.send;

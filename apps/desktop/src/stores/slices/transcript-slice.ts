@@ -175,7 +175,7 @@ export function createTranscriptSlice({
       );
       if (userIndex < 0 || state.messages[userIndex].role !== "user") return false;
       const messageAttachments = attachments ?? state.messages[userIndex].attachments;
-      if (!prompt && !messageAttachments?.length) {
+      if (!prompt && !messageAttachments?.some(item => item.kind !== "quote")) {
         return false;
       }
       const targetSession = state.sessions.find((session) => session.id === sessionId);
@@ -238,7 +238,7 @@ export function createTranscriptSlice({
       const optimisticMessage = {
         ...optimisticUserMessage(crypto.randomUUID(), prompt),
         // Stored images retain their original chip position and their durable blob ref.
-        attachments: messageAttachments?.filter(isRenderableAttachment),
+        attachments: messageAttachments?.filter(item => item.kind === "quote" || isRenderableAttachment(item)),
       };
 
       set((current) => ({

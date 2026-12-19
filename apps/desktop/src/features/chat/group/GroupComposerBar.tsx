@@ -1,7 +1,5 @@
 import { useMemo } from "react";
 import {
-  DEFAULT_GROUP_MAX_ROUNDS,
-  DEFAULT_GROUP_MAX_TURNS,
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
   type EmployeeProfile,
@@ -34,26 +32,26 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
   const config = session.groupConfig;
   const mutedSet = new Set(config.mutedIds ?? []);
   const everyone = t("groupChat.participation.everyone");
-  const policy = config.mode === "discuss"
-    ? t(`groupChat.participation.policies.${config.replyPolicy ?? "smart"}`)
-    : t(`groupChat.modes.${config.mode}`);
   const names = (ids?: string[]) => (ids ?? []).map((id) => byId.get(id)?.displayName ?? id).join(", ");
   const skipped = runState?.skippedSpeakerIds?.length
     ? t("groupChat.skipped", { names: names(runState.skippedSpeakerIds) }) : undefined;
   const notice = runState?.notice
     ? t(`groupChat.participation.notices.${runState.notice}`, { names: names(runState.awaitingSpeakerIds) }) : undefined;
-  const limitNotice = runState?.notice === "turnLimit" || runState?.notice === "tokenLimit";
-  const compact = new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1 });
-  const tokenProgress = runState?.maxRunTokens ? t("groupChat.participation.tokenProgress", {
-    used: compact.format(runState.tokensUsed ?? 0),
-    max: compact.format(runState.maxRunTokens),
-  }) : "";
-  // A budget stop also says how much the run spent.
-  const detail = [
+  const retry = runState?.running && runState.retrying;
+  const tokenLimit = runState?.notice === "tokenLimit" && runState.maxRunTokens;
+  const compact = tokenLimit ? new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1 }) : null;
+  // Only actionable information belongs beside the editor. Group info owns statistics.
+  const detail = retry ? t("groupChat.participation.retrying", {
+    name: byId.get(retry.employeeId)?.displayName ?? retry.employeeId,
+    attempt: retry.attempt,
+    max: retry.maxAttempts,
+  }) : !runState?.running ? [
     skipped,
-    skipped && !limitNotice ? "" : notice,
-    runState?.notice === "tokenLimit" ? tokenProgress : "",
-  ].filter(Boolean).join(" · ") || undefined;
+    skipped && runState?.notice === "skippedTargets" ? "" : notice,
+    compact && tokenLimit ? t("groupChat.participation.tokenProgress", {
+      used: compact.format(runState?.tokensUsed ?? 0), max: compact.format(tokenLimit),
+    }) : "",
+  ].filter(Boolean).join(" · ") : "";
 
   return (
     <div className="group-composer-bar" data-testid="group-composer-bar">
@@ -93,20 +91,8 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
         })}
       </div>
 
-      <div className="group-composer-routing">
-        <span role="status" title={detail}>
-          {runState?.running
-            ? [t("groupChat.participation.progress", {
-                used: runState.turnsStarted ?? 0,
-                max: runState.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
-                reason: runState.routeKind ? t(`groupChat.routeKinds.${runState.routeKind}`) : t("groupChat.header.runningStatus"),
-              }), tokenProgress].filter(Boolean).join(" · ")
-            : detail || t("groupChat.composer.routingAutoHint", {
-                  mode: policy,
-                  max: config.mode === "handoff" ? config.memberIds.filter((id) => !mutedSet.has(id)).length : config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,
-                  turns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
-                })}
-        </span>
+      {runState?.running || runState?.resumable || detail ? <div className="group-composer-routing">
+        {detail ? <span role="status" title={detail}>{detail}</span> : null}
         {runState?.running ? (
           <button
             type="button"
@@ -130,7 +116,7 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
             <span>{t("groupChat.composer.continue")}</span>
           </button>
         ) : null}
-      </div>
+      </div> : null}
     </div>
   );
 }

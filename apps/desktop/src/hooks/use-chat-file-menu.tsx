@@ -13,6 +13,7 @@
  * opening a second surface.
  */
 import { useCallback, type MouseEvent as ReactMouseEvent } from "react";
+import { safeOutputPath } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
 import { useContextMenu, type ContextMenuItem } from "../components/ContextMenu";
 import {
@@ -21,9 +22,12 @@ import {
   IconExternal,
   IconFolderOpen,
   IconGlobe,
+  IconImage,
 } from "../components/icons";
 import { isHtmlFilePath } from "../lib/chat-links";
-import { useChatNativeFilesAllowed } from "./use-chat-session-capability";
+import { useChatNativeFilesAllowed, useChatSessionCapability } from "./use-chat-session-capability";
+import { requestChatQuote } from "../lib/chat-quote";
+import { useSlotSessionId } from "../plugins/renderer-slots/use-slots";
 import {
   useCopyChatFileRef,
   useOpenChatFileRef,
@@ -35,16 +39,34 @@ export type ChatFileMenuTarget = {
   path: string;
   /** Markdown file the reference was read from, for `./` and `../`. */
   baseDir?: string;
+  quoteImage?: { dataUrl: string; name?: string; localReference?: string };
 };
+
+/** Only a successfully resolved, local raster preview may offer its original. */
+function imageQuoteItems(sessionId: string, path: string, image: NonNullable<ChatFileMenuTarget["quoteImage"]>, label: string): ContextMenuItem[] {
+  const mimeType = /^data:(image\/(?:png|jpeg|webp|gif|avif|bmp|heic|tiff));base64,/i.exec(image.dataUrl)?.[1];
+  if (!mimeType || !path.trim() || /^(?:[\\/]{2}|(?:file|blob|data|https?):)/i.test(path.trim())) return [];
+  const name = image.name || path.split(/[\\/]/).at(-1) || "image";
+  const localReference = image.localReference;
+  return [{
+    id: "quote-image", label, icon: <IconImage size={14} />,
+    onSelect: () => requestChatQuote(sessionId, { kind: "image", path, name, mimeType, localReference }),
+  }];
+}
 
 export function useChatFileMenuItems() {
   const { t } = useTranslation();
   const nativeFilesAllowed = useChatNativeFilesAllowed();
+  const pane = useSlotSessionId();
+  const attach = useChatSessionCapability("canAttach");
+  const prompt = useChatSessionCapability("canPrompt");
+  const quoteSession = nativeFilesAllowed && attach && prompt && !pane?.startsWith("native-pi:") ? pane : undefined;
   const openFileRef = useOpenChatFileRef();
   const revealFileRef = useRevealChatFileRef();
   const copyFileRef = useCopyChatFileRef();
   return useCallback(
-    ({ path, baseDir }: ChatFileMenuTarget): ContextMenuItem[] => [
+    ({ path, baseDir, quoteImage }: ChatFileMenuTarget): ContextMenuItem[] => [
+      ...(quoteSession && quoteImage ? imageQuoteItems(quoteSession, path, quoteImage, t("chat.quoteImage")) : []),
       ...(nativeFilesAllowed && isHtmlFilePath(path)
         ? [{
             id: "open-with",
@@ -81,6 +103,14 @@ export function useChatFileMenuItems() {
             ],
           }]
         : []),
+      ...(nativeFilesAllowed && !isHtmlFilePath(path) && safeOutputPath(path.split(/[\\/]/).at(-1) ?? "")
+        ? [{
+            id: "open-with-default-application",
+            label: t("chat.openFile"),
+            icon: <IconExternal size={14} />,
+            onSelect: () => openFileRef(path, baseDir, undefined, { destination: "default-application" }),
+          }]
+        : []),
       ...(nativeFilesAllowed
         ? [{
             id: "reveal-in-folder",
@@ -103,7 +133,7 @@ export function useChatFileMenuItems() {
         onSelect: () => copyFileRef(path, baseDir, "relative"),
       },
     ],
-    [copyFileRef, nativeFilesAllowed, openFileRef, revealFileRef, t],
+    [copyFileRef, nativeFilesAllowed, openFileRef, quoteSession, revealFileRef, t],
   );
 }
 

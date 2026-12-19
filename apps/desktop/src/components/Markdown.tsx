@@ -618,14 +618,14 @@ function Anchor({
   };
 
   const onClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!activeHref || !href) { e.preventDefault(); return; }
-    if (file) { handleMarkdownFileLinkClick(e, href, root, baseDir, openFileRef); return; }
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (web) {
+    if (!activeHref || !href) {
       e.preventDefault();
-      openHttpUrl(href);
+      if (localToolsAllowed) showToast(t("chat.fileRefLookupFailed"), { variant: "error" });
       return;
     }
+    if (file) { handleMarkdownFileLinkClick(e, href, root, baseDir, openFileRef); return; }
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (web) { e.preventDefault(); openHttpUrl(href); }
   };
   const label = <MarkdownLinkLabel.Provider value={true}>{children}</MarkdownLinkLabel.Provider>;
   const sessionId = href ? markdownSessionId(safeDecodeUri(href)) : null;
@@ -706,7 +706,7 @@ function MarkdownImage({
   const onLocalContextMenu =
     localToolsAllowed && localRef && openFileMenu
       ? (event: React.MouseEvent<HTMLElement>) =>
-          openFileMenu(event, { path: localRef, baseDir })
+          openFileMenu(event, { path: localRef, baseDir, quoteImage: dataUrl && !offline ? { dataUrl } : undefined })
       : undefined;
   if (inlineDataUrl) {
     return (

@@ -92,10 +92,10 @@ test("a file chip is routed by where the reference resolved, never optimisticall
   // roots, and positioned references need the host viewer's line navigation.
   assert.match(hook, /inProject: false/);
   assert.match(hook, /openFile\(resolved\.path, mimeType, \{ line, column \}\)/);
-  // Only the explicit default-browser destination may request the OS handoff;
+  // Only an explicit OS destination may request the handoff;
   // an ordinary transcript click keeps its resolved in-app destination.
   const defaultBrowserIndex = hook.indexOf(
-    'if (destination === "default-browser")',
+    'if (destination === "default-browser" || destination === "default-application")',
   );
   const defaultBrowserBranch = hook.slice(
     defaultBrowserIndex,

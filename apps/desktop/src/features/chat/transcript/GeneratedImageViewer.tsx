@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { IconChevronLeft, IconChevronRight, IconClose, IconDownload, IconExternal, IconFolder, IconMinus, IconPlus } from "../../../components/icons";
 import { Button, TooltipButton } from "../../../components/ui";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
+import { useChatFileMenuItems } from "../../../hooks/use-chat-file-menu";
 import { api } from "../../../lib/api";
 import { useBlockingOverlay } from "../../../lib/blocking-overlay";
 import { portalToBody } from "../../../lib/portal-visibility";
@@ -45,6 +46,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
   const zoom = manualZoom?.src === src ? manualZoom.value : fit;
   const downloadName = generatedImageDownloadName(src, selected?.index ?? 0);
   const openFile = useOpenChatFileRef();
+  const fileMenuItems = useChatFileMenuItems();
   useBlockingOverlay();
 
   useLayoutEffect(() => {
@@ -117,6 +119,8 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
     }
   };
   if (!selected) return null;
+  const quote = src && failedSrc !== src ? fileMenuItems({ path: selected.path, quoteImage: { dataUrl: src } })
+    .find(item => item.id === "quote-image") : undefined;
 
   return portalToBody(
     <dialog
@@ -136,6 +140,10 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
         <TooltipButton type="button" autoFocus onClick={closeViewer} tooltip={t("common.close")}><IconClose size={18} /></TooltipButton>
         <strong>{t("settings.generatedImage", { index: selected.index + 1 })}</strong>
         <div className="generated-image-viewer-header-actions">
+          {quote ? <TooltipButton type="button" tooltip={t("chat.quoteImage")} onClick={() => {
+            closeViewer();
+            requestAnimationFrame(() => quote.onSelect?.(""));
+          }}><span aria-hidden="true" className="chat-quote-mark" /></TooltipButton> : null}
           <TooltipButton type="button" onClick={() => { closeViewer(); void openFile(selected.path); }} tooltip={t("chat.previewFile")}><IconExternal size={18} /></TooltipButton>
           {nativeFilesAllowed ? <TooltipButton type="button" onClick={() => void reveal()} tooltip={t("settings.revealGeneratedImage")}><IconFolder size={18} /></TooltipButton> : null}
           {src && downloadName ? <a href={src} download={downloadName} aria-label={t("settings.downloadGeneratedImage")} title={t("settings.downloadGeneratedImage")}><IconDownload size={18} /></a> : null}
@@ -143,7 +151,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
       </header>
       <div className="generated-image-viewer-body">
         {images.length > 1 ? <nav className="generated-image-viewer-thumbs" aria-label={t("chat.imagePreview.title")}>
-          {images.map((image, index) => <GeneratedImageThumbnail key={image.path} image={image} selected={index === selectedIndex} onSelect={() => void selectImage(index)} className="generated-image-viewer-thumb" />)}
+          {images.map((image, index) => <GeneratedImageThumbnail key={image.path} image={image} selected={index === selectedIndex} onSelect={() => void selectImage(index)} className="generated-image-viewer-thumb" inDialog />)}
         </nav> : null}
         <div className="generated-image-viewer-viewport" ref={viewportRef}>
           {src && failedSrc !== src ? <img

@@ -15,6 +15,7 @@ import {
   IconPanelOpen,
 } from "../../components/icons";
 import { LifecycleConfirmationDialog } from "../../components/LifecycleConfirmationDialog";
+import { ChatFileChoiceDialog } from "../../components/ChatFileChoiceDialog";
 import { ComputerConsentDialog } from "../computer-use/ComputerConsentDialog";
 import { ProjectCreateDialog } from "../../components/ProjectCreateDialog";
 import { SearchDialog } from "../../components/SearchDialog";
@@ -383,6 +384,7 @@ export function AppShell() {
       ) : null}
       <ProjectCreateDialog />
       <LifecycleConfirmationDialog />
+      <ChatFileChoiceDialog />
       <ComputerConsentDialog />
       {splash}
       {startupRecovery}

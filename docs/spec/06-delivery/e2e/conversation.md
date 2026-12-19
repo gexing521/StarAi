@@ -7,17 +7,42 @@ all sixteen staff are already available with no install action on opening
 the page. Upgrade a partial roster, preserving disabled and customized staff
 and unrecognized same-name files. Remove a starter, restart, verify it stays
 removed, then restore manually. With an authorized simulated directory check
-individual sessions, group speakers and delegates choose GPT top, Claude
-Quick, Gemini stable and the highest numeric domestic multiplier respectively.
-Verify xhigh clamping, manual overrides and revocation. For recovery, start
+individual sessions, group speakers and delegates choose GPT top, discount
+MiniMax M4, Gemini stable and the highest numeric DeepSeek multiplier.
+Verify the New employee editor selects `max`, a lower selection is retained,
+and each model runs at its highest supported level by default. For recovery, start
 with missing staff and simulate a persistent write failure. Verify starter card
 images decode. Fail one member installation: show the error, create no group,
-then retry without overwriting existing staff. Start both creative teams and
-verify seven ordered members apiece, ten unique staff, director first and
-editor last. Install the remaining presets and check sixteen portraits.
+then retry without overwriting existing staff. Create all five teams. Verify
+the displayed names, roles and counts correspond to the created rosters in
+order (4, 4, 3, 3, 3), with the configured leader and mode. Verify one developer
+on each card and in each created group, last in handoffs. Check narrow and
+wide layout. Install the remaining presets and check sixteen portraits.
 Verify a missing personal photo falls back to the starter portrait on the
 employee card. Preserve a custom prompt; upgrade only untouched old text.
 Test a shared team import with a renamed starter and verify the bundled image.
+
+## E2E-COMPOSER-literal-paths
+
+In a local chat and a group, paste a Chinese directory ending in `/`, a quoted
+filename with spaces and a long name. In both themes check the icon, ellipsis,
+full-path tooltip and remove control. Accept a directory and keep typing to find
+a child. Click a label to edit, delete it, undo and send. Check the raw draft,
+caret and sent text including surrounding spaces; literal text alone creates
+no attachment. Check IME, ordinary mentions, URLs and remote sessions.
+Coverage: `composer-literal-paths.test.mjs` and `composer-deep-file-search-user-path.test.mjs`.
+
+## E2E-GROUP-public-summary
+
+Directly mention an employee. Simulate a public summary before any answer,
+a tool round, an interrupted draft and an accepted reply. Verify the member
+header remains, the process opens while active, and a retry does not append
+to the failed draft. Fold and expand, disable Show thinking, then reopen with
+it enabled. Check the saved summary, answer-only Copy, separate peer history,
+Stop and failed regeneration. Repeat with no summary and with opaque or raw
+reasoning only: no invented text, replay signature or empty disclosure.
+Coverage: `group-orchestrator.test.mjs`, `group-chat-ui.test.mjs`,
+`group-employee.test.ts`, `one-shot-complete.test.ts`.
 
 ## E2E-GROUP-employee-tools
 
@@ -25,8 +50,12 @@ Check all starters and the New employee editor default to `auto`. Lower a
 permission, restart, and verify the choice survives; verify original defaults
 upgrade once without restoring deleted employees or replacing pinned models.
 With an isolated Host, scripted provider and local workspace, have the lead
-read and write a draft, a peer edit and run a command, and the lead read back
-the actual file. Probe a synthetic MP3, mux an MP4 beside it and verify audio
+read the input, a technical peer write, edit and run a command, and the lead
+read back the actual file. Check the same profile as an executor, an opening
+brief, a retry and a reviewer. A director cannot run commands and a writer can
+save a scene but not a script executable. Explicitly ask an engineer to author
+dialogue: expect a scope explanation without silent reassignment. Probe a
+synthetic MP3 with a technical worker, mux an MP4 beside it and verify audio
 and video streams when FFmpeg is available. Deny and allow individual actions;
 interrupt a pending approval, a running command and a simulated media job.
 Check cancellation, duplicate suppression, privacy and failed-response replay.
@@ -100,17 +129,89 @@ members still run unless stopped or capped. Limit two explicit targets to a
 single speaker; only the other target should be named as skipped.
 Switch back to Smart selection. With a simulated supervisor verify the second
 speaker sees the first reply and the host can end early or request a summary.
+
+In Handoff, select one worker with just a mention, interrupt the response,
+and retry the failed tail. Check one in-place replacement and one supervisor
+review of the new result with the preceding goal and relevant peer evidence.
+Let the simulated supervisor select another worker, recover a missing handoff,
+wait or finish. Verify one run end, no duplicate prompt, no replay on Stop or
+historical edits and no new grants. Without a supervisor, a real final baton
+can continue through the normal budget controls; a quoted example cannot.
+Exhaust either budget before review. Continue must review the settled tail
+before dispatch, or withdraw the offer if the tail changed. Verify with a
+real isolated Host that the failed row keeps its ID and the next worker
+sees the replacement, without automatically replaying a prior write.
+Simulate a worker reporting missing peer inputs with no handoff line.
+Return an ineligible recipient, then one valid decision. Check one correction,
+no worker replay, and the original goal and delivery in both reviews. When
+review still fails, show the localized pause and Continue. Verify Continue
+can close without another employee call. After a restart, explicitly ask to
+resume the last cue and verify the supervisor runs before any fresh worker.
+Check stale tails, questions, limits, ambiguous recipients and Stop.
+Renderer coverage: `group-participation-user-path.test.mjs`.
+Coverage: `group-orchestrator.test.mjs` and `group-tools.test.mjs`.
+
+In a four-member Handoff, send a plain continuation after a production goal.
+Have the lead brief, a peer report, an engineer deliver, and the fourth
+member return a decision to the lead. Verify a fourth supervisor review
+sees the goal and new evidence. A structured return starts a read-only
+fifth turn, followed by another review. Test redirection, explicit wait,
+Stop and closure without another worker. Exhaust the return slots and check
+that a final decision is possible with no candidates. A failed decision or
+budget cut must not treat a proposed return as permission to dispatch.
+
+With an isolated Host, write once and signal a return via `GroupHandoff`.
+Fail review, check `groupRuns.get` for a paused row and reload the v36
+ledger in a fresh orchestrator. No worker starts until Continue reviews
+the exact delivery. Verify the new turn cannot repeat the write and the
+final row is completed. Reopen an old complete roster pass with an explicit
+unresolved return using `resume handoff`; verify review precedes any worker
+and stale, directed, incomplete or already reviewed passes stay closed.
+Coverage: `group-orchestrator.test.mjs`, `group-tools.test.mjs` and the
+terminal ledger assertion in `scripts/e2e-group-chat.mjs`.
+
+Use a four-member group with the historical 12-start default and no saved
+switch. Confirm Handoff goes beyond eight rounds and twelve starts under
+supervision. Check new and historic replies, title and composer for absence
+of round and speaker counters. Confirm model, follow-up, Stop, retry and
+waiting actions remain. Check actual counts and token usage in group info.
+Choose Standard, switch modes and reload. Confirm a saved false and legacy
+custom limits stay bounded, and other modes keep their turn limits.
+
+In Standard mode pause on the eighth delivery, enable continuous Handoff
+in group info and click Continue. Verify review precedes round nine, the
+same message IDs survive, and a scripted goal can close after more than
+twelve additional starts. Check inspector counts without denominators,
+token budget visibility, the running switch lock and ordinary preferences
+after switching back. Repeat with a stalled cycle, Stop, unavailable
+supervision, an explicit question and a stale tail. Complete a task board
+and resume its final review without replaying the plan.
+
+Using an isolated Host and simulated decisions, exceed sixty deliveries,
+hydrate a fresh orchestrator and verify the original goal and last delivery
+are available before the next worker starts. Check that only a concrete
+correction permits an exact Edit after Read on the assigned project file.
+Reject an unrelated path, an unread change, replay, commands and media.
+Regeneration is read-only. Coverage: `group-participation-user-path.test.mjs`,
+`group-orchestrator.test.mjs` and `group-tools.test.mjs`.
+
 Verify a final explicit handoff can invite a fresh peer but cannot override
-user targeting or loop. Run six members through each structured mode, repeat
+user targeting or loop. In Handoff, have A pass to B and B to D. Verify D
+answers once without C starting. Repeat with a two-turn budget and confirm
+Continue starts only D. Run six members through each structured mode, repeat
 with a short budget and verify rotation. Check a two-person debate ends with
 one review. Simulate a failed model pin, an empty response and a rate limit;
 preserve requested thinking and keep raw provider errors out of the transcript.
 
-Attach a readable LRC and an unavailable MP3 before `@洛音 你来统筹调度吧`
-in the seven-member MV crew. With eight or more speaker starts expect the
+Send just a Composer pasted TXT brief, a project LRC and a local MP3 in
+handoff mode. Each speaker receives the brief, lyrics and audio path with no
+missing-file warning or text read of audio. Retry after deleting the audio:
+only the missing reference should degrade. Repeat with LRC and MP3 before
+`@洛音 你来统筹调度吧`
+in an existing seven-member MV crew. With eight or more speaker starts expect the
 director, six specialists in roster order, then the director's review. In
 five-round discussion verify widths 1/2/2/2/1. Check the brief and earlier
-contributions reach later rounds, the lyrics and file warning remain visible,
+contributions reach later rounds, the lyrics and audio reference remain visible,
 and no routing request or unverified export is implied. With two
 starts verify only the director and first peer run. Fail the director, fail
 one peer, stop mid-batch and send a new targeted question during a run.
@@ -130,8 +231,8 @@ disappears at once, before anyone presses it. With a simulated supervisor,
 make the second speaker echo the first reply with different punctuation: the
 leader closes with a summary under the repetition notice and no Continue; with
 no round left the discussion simply ends. Ask for a summary right after the
-leader replied: the leader still summarizes. Hover the route label of a routed
-reply to read the supervisor's reason.
+leader replied: the leader still summarizes. Hover the speaker's name on a
+routed reply to read the supervisor's reason.
 
 Have a member end its reply with `@用户 <question>`. The bubble and copied
 reply show the question without the routing prefix, including after reload.
@@ -141,6 +242,64 @@ without a mention: only the asker replies, with no routing request. In a
 handoff pipeline the answer resumes at the asking stage and earlier stages are
 neither repeated nor reported as skipped. A mention still reaches the named
 member while someone waits.
+Repeat at the first handoff stage with a bold direct question followed by
+four bullet choices and no handle. The next speaker must not start before
+the answer. Verify the first member receives the answer as a continuation.
+Repeat with a numbered list or table, a quoted example and a peer handoff.
+
+With a product, design and engineering group, end the design stage with a
+status sentence and a question proposing the engineer. Verify the group
+waits and a short approval starts only that engineer, who can write exactly
+once. Repeat with a refusal, a changed target, a muted or ambiguous recipient,
+an ordinary retry question and a baton across Continue. Attempt a source
+write as a designer: no denied content, troubleshooting or replay; the
+permitted specialist acts independently. Without a specialist, stop.
+
+With Opus, official-key MiniMax and discount MiniMax authorized, verify all
+seven former Opus roles select `minimax特价` / `minimax-m4` on their cards
+and in the delegate catalog. Check representative direct and group launches
+use this same route even when another group costs more. Remove the grant
+and verify session inheritance, not selection by price. Check manual pins,
+the separate Flash supervisor, and one-time upgrade of unchanged `xhigh`
+profiles without reapplying tool grants or restoring deleted employees.
+Coverage: `employee-routing.test.mjs`, `employee-session-launch.test.mjs`
+and `creative-crew-user-path.test.mjs`.
+
+Use a scripted high-concurrency Flash grant. Verify a ten-second request
+timeout for tool-free decisions in Smart discussion and Handoff,
+untouched worker models, no decision for a confirmed transfer, no routing of
+custom-provider sessions to Flash, and local fallback on invalid selection,
+missing grant or failure. Stop and budget exhaustion prevent the next start.
+Give the lead a prose plan ending in a peer baton. Have Flash return a
+dependency board: run sound and art together, measure after sound, then send
+verification back to sound. Stop and Continue without recreating done tasks.
+Reject cycles, unknown owners, missing outputs marked done, and a second repair.
+Simulate an implicit wait and answer without a mention; only the owner reacts.
+After a modern handoff, type `continue`. Verify the original untargeted
+production goal is available from the first brief and that the brief
+alone cannot complete it. Include future release permission in earlier
+reports and an internal decision in the fourth. Check round labels, no
+wait example or allowed wait, and unchanged reviewer limits in standard
+and continuous mode. A prior edit request cannot grant a new revision.
+Check decision diagnostics for counts and flags, not text or identities.
+Return wait on an internal peer decision. Verify one tool-free correction
+within budget, then a review pause if still unsupported, even with a fresh
+baton. Stop, direct requests for cost approval and GroupAskUser take priority.
+Restart with a v36 supervisor wait on an intact internal transfer. Verify
+no startup writes or calls. Continue must check the same goal and delivery
+before assignment, preserve tool receipts, and reject a changed owner,
+roster, request, ledger or delivery. Never synthesize a user answer.
+Force a pre-tool transport error, recover once inside the same turn, and
+verify no error bubble on success. A stalled directed turn can transfer to a
+fresh eligible peer. Done and wait never add supervisor messages. Verify no
+automatic replay of writes, commands or media after a lost reply.
+Coverage: `employee-routing.test.mjs`, `group-orchestrator.test.mjs`,
+`group-tools.test.mjs`, `group-employee.test.ts`, `group-chat.test.ts`.
+
+Mix video, office, archive and PDF references with pasted Markdown, CSV,
+JSON, subtitles, SVG and code. Only text consumes excerpt slots. Verify a
+seventh text retains its path and a limit warning; a follow-up must not reopen
+files or report past attachments as missing.
 
 With a scripted coordinator plan in a project, verify independent tasks run
 together, a dependent task waits for its inputs, a missing declared output
@@ -2360,6 +2519,21 @@ this does not claim an installed full-app settings journey.
   primary project HTML, secondary project-folder HTML, project scratch HTML
   and an isolated session's worktree HTML. Repeat with a `file:` URL containing
   Unicode/spaces. Interact with each rendered page using native pointer input.
+  In `markdown-chat-reference-user-path.test.mjs` click distinct local pages
+  by ordinary filename and by sandbox and computer output URLs. Assert each
+  resolved path reaches the side browser. Click a nested PDF with Unicode and
+  spaces and check the file tab. A missing output reports its filename; a
+  traversal destination reports an error without a lookup or native navigation.
+  In a scratch-only turn write and preview two different HTML pages, then click
+  a single missing versioned `qw-file://workspace/` link with a third filename.
+  Verify that the second preview opens and there is no native navigation.
+  In a separate tool-free reply click a missing link. Cancel, then confirm
+  the retry draft. Only confirmation requests an append; neither sends it.
+  Repeat with a relative PDF link and a differently named real PDF. Confirm
+  the verified filename before opening the file. Ambiguous names must not
+  open by ordering alone. Test no-tool and read-only virtual deliveries with
+  a simulated provider: recover once, then accept a successful write or
+  report repeated unfulfilled delivery without the invented link.
   Try a missing file, an outside HTML file, an outside text file whose folder
   and name contain spaces and CJK characters, an outside file under a `.ssh`
   folder, an outside extensionless file and the extensionless `.ssh/config`,
@@ -2404,6 +2578,22 @@ this does not claim an installed full-app settings journey.
 - **Milestone**: M5
 - **Status**: Unit-covered (`transcript-style.test.mjs`); full visual scenario Draft
 
+## E2E-CHAT-follow-up-quote: Quote into the current draft
+
+- **Steps**: In a local chat, type a question and attach a file. Right-click a
+  user message, a selected part of a reply, then a displayed image. Expand and
+  remove one quote. Switch away and back. Reject one send, retry, recall the
+  draft and edit a queued follow-up. Repeat in a group with a quoted mention,
+  slash command, path and session URL. Try a selection crossing two rows.
+- **Expected**: No implicit send, file grant, branch, command, member routing or
+  session fetch. Only the source body is selectable as a quote. Keep previews
+  and the original question together, including on rejection and recall, never
+  in another chat. Only the question participates in routing. Deliver quotes
+  once as context, with original image bytes for vision and the existing safe
+  fallback otherwise. Keep bytes out of saved messages. Preserve existing menus.
+- **Automated checks**: `chat-quote-user-path.test.mjs`, `chat-quote-transport.test.mjs`.
+- **Specs linked**: `04-ux/08-component-spec.md`, `04-ux/09-interaction-patterns.md`.
+
 ## E2E-CHAT-transcript-context-menu: Right-click a message or the transcript
 
 - **Preconditions**: A session contains a completed user prompt and a
@@ -2417,8 +2607,8 @@ this does not claim an installed full-app settings journey.
   a markdown link in the answer. 8) Edit the user message, replace its content,
   select a phrase, and right-click Copy. Repeat with a collapsed caret and
   Select message text, then cancel editing and copy the saved message.
-- **Expected**: The user menu lists Copy, Select message text, Edit, and
-  a separated Delete; the assistant menu lists Copy, Select message text,
+- **Expected**: The user menu lists Copy, Quote, Select message text, Edit, and
+  a separated Delete; the assistant menu lists Copy, Quote, Select message text,
   Regenerate, and Branch. Copy writes the live selection in the
   right-clicked turn when the menu opened over one; a collapsed caret
   or a selection outside that row falls back to the whole turn. Copy
@@ -2426,7 +2616,7 @@ this does not claim an installed full-app settings journey.
   text highlights the bubble. Escape and Tab dismiss the menu without
   running an item.
   A link still offers Open in default browser, Open in work panel, and
-  Copy link address. Quote, Annotate, and Open side chat are absent
+  Copy link address. Annotate and Open side chat are absent
   (ADR 0268). The surface is a viewport-fixed body-level layer and does
   not resize the transcript. During editing, Copy uses the selected draft text
   or the full draft with a collapsed caret; Select message text selects the
@@ -4032,7 +4222,15 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
     scratch store holds a file with that same leaf name: the project is
     searched to exhaustion before the scratch store is considered at all.
   - `dir/a.ts` matches both `src/dir/a.ts` and
-    `packages/app/dir/a.ts`, so the shorthand is ambiguous and opens nothing.
+    `packages/app/dir/a.ts`, so a local click offers both paths. Cancel opens
+    nothing. Pick one and verify the selected file is checked again. Remove it
+    before confirming and verify a different match cannot silently replace it.
+  - Repeat with more than 8,000 shallow entries, a unique nested suffix and
+    a duplicate outside the snapshot. An incomplete search cannot auto-open
+    the first hit. Continue the search or select a verified file.
+  - Reload a turn with a successful absolute preview and a shell edit, but no
+    review for that path. Its inline relative suffix opens the same project file
+    even if another folder holds a namesake. Failed previews are not evidence.
     The exact reference `src/dir/a.ts` opens that path.
   - A reference the project cannot answer resolves in the session scratch
     store; one that neither answers resolves in the attachment store, and an

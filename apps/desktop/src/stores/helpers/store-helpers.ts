@@ -43,6 +43,8 @@ export function promptAttachmentsFromDraft(
         path: reference.path,
         name: reference.name,
         kind,
+        ...(kind === "quote" ? { text: reference.text } : {}),
+        ...(kind === "image" && reference.quoted ? { quoted: true } : {}),
         ...(reference.size !== undefined ? { size: reference.size } : {}),
         ...(reference.localReference ? { localReference: reference.localReference } : {}),
         ...(reference.lineRange ? { lineRange: reference.lineRange } : {}),
@@ -58,11 +60,13 @@ export function promptAttachmentsFromMessage(
   // A session reference is not a renderer-resolvable attachment: its link text
   // is still in the message, so main re-resolves it on the next send.
   return (attachments ?? [])
-    .filter(isRenderableAttachment)
+    .filter((item): item is typeof item & { kind: AgentPromptAttachment["kind"] } =>
+      item.kind === "quote" || isRenderableAttachment(item))
     .map((attachment) => ({
       path: attachment.ref,
       name: attachment.name,
       kind: attachment.kind,
+      ...(attachment.kind === "quote" ? { text: attachment.text } : {}),
       ...(attachment.inlinePath ? { inlinePath: attachment.inlinePath } : {}),
       ...(attachment.lineRange ? { lineRange: attachment.lineRange } : {}),
       ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),

@@ -67,3 +67,12 @@ test("group IPC rejects empty sends and malformed attachment lists", async () =>
     await assert.rejects(send({ sessionId: "group", text: "review", attachments }), { errorCode: "INVALID_ARGUMENT" });
   }
 });
+
+test("group IPC accepts literal quotes without allowing a file path on them", async () => {
+  const send = groupHandler();
+  const quote = { kind: "quote", path: "", name: "Quote", text: "@all /skill:old" };
+  const payload = { sessionId: "group", text: "explain", attachments: [quote, image] };
+  assert.deepEqual((await send(payload)).attachments, [quote, image]);
+  await assert.rejects(send({ ...payload, text: "", attachments: [quote] }), { errorCode: "INVALID_ARGUMENT" });
+  await assert.rejects(send({ ...payload, attachments: [{ ...quote, path: "secret" }] }), { errorCode: "INVALID_ARGUMENT" });
+});

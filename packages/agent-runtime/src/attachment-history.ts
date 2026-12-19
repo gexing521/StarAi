@@ -130,6 +130,7 @@ export async function hydrateAttachmentHistory(
       ...sourceAttachment,
       data: undefined,
     };
+    if (sourceAttachment.kind === "quote") return { attachment: cleanAttachment };
     const attachment: MessageAttachment = isSvgAttachment(
       sourceAttachment.mimeType,
       sourceAttachment.name,

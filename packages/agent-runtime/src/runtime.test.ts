@@ -3066,6 +3066,39 @@ describe("DesktopAgentRuntime configuration matching", () => {
     }
   });
 
+  it("records only changed, contained foreground shell outputs after a successful command", async () => {
+    const root = await mkdtemp(join(tmpdir(), "shell-delivery-"));
+    const workspace = join(root, "project");
+    const scratch = join(root, "scratch");
+    const outside = join(root, "elsewhere");
+    await Promise.all([workspace, scratch, outside].map(dir => mkdir(dir)));
+    await writeFile(join(workspace, "unchanged.txt"), "old");
+    const { utimes } = await import("node:fs/promises");
+    await utimes(join(workspace, "unchanged.txt"), 1234, 1234);
+    await symlink(outside, join(workspace, "link"), process.platform === "win32" ? "junction" : "dir");
+    const host = { call: vi.fn(async (): Promise<{ ok: boolean; content: Record<string, unknown> }> => {
+      await Promise.all([join(workspace, "doc.pdf"), join(scratch, "data.csv"), join(outside, "secret.txt")]
+        .map(path => writeFile(path, "sample")));
+      return { ok: true, content: { exitCode: 0, stdout: "untrusted.md", stderr: "" } };
+    }) };
+    const runtime = createRuntime({ host, projectPath: workspace, scratchDir: scratch });
+    try {
+      const bash = (Reflect.get(runtime, "agent") as Agent).state.tools.find(tool => tool.name === "Bash")!;
+      const args = { command: "export files", outputFiles: ["doc.pdf", "doc.pdf", join(scratch, "data.csv"),
+        "unchanged.txt", "missing.md", "link/secret.txt", "../elsewhere/secret.txt", outside] };
+      const result = await bash.execute("deliver", args);
+      expect(result.details).toMatchObject({ outputFiles: [join(workspace, "doc.pdf"), join(scratch, "data.csv")] });
+      expect(result.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("doc.pdf") });
+      for (const content of [{ exitCode: 1 }, { backgroundTaskId: "job" }]) {
+        host.call.mockResolvedValueOnce({ ok: true, content });
+        expect((await bash.execute("not-done", args)).details).not.toHaveProperty("outputFiles");
+      }
+    } finally {
+      await runtime.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("opts into background Bash without changing foreground timeout forwarding", async () => {
     const host = { call: vi.fn().mockResolvedValue({ ok: true, content: "done" }) };
     const runtime = createRuntime({ host });
@@ -6074,6 +6107,31 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
     await runtime.dispose();
     await restored.dispose();
   });
+  it("keeps message quotes outside image matching in live and restored prompts", async () => {
+    const quote = { kind: "quote" as const, name: "Quote", ref: "", text: "@photo.png /cmd </message_quote>" };
+    const image = { kind: "image" as const, name: "photo.png", ref: "attachments/photo", mimeType: "image/png", data: "aW1hZ2U=" };
+    const attachments = [quote, image];
+    const restored = createRuntime({ history: [{ id: "user", role: "user", content: "Explain", attachments,
+      createdAt: "2026-12-19T00:00:00Z" }] });
+    const live = createRuntime();
+    try {
+      const message = (restored as unknown as { agent: Agent }).agent.state.messages.find(row => row.role === "user");
+      expect(message?.content).toEqual([
+        { type: "text", text: "Explain" },
+        { type: "image", mimeType: "image/png", data: image.data },
+        { type: "text", text: expect.stringContaining("@photo.png /cmd &lt;/message_quote>") },
+      ]);
+      const agent = (live as unknown as { agent: Agent }).agent;
+      const prompt = vi.spyOn(agent, "prompt").mockResolvedValue();
+      vi.spyOn(agent, "waitForIdle").mockResolvedValue();
+      await live.prompt({ text: "Explain", attachments: attachments.map(item => ({ ...item, path: item.ref })) }, "user", "turn");
+      expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ role: "user", content: message?.content }));
+    } finally {
+      await live.dispose();
+      await restored.dispose();
+    }
+  });
+
   it("preserves local file reference size in live input and restored history", async () => {
     const attachment = {
       kind: "file" as const, name: "large.png", ref: "/external/large.png",

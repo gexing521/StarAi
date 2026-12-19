@@ -4,18 +4,18 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, ipcMain } from "electron";
-import { resolveChatFileRef } from "@pi-desktop/host-runtime";
+import { resolveChatFileRefResult } from "@pi-desktop/host-runtime";
 import { IPC } from "@pi-desktop/shared/protocol";
 
 const dir = await realpath(process.env.PI_CHAT_FIXTURE);
 app.setPath("userData", join(dir, "profile"));
 if (process.platform === "darwin") app.setActivationPolicy("prohibited");
-const roots = { project: [{ path: dir, name: "fixture", primary: true }] };
+let roots = { project: [{ path: dir, name: "fixture", primary: true }] };
 const requests = [], reveals = [], urls = [], nativeNavigations = [];
 const listen = (channel, fn) => ipcMain.handle(channel, async (_event, input) => ({ ok: true, data: await fn(input) }));
 listen(IPC.invoke.fsResolveRef, async input => {
   requests.push(input);
-  return { match: await resolveChatFileRef(input.ref, roots, input) };
+  return resolveChatFileRefResult(input.ref, roots, input);
 });
 listen(IPC.invoke.fsReveal, input => reveals.push(input.path));
 listen(IPC.invoke.browserOpenExternal, input => urls.push(input.url));
@@ -41,6 +41,7 @@ async function run() {
     const point = await evaluate(`(() => {
       const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent === ${JSON.stringify(label)});
       if (!el) throw Error('Control not found: ' + ${JSON.stringify(label)});
+      el.scrollIntoView({ block: 'nearest' });
       const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     })()`);
     for (const type of ["mousePressed", "mouseReleased"]) {
@@ -56,7 +57,7 @@ async function run() {
   const { path, line, column } = await evaluate("chatResult().file");
   assert.deepEqual([path, line, column], [literal, 7, 2]);
   await click("a", "open report", "right");
-  await waitFor(() => evaluate('Boolean(document.querySelector("[data-context-menu-item=reveal-in-folder]"))'), "file menu");
+  await waitFor(() => evaluate('Boolean(document.querySelector(".context-menu.is-open [data-context-menu-item=reveal-in-folder]"))'), "positioned file menu");
   await click('[role="menuitem"]', "Show in folder");
   await waitFor(() => reveals.length, "reveal boundary");
   assert.deepEqual(reveals, [join(dir, literal)]);
@@ -67,6 +68,65 @@ async function run() {
   await waitFor(() => evaluate('chatResult().toast === "No file matches docs/missing.md"'), "missing-file notice");
   await click("a", "rejected");
   assert.deepEqual(requests.map(({ ref, literalPath }) => [ref, literalPath]), [[literal, true], [literal, true], ["docs/missing.md", true]]);
+  const name = "bike_rides_bajie_on_train.html";
+  for (const [label, ref] of [["plain HTML", "first.html"], [name, name], ["computer output", "docs/second.htm"]]) {
+    const before = requests.length;
+    await click("a", label);
+    await waitFor(() => requests.length === before + 1, `resolve ${label}`);
+    assert.equal(requests.at(-1).ref, ref);
+    assert.equal(requests.at(-1).sessionId, "chat-fixture");
+    await waitFor(async () => (await evaluate("chatResult().pages")).includes(join(dir, ref)), `side browser tab for ${ref}`);
+  }
+  await click("a", "PDF output");
+  await waitFor(() => evaluate('chatResult().file?.path === "docs/报告 one.pdf"'), "document tab");
+  await click("code", "docs/plans/design.html");
+  const known = join(dir, "client/docs/plans/design.html");
+  await waitFor(async () => (await evaluate("chatResult().pages")).includes(known), "historical inline reference via preview");
+  assert.deepEqual(requests.at(-1).evidence, [known.replaceAll("\\", "/")]);
+  await click("a", "choose a report");
+  await waitFor(() => evaluate('document.querySelectorAll(".chat-file-choices button").length === 2'), "two safe choices");
+  await click("button", "Cancel");
+  await waitFor(() => evaluate('!document.querySelector(".chat-file-choice")'), "choice cancelled");
+  assert.equal(await evaluate("chatResult().file.path"), "docs/报告 one.pdf");
+  await click("a", "choose a report");
+  await waitFor(() => evaluate('document.querySelectorAll(".chat-file-choices button").length === 2'), "choice reopened");
+  await click("button", join(dir, "vendor/cases/report.pdf"));
+  await waitFor(() => evaluate('chatResult().file?.path === "vendor/cases/report.pdf"'), "chosen file");
+  assert.equal(requests.at(-1).ref, join(dir, "vendor/cases/report.pdf"));
+  await click("a", "missing output");
+  await waitFor(() => evaluate('chatResult().toast === "No file matches no-page.html"'), "missing output feedback");
+  const before = requests.length;
+  await click("a", "blocked HTML");
+  await waitFor(() => evaluate('chatResult().toast === "Could not check this file reference."'), "invalid link feedback");
+  assert.equal(requests.length, before);
+  roots = { scratch: join(dir, "scratch", "chat-fixture") };
+  const version = "artifacts/.versions/bike_zhu_bajie_train_001.html";
+  const preview = join(roots.scratch, "bike_pig_train.html");
+  await click("a", "bike_zhu_bajie_train.html");
+  await waitFor(async () => (await evaluate("chatResult().pages")).includes(preview), "last written and previewed page");
+  assert.equal(requests[before].ref, version);
+  assert.equal(requests.at(-1).sessionId, "chat-fixture");
+  assert.equal(requests.length, before + 2);
+  const previousPages = await evaluate("chatResult().pages");
+  await click("a", "bike_rides_bajie_steps_train.html");
+  await waitFor(() => evaluate('window.deliveryNotice?.includes("draft")'), "missing file recovery offer");
+  assert.equal(await evaluate("chatResult().draft"), null);
+  await evaluate("window.acceptDraft = true");
+  await click("a", "bike_rides_bajie_steps_train.html");
+  await waitFor(() => evaluate('chatResult().draft?.text.includes("file")'), "reviewable retry draft");
+  const draft = await evaluate("chatResult().draft");
+  assert.equal(draft.sessionId, "chat-fixture");
+  assert.equal(draft.appendMention, true);
+  assert.doesNotMatch(draft.text, /qw-file|artifacts\/\.versions/);
+  assert.deepEqual(await evaluate("chatResult().pages"), previousPages);
+  await evaluate("window.acceptDraft = false");
+  await click("a", "Download");
+  await waitFor(() => evaluate('window.deliveryNotice?.includes("real-report.pdf")'), "real output choice");
+  assert.notEqual(await evaluate("chatResult().file?.path"), join(roots.scratch, "real-report.pdf"));
+  await evaluate("window.acceptDraft = true");
+  await click("a", "Download");
+  await waitFor(async () => (await evaluate("chatResult().file?.path")) === join(roots.scratch, "real-report.pdf"), "confirmed PDF");
+  assert.deepEqual(urls, ["https://example.invalid/doc"]);
   assert.deepEqual(nativeNavigations, []);
   wc.debugger.detach(); win.destroy();
 }

@@ -17,7 +17,7 @@
  * still cannot escape the workspace (D322).
  */
 
-import { formatSessionLink, parseSessionLinkToken } from "@pi-desktop/shared";
+import { formatSessionLink, parseSessionLinkToken, virtualOutputPath } from "@pi-desktop/shared";
 import {
   CHAT_LINK_SCAN_LIMITS,
   createChatLinkScanBudget,
@@ -139,17 +139,28 @@ export function markdownSessionId(value: string): string | null {
   return id && formatSessionLink(id) === value ? id : null;
 }
 
+function virtualOutputHref(url: string): string | undefined {
+  const hash = url.indexOf("#");
+  const path = virtualOutputPath(hash < 0 ? url : url.slice(0, hash));
+  if (!path) return;
+  const anchor = hash < 0 ? null : positionAtEnd(url.slice(hash));
+  if (hash >= 0 && anchor?.path !== "") return;
+  return fileTargetHref({ path, ...anchor?.position });
+}
+
 function normalizeMarkdownFilePath(url: string): string {
   if (markdownSessionId(url)) return encodeURIComponent(url);
+  const output = virtualOutputHref(url);
+  if (output) return output;
   // Convert file URLs to references before sanitization, never native links.
   // Main still verifies the resulting path against its allowed roots.
   if (/^file:/i.test(url)) {
     try {
       const file = new URL(url);
       if (file.hostname && file.hostname !== "localhost") return url;
-      if (file.search || file.hash) return url;
+      if (file.search || (file.hash && positionAtEnd(file.hash)?.path !== "")) return url;
       const pathname = file.pathname.replace(/^\/(?=[A-Za-z]:\/)/, "");
-      const target = markdownFileDestination(pathname);
+      const target = markdownFileDestination(pathname + file.hash);
       if (!target || !isAbsoluteFilePath(target.path) || !isLikelyFilePath(target.path)) return url;
       return fileTargetHref(target);
     } catch {

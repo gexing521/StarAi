@@ -4,6 +4,7 @@ import type {
   EmployeePermissionPreset,
 } from "./employee-profile.js";
 import type { GroupCollaborationMode } from "./group-chat.js";
+import { DEFAULT_EMPLOYEE_THINKING_LEVEL } from "./thinking-levels.js";
 
 export type EmployeeStarterPreset = {
   id: string;
@@ -18,7 +19,7 @@ export type EmployeeStarterPreset = {
   descriptionEn: string;
   permissionPreset: EmployeePermissionPreset;
   recommendedModelHint: string;
-  thinkingLevel: "medium" | "high" | "xhigh";
+  thinkingLevel: "medium" | "high" | "xhigh" | "max";
   body: string;
 };
 
@@ -46,8 +47,8 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     description: "擅长需求拆解、用户路径设计与边界把控，给出清晰的优先级取舍。",
     descriptionEn: "Breaks down product goals, user flows, and scope trade-offs with crisp recommendations.",
     permissionPreset: "auto",
-    recommendedModelHint: "claude-opus-5-5",
-    thinkingLevel: "xhigh",
+    recommendedModelHint: "minimax-m4",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是苏禾，资深产品总监。",
       "",
@@ -70,7 +71,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Designs schemas, state machines, security boundaries, and performance trade-offs.",
     permissionPreset: "auto",
     recommendedModelHint: "gpt-6.3-astra",
-    thinkingLevel: "xhigh",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是陆鸣，经验丰富的系统架构师。",
       "",
@@ -92,8 +93,8 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     description: "专注桌面端信息层级、视觉克制与微交互，确保复杂能力用起来顺手好看。",
     descriptionEn: "Focuses on visual hierarchy, desktop craft, and low-friction interactions.",
     permissionPreset: "auto",
-    recommendedModelHint: "claude-opus-5-5",
-    thinkingLevel: "xhigh",
+    recommendedModelHint: "minimax-m4",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是林澈，注重审美与易用性的产品体验设计师。",
       "",
@@ -116,7 +117,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Implements features end-to-end with clean code, tests, and verification.",
     permissionPreset: "auto",
     recommendedModelHint: "gpt-6.3-astra",
-    thinkingLevel: "xhigh",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是陈默，务实高效的全栈工程师。",
       "",
@@ -139,7 +140,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Turns product releases into clear, compelling announcements and landing copy.",
     permissionPreset: "auto",
     recommendedModelHint: "gemini-4-neon",
-    thinkingLevel: "xhigh",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是温溪，专注产品沟通与增长文案。",
       "",
@@ -161,7 +162,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Investigates competitors, open-source patterns, and pricing with structured tables.",
     permissionPreset: "auto",
     recommendedModelHint: "deepseek-v4.1-flash",
-    thinkingLevel: "xhigh",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是周砚，严谨的行业与技术研究员。",
       "",
@@ -202,19 +203,19 @@ export const STARTER_EMPLOYEE_TEAMS: readonly StarterEmployeeTeam[] = [
   {
     id: "product-triad",
     name: "产研设计铁三角",
-    nameEn: "Product & Architecture Triad",
-    description: "需求拆解 → 架构评审 → 体验定稿",
-    descriptionEn: "Scope definition, architecture review, and UX polish",
+    nameEn: "Product, Design & Engineering",
+    description: "需求拆解 → 体验设计 → 开发实现",
+    descriptionEn: "Requirements → UX design → implementation",
     mode: "handoff",
-    memberPresetIds: ["suhe-pm", "luming-architect", "linche-designer"],
+    memberPresetIds: ["suhe-pm", "linche-designer", "chenmo-engineer"],
     leaderPresetId: "suhe-pm",
   },
   {
     id: "release-squad",
     name: "版本交付与发版组",
     nameEn: "Ship & Release Squad",
-    description: "需求核对 + 工程落地 + 发版公告一键搞定",
-    descriptionEn: "Feature implementation, QA checks, and user release notes",
+    description: "需求核对、开发验证与发版公告",
+    descriptionEn: "Scope checks, implementation, testing and release notes",
     mode: "discuss",
     memberPresetIds: ["suhe-pm", "chenmo-engineer", "wenxi-copywriter"],
     leaderPresetId: "suhe-pm",
@@ -223,10 +224,10 @@ export const STARTER_EMPLOYEE_TEAMS: readonly StarterEmployeeTeam[] = [
     id: "decision-council",
     name: "竞品与方案决策群",
     nameEn: "Strategy & Debate Council",
-    description: "调研取证 + 正反碰撞 + 架构拍板",
-    descriptionEn: "Evidence gathering, structured debate, and technical decision",
+    description: "竞品调研、技术评估与产品决策",
+    descriptionEn: "Competitor research, technical feasibility and product decisions",
     mode: "debate",
-    memberPresetIds: ["zhouyan-researcher", "suhe-pm", "luming-architect"],
+    memberPresetIds: ["zhouyan-researcher", "chenmo-engineer", "suhe-pm"],
     leaderPresetId: "suhe-pm",
   },
 ];

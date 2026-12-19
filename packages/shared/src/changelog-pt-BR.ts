@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.23",
+    highlights: [
+      "Clique com o botão direito em uma mensagem, seleção de texto ou imagem para citá-la em outra pergunta. Remova cada citação sem perder o rascunho.",
+      "Sete perfis passam do Opus 5.5 para o MiniMax M4 com tarifa reduzida. Integrantes novos e predefinidos usam por padrão o nível de raciocínio mais alto aceito pelo modelo.",
+      "Nos chats em grupo, expanda os resumos de raciocínio fornecidos pelo modelo. Enquanto houver sinais de atividade, a conexão não cai após três minutos sem texto.",
+      "O campo de mensagem mostra @caminhos como nomes curtos de arquivos ou pastas. Passe o mouse para ver o caminho completo ou clique para editar.",
+      "O repasse agora funciona sem limite de rodadas ou falas por padrão. Nas informações do grupo, consulte as contagens, volte ao modo padrão ou defina um orçamento de tokens. A execução pausa quando exige confirmação ou os relatos se repetem sem progresso.",
+      "Corrigimos um problema que pedia sua resposta quando a decisão cabia a outro membro da equipe. Se a passagem de tarefa pausar, selecione Continuar para revisar a última entrega sem refazer o trabalho.",
+    ],
+  },
+  {
     version: "0.0.22",
     highlights: [
       "Nas conversas em grupo, cada integrante aproveita a janela de contexto do próprio modelo. As mensagens antigas só são condensadas quando necessário.",

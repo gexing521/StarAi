@@ -139,12 +139,17 @@ export type FsChatRefMatch = {
   projectRoot?: FsChatRefProjectRoot;
 };
 
+/** Local hints never grant access. A remote host only receives its existing request. */
+export type ChatRefLookup = {
+  allowDirectory?: boolean;
+  evidence?: readonly string[];
+  search?: "snapshot" | "extended";
+};
+
 export type FsChatRefResolveResult = {
   match: FsChatRefMatch | null;
-  /**
-   * The reference lies outside the managed roots and is not an exact absolute
-   * path, so it cannot be opened from there. An exact absolute path to an
-   * existing file outside the roots opens instead (ADR 0339).
-   */
-  reason?: "outside-allowed-roots";
+  /** Incomplete searches cannot establish uniqueness or a definitive miss. */
+  reason?: "outside-allowed-roots" | "ambiguous" | "incomplete";
+  /** Bounded, host-checked choices; resolve the selection again before using it. */
+  candidates?: FsChatRefMatch[];
 };

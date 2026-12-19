@@ -154,14 +154,15 @@ test("StarAiSession.directory resolves relay capability overrides with exact pre
     defaultThinkingLevel: "medium",
   });
 
-  // Explicit service: "claude" activates Claude Code headers even on a custom group.
+  // Service classification affects the catalog, not the chat client identity.
   const res = await sessionApi.submitChat(
     { accountId: 7, group: "claude-custom", model: "claude-opus-5-5" },
     { messages: [{ role: "user", content: "hi" }] },
     new AbortController().signal,
   );
   assert.equal(res.status, 200);
-  assert.equal(capturedChatHeaders[0]["x-app"], "cli");
+  assert.equal(capturedChatHeaders[0]["x-starai-client"], "starai-desktop");
+  assert.equal(capturedChatHeaders[0]["x-app"], undefined);
 });
 
 test("recommended models pin to the top in configured priority order and expose flame helper", () => {

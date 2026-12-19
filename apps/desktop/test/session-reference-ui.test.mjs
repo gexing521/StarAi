@@ -145,6 +145,7 @@ const { MessageRow } = load(new URL("../src/features/chat/transcript/MessageRow.
   "../../../lib/transcript-search-context": { TranscriptSearchContext: React.createContext(null) },
   "../../../plugins/renderer-slots/use-slots": { useSlotSessionId: () => "local-session", useSlotEntries: () => [] },
   "../../../plugins/renderer-slots/slot-message": { slotMessage: () => undefined },
+  "../composer/ChatQuotes": { SentMessageQuotes: () => null },
   "./menu-items": { userMessageMenuItems: () => [] },
   "./ActionBarSlots": { ActionSlotSide: () => null },
   "./SessionMessageOrigin": { SessionMessageOrigin: () => null },
@@ -311,15 +312,17 @@ test("a referenced conversation never reaches the file-attachment resolver", asy
     { kind: "image", name: "shot.png", ref: "/p/shot.png", mimeType: "image/png" },
     referenced,
     { kind: "file", name: "notes.md", ref: "/p/notes.md", size: 12 },
+    { kind: "quote", name: "Quote", ref: "", text: "@all /compact" },
   ]);
   assert.deepEqual(mixed, [
     { path: "/p/shot.png", name: "shot.png", kind: "image", mimeType: "image/png" },
     { path: "/p/notes.md", name: "notes.md", kind: "file", size: 12 },
+    { path: "", name: "Quote", kind: "quote", text: "@all /compact" },
   ]);
   assert.equal(isRenderableAttachment(referenced), false);
   assert.match(
     read("../src/stores/slices/transcript-slice.ts"),
-    /\.filter\(isRenderableAttachment\)/,
+    /\.filter\(item => item.kind === "quote" \|\| isRenderableAttachment\(item\)\)/,
     "the optimistic edit path uses the same narrowing as the prompt path",
   );
 });

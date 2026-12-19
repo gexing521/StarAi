@@ -1,4 +1,4 @@
-import type { GroupTurnFailure } from "@pi-desktop/shared";
+import type { GroupTurnFailure, GroupTurnFailureDetail } from "@pi-desktop/shared";
 
 /** Only stable, localized categories cross the renderer and persistence boundary. */
 export function groupTurnFailure(error: unknown): GroupTurnFailure {
@@ -21,6 +21,40 @@ export function groupTurnFailure(error: unknown): GroupTurnFailure {
     case "MODEL_NOT_CONFIGURED": return "unavailable";
     default: return "failed";
   }
+}
+
+/** Extract safe, bounded diagnostic metadata for failed replies (never secrets or raw bodies). */
+export function extractGroupFailureDetail(error: unknown): GroupTurnFailureDetail | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const err = error as {
+    code?: unknown;
+    errorCode?: unknown;
+    data?: {
+      errorCode?: unknown;
+      providerStatus?: unknown;
+      requestId?: unknown;
+      phase?: unknown;
+      attempts?: unknown;
+    };
+  };
+  const rawCode = err.errorCode ?? err.data?.errorCode ?? err.code;
+  const code = typeof rawCode === "string" && /^[A-Z0-9_.:-]{1,64}$/i.test(rawCode) ? rawCode : undefined;
+  const providerStatus = typeof err.data?.providerStatus === "number" && Number.isInteger(err.data.providerStatus)
+    && err.data.providerStatus >= 100 && err.data.providerStatus <= 599
+    ? err.data.providerStatus : undefined;
+  const requestId = typeof err.data?.requestId === "string" && /^\d{23}[A-Za-z0-9]{16}$/.test(err.data.requestId)
+    ? err.data.requestId : undefined;
+  const phase = err.data?.phase === "request" || err.data?.phase === "stream" ? err.data.phase : undefined;
+  const attempts = typeof err.data?.attempts === "number" && Number.isInteger(err.data.attempts) && err.data.attempts > 0
+    ? Math.min(err.data.attempts, 100) : undefined;
+  if (!code && providerStatus === undefined && !requestId && !phase && attempts === undefined) return undefined;
+  return {
+    ...(code ? { code } : {}),
+    ...(providerStatus !== undefined ? { providerStatus } : {}),
+    ...(requestId ? { requestId } : {}),
+    ...(phase ? { phase } : {}),
+    ...(attempts !== undefined ? { attempts } : {}),
+  };
 }
 
 export function isAbortError(error: unknown): boolean {

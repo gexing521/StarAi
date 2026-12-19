@@ -6,10 +6,12 @@ import { BrowserWindow, clipboard, dialog, shell, type OpenDialogOptions } from 
 import { homedir } from "node:os";
 import { existsSync, statSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
   ErrorCodes,
   IPC,
+  safeOutputPath,
+  type ChatRefLookup,
   type ComposerPasteFile,
   type FsChatRefProjectRoot,
   type FsChatRefResolveResult,
@@ -47,7 +49,7 @@ import {
 import { openReviewedFile } from "../reviewed-file-open";
 import { readLocalDocument } from "../read-local-document";
 import { openableAttachmentPath } from "../open-attachment-video";
-import { isChatRefOutsideRoots, resolveChatFileRef, resolveExternalChatRef } from "../chat-ref-resolve";
+import { isChatRefOutsideRoots, resolveChatFileRefResult, resolveExternalChatRef } from "../chat-ref-resolve";
 import { rebaseWorktreeRef, type WorktreeRefContext } from "../worktree-ref";
 import { getWorkspaceFileIndex, searchWorkspaceFiles } from "../fs-index";
 import {
@@ -1078,7 +1080,8 @@ handleWithEvent(
     const workspaceRoot = await optionalWorkspaceRoot(input.sessionId);
     const requested = String(input.path ?? "").trim();
     const target = await resolveUserOpenablePath(requested, workspaceRoot, await fsExtraRoots(workspaceRoot));
-    if (!target) {
+    // A document link must not turn into an executable through a symlink.
+    if (!target || (safeOutputPath(basename(requested)) && !safeOutputPath(basename(target)))) {
       throw Object.assign(new Error("path is not openable"), {
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
@@ -1115,14 +1118,14 @@ handleWithEvent(
    * Resolve a file reference from chat to a real file (D320 follow-up).
    * The renderer knows the workspace but not where a session keeps its scratch
    * files, and completion needs a filesystem walk, so every root is resolved
-   * here. Root order is the product contract inside `resolveChatFileRef`: the
+   * here. Root order is the product contract inside `resolveChatFileRefResult`: the
    * whole project first — its group's folders, primary first — session scratch
    * second, attachments last.
    */
   handle(
     IPC.invoke.fsResolveRef,
     async (
-      input: { ref?: string; sessionId?: string; allowDirectory?: boolean; literalPath?: boolean } = {},
+      input: { ref?: string; sessionId?: string; literalPath?: boolean } & ChatRefLookup = {},
     ): Promise<FsChatRefResolveResult> => {
       const rawRef = String(input.ref ?? "").trim();
       if (!rawRef) return { match: null };
@@ -1164,7 +1167,7 @@ handleWithEvent(
         // either, so local and remote keep the same file-only contract there.
         return resolveExternalChatRef(ref, options);
       }
-      return { match: await resolveChatFileRef(ref, roots, options) };
+      return resolveChatFileRefResult(ref, roots, { ...options, evidence: input.evidence, search: input.search });
     },
   );
 

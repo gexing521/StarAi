@@ -2,14 +2,14 @@ import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import type {
   FsChatRefMatch,
-  FsChatRefMatchKind,
+  ChatRefLookup,
   FsChatRefProjectRoot,
   FsChatRefRoot,
   FsChatRefResolveResult,
 } from "@pi-desktop/shared";
 import { isAttachmentBlobRef, isIgnoredName, resolveRealPathWithinRoot } from "./workspace-files.js";
 import { resolveExternalFile } from "./external-files.js";
-import { getWorkspaceFileIndex } from "./fs-index.js";
+import { extendedWorkspaceMatches, workspaceSearchListing } from "./fs-index.js";
 
 /**
  * Partial-path completion for a file reference the agent printed in chat.
@@ -326,19 +326,42 @@ function endsWithTail(fileSegments: readonly string[], tail: readonly string[]):
   return true;
 }
 
-type FuzzyCandidate = { relativePath: string; matchedBy: FsChatRefMatchKind };
+type PathListing = { files: string[]; complete: boolean };
+const MAX_CHOICES = 12;
 
-/** Only a unique candidate matching the complete supplied suffix is safe. */
-function fuzzyCandidates(
-  files: readonly string[],
-  segments: readonly string[],
-): FuzzyCandidate[] {
-  return files
-    .filter((file) => endsWithTail(segmentsOf(file), segments))
-    .map((relativePath) => ({
-      relativePath,
-      matchedBy: segments.length === 1 ? "basename" : "path-suffix",
-    }));
+/** Hints never grant absolute-file access or weaken the clicked suffix. */
+function evidencePaths(root: ChatRefRootEntry, evidence: ChatRefLookup["evidence"], tail: string[]) {
+  const paths = new Set<string>();
+  if (!Array.isArray(evidence) || evidence.length > 32 || root.kind === "attachments") return paths;
+  for (const value of evidence) {
+    if (typeof value !== "string" || value.length > MAX_REF_LENGTH || /[\p{Cc}]/u.test(value)) continue;
+    const path = toPosix(value);
+    if (path.split("/").some(segment => segment === "." || segment === "..")) continue;
+    const parsed = parseCleanRef(path);
+    if (!parsed) continue;
+    const rel = parsed.absolute ? isAbsolute(path) && relativeInside(root.path, resolve(path))
+      : root.projectRoot?.primary && parsed.segments.join("/");
+    if (!rel || rel.includes(":")) continue;
+    const segments = segmentsOf(rel);
+    if (segments.some(isIgnoredName) || !endsWithTail(segments, tail)) continue;
+    paths.add(rel);
+  }
+  return paths;
+}
+
+async function checkedCandidates(root: ChatRefRootEntry, paths: Iterable<string>, tail: string[]) {
+  const matches: FsChatRefMatch[] = [];
+  for (const relativePath of paths) {
+    if (!(await isContainedRegularFile(root.path, relativePath))) continue;
+    matches.push({
+      root: root.kind, relativePath, absolutePath: join(root.path, relativePath),
+      matchedBy: tail.length === 1 ? "basename" : "path-suffix",
+      ...(root.sessionScratch ? { sessionScratch: true } : {}),
+      ...(root.projectRoot ? { projectRoot: root.projectRoot } : {}),
+    });
+    if (matches.length >= MAX_CHOICES) break;
+  }
+  return matches;
 }
 
 async function isContainedRegularFile(root: string, relativePath: string): Promise<boolean> {
@@ -380,15 +403,17 @@ async function hasInvalidLinkAncestor(root: string, segments: readonly string[])
 async function walkRootFiles(
   rootPath: string,
   budget: number,
-): Promise<string[]> {
+): Promise<PathListing> {
   const files: string[] = [];
   const queue: string[] = [""];
-  while (queue.length > 0 && files.length < budget) {
-    const rel = queue.shift() as string;
+  let complete = true;
+  for (let next = 0; next < queue.length; next++) {
+    const rel = queue[next]!;
     let dirents;
     try {
       dirents = await readdir(join(rootPath, rel), { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") complete = false;
       continue;
     }
     for (const dirent of dirents) {
@@ -398,29 +423,32 @@ async function walkRootFiles(
         queue.push(childRel);
       } else if (dirent.isFile()) {
         files.push(childRel);
-        if (files.length >= budget) break;
       }
+      if (files.length + queue.length > budget) return { files, complete: false };
     }
   }
-  return files;
+  return { files, complete };
 }
 
-/**
- * The project goes through the composer's cached index, which already carries
- * gitignore semantics and the files-tab ignore set; scratch and attachments
- * have no index and are walked directly.
- */
-async function listRootFiles(
-  kind: FsChatRefRoot,
-  rootPath: string,
-): Promise<string[]> {
-  if (kind === "workspace") {
-    const index = await getWorkspaceFileIndex(rootPath);
-    return index.entries
-      .filter((entry) => entry.kind === "file")
-      .map((entry) => entry.path);
+/** Only complete path segments count. A ranked fuzzy list cannot prove uniqueness. */
+async function listRootFiles(root: ChatRefRootEntry, tail: string[], search: ChatRefLookup["search"]): Promise<PathListing> {
+  const suffix = tail.join("/");
+  const wanted = CASE_INSENSITIVE_FS ? suffix.toLowerCase() : suffix;
+  const matches = (file: string) => {
+    const name = CASE_INSENSITIVE_FS ? file.toLowerCase() : file;
+    return name === wanted || name.endsWith(`/${wanted}`);
+  };
+  if (root.kind !== "workspace") {
+    const listing = await walkRootFiles(root.path, search === "extended" ? 40_000 : MAX_ROOT_WALK_ENTRIES);
+    return { files: listing.files.filter(matches), complete: listing.complete };
   }
-  return walkRootFiles(rootPath, MAX_ROOT_WALK_ENTRIES);
+  const listing = await workspaceSearchListing(root.path, search === "snapshot");
+  if (!listing.complete && search === "extended") return extendedWorkspaceMatches(root.path, matches);
+  const files: string[] = [];
+  for (const entry of listing.entries) {
+    if (entry.kind === "file" && matches(entry.path)) files.push(entry.path);
+  }
+  return { files, complete: listing.complete };
 }
 
 /**
@@ -429,17 +457,9 @@ async function listRootFiles(
  * With `allowDirectory` an exact reference may name a real directory inside
  * the roots instead; the match then carries `target: "directory"`.
  */
-export type ChatRefResolveOptions = {
+export type ChatRefResolveOptions = ChatRefLookup & {
   /** The renderer already separated the composer sigil and any position. */
   literalPath?: boolean;
-  /**
-   * Let an exact reference name a real directory (issue #2113). Explicit
-   * Markdown links carry this flag; shorthand and fuzzy completion never do,
-   * so a directory named like the file a shorthand asks for keeps answering
-   * nothing. The absolute branch still stays inside the managed roots — an
-   * exact absolute path outside them keeps the ADR 0339 file-only contract.
-   */
-  allowDirectory?: boolean;
 };
 
 export async function resolveChatFileRef(
@@ -447,6 +467,19 @@ export async function resolveChatFileRef(
   roots: ChatRefRoots,
   options: ChatRefResolveOptions = {},
 ): Promise<FsChatRefMatch | null> {
+  return (await resolveChatFileRefResult(ref, roots, options)).match;
+}
+
+export async function resolveChatFileRefResult(
+  ref: string, roots: ChatRefRoots, options: ChatRefResolveOptions = {},
+): Promise<FsChatRefResolveResult> {
+  const value = await resolveInRoots(ref, roots, options);
+  return value && "match" in value ? value : { match: value };
+}
+
+async function resolveInRoots(
+  ref: string, roots: ChatRefRoots, options: ChatRefResolveOptions,
+): Promise<FsChatRefMatch | FsChatRefResolveResult | null> {
   const cleaned = cleanRef(ref, options);
   const parsed = parseCleanRef(cleaned);
   if (!parsed) return null;
@@ -527,7 +560,7 @@ export async function resolveChatFileRef(
   for (const root of rootList) {
     const absolutePath = join(root.path, ...parsed.segments);
     if (await isRegularFile(absolutePath)) {
-      if (!(await isContainedRegularFile(root.path, parsed.segments.join("/")))) return null;
+      if (!(await isContainedRegularFile(root.path, parsed.segments.join("/")))) return { match: null, reason: "outside-allowed-roots" };
       return {
         root: root.kind,
         relativePath: parsed.segments.join("/"),
@@ -555,29 +588,16 @@ export async function resolveChatFileRef(
         ...(root.projectRoot ? { projectRoot: root.projectRoot } : {}),
       };
     }
-    if (await hasInvalidLinkAncestor(root.path, parsed.segments)) return null;
-    const candidates = fuzzyCandidates(
-      await listRootFiles(root.kind, root.path),
-      parsed.segments,
-    );
-    const safeCandidates: FuzzyCandidate[] = [];
-    for (const candidate of candidates) {
-      if (await isContainedRegularFile(root.path, candidate.relativePath)) {
-        safeCandidates.push(candidate);
-        if (safeCandidates.length > 1) return null;
-      }
-    }
-    const candidate = safeCandidates[0];
-    if (candidate) {
-      return {
-        root: root.kind,
-        relativePath: candidate.relativePath,
-        absolutePath: join(root.path, ...segmentsOf(candidate.relativePath)),
-        matchedBy: candidate.matchedBy,
-        ...(root.sessionScratch ? { sessionScratch: true } : {}),
-        ...(root.projectRoot ? { projectRoot: root.projectRoot } : {}),
-      };
-    }
+    if (await hasInvalidLinkAncestor(root.path, parsed.segments)) return { match: null, reason: "outside-allowed-roots" };
+    const hints = evidencePaths(root, options.evidence, parsed.segments);
+    const known = await checkedCandidates(root, hints, parsed.segments);
+    if (known.length === 1) return known[0]!;
+    if (known.length > 1) return { match: null, reason: "ambiguous", candidates: known };
+    const listing = await listRootFiles(root, parsed.segments, options.search);
+    const candidates = await checkedCandidates(root, listing.files, parsed.segments);
+    if (!listing.complete) return { match: null, reason: "incomplete", candidates };
+    if (candidates.length > 1) return { match: null, reason: "ambiguous", candidates };
+    if (candidates.length === 1) return candidates[0]!;
   }
 
   return null;

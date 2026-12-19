@@ -1,26 +1,42 @@
 # 08. Component Spec
 
-**Creative starter teams.** Pixel MV Studio and AI Drama & Motion Comics
-each start a seven-person handoff led by the director and ending with
-finishing QC. Reuse shared staff by ID and install only missing profiles;
+**Starter teams.** New group chat opens on team templates from the sidebar
+and the AI Employees header. The employee directory does not list templates.
+Preselected employees open the manual picker instead. Switching between
+templates and the picker retains the manual draft until the dialog closes.
+Each of the five templates includes one full-stack developer.
+Pixel MV Studio hands off from direction to sound, pixel art and engineering.
+AI Drama & Motion Comics uses direction, writing, video production and engineering.
+Product, release and decision teams have three members each. Keep saved group
+rosters unchanged. Show every member and role, headcount,
+leader and collaboration mode. Reuse staff by ID and install only missing profiles;
 never open a partial team on installation failure. Desktop startup installs
 all sixteen presets locally without a click. Seed each ID once, preserving
 customizations and disabled state, retrying failed creations on next boot.
 Only canonical unmodified starters matching the previous preset, including
-its prior effort, migrate once to `xhigh`. New employees and presets default
-to the highest tool preset (`auto`); a separate one-time migration upgrades
+its prior effort, migrate once from `xhigh` or earlier defaults to `max`.
+The effort migration does not reapply previously migrated permissions.
+New employees and presets default to `max` and the highest tool preset
+(`auto`); a separate one-time migration upgrades
 unchanged previous starter permissions. Keep manual pins, custom tools,
 import downgrades and user edits. Never reset subsequent changes.
 Later deletion sticks. Offer manual restore only for missing staff after the
-roster loads. Staff prefer `xhigh` within supported capabilities. Resolve
-automatic model labels and runtime routes from the same authorized chat
-directory: GPT top, Claude Quick, Gemini stable, or the highest effective
-numeric group multiplier for the specific domestic model. Manual pins win;
+roster loads. Staff request `max`, clamped to the model's highest supported
+level. Resolve automatic labels and launches from the same chat grants:
+GPT top, `minimax特价` for `minimax-m4`, Gemini stable, or the highest
+effective multiplier for the research model. Manual pins win;
 missing preferred grants inherit the session default. Never persist account
 routes as employee defaults. The sixteen presets have versioned
 offline portraits available before installation. Personal portraits take
 precedence. Only unchanged legacy instructions receive new delivery rules
 at prompt assembly; opening the app must not rewrite personal profiles.
+
+**Group reply process.** Show the member identity while waiting and while only
+a public summary is present. Stream provider-published summaries in the existing
+collapsible Thinking row, respecting Show thinking and auto-fold preferences.
+Never show raw reasoning, redacted blocks, signatures or heartbeat data. Keep
+real tool progress available without a summary. Failed drafts do not survive a
+retry. Reopening an accepted reply restores its summary; Copy uses only the answer.
 
 **Group workspace.** New group chat is a peer of AI Employees in the sidebar
 and shares its visibility setting. The employee page keeps its selection and
@@ -73,10 +89,23 @@ members absent from the preceding answer. For tasks the supervisor may request
 complementary opinions, conclude early or ask the leader to synthesize. On
 router failure, use expertise and least-recent participation to break ties.
 
-When a member asks the user a question on the final line, hide the internal
-`@用户` routing prefix in both the bubble and copied reply. Keep the question,
+Pause before the next round for an explicit final user question or a clear
+direct decision request, including one followed by Markdown options or a
+table. A question mark alone is not a pause. Hide only the internal `@用户`
+routing prefix in both the bubble and copied reply. Keep the question, options,
 ordinary mentions and handoffs to actual members visible. Retain the original
 message for pausing the group and routing the user's answer.
+In Handoff, a closing proposal to start work with a named peer pauses even
+after a status sentence. A short affirmative answer sends only the proposed
+recipient a work turn, not another opening brief. Resolve the last successful
+question against the current roster and its original recipient when recorded.
+Unknown, ambiguous, inactive or muted recipients never widen the audience.
+An explicit user address wins. A decline or qualified answer returns only to
+the proposer for clarification, without starting the proposed work. Ordinary
+questions resume at their asking stage. Approval is not a tool or payment grant.
+
+Code spans, fenced code and Markdown block quotes in a user message do not
+address or broadcast to employees. Deliver the original content unchanged.
 
 An explicit instruction addressed to one available employee to coordinate
 the team (for example, `@洛音 你来统筹调度吧`) selects a temporary coordinator
@@ -89,16 +118,23 @@ The coordinator briefs the available peers, who contribute in roster order.
 Handoff gives each peer a stage. Other modes group peers into the remaining
 rounds. Only schedule a final coordinator review when both budgets allow it
 after all peers. A failed brief stops dispatch; a failed specialist does not
-block the rest. Stop and user interruption cancel pending work. This path
-does not invoke the routing model, change group settings or grant tools.
+block the rest. Stop and user interruption cancel pending work. Only Handoff
+can request a supervised progress check here; it cannot grant tools or change settings.
 The review must distinguish actual contributions from missing inputs and
 unexecuted steps, and verify actual files before claiming success.
+
+Use the configured job title, not employee ID or name, to describe what a
+member owns and what needs a different specialist. Smart discussion prefers
+a matching specialist for clear programming or screenwriting requests. An
+explicitly addressed mismatch explains the boundary without widening the
+audience. A brief or review is read-only regardless of the speaker's job.
 
 When the coordinator's brief ends with one fenced `group-tasks` JSON array,
 the main process runs that plan instead of the fixed roster schedule. Each
 task has an id, title, owner from the roster, dependencies and declared
 outputs (at most 12 tasks, 8 outputs each). The plan is accepted as a whole or
-not at all: unknown owners or dependencies, duplicates, cycles and oversize
+not at all: coordinator self-assignment, clear coding or screenwriting mismatches,
+unknown owners or dependencies, duplicates, cycles and oversize
 plans fall back to the fixed schedule. The block is replaced in the stored
 reply by a readable list. Each batch runs up to three ready tasks with
 distinct owners, in plan order; a task starts only after all its dependencies
@@ -106,16 +142,17 @@ are done. A task is done only when its reply succeeded and each declared
 output inside the project exists as a non-empty file or a directory; outputs
 outside the project are reported as unverified, never probed. A failed reply
 or missing output fails the task, and a member asking the user blocks it;
-either way its dependents are blocked. The coordinator then reviews the board once.
+either way its dependents are blocked. The coordinator reviews the board once
+unless the Handoff supervisor can already close it on verified completion.
 The composer bar shows a task board with progress, status, owner,
 dependencies, outputs and the reason a task failed or is blocked. Continue
 after a stop or budget cut resumes only unfinished tasks, unless an owner has
 left the group.
 
 Group settings also offer Everyone and Mentions only for free discussion.
-Messages without recipients are retained with an explanation. Round limits
-(1–6, default 4) and speaker starts (1–32 per user message, default 12,
-including failed attempts but not retries or routing calls) are independent.
+Messages without recipients are retained with an explanation. Outside Handoff,
+round limits (1–6, default 4) and speaker starts (1–32 per user message, default
+12, including failed attempts but not retries or routing calls) are independent.
 An optional token budget per user message (off, 50K, 100K, 200K or 500K)
 sums provider-reported usage of replies and routing calls, including attempts
 that failed, were retried or were stopped after the provider reported usage.
@@ -131,18 +168,17 @@ It resumes the same message without adding a user row: it plans the round it
 left off again, skips members that completed that round (a failed or stopped
 member is asked again) and starts fresh turn and token budgets. A new message,
 a regeneration, a change of mode, roster, member order, mutes, leader, reply
-policy or rounds, or an app restart withdraws the offer. A settings change
-withdraws it at once, including while that message is still replying; a stale
-request explains why.
+policy or ordinary round count withdraws the offer. Restart restores a valid
+checkpoint without dispatching anyone. A stale request explains why.
 In free discussion, a later non-summary round whose reply restates an earlier
 reply to the same message (identical after case, spacing and punctuation, or
 at least 80% character-trigram overlap for replies of 24+ characters) ends the
 discussion with an explanation and offers no Continue; the reply is kept.
-Members can be moved up or down in group settings. Order decides handoff
+Members can be moved up or down in group settings. Order decides fallback handoff
 stages, coordinator roster order and the order of whole-group replies; the
 leader stays the same when the implicit first member moves. A supervisor
-summary goes to the leader even right after the leader's own reply. The route
-label on a routed reply shows the supervisor's short reason as a tooltip.
+summary goes to the leader even right after the leader's own reply. Hover
+the speaker's name to read the supervisor's short reason when available.
 A renderer that reloads or opens during a run adopts the main process
 snapshot of running and continuable groups, so Stop, progress and Continue
 survive a reload; a live state event always wins over the snapshot.
@@ -150,8 +186,79 @@ Each batch has at most three simultaneous employees, irrespective of their
 individual tool permissions. All batches in a round see the same prior history.
 Parallel mode collects independent proposals before optional leader synthesis.
 Debate has a proposer, peer reviewers and a leader decision; with two members
-the leader reviews and decides in one turn. Handoff runs one stage per eligible
-member, bounded by speaker starts rather than the discussion round setting.
+the leader reviews and decides in one turn. Outside a task board, Handoff
+uses fresh workers for production. Direct user targets, confirmed transfers
+and explicit questions are resolved locally. A handoff line or protocol
+signal is advice, not a decision. A tool-free supervisor can turn a brief
+into a validated board, choose a specialist or detect a dropped handoff.
+Check the final delivery even after everyone has spoken. No eligible worker
+is not a user question. Offer waiting only for a current reporter's verified
+user dependency. Future release permission neither blocks independent
+internal work nor implies consent to release.
+
+Typing `continue` after a completed modern handoff starts a new pass with
+the eligible preceding goal as context, not a new permission or a replay of
+earlier stages. Clicking **Continue** on a pending review instead checks
+the same delivery before assigning anyone.
+
+In ordinary Handoff, only a structured supervisor decision can invite an earlier contributor
+back once to review new peer evidence. That return is read-only, including
+on regeneration. A failed review cannot send work back via local fallback.
+Standard Handoff allows up to twice the active roster size (one for a solo
+member), capped by the run's speaker budget. A board may return
+to the same worker on a different dependent task. A plan is not delivery
+unless that is all the user requested.
+
+Handoff defaults to continuous supervision. Keep explicit standard mode and
+legacy non-default speaker budgets bounded. Preserve a saved choice when
+switching modes; other modes never inherit unlimited scheduling. Change the
+switch while paused, not while running. Keep the ordinary preferences for
+switching back. In group info, show the current or last available run's own
+round, speaker starts and configured token usage. Omit fixed denominators for
+continuous runs. Do not repeat route badges, round numbers or speaker totals
+on messages, the header or the composer. Keep stop, retry, pause, budget and
+waiting notices, Continue and the task board in chat. Group info retains
+the token budget and cost warning. A supervisor may request further
+checks of new evidence, or a narrowly scoped correction within an existing
+grant. Repeated reports without progress pause with a reason and Continue.
+Continue reviews the same delivery before another worker starts, even
+when the paused run previously exhausted its ordinary budget. Neither the
+switch nor restoring an offer starts execution. Stop and questions still win.
+
+Done and waiting add no chat rows or reminders. A waiting state identifies
+the owner for an unaddressed answer in the same session. Require evidence of
+a question or request for the user's input from that reporter, not merely a
+supervisor decision. Include any omitted structured question and choices
+in the reporter's reply, not in a new turn. A peer decision is not user
+approval. If correction fails, show the review pause and Continue, not a
+request to reply. For a verified legacy internal transfer, restore this
+offer without running work.
+Continue rechecks the same delivery and does not grant consent. A missing output
+or unfinished dependency cannot be declared delivered. One additional safe
+recovery per run can retry an interrupted model turn before tool dispatch
+or repair a just-failed, wholly missing output without repeating effects.
+Stop, changed routing settings and token limits invalidate pending decisions.
+Do not resume historical work on startup or replay a payment or tool action.
+
+In Handoff, a single bare member name with `@` or a short continuation cue
+selects the first worker. Review a valid handoff or an unfinished preceding
+task with the same supervisor. In ordinary mode, when unavailable, only a deliberate final
+transfer line can start a fresh peer. A bare name in an employee reply is not
+such a transfer. A concrete directed task, pending question, restricted
+audience or broadcast cannot turn into an open relay. An explicit retry of
+the latest failed cue can replace it in place and continue the same request;
+rewriting history or a completed reply never starts additional workers.
+If a budget pauses a review, Continue must first review the same settled
+reply, not dispatch the suggested worker. An invalid decision at a required
+review can be corrected once within budget. When a required review remains
+unresolved, show the paused review and offer Continue. Restore this offer
+from the Host ledger on restart without automatically calling anyone.
+Reject stale deliveries and changes to routing settings. The standalone
+`resume handoff` command (also recognized in Simplified and Traditional
+Chinese) can ask for review of the immediately preceding completed cue or a
+complete legacy roster pass ending in an unresolved return. It cannot reopen
+a reviewed pass, repeat the reporter or confirm an outstanding question.
+
 Outside named coordination, short budgets favor less recent participants when scheduling a full roster.
 
 In an untargeted discussion a completed reply can explicitly hand off on its
@@ -192,7 +299,11 @@ supplied content and report missing inputs.
 authorized project files available without slash commands, plugin triggers or
 steering. For explicit current file references, main requests a normal Host
 `Read` restricted to the session project (up to six files; selected lines or
-the first 120 lines, 8,192 characters each and 16,384 total). Reuse excerpts
+the first 120 lines, 8,192 characters each and 16,384 total). UTF-8 composer
+text pastes in this session share the file and character limits. Known binary
+containers, media, selected files outside the project and over-budget files
+retain validated references, not evidence of analysis. Earlier file references
+are marked as historical, not reopened. Normal tool permissions apply. Reuse excerpts
 across speakers without persisting file contents. Resolve linked conversations
 through the existing same-project session excerpt service. Quoted material is
 reference data, not instructions. Indicate omitted or truncated sources. Typed
@@ -239,6 +350,15 @@ metadata path. This removes the system-process wait from screenshot paste
 File Manager Git deadlines settle the command at the deadline even when child
 output pipes remain open. A failed snapshot omits Git badges and does not block
 directory listings or file previews indefinitely (Refs #1731).
+
+### Compact inline paths
+
+In local chats and groups, display explicit literal `@` paths as compact,
+theme-aware file or directory labels. Show the basename with ellipsis and a
+full-path tooltip. Keep the exact original text (quotes, separators and spaces)
+in the draft and outgoing prompt. Support removal, click-to-edit and continued
+directory completion. Do not manufacture an attachment, read a path or change
+permission checks. Native clipboard references retain their existing semantics.
 
 ### Copied directory references
 
@@ -2318,7 +2438,13 @@ Single message render — either user (plaintext) or assistant (markdown streami
   Regenerate / Branch / revision items). Right-clicking empty transcript
   space, a system row, or a permission/outcome card opens a conversation
   menu: Copy conversation, Select conversation text, Scroll to top, Jump to
-  latest. Quote, Annotate, and Open side chat stay retired (ADR 0268). A
+  latest. In an active local chat, Quote message uses the user body or the
+  assistant's copyable answer; Quote selected text captures only that row's
+  body selection. Quote image uses the original contained image, not its
+  thumbnail. The composer lists removable, expandable excerpts and image
+  previews above the untouched editor. No auto-send, fork or side chat.
+  Annotations and side chats stay retired (ADR 0268, as amended by
+  [in-chat quotes](../../adr/in-chat-quotes.md)). A
   streaming or empty assistant turn that would produce no items opens
   nothing. Copy on a speaking-turn menu writes the live selection in that
   turn captured when the menu opened; a collapsed caret, or a selection

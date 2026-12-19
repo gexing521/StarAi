@@ -1,3 +1,4 @@
+import { observeStreamActivity } from "./provider-wire-activity.js";
 import {
   createAssistantMessageEventStream,
   type Api,
@@ -817,12 +818,7 @@ export function withStreamIdleTimeout(
   return outer;
 }
 
-/**
- * Wrap a single provider stream attempt with its own abort controller and idle
- * watchdog. Both normalized stream events and raw provider stream events
- * (`onProviderStreamEvent`) reset the idle clock so active long-thinking
- * streams with omitted thinking text are not aborted as stalled.
- */
+/** Reset each attempt's clock on SSE bytes, parsed provider events and normalized events. */
 export function withStreamIdleAttempt(
   model: Model<Api>,
   options: SimpleStreamOptions,
@@ -835,6 +831,7 @@ export function withStreamIdleAttempt(
   const previousObserver = options.onProviderStreamEvent;
   const timedOptions: SimpleStreamOptions = {
     ...options,
+    ...(options.fetch ? { fetch: observeStreamActivity(options.fetch, activity.beat) } : {}),
     signal: AbortSignal.any([
       ...(options.signal ? [options.signal] : []),
       stallAbort.signal,

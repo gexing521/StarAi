@@ -195,6 +195,15 @@ export type AppState = {
   sessionTodos: Record<string, SessionTodoSnapshot>;
   applyTodosChanged: (snapshot: SessionTodoSnapshot) => void;
   toasts: ToastItem[];
+  chatFileChoice?: {
+    sessionId: string | undefined;
+    workspace: string | null;
+    ref: string;
+    paths: string[];
+    incomplete: boolean;
+    canExtend: boolean;
+    respond: (choice: number | "extend" | null) => void;
+  };
   notifications: AppNotification[];
   unreadNotificationCount: number;
   page: "chat" | "scheduled" | "plugins" | "employees";

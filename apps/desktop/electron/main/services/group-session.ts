@@ -43,6 +43,57 @@ export async function loadGroupSession(host: KnowledgeHostClient, sessionId: str
   return session;
 }
 
+/** Load enough previous pages for the latest request and its cue context.
+ * Respect physical page cursors: replacement rows can make a page shorter. */
+export async function loadRelaySession(host: KnowledgeHostClient, sessionId: string, signal: AbortSignal, around?: string) {
+  const tail = await loadGroupSession(host, sessionId, around);
+  signal.throwIfAborted();
+  const pages = [tail.messages];
+  let page = tail;
+  let found = false;
+  while (page.hasMoreBefore) {
+    const before = page.messageStart;
+    if (!before || before < 0) throw invalidArgument("Invalid group history cursor");
+    const end = around && page === tail ? page.messages.findIndex(m => m.id === around) : page.messages.length;
+    const index = page.messages.slice(0, end).findLastIndex(m => m.role === "user" && !m.parentToolCallId);
+    if (found || index >= 40) break;
+    found = index >= 0;
+    const { session } = await host.call<{ session?: SessionDetail }>("session.get", {
+      id: sessionId, messageBefore: before, messageLimit: 60, contentLimit: 64 * 1024,
+    });
+    signal.throwIfAborted();
+    if (!session || session.id !== sessionId || session.messageStart == null || session.messageStart >= before) {
+      throw invalidArgument("The group history changed while loading");
+    }
+    pages.push(session.messages);
+    page = session;
+  }
+  if (pages.length === 1) return tail;
+  const messages = [...new Map(pages.reverse().flat().map(m => [m.id, m])).values()];
+  return { ...tail, messages, messageStart: page.messageStart, hasMoreBefore: page.hasMoreBefore };
+}
+
+/** Truncate from an edited user message and reload the session with revision metadata. */
+export async function truncateGroupRevision(
+  host: KnowledgeHostClient,
+  sessionId: string,
+  truncateFromMessageId: string,
+  signal: AbortSignal,
+): Promise<{
+  session: SessionDetail;
+  revisionMeta?: { rootUserId: string; revisionCount: number; activeRevision: number };
+}> {
+  signal.throwIfAborted();
+  const truncated = await host.call<{
+    revision?: { rootUserId?: string; revisionCount?: number; activeRevision?: number } | null;
+  }>("session.truncateFrom", { sessionId, fromMessageId: truncateFromMessageId });
+  const rev = truncated?.revision;
+  const revisionMeta = rev?.rootUserId && typeof rev.revisionCount === "number" && typeof rev.activeRevision === "number"
+    ? { rootUserId: rev.rootUserId, revisionCount: rev.revisionCount, activeRevision: rev.activeRevision }
+    : undefined;
+  return { session: await loadGroupSession(host, sessionId), revisionMeta };
+}
+
 /** Read member profiles and bodies in member order. A deleted or unreadable member is skipped. */
 export async function loadGroupMembers(host: KnowledgeHostClient, memberIds: readonly string[]): Promise<LoadedEmployee[]> {
   const rows = await Promise.all(memberIds.map(async (id): Promise<LoadedEmployee | null> => {

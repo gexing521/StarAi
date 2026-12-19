@@ -283,15 +283,16 @@ async function main() {
     });
     record("E2E-013-glob-tool", glob.ok === true && (glob.content?.count ?? 0) >= 2);
 
-    // External paths require an explicit denial before execution can report
-    // the sandbox result. This keeps the smoke harness aligned with the
-    // host's permission contract instead of leaving the request pending.
+    // E2E-019 exercises Ask, not the account's default permission mode.
+    await host.call("session.configure", { id: session.session.id, mode: "agent", permissionMode: "ask" });
+    const outside = join(dataDir, "outside.txt");
+    writeFileSync(outside, "external fixture", "utf8");
     const escapeToolCallId = randomUUID();
     const escapePending = host.call("tools.execute", {
       sessionId: session.session.id,
       toolCallId: escapeToolCallId,
       toolName: "Read",
-      args: { path: "../outside.txt" },
+      args: { path: outside },
       mode: "agent",
     });
     let escapePermission = null;
@@ -744,8 +745,10 @@ async function main() {
       const first = randomUUID();
       const firstAnswer = randomUUID();
       const laterAnswer = randomUUID();
-      await append(user(first, "first prompt", first, 1, 1));
-      await append(assistant(firstAnswer, "first answer"));
+      // A live refresh requires a family in the Host index, not just a stamped message.
+      const original = [user(first, "first prompt", first, 1, 1), assistant(firstAnswer, "first answer")];
+      for (const message of original) await append(message);
+      await host.call("session.saveRevision", { sessionId, rootUserId: first, messages: original, makeActive: true });
       const archived = await host.call("session.saveActiveRevision", { sessionId });
       await append(assistant(laterAnswer, "a later answer on the same branch"));
       const refreshed = await host.call("session.saveActiveRevision", { sessionId });

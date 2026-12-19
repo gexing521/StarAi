@@ -1,5 +1,15 @@
 # E2E Scenarios: Providers and Models
 
+## E2E-PROVIDER-stream-heartbeats
+
+With a fake clock and the real Messages adapter, send a start frame followed
+by only SSE comments and ping frames every 15 seconds for 210 seconds. Return a
+summary, answer and terminal event. Expect one fetch and no timeout, stray timer,
+duplicate output or synthetic progress. In another run stop all wire activity;
+only after 180 seconds of silence should the attempt be cancelled. Check user
+Stop still works and non-stream failures retain their status and retry headers.
+Coverage: `provider-wire-activity.test.ts` and `provider-retry.test.ts`.
+
 ## E2E-StarAI-Studio-audio-filled-arguments
 
 With a schema-filling provider, list prices, search all voices and preview one. Verify no generation POST. Approve one generation at a time: text, reference with a preset voice, sync with local MP4 and video return, and music. Verify one submission per approved request, correct model-specific fields and playable local results. Resume a task with blank search fields and verify no additional submission. Reject real mixed operations and unconfirmed prompts before upload. Use fixtures unless live spending is explicitly approved.
@@ -84,44 +94,20 @@ group and model to streaming `/pg/chat/completions` requests in the relay log.
 For each request ID, record which channel completed the stream and whether
 an earlier channel rejected the request.
 
-`apps/desktop/test/star-ai-session.test.mjs` checks the outbound Claude Code
-identity for Claude groups, including the captured `2.1.332` SDK CLI user agent,
-beta, Stainless, runtime, and session UUID headers. It verifies that Claude requests use
-`Accept: text/event-stream` for streaming turns and `application/json`
-otherwise, omit `Origin`, `X-StarAI-Client`,
-`X-StarAI-Version`, and `X-StarAI-Route`, and use the owning Desktop chat's UUID.
-Interleave two chats, reconnect, and verify each keeps its own ID. The same test keeps the StarAI identity for every other
-group, checks session refresh, and verifies a request bound to
-`claude企业组不限客户端` whose body names the enterprise group.
+Compare the same chat submitted through a generic group, a Claude group and
+a group classified as Claude by the site. All must identify as StarAI and
+use `Accept: text/event-stream` for streaming and `application/json` otherwise.
+Only the bound model and group override the supplied body. Verify original
+system and developer messages, cache controls, metadata, tool schemas and
+forced tool choices. No CLI identity, billing block or device ID is added,
+including after restart.
 
-Inspect the upstream Messages request after conversion. Its system blocks
-start with the versioned billing attribution and SDK identity, followed by
-the original workspace instructions and their cache controls. Decode
-`metadata.user_id` and check that its session ID matches the upstream header,
-including channels whose header override map predates session-ID forwarding. Confirm
-that the device digest stays stable across logout and app restart. Calls outside
-a chat use the login-scoped fallback. Replay the prepared request and check that
-the identity appears once. Preserve the actual selected tools and their
-schemas throughout the request.
-
-Have the model call an available tool, submit its result with the original
-call ID, and consume the next streamed answer through `[DONE]`, checking
-finish reasons and usage. The session test exercises this two-turn path
-through the loopback transport and checks that logout during identity loading
-prevents stale submission. RelayKit's Claude request conversion tests cover
-the resulting metadata, cached system blocks, schemas, and tool-use/result
-mapping.
-
-Include Desktop extension tools such as `GenerateImages`, `asktool`,
-`TaskSend`, `TaskWait`, and `new_context` in the actual runtime request.
-Preserve all definitions and parameters while exposing extension names under
-`mcp__starai__`. Force a custom tool call, verify that the runtime receives its
-original local name and arguments, then submit the result with the original
-call ID and complete the next turn. Replayed calls and forced tool choices
-must use the wire alias. Cover JSON replies, parallel streamed calls whose
-names and UTF-8 text span chunks, unknown/MCP names, name collisions, long
-names, and cancellation. `star-ai-claude-tools.test.mjs` covers these boundary
-cases; `star-ai-session.test.mjs` covers the two-turn loopback user path.
+Stream a custom tool call through the loopback and return its result. Check
+the original tool name, arguments and call ID across both turns, then verify
+usage, finish reasons and `[DONE]`. Confirm tool images use the same Chat
+Completions attachments as other groups. See `star-ai-session.test.mjs`,
+`star-ai-startup.test.mjs`, `star-ai-desktop-config.test.mjs` and
+`pi-1.5-adapter-features.test.ts`.
 
 ## E2E-USAGE-explicit-zero-cache
 

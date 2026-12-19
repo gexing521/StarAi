@@ -7,6 +7,7 @@ import type { ComposerPluginPart } from "../../../lib/composer-smart-stop";
 import type { ComposerFileReference } from "./model";
 import { isImageReference } from "./image-attachments";
 import { fileLineLabel, type FileLineRange } from "@pi-desktop/shared";
+import type { LiteralPathSpan } from "./literal-paths";
 
 export { type ComposerFileReference } from "./model";
 
@@ -43,6 +44,8 @@ export function createFileReference(
   sessionId = "",
   metadata?: {
     size?: number;
+    text?: string;
+    quoted?: boolean;
     localReference?: string;
     kind?: ComposerFileReference["kind"];
     mimeType?: string;
@@ -63,6 +66,8 @@ export function createFileReference(
         : fileReferenceLabel(path, preferredName),
     kind: metadata?.kind ?? (isImageFilePath(path) ? "image" : "file"),
     ...(metadata?.size !== undefined ? { size: metadata.size } : {}),
+    ...(metadata?.kind === "quote" ? { text: metadata.text } : {}),
+    ...(metadata?.kind === "image" && metadata.quoted ? { quoted: true } : {}),
     ...(metadata?.localReference ? { localReference: metadata.localReference } : {}),
     ...(metadata?.mimeType ? { mimeType: metadata.mimeType } : {}),
     ...(metadata?.token ? { token: metadata.token } : {}),
@@ -139,16 +144,24 @@ export function tailBreakFragment(): string {
   return `<br><br ${TAIL_PLACEHOLDER}>`;
 }
 
-/** Rendered length of a node in draft-string characters (chip = 1 char). */
+/** A literal path has no sentinel: every draft offset includes its original text. */
+function chipText(node: Node): string {
+  const { literal, token } = (node as HTMLElement).dataset;
+  return literal ?? (token && isChipTokenChar(token) ? token : "");
+}
+
 function editorNodeLength(node: Node): number {
   if (isTailPlaceholder(node)) return 0;
   if (node.nodeType === Node.TEXT_NODE) return (node.nodeValue ?? "").length;
-  if (isChipElement(node)) return 1;
-  if (node.nodeType === Node.ELEMENT_NODE) {
+  if (isChipElement(node)) return chipText(node).length;
+  if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
     const element = node as HTMLElement;
     if (element.tagName === "BR") return 1;
     let total = 0;
-    for (const child of Array.from(node.childNodes)) total += editorNodeLength(child);
+    for (const child of Array.from(node.childNodes)) {
+      if (isTailPlaceholder(child)) continue;
+      total += editorNodeLength(child);
+    }
     return total;
   }
   return 0;
@@ -166,8 +179,7 @@ export function readEditorValue(el: HTMLElement): string {
     const element = node as HTMLElement;
     if (isTailPlaceholder(element)) return;
     if (isChipElement(element)) {
-      const token = element.dataset.token ?? "";
-      out += isChipTokenChar(token) ? token : "";
+      out += chipText(element);
       return;
     }
     if (element.tagName === "BR") {
@@ -201,21 +213,7 @@ export function editorIndexAt(
     range.selectNodeContents(el);
     range.setEnd(node, offset);
     const fragment = range.cloneContents();
-    let total = 0;
-    const walk = (parent: DocumentFragment | HTMLElement): void => {
-      for (const child of Array.from(parent.childNodes)) {
-        if (isTailPlaceholder(child)) continue;
-        if (child.nodeType === Node.TEXT_NODE) {
-          total += (child.nodeValue ?? "").length;
-        } else if (isChipElement(child) || (child as HTMLElement).tagName === "BR") {
-          total += 1;
-        } else if (child.nodeType === Node.ELEMENT_NODE) {
-          walk(child as HTMLElement);
-        }
-      }
-    };
-    walk(fragment);
-    return total;
+    return editorNodeLength(fragment);
   } catch {
     return 0;
   }
@@ -263,11 +261,11 @@ function editorCaretPoint(el: HTMLElement, target: number): { node: Node; offset
         }
         remaining -= length;
       } else if (isChipElement(child) || (child as HTMLElement).tagName === "BR") {
-        if (point === null && remaining <= 1) {
+        if (point === null && remaining <= length) {
           point = { node: parent, offset: remaining === 0 ? index : index + 1 };
           return true;
         }
-        remaining -= 1;
+        remaining -= length;
       } else if (child.nodeType === Node.ELEMENT_NODE && descend(child)) {
         return true;
       }
@@ -385,11 +383,13 @@ function buildChipElement(
   onExpandText: (token: string) => void,
   onOpenImage: (token: string) => void,
   onOpenSession: (token: string) => void,
+  literal?: string,
 ): HTMLElement {
   const chip = document.createElement("span");
   chip.className = "composer-chip";
   chip.contentEditable = "false";
-  chip.dataset.token = token;
+  if (literal) chip.dataset.literal = literal;
+  else chip.dataset.token = token;
   // A mark names the plugin that put it there where a file names its path.
   const origin = isPluginMark(reference)
     ? (reference.plugin?.pluginId ?? "")
@@ -397,6 +397,9 @@ function buildChipElement(
   if (isPluginMark(reference)) chip.dataset.pluginMark = reference.plugin?.kind;
   if (reference.kind === "agent") chip.dataset.agent = reference.path;
   if (reference.kind === "skill") chip.dataset.skill = reference.path;
+  if (!isPluginMark(reference) && (reference.kind === "file" || reference.kind === "directory" || reference.kind === "image")) {
+    chip.dataset.pathKind = reference.kind;
+  }
   chip.title = origin;
   // An image keeps the compact chip and opens its preview, a session chip opens
   // that conversation, and only plain text expands into editable draft text.
@@ -405,7 +408,7 @@ function buildChipElement(
   const session = reference.kind === "session";
   if (session) chip.dataset.sessionId = reference.path;
   const editableText = !image && !session && isEditableTextReference(reference);
-  const activate = editableText
+  const activate = literal || editableText
     ? () => onExpandText(token)
     : image
       ? () => onOpenImage(token)
@@ -424,6 +427,7 @@ function buildChipElement(
       : image
         ? "open-image-preview"
         : "open-session-reference";
+    if (literal) chip.dataset.action = "edit-path";
     chip.addEventListener("click", activate);
     chip.addEventListener("keydown", (event) => {
       if (event.target !== chip) return;
@@ -436,7 +440,8 @@ function buildChipElement(
 
   const icon = document.createElement("span");
   icon.className = "composer-chip-icon";
-  icon.innerHTML = chipSvg(chipIconKey(reference), 13);
+  const iconKey = literal && isImageFilePath(reference.path) ? "image" : chipIconKey(reference);
+  icon.innerHTML = chipSvg(iconKey, 13);
 
   const nameSpan = document.createElement("span");
   nameSpan.className = "composer-chip-name";
@@ -468,6 +473,65 @@ function buildChipElement(
 
   chip.append(icon, nameSpan, remove);
   return chip;
+}
+
+/** Literal chips are only a view of a range, never registered attachments. */
+export function paintLiteralPaths(
+  editor: HTMLElement,
+  text: string,
+  spans: LiteralPathSpan[],
+  removeLabel: (name: string) => string,
+): void {
+  const current = Array.from(editor.querySelectorAll<HTMLElement>(".composer-chip[data-literal]"));
+  if (current.length === spans.length && current.every((chip, i) => {
+    const { start, end } = spans[i];
+    return chip.dataset.literal === text.slice(start, end);
+  })) return;
+  const focused = document.activeElement === editor;
+  const selection = focused ? editorSelectionRange(editor) : null;
+  if (selection && selection.start !== selection.end) return;
+  for (const chip of current) chip.replaceWith(document.createTextNode(chipText(chip)));
+  // Work backwards so earlier DOM points stay valid as ranges are replaced.
+  for (const { start, end, path, directory } of spans.slice().reverse()) {
+    const from = editorCaretPoint(editor, start);
+    const to = editorCaretPoint(editor, end);
+    const literal = text.slice(start, end);
+    const range = document.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    if (range.toString() !== literal) continue;
+    const name = fileReferenceLabel(path);
+    const chip = buildChipElement(
+      { name, path, kind: directory ? "directory" : "file", sessionId: "", id: "" },
+      "", removeLabel(name), () => replace(false), () => replace(true),
+      () => {}, () => {}, literal,
+    );
+    function replace(edit: boolean) {
+      if (!editor.isContentEditable || !editor.contains(chip)) return;
+      const range = document.createRange();
+      range.selectNode(chip);
+      const offset = editorIndexAt(editor, range.startContainer, range.startOffset);
+      editor.focus();
+      if (edit) {
+        chip.replaceWith(document.createTextNode(literal));
+        const caret = literal.endsWith('"') || directory ? literal.length - 1 : 1;
+        setEditorCaret(editor, offset + caret);
+      } else {
+        const selection = window.getSelection();
+        if (!selection) return;
+        selection.removeAllRanges();
+        selection.addRange(range);
+        if (!document.execCommand("delete") && editor.contains(chip)) {
+          chip.remove();
+          setEditorCaret(editor, offset);
+          editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+        }
+      }
+    }
+    range.deleteContents();
+    range.insertNode(chip);
+  }
+  if (selection) setEditorCaret(editor, selection.start);
 }
 
 /** Paint the contenteditable from the draft string. */

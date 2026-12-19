@@ -61,6 +61,8 @@ export type GroupChatConfig = {
   maxRounds?: number;
   /** Total speaker starts per user message, independent of concurrency. */
   maxTurns?: number;
+  /** Saved handoff preference. Inactive outside handoff; token ceilings still apply. */
+  continuousHandoff?: boolean;
   /**
    * Provider-reported tokens one user message may spend across all speakers
    * before no further speaker starts. Omitted means no ceiling.
@@ -105,18 +107,63 @@ export type GroupDeliveryWarning = "imageUnavailable" | "noVision" | "fileUnavai
 export type GroupTurnFailure = "empty" | "unavailable" | "rateLimit" | "context" | "failed"
   | "inputLimit" | "toolContext" | "outputLimit" | "toolLimit" | "invalidTool" | "timeout" | "interrupted";
 
+/** Safe, bounded diagnostic details stored alongside a failed group reply (never raw credentials/bodies). */
+export type GroupTurnFailureDetail = {
+  code?: string;
+  providerStatus?: number;
+  requestId?: string;
+  phase?: "request" | "stream";
+  attempts?: number;
+};
+
+/** Live retry status surfaced in GroupRunState so users see recovery progress instead of a silent stall. */
+export type GroupRetryState = {
+  employeeId: string;
+  attempt: number;
+  maxAttempts: number;
+  code?: string;
+  delayMs: number;
+};
+
+/** At most one initial turn and one supervised read-only return per member. */
+export function handoffRoundLimit(active: number): number {
+  return active > 1 ? 2 * active : 1;
+}
+
+/** A proposed transfer with no unique recipient must not fall back to the roster. */
+export type GroupHandoff = { targetId?: string };
+
 export type GroupRouteMeta = {
   kind: GroupRouteKind;
+  /** Scheduler-owned handoff phase. A resumed worker can also be in round one. */
+  brief?: boolean;
+  /** A previously heard member is returning only to inspect new evidence. */
+  returnReview?: boolean;
+  /** A new scoped correction, never an automatic replay of an earlier tool call. */
+  returnRevision?: boolean;
+  continuousHandoff?: boolean;
+  /** Bind an approval to the original recipient, not a later reuse of the same name. */
+  proposedHandoff?: GroupHandoff;
+  /** A settled GroupAskUser call, even when the text has no routing marker. */
+  askedUser?: boolean;
+  /** A single owner, not a position in a fixed pipeline. */
+  directed?: boolean;
   round?: number;
   maxRounds?: number;
   reason?: string;
   warnings?: GroupDeliveryWarning[];
   failure?: GroupTurnFailure;
+  failureDetail?: GroupTurnFailureDetail;
   citations?: GroupKnowledgeCitation[];
 };
 
 export type GroupRunState = {
   sessionId: string;
+  /** Fencing token identifying the active/latest run; used to drop stale events and writes. */
+  runId?: string;
+  /** Monotonic state sequence within a run (or session), preventing out-of-order UI overwrites. */
+  seq?: number;
+  updatedAt?: number;
   running: boolean;
   activeSpeakerIds: string[];
   queuedSpeakerIds: string[];
@@ -124,17 +171,21 @@ export type GroupRunState = {
   failedSpeakerIds?: string[];
   turnsStarted?: number;
   maxTurns?: number;
+  /** No per-run speaker or round ceiling. Numeric budget denominators are not displayed. */
+  continuousHandoff?: boolean;
   /** Provider-reported tokens spent by this run; present only when a ceiling is set. */
   tokensUsed?: number;
   maxRunTokens?: number;
   notice?: "noTargets" | "mentionRequired" | "turnLimit" | "tokenLimit" | "allSpoken" | "stopped" | "skippedTargets"
-    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser";
+    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser" | "reviewPending" | "handoffStalled" | "interrupted";
   /** Members whose latest reply asked the user something; set with the `awaitingUser` notice. */
   awaitingSpeakerIds?: string[];
+  /** Current retry progress for an in-flight speaker, cleared on stream resume or settlement. */
+  retrying?: GroupRetryState;
   routeKind?: GroupRouteKind;
   skippedSpeakerIds?: string[];
   /**
-   * A stopped or budget-limited run that can pick up its own request again
+   * A stopped, budget-limited, interrupted or review-pending run that can pick up its own request again
    * without a new user message. Only ever set on a settled state.
    */
   resumable?: boolean;
@@ -218,6 +269,14 @@ export function isGroupRunTokenBudget(value: unknown): value is number {
     (GROUP_RUN_TOKEN_BUDGETS as readonly number[]).includes(value);
 }
 
+/** Legacy groups omitted the switch even when using the stock speaker budget.
+ * Retain non-default ceilings and fail closed on malformed preferences. */
+export function usesContinuousHandoff(config: Partial<GroupChatConfig> | null | undefined): boolean {
+  if (config?.mode !== "handoff") return false;
+  if (config.continuousHandoff !== undefined) return config.continuousHandoff === true;
+  return config.maxTurns === undefined || config.maxTurns === DEFAULT_GROUP_MAX_TURNS;
+}
+
 export function normalizeGroupChatConfig(
   raw: Partial<GroupChatConfig> | null | undefined,
 ): GroupChatConfig {
@@ -274,6 +333,10 @@ export function normalizeGroupChatConfig(
     mode,
     ...(mutedIds.length ? { mutedIds } : {}),
     maxRounds: clampGroupMaxRounds(raw?.maxRounds),
+    // Preserve the preference, including false, when switching modes. Only
+    // usesContinuousHandoff activates it, never a truthy flag in another mode.
+    ...(mode === "handoff" ? { continuousHandoff: usesContinuousHandoff(raw) }
+      : raw?.continuousHandoff !== undefined ? { continuousHandoff: raw.continuousHandoff === true } : {}),
     maxTurns: typeof raw?.maxTurns === "number" && Number.isFinite(raw.maxTurns)
       ? Math.max(1, Math.min(MAX_GROUP_MAX_TURNS, Math.round(raw.maxTurns)))
       : DEFAULT_GROUP_MAX_TURNS,
@@ -373,8 +436,34 @@ export function groupMentionHandle(member: GroupMentionMember, roster: readonly 
   return hasGroupBroadcastMention(`@${member.id}`) ? `{${member.id}}` : member.id;
 }
 
+function nextFence(row: string, fence: string): string {
+  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(row);
+  if (!marker) return fence;
+  if (!fence) return marker[1]!;
+  return marker[1]!.startsWith(fence) && !marker[2]!.trim() ? "" : fence;
+}
+
+/** Restrict mention parsing, never the message delivered to members. */
+function mentionText(text: string): string {
+  if (!text.includes("@") || !/[`~>]/.test(text)) return text;
+  let fence = "";
+  return text.split("\n").map(row => {
+    const before = fence;
+    fence = nextFence(row, fence);
+    if (before || fence || /^ {0,3}>/.test(row)) return "";
+    return row.replace(/`[^`]*`/g, " ");
+  }).join("\n");
+}
+
+/** A quoted, indented or fenced example must never become an active final baton. */
+export function groupHandoffTail(text: string) {
+  const tail = mentionText(text.trimEnd()).split("\n").at(-1) ?? "";
+  return /^(?: {4}|\t)/.test(tail) ? "" : tail.trim();
+}
+
 /** Track unresolved handles separately so a failed mention never becomes an open question. */
 export function resolveGroupMentions(text: string, members: readonly GroupMentionMember[]) {
+  text = mentionText(text);
   const aliases = new Map<string, string | null>();
   for (const member of members) {
     for (const label of [member.displayName, member.name]) {
@@ -416,22 +505,97 @@ export function extractGroupMentions(text: string, members: readonly GroupMentio
 
 /** Only an explicit, standalone handle can override targeted routing. */
 export function hasGroupBroadcastMention(text: string): boolean {
+  text = mentionText(text);
   return /(?:^|[\s,，、。!！?？:：;；(（])@(?:所有人|全[体體](?:成[员員])?|all|everyone)(?=$|[\s,，、。!！?？:：;；)）]|\.(?![\w-]))/iu.test(text);
 }
 
-/** Handles a member uses on its final line to ask the user, never a member's name. */
+/** Reserved only when the handle does not name a real member. */
 export const GROUP_USER_HANDLES = ["用户", "用戶", "user"] as const;
 
-/**
- * Whether a reply ends with a separate final line that asks the user, e.g.
- * `@用户 要先支持哪个平台？`. A handle that is also a member's name is a
- * handoff to that member instead.
- */
+const choiceRow = /^(?:[-+*•]\s+|(?:\d{1,2}|[A-Ha-h])[.、)）:：]\s*|\|.*\|$)/u;
+
+// Allow a status before a closing decision, but never strip an example, quote or peer address.
+function decisionText(line: string) {
+  return line.trimStart().replace(/^#{1,6}\s+/, "").replace(/\*\*|__/g, "")
+    .replace(/^[\p{L}\p{N} ]{1,60}(?:已[确確][认認](?:完[毕畢])?|已完成|已就[绪緒]|[没沒]有改[动動]任何[内內]容)[，,。—]+\s*/u, "")
+    .replace(/^[^@`>：:？?\n]{1,80}——(?=(?:是否)?需要我)/u, "");
+}
+
+const namedTransfer = /^(?:(?:是否|要不要|可以|需要我)(?:[现現]在|直接|立即)?(?:[请請让讓]|交[给給]|[转轉]交[给給]|由)\s*@|(?:shall|should|can) (?:I|we) (?:ask |hand (?:this )?(?:over )?to |pass (?:this )?to )@)/iu;
+const startQuestion = /^(?:是否)?(?:[现現]在|可以|要不要)?(?:[开開]始|[继繼][续續])(?:[制製]作|[实實][现現]|[开開][发發]|[执執]行|工作)?[吗嗎]?[?？]$/u;
+
+function transferProposal(question: string, lines: string[], index: number, members: readonly GroupMentionMember[]): GroupHandoff | undefined {
+  if (!/[?？]$/u.test(question)) return;
+  let source = question;
+  if (!namedTransfer.test(question)) {
+    if (!startQuestion.test(question)) return;
+    // Only a nearby explicit assignment can give a generic "start now?" a recipient.
+    const before = mentionText(lines.slice(0, index).join("\n")).split("\n").slice(-6);
+    const assignments = before.filter(row => /^ {0,3}(?:[-*•] )?(?:交接[对對]象\s*[:：]\s*@|@[^@]{1,120}?\s+[请請])/u.test(row.replace(/\*\*/g, "")));
+    if (!assignments.length) return;
+    source = assignments.join("\n").replace(/\*\*/g, "");
+  }
+  const { ids, unresolved } = resolveGroupMentions(source, members);
+  if (unresolved || ids.length !== 1 || hasGroupBroadcastMention(source) || /还是|還是|或者|\bor\b|`/iu.test(source)) return {};
+  return { targetId: ids[0] };
+}
+
+function directDecision(line: string, choices: number): boolean {
+  const question = decisionText(line);
+  // A direct request for consent or material need not end in a question mark.
+  if (/^(?:[请請](?:您|你|用[户戶])?|(?:需要|需|等待)(?:您|你|用[户戶])的?)(?:[确確][认認]|授[权權]|批准|[选選][择擇]|提供|上[传傳])/u.test(question)
+    || /^please (?:confirm|authorize|approve|choose|select|provide|upload)\b/iu.test(question)) return true;
+  if (choices >= 2 && /^(?:[请請](?:你|您)?[选選]|[选選](?:哪|一)|(?:please )?(?:choose|pick|select)\b)/iu.test(question)) return true;
+  if (!/[?？]$/u.test(question)) return false;
+  if (/^(?:是否(?:同意|允[许許]|授[权權]|批准|[确確][认認]支付)|(?:may|can) I\b)/iu.test(question)) return true;
+  if (namedTransfer.test(question) || startQuestion.test(question)) return true;
+  // A question mark alone is common in headings, examples and peer discussion.
+  return /^(?:[请請][问問][，, ]*)?(?:[你您](?:想|希望|要|需要|更|打算|[选選]|[觉覺]得|偏[好向]|[倾傾]向|方便|能否|可以|决定|決定)|(?:是否|还|還)?需要我|要不要|要我|是否[继繼][续續]|可以[继繼][续續]|[选選]哪)/u.test(question)
+    || /^(?:(?:which|what|how)\b.*\byou\b|(?:would|could|can|do|will) you\b|(?:shall|should) I\b)/iu.test(question)
+    || (choices >= 2 && /^(?:哪|如何|怎么|怎麼|which\b|what\b)/iu.test(question));
+}
+
+// A reported dependency on the reader's input can corroborate a supervisor wait,
+// but a status report alone is not an instruction to stop the whole group.
+const pendingUserInput = /^(?:(?:I |we )?(?:need|require|awaiting|waiting for|pending) your (?:[\p{L}-]+ ){0,5}(?:selection|choice|decision|approval|confirmation|permission|authorization|input|file|upload|response|answer)\b|(?:等待|[静靜]候|待|需(?:要)?)(?:您|你|用[户戶])的?(?:[决決]定|答[复覆]|回[复覆]|[选選][择擇]|意[见見]|素材|文件))/iu;
+
+/** A final decision can precede a list/table. Only explicit routing markers are hidden in the UI. */
+export function groupUserQuestion(text: string, members: readonly GroupMentionMember[] = [], mode: "direct" | "supervised" = "direct"):
+  { marker?: [number, number]; handoff?: GroupHandoff } | undefined {
+  const lines = text.trimEnd().split("\n");
+  let choices = 0;
+  let index = lines.length - 1;
+  for (; index >= 0; index--) {
+    const row = lines[index]!.trim();
+    if (!row) continue;
+    if (!choiceRow.test(row)) break;
+    choices++;
+  }
+  const line = lines[index]?.trimEnd();
+  if (!line || /^(?: {4}|\t)/.test(line)) return;
+  const prefix = /^ {0,3}(?:(\*\*|__))?@([^\s,，、:：*_]+)\1(?=$|[\s,，、:：])[,，、:：]?\s*/u.exec(line);
+  const handle = GROUP_USER_HANDLES.find(name => name === prefix?.[2]?.toLowerCase());
+  if (handle && prefix && !line.slice(prefix[0].length).trim() && !choices) return;
+  if (handle && members.some(member => [member.id, member.name, member.displayName]
+    .some(alias => alias?.trim().toLowerCase() === handle))) return;
+  if (!handle && !directDecision(line.trimStart(), choices) &&
+      !(mode === "supervised" && pendingUserInput.test(decisionText(line)))) return;
+
+  // Do not turn a quoted protocol example in an unfinished code fence into a pause.
+  let fence = "";
+  let start = 0;
+  for (let i = 0; i < index; i++) {
+    const row = lines[i]!;
+    start += row.length + 1;
+    fence = nextFence(row, fence);
+  }
+  if (fence) return;
+  const marker: [number, number] | undefined = handle && prefix ? [start, start + prefix[0].length] : undefined;
+  const question = decisionText(marker && prefix ? line.slice(prefix[0].length) : line);
+  const handoff = choices ? undefined : transferProposal(question, lines, index, members);
+  return { ...(marker ? { marker } : {}), ...(handoff ? { handoff } : {}) };
+}
+
 export function asksGroupUser(text: string, members: readonly GroupMentionMember[] = []): boolean {
-  const tail = text.trimEnd().split("\n").at(-1)?.trim() ?? "";
-  const handle = GROUP_USER_HANDLES.find((name) => tail.slice(1, name.length + 1).toLowerCase() === name &&
-    /^(?:$|[\s,，、:：])/u.test(tail.slice(name.length + 1)));
-  if (!tail.startsWith("@") || !handle) return false;
-  return !members.some((member) => [member.id, member.name, member.displayName]
-    .some((alias) => alias?.trim().toLowerCase() === handle));
+  return Boolean(groupUserQuestion(text, members));
 }

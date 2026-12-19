@@ -15,6 +15,16 @@ some readers want a thinking indicator without rapidly changing reasoning text.
 
 ## Decision
 
+Employee turns reuse the session disclosure and the existing `UiMessage.thinking`
+and delta/reset fields. A single normalized thinking field cannot distinguish a
+provider summary from raw reasoning or encrypted replay. Collect explicit summary
+events at the adapter boundary instead. Coalesce them separately from answer
+text, keep the sender visible even before the first answer token, and discard
+abandoned attempts. Preserve accepted summaries across tool rounds within a
+bounded display budget. Never infer reasoning from elapsed time or a heartbeat.
+Without a public summary, the existing status and actual tool events remain.
+Only the answer feeds group routing, memory directives, peer context and Copy.
+
 Every loaded assistant turn is projected into one collapsible process disclosure
 plus its trailing answer. Thinking, tools, intermediate text, and the turn's
 `Bash` run rows keep their order inside it. Trailing text stays visible while

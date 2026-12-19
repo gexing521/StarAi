@@ -3,6 +3,7 @@ import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEven
 import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import { groupEmployeeOverrides } from "../runtime/session-employee";
+import { groupDecisionRoute, groupDecisionRoutes } from "../../../common/employee-routing";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
@@ -38,7 +39,7 @@ import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
 import { registerEmployeesIpc } from "./employees-ipc";
 import { relaxedNetworkPolicyEnabled } from "../endpoint-policy";
-import { completeOneShot, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
+import { completeOneShot, rebuildNodeNetworkTransport, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import { GroupOrchestrator } from "../services/group-orchestrator";
 import { registerAgentImportIpc } from "./agent-import-ipc";
 import { registerRemoteHostIpc } from "./remote-host-ipc";
@@ -575,11 +576,30 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     },
     emitGroupState: (state) => sendToRenderer(IPC.event.groupStateChanged, state),
     emitSessionsChanged: (payload) => sendToRenderer(IPC.event.sessionsChanged, payload),
+    recordDecision: (sessionId, data) => logger.app("session", "info", "Group handoff supervision", {
+      event: "group.handoff.decision", sessionId, data,
+    }),
     completeTurn: completeOneShot,
     executeTool: async (params, signal) => {
       const sidecar = getSidecar();
       if (!sidecar) throw new Error("Group tools unavailable");
       return sidecar.executeGroupTool(params, signal);
+    },
+    resolveDecisionPin: async (sessionProviderId) => {
+      const { providers, defaults } = await sessionCapabilityContext();
+      return groupDecisionRoute(providers, sessionProviderId ?? defaults.defaultProviderId);
+    },
+    resolveDecisionCandidates: async (sessionProviderId, leaderPin) => {
+      const { providers, defaults } = await sessionCapabilityContext();
+      return groupDecisionRoutes(providers, sessionProviderId ?? defaults.defaultProviderId, leaderPin);
+    },
+    onTransportRebuild: () => {
+      const result = rebuildNodeNetworkTransport();
+      if (result.rebuilt) {
+        logger.app("provider", "info", "Rebuilt HTTP transport after consecutive group failures", {
+          data: { route: result.route },
+        });
+      }
     },
     resolveEmployeeLaunch: async (input) => {
       const host = getHost();

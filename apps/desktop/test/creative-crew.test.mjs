@@ -9,37 +9,48 @@ const { builtinSkills, loadBuiltinSkillBody, assertBuiltinSkillEnabled } = await
 const presets = shared.EMPLOYEE_STARTER_PRESETS;
 const { planGroupRound } = await import("../electron/main/services/group-router.ts");
 
-test("handoff reaches the editor after six specialists without repeating the lead", async () => {
-  for (const team of shared.STARTER_EMPLOYEE_TEAMS.filter(t => t.id.endsWith("-crew"))) {
+test("every compact starter team includes one developer with a valid lead", () => {
+  for (const team of shared.STARTER_EMPLOYEE_TEAMS) {
+    assert.ok(team.memberPresetIds.length >= 2 && team.memberPresetIds.length <= 4, team.id);
+    assert.equal(team.memberPresetIds.filter(id => id === "chenmo-engineer").length, 1, team.id);
+    assert.ok(team.memberPresetIds.includes(team.leaderPresetId), team.id);
+  }
+  assert.deepEqual(shared.STARTER_EMPLOYEE_TEAMS.map(t => t.memberPresetIds), [
+    ["luoyin-mv", "jianglv-sound", "tangli-pixel", "chenmo-engineer"],
+    ["shenyan-director", "xiazhi-writer", "yinxing-video", "chenmo-engineer"],
+    ["suhe-pm", "linche-designer", "chenmo-engineer"],
+    ["suhe-pm", "chenmo-engineer", "wenxi-copywriter"],
+    ["zhouyan-researcher", "chenmo-engineer", "suhe-pm"],
+  ]);
+});
+
+test("every starter handoff ends with an execution stage for the developer", async () => {
+  for (const team of shared.STARTER_EMPLOYEE_TEAMS.filter(t => t.mode === "handoff")) {
     const config = shared.normalizeGroupChatConfig({ mode: team.mode, memberIds: team.memberPresetIds, leaderId: team.leaderPresetId });
     const members = config.memberIds.map(id => shared.findEmployeeStarterPreset(id));
     const spoken = [];
     for (let round = 1; round <= members.length; round++) {
       const plan = await planGroupRound({ config, members, round, maxRounds: members.length,
         userText: "请按顺序准备制作单", recentTranscript: "", alreadySpokenIds: spoken });
+      if (round === members.length) assert.equal(plan.brief, false);
       assert.equal(plan.doneAfterRound, round === members.length);
       spoken.push(...plan.speakers.map(s => s.id));
     }
     assert.deepEqual(spoken, team.memberPresetIds);
-    assert.equal(spoken.at(-1), "luzhou-editor");
+    assert.equal(spoken.at(-1), "chenmo-engineer");
   }
 });
 const id = "pi-desktop/manju-laoli";
 
-test("both crews can run in order with a shared shot vocabulary", () => {
+test("creative specialists retain a shared shot vocabulary including optional members", () => {
   assert.equal(new Set(presets.map(p => p.id)).size, 16);
-  for (const key of ["pixel-mv-crew", "short-drama-crew"]) {
-    const team = shared.STARTER_EMPLOYEE_TEAMS.find(t => t.id === key);
-    assert.equal(team.mode, "handoff");
-    assert.equal(team.leaderPresetId, team.memberPresetIds[0]);
-    assert.equal(new Set(team.memberPresetIds).size, 7);
-    for (const member of team.memberPresetIds) {
-      const preset = shared.findEmployeeStarterPreset(member);
-      assert.match(preset.body, /S01/);
-      assert.match(preset.body, /交接/);
-      assert.match(preset.body, /付费/);
-      assert.equal(preset.permissionPreset, "auto");
-    }
+  const creatives = presets.filter(p => p.category === "content" && p.id !== "wenxi-copywriter");
+  assert.equal(creatives.length, 10);
+  for (const preset of creatives) {
+    assert.match(preset.body, /S01/);
+    assert.match(preset.body, /交接/);
+    assert.match(preset.body, /付费/);
+    assert.equal(preset.permissionPreset, "auto");
   }
 });
 

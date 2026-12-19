@@ -11,12 +11,11 @@ import {
 } from "@pi-desktop/shared";
 import type { BrowserWindow } from "electron";
 import type { HostProcess } from "./host-process";
-import { createInstallationIdentity } from "./installation-identity.ts";
 import { hasStarAiCookie, openStarAiLogin, starAiPartition } from "./star-ai-login";
 import type { StarAiRequestObserver } from "./star-ai-request-capture";
 import { closeStarAiTopUp, openStarAiTopUp } from "./star-ai-topup";
 import { StarAiSession, starAiError } from "./star-ai-session";
-import { createStarAiTransport } from "./star-ai-transport";
+import { createStarAiTransport, type StarAiTransportError } from "./star-ai-transport";
 
 type Route = StarAiGroup & { providerId: string };
 type Choice = { group: string; model: string };
@@ -57,16 +56,30 @@ export function createStarAiAccount(
     clientVersion?: string;
     onDirectoryRecovered?: (catalog: StarAiCatalog) => void;
     onDirectoryStatus?: (status: import("@pi-desktop/shared").StarAiDirectoryStatus) => void;
+    onTransportError?: (error: StarAiTransportError) => void;
     timing?: (phase: string, ms: number) => void;
   },
 ) {
   const partition = starAiPartition();
-  const getInstallationId = createInstallationIdentity((method, params) => host().call(method, params));
   const account = new StarAiSession(
     (url, init) => partition.fetch(url, init), () => hasStarAiCookie(partition),
-    getInstallationId, options?.observeRequest, options?.clientVersion,
+    options?.observeRequest, options?.clientVersion,
   );
-  const makeTransport = () => createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));
+  const draining = new Set<ReturnType<typeof createStarAiTransport>>();
+  const makeTransport = () => {
+    const transport = createStarAiTransport(
+      (route, body, signal) => account.submitChat(route, body, signal),
+      {
+        onError: options?.onTransportError,
+        onDrained: () => { draining.delete(transport); },
+      },
+    );
+    return transport;
+  };
+  const retireTransport = (transport: ReturnType<typeof makeTransport>) => {
+    draining.add(transport);
+    transport.retire();
+  };
   type Bound = { accountId: string; route: Route; transport: ReturnType<typeof makeTransport>; baseUrl: string; secretValue: string };
   let active = new Map<string, Bound>();
   let latestStudioDefaults: StarAiStudioDefaults | undefined;
@@ -83,9 +96,17 @@ export function createStarAiAccount(
     closeStarAiTopUp();
     for (const binding of active.values()) binding.transport.close();
     active.clear();
+    for (const transport of draining) transport.close();
+    draining.clear();
   };
   const disconnect = async () => { close(); latestStudioDefaults = undefined; await host().call("providers.starAiDisconnect", {}); };
-  const suspend = async () => { close(); await host().call("providers.starAiSuspend", {}); };
+  const suspend = async () => {
+    // Withdraw the host catalog immediately so new launches cannot use stale grants,
+    // while retiring transports gracefully so in-flight streams finish instead of aborting.
+    for (const binding of active.values()) retireTransport(binding.transport);
+    active.clear();
+    await host().call("providers.starAiSuspend", {});
+  };
   let tail: Promise<unknown> = Promise.resolve();
   function serial<T>(op: () => Promise<T>) {
     const next = tail.then(op, op);
@@ -121,7 +142,7 @@ export function createStarAiAccount(
       options?.timing?.("host", performance.now() - bound);
       if (signingOut) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
       for (const binding of prepared) binding.commit();
-      for (const [id, binding] of active) if (next.get(id)?.transport !== binding.transport) binding.transport.close();
+      for (const [id, binding] of active) if (next.get(id)?.transport !== binding.transport) retireTransport(binding.transport);
       active = next;
     } catch (error) {
       for (const binding of prepared) binding.transport.close();

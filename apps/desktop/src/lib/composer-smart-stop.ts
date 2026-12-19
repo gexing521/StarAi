@@ -28,7 +28,11 @@ export type ComposerDraftFileReference = {
   lineRange?: import("@pi-desktop/shared").FileLineRange;
   path: string;
   name: string;
-  kind?: "image" | "file" | "session" | "directory" | "agent" | "skill";
+  kind?: "image" | "file" | "session" | "directory" | "agent" | "skill" | "quote";
+  /** Literal quote text never occupies the editor or a file path. */
+  text?: string;
+  /** A quoted image stays in the reference strip rather than the editor. */
+  quoted?: boolean;
   mimeType?: string;
   /** Visible inline token for a generated large-text paste reference. */
   token?: string;

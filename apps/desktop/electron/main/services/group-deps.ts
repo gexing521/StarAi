@@ -1,0 +1,78 @@
+import type { Context } from "@earendil-works/pi-ai";
+import type { GroupProtocolSignals, RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
+import type {
+  AgentEventEnvelope, CommandShellOption, EmployeeProfile, GroupRunState, SessionDetail, ThinkingLevel, UiMessage,
+} from "@pi-desktop/shared";
+import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
+import type { GroupToolDeps } from "./group-tools.ts";
+
+export type GroupCompletionRetryInfo = {
+  attempt: number;
+  maxAttempts: number;
+  code?: string;
+  delayMs: number;
+};
+
+export type GroupCompletionFn = (
+  provider: RuntimeProviderConfig,
+  context: Context,
+  thinkingLevel: ThinkingLevel,
+  options?: {
+    signal?: AbortSignal;
+    maxOutputTokens?: number;
+    maxTransientRetries?: number;
+    maxRateLimitRetries?: number;
+    sessionId?: string;
+    onText?: (text: string) => void;
+    onThinking?: (summary: string) => void;
+    onUsage?: (usage: NonNullable<UiMessage["usage"]>) => void;
+    onRetry?: (info: { error: { code: string }; phase: "request" | "stream"; attempt: number; delayMs: number }) => void;
+    onTransportRebuild?: () => void;
+  },
+) => Promise<{ text: string; usage?: UiMessage["usage"]; protocolSignals?: GroupProtocolSignals }>;
+
+export type ResolvedGroupLaunch = {
+  provider: RuntimeProviderConfig;
+  providerId: string;
+  modelId: string;
+  thinkingLevel: ThinkingLevel;
+  commandShell?: Pick<CommandShellOption, "id" | "dialect">;
+};
+
+export type GroupDecisionPin = { providerId: string; modelId: string };
+
+/** External boundaries shared by the scheduler, tool-free supervisor and employee turns. */
+export type GroupOrchestratorDeps = GroupToolDeps & {
+  dataDir: string;
+  getHost: () => KnowledgeHostClient | null;
+  emitAgentEvent: (envelope: AgentEventEnvelope) => void;
+  emitGroupState: (state: GroupRunState) => void;
+  emitSessionsChanged?: (payload: { sessionId: string; reason: string }) => void;
+  recordDecision?: (sessionId: string, data: {
+    round: number; phase: "brief" | "stage" | "board" | "interruption";
+    result: "done" | "wait" | "continue" | "recover" | "plan" | "blocked" | "fallback" | "unavailable" | "cancelled";
+    issue?: "format" | "recipient" | "schema" | "incomplete" | "unsubstantiatedWait" | "provider" | "timeout";
+    correction?: boolean;
+    returnAssignment?: boolean;
+    /** Decision context only. Never log names, message text or raw provider output. */
+    hasPriorGoal: boolean;
+    candidateCount: number;
+    reviewerCount: number;
+    waitEligible: boolean;
+  }) => void;
+  resolveDecisionPin?: (sessionProviderId?: string) => Promise<GroupDecisionPin | undefined>;
+  /** Ordered fallback decision pins (tried after primary Flash pin fails or is unavailable). */
+  resolveDecisionCandidates?: (sessionProviderId?: string, leaderPin?: GroupDecisionPin) => Promise<GroupDecisionPin[]>;
+  onTransportRebuild?: () => void;
+  resolveEmployeeLaunch: (params: {
+    sessionId: string;
+    session: SessionDetail;
+    employee?: EmployeeProfile;
+    overridePin?: GroupDecisionPin | null;
+    overrideThinking?: ThinkingLevel;
+  }) => Promise<ResolvedGroupLaunch>;
+  completeTurn: GroupCompletionFn;
+  memoryBaseDir?: string;
+  /** Optional override for transient retry backoff delays in ms (for deterministic tests). */
+  retryDelaysMs?: readonly number[];
+};

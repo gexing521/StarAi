@@ -62,6 +62,7 @@ function loadComponent(name, extras = {}) {
     "../../../components/ui": { TooltipButton },
     "../DirectoryReferenceCard": { DirectoryReferenceCard: () => null },
     "./shared": shared,
+    "../composer/ChatQuotes": { SentMessageQuotes: () => null },
     "./menu-items": { userMessageMenuItems: () => [] },
     "./TranscriptMenu": {
       useTranscriptMenu: () => () => {},

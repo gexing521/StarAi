@@ -55,12 +55,14 @@ import { editorSelectionRange } from "../features/chat/composer/editor";
 import { useComposerAttachments } from "../features/chat/composer/hooks/useComposerAttachments";
 import { useComposerCompletions } from "../features/chat/composer/hooks/useComposerCompletions";
 import { useComposerDraft } from "../features/chat/composer/hooks/useComposerDraft";
+import { useLiteralPaths } from "../features/chat/composer/hooks/useLiteralPaths";
 import { useComposerInputHistory } from "../features/chat/composer/hooks/useComposerInputHistory";
 import { usePluginComposerBridge } from "../features/chat/composer/hooks/usePluginComposerBridge";
 import { useComposerSuggestion } from "../features/chat/composer/hooks/useComposerSuggestion";
 import { useComposerSubmit } from "../features/chat/composer/hooks/useComposerSubmit";
 import { useComposerTransforms } from "../features/chat/composer/hooks/useComposerTransforms";
 import { ComposerInput } from "../features/chat/composer/ComposerInput";
+import { ChatQuotes } from "../features/chat/composer/ChatQuotes";
 import { useComposerModelMenu } from "../features/chat/composer/hooks/useComposerModelMenu";
 import { useVoiceInput } from "../features/voice/useVoiceInput";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
@@ -187,6 +189,7 @@ export function Composer({
     invalidateComposerTransforms,
     inputBlocked: planCheckpoint?.status === "pending" || nativeInputBlocked,
   });
+  useLiteralPaths(draft, localToolsAllowed || (groupSession && !remoteSession), t);
   const {
     ref,
     draftKey,
@@ -445,7 +448,7 @@ export function Composer({
       ) &&
       (provider.hasSecret || provider.authKind === "none");
   const enterToSend = settings?.enterToSend ?? true;
-  const hasDraftContent = Boolean(value.trim() || activeFileReferences.length);
+  const hasDraftContent = Boolean(value.trim() || activeFileReferences.some(item => item.kind !== "quote"));
 
   useEffect(() => {
     if (!controlsBlocked) return;
@@ -629,6 +632,8 @@ export function Composer({
               onAccept={completions.acceptCompletion}
             />
           ) : null}
+          <ChatQuotes draft={draft} blocked={inputBlocked || nativeSession || !attachmentsAllowed}
+            onEdit={invalidateComposerTransforms} />
           <ComposerInput
             imagePreview={draft.imagePreview}
             directoryReferences={activeFileReferences.filter((reference) => reference.kind === "directory")}

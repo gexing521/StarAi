@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.23",
+    highlights: [
+      "Haz clic derecho en un mensaje, texto seleccionado o imagen para citarlo al preguntar. Puedes quitar cada cita sin perder el borrador.",
+      "Siete perfiles pasan de Opus 5.5 a MiniMax M4 con tarifa reducida. Los miembros nuevos y predefinidos usan por defecto el nivel de razonamiento más alto que admite su modelo.",
+      "En los chats de grupo puedes desplegar los resúmenes de razonamiento que ofrece el modelo. Si la conexión sigue enviando señales de actividad, ya no se corta tras tres minutos sin texto.",
+      "Las @rutas se muestran como etiquetas cortas de archivo o carpeta. Pasa el cursor para ver la ruta completa o haz clic para editarla.",
+      "El relevo ya no limita las rondas ni las intervenciones de forma predeterminada. En la información del grupo puedes ver los recuentos, volver al modo estándar o fijar un presupuesto de tokens. El trabajo se pausa si hace falta confirmación o se repiten informes sin avances.",
+      "Corregimos un error que pedía tu respuesta cuando debía decidir otro miembro del equipo. Si el relevo se pausa, pulsa Continuar para revisar la última entrega sin repetir el trabajo.",
+    ],
+  },
+  {
     version: "0.0.22",
     highlights: [
       "En los chats de grupo, cada integrante aprovecha la ventana de contexto de su modelo. Los mensajes antiguos solo se condensan cuando hace falta.",

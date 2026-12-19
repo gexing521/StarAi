@@ -3,6 +3,8 @@ import {
   DEFAULT_GROUP_MAX_ROUNDS,
   MAX_GROUP_MAX_ROUNDS,
   MIN_GROUP_MAX_ROUNDS,
+  asksGroupUser,
+  groupUserQuestion,
   clampGroupMaxRounds,
   extractGroupMentions,
   hasGroupBroadcastMention,
@@ -14,6 +16,58 @@ import {
 } from "./group-chat.js";
 
 describe("group chat contracts and perspective projection", () => {
+  it("recognizes closing decisions, not quoted examples, peer questions or commentary", () => {
+    for (const text of [
+      "**你想怎么处理 Taylor Swift 的歌？**\n\n- **选 A**\n- 直接出 Word 文档",
+      "@用户 请选择：\n1. 第一首\n2. 第二首", "### 請選擇：\nA. 第一首\nB. 第二首",
+      "你更倾向哪一版？", "要我继续吗？", "Which option do you prefer?\n* A\n* B",
+      "**@User**: Which one?\n- A\n- B", "你希望先做哪个？\n|选项|说明|\n|---|---|\n|A|先做|\n|B|后做|",
+    ]) expect(asksGroupUser(text), text).toBe(true);
+    for (const text of [
+      "为什么要这么做？", "你想怎么做？\n我已经决定了。", "@江律 你想选哪一首？\n- A\n- B",
+      "引用示例：你想怎么做？", "> 你更倾向哪一版？", "```text\n@用户 请选择：\n- A\n- B",
+      "    @用户 请选择", "`你想怎么做？`", "需要确认费用。", "用户想怎么做？", "大家觉得怎样？",
+    ]) expect(asksGroupUser(text), text).toBe(false);
+  });
+
+  it("only corroborates user dependencies, not internal decisions or quoted instructions", () => {
+    const members = [{ id: "art", displayName: "唐粒" }, { id: "director", displayName: "洛音" }];
+    for (const text of ["请您确认本次费用。", "需要用户授权后再运行。", "請確認是否允許寫入", "Please approve the cost."]) {
+      expect(asksGroupUser(text, members), text).toBe(true);
+    }
+    for (const text of ["Awaiting your approval of the cost.", "Need your color selection.", "等待您的决定。"]) {
+      expect(groupUserQuestion(text, members, "supervised"), text).toBeDefined();
+    }
+    for (const text of ["要洛音定，暂标待确认。", "@洛音 请确认下一帧。", "@唐粒 你选哪一个？", "示例：请确认费用。",
+      "@用户", "**@User**:", "交接完成。\n@用戶：",
+      "Waiting for art approval.", "> Please confirm the cost.", "```\nNeed your approval.", "    需要您的授权。", "`请确认费用。`",
+      "@洛音 Need your approval.", "待确认：重渲时间。", "需要确认费用。", "We already have your approval."]) {
+      expect(groupUserQuestion(text, members, "supervised"), text).toBeUndefined();
+    }
+  });
+
+  it("distinguishes a proposed handoff from an ordinary decision and quoted or peer text", () => {
+    const members = [{ id: "dev", displayName: "陈默" }, { id: "pm", displayName: "苏禾" }];
+    for (const question of [
+      "视觉方向已确认完毕，是否现在请 @陈默 开始实现代码？",
+      "**@用户** 是否交给 @陈默 接手？",
+      "交接对象：@陈默\n现在开始制作吗？",
+      "@陈默 请按方案实现页面。\n\n@用户 现在开始制作吗？",
+      "@User Should I hand this over to @dev?",
+    ]) expect(groupUserQuestion(question, members)?.handoff, question).toEqual({ targetId: "dev" });
+    const retry = "我没有改动任何内容——需要我直接重试同样的写入，还是你先在本地确认一下这条拦截规则再告诉我怎么处理？";
+    expect(asksGroupUser(retry)).toBe(true);
+    expect(groupUserQuestion(retry)?.handoff).toBeUndefined();
+    for (const quote of ["> ", "    ", "示例：", "@苏禾 ", "```text\n"]) {
+      expect(asksGroupUser(`${quote}视觉方向已确认完毕，是否现在请 @陈默 开始实现代码？`, members)).toBe(false);
+    }
+    for (const question of ["@用户 你觉得 @陈默 的设计如何？", "`交接对象：@陈默`\n现在开始制作吗？",
+      "> 交接对象：@陈默\n现在开始制作吗？", "```\n交接对象：@陈默\n```\n现在开始制作吗？",
+      "交接对象：@陈默\n你想改哪个配色？", "是否请 @陈默 还是 @苏禾 来接手？"]) {
+      expect(groupUserQuestion(question, members)?.handoff?.targetId, question).toBeUndefined();
+    }
+  });
+
   it("bounds shared notes and ignore lists while retaining independent group preferences", () => {
     const group = { memberIds: ["a", "b"] };
     const legacy = normalizeGroupChatConfig(group);
@@ -89,6 +143,10 @@ describe("group chat contracts and perspective projection", () => {
       .toEqual({ ids: ["d"], unresolved: true });
     expect(resolveGroupMentions("See @docs/file.md and sam@example.com", roster))
       .toEqual({ ids: [], unresolved: false });
+    const sample = "```java\n@Override\n```\n> @everyone hello\nExample: `@unknown example`";
+    expect(resolveGroupMentions(`${sample}\n@b review`, roster)).toEqual({ ids: ["b"], unresolved: false });
+    expect(hasGroupBroadcastMention(sample)).toBe(false);
+    expect(hasGroupBroadcastMention(`${sample}\n@everyone review`)).toBe(true);
     const reserved = { id: "all", displayName: "All" };
     const handle = `@${groupMentionHandle(reserved, [reserved])}`;
     expect(hasGroupBroadcastMention(handle)).toBe(false);
@@ -188,4 +246,32 @@ describe("group chat contracts and perspective projection", () => {
     expect(moveGroupMember(config, "c", 1)).toBe(config);
     expect(moveGroupMember(config, "ghost", 1)).toBe(config);
   });
+});
+
+it("defaults new and legacy stock handoffs to continuous without overriding saved limits", () => {
+  const group = { memberIds: ["a", "b"], mode: "handoff" as const, maxRunTokens: 50_000 };
+  for (const raw of [group, { ...group, maxRounds: 4, maxTurns: 12 }]) {
+    const current = normalizeGroupChatConfig(raw);
+    expect(current).toMatchObject({ ...group, continuousHandoff: true, maxTurns: 12 });
+    expect(normalizeGroupChatConfig(current)).toEqual(current);
+  }
+  for (const maxTurns of [1, 5, 24]) {
+    expect(normalizeGroupChatConfig({ ...group, maxTurns })).toMatchObject({ maxTurns, continuousHandoff: false });
+    expect(normalizeGroupChatConfig({ ...group, maxTurns, continuousHandoff: true })).toMatchObject({ maxTurns, continuousHandoff: true });
+  }
+  for (const invalid of ["true", 1, null, {}]) {
+    const raw = JSON.parse(JSON.stringify({ ...group, continuousHandoff: invalid }));
+    expect(normalizeGroupChatConfig(normalizeGroupChatConfig(raw)).continuousHandoff).toBe(false);
+  }
+});
+
+it("retains an explicit standard handoff across mode changes and storage round trips", () => {
+  const standard = normalizeGroupChatConfig({ memberIds: ["a", "b"], mode: "handoff", maxTurns: 12, continuousHandoff: false });
+  expect(standard.continuousHandoff).toBe(false);
+  for (const mode of ["discuss", "parallel", "debate"] as const) {
+    const other = normalizeGroupChatConfig({ ...standard, mode });
+    const restored = normalizeGroupChatConfig({ ...JSON.parse(JSON.stringify(other)), mode: "handoff" });
+    expect(restored).toEqual(standard);
+    expect(normalizeGroupChatConfig({ mode })).not.toHaveProperty("continuousHandoff");
+  }
 });

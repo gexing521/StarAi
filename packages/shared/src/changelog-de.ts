@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.23",
+    highlights: [
+      "Zitiere eine Nachricht, markierten Text oder ein Bild per Rechtsklick für eine Rückfrage. Entferne einzelne Zitate über dem Eingabefeld, ohne deinen Entwurf zu verlieren.",
+      "Sieben Vorlagen nutzen jetzt MiniMax M4 im Sondertarif statt Opus 5.5. Neue und voreingestellte Teammitglieder verwenden standardmäßig die höchste vom Modell unterstützte Denkstufe.",
+      "Im Gruppenchat kannst du Denkzusammenfassungen des Modells aufklappen. Solange die Verbindung Lebenszeichen sendet, bricht sie nach drei Minuten ohne Text nicht mehr ab.",
+      "Im Eingabefeld erscheinen @Pfade als kurze Datei- oder Ordnernamen. Zeige mit der Maus darauf, um den ganzen Pfad zu sehen, oder klicke zum Bearbeiten.",
+      "Übergaben haben standardmäßig kein Runden- oder Beitragslimit mehr. Die Gruppeninfo zeigt die Zahlen und bietet den Standardmodus und ein Tokenbudget. Bei Rückfragen oder Wiederholungen ohne Fortschritt pausiert die Arbeit.",
+      "Bei einer Übergabe wurde fälschlich auf deine Antwort gewartet, obwohl ein Teammitglied entscheiden sollte. Mit „Fortsetzen“ lässt du das letzte Ergebnis erneut prüfen, ohne die Arbeit zu wiederholen.",
+    ],
+  },
+  {
     version: "0.0.22",
     highlights: [
       "Im Gruppenchat nutzt jedes Teammitglied das Kontextfenster seines Modells. Ältere Nachrichten werden nur bei Bedarf gekürzt.",

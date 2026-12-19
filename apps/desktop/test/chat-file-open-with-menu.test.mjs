@@ -167,7 +167,9 @@ const { useChatFileMenu, useChatFileMenuItems } = loadModule(
       IconExternal: () => null,
       IconFolderOpen: () => null,
       IconGlobe: () => null,
+      IconImage: () => null,
     },
+    "@pi-desktop/shared": sharedPackage,
     "../lib/chat-links": {
       isHtmlFilePath: (path) => /\.html?$/i.test(path),
     },
@@ -180,6 +182,8 @@ const { useChatFileMenu, useChatFileMenuItems } = loadModule(
     },
     "./use-preview-target": previewTarget,
     "./use-chat-session-capability": nativeCapability,
+    "../plugins/renderer-slots/use-slots": { useSlotSessionId: () => state.activeSessionId },
+    "../lib/chat-quote": { requestChatQuote: () => assert.fail("only images can be quoted") },
   },
 );
 
@@ -209,17 +213,40 @@ function projectMatch(overrides = {}) {
  * right-click would have offered. Both run inside a render, so no side effect
  * fires while React is rendering.
  */
-async function openWithDestination(path, destination, writtenFiles = []) {
+async function openWithDestination(path, destination, writtenFiles = [], preview) {
   let open = null;
   function Harness() {
     open = previewTarget.useOpenChatFileRef();
     return null;
   }
-  renderToStaticMarkup(React.createElement(previewTarget.TurnWrittenFiles.Provider, { value: writtenFiles }, React.createElement(Harness)));
+  renderToStaticMarkup(React.createElement(previewTarget.TurnWrittenFiles.Provider,
+    { value: { changes: writtenFiles, outputs: preview ? [{ ref: preview.ref, candidate: preview, previewed: true }] : [] } }, React.createElement(Harness)));
   assert.equal(typeof open, "function", "the hook returned a click handler");
   open(path, undefined, undefined, { destination });
   await flush();
 }
+
+test("a version retry never supersedes a match, a restriction or session ownership", async () => {
+  const root = `/data/scratch/${state.activeSessionId}`;
+  const ref = "artifacts/.versions/version_001.html";
+  const preview = { root, ref, path: "final.html" };
+  const written = [{ root, path: preview.path, state: "active", status: "added" }];
+  const existing = projectMatch({ relativePath: ref, absolutePath: `C:/project/${ref}` });
+  reset(existing);
+  await openWithDestination(ref, "default-browser", written, preview);
+  assert.deepEqual(calls.resolved, [ref]);
+  assert.equal(calls.defaultBrowsers[0][0], existing.absolutePath);
+  for (const [result, evidence] of [
+    [{ match: null, reason: "outside-allowed-roots" }, preview],
+    [{ match: null }, { ...preview, root: "/data/scratch/another" }],
+    [{ match: null }, { ...preview, ref: "other.html" }],
+  ]) {
+    reset(() => result);
+    await openWithDestination(ref, "default-browser", written, evidence);
+    assert.deepEqual(calls.resolved, [ref]);
+    assert.deepEqual(calls.defaultBrowsers, []);
+  }
+});
 
 test("a missing scratch link opens the exact file recorded in this turn, not a basename match", async () => {
   const root = `/data/scratch/${state.activeSessionId}`;
@@ -302,7 +329,7 @@ test("the HTML menu exposes three open destinations as one submenu", () => {
   );
 });
 
-test("non-HTML references offer Show in folder and copy actions without an open-with submenu", () => {
+test("only supported non-executable deliveries offer the default application action", () => {
   reset(projectMatch());
   let openFileMenu = null;
   function Harness() {
@@ -310,12 +337,17 @@ test("non-HTML references offer Show in folder and copy actions without an open-
     return null;
   }
   renderToStaticMarkup(React.createElement(Harness));
-  openFileMenu({}, { path: "src/dir/a.ts" });
+  openFileMenu({}, { path: "docs/案 例.pdf" });
   assert.deepEqual(calls.menus[0].items.map((item) => item.id), [
+    "open-with-default-application",
     "reveal-in-folder",
     "copy-full-path",
     "copy-relative-path",
   ]);
+  for (const path of ["src/script.sh", "cmd.exe", "src/a.ts", "project/dir"]) {
+    openFileMenu({}, { path });
+    assert.deepEqual(calls.menus.at(-1).items.map(item => item.id), ["reveal-in-folder", "copy-full-path", "copy-relative-path"]);
+  }
 });
 
 test("the File Manager opens the resolved project or scratch path", async () => {
@@ -496,7 +528,7 @@ test("every transcript surface that names a file opens that item", () => {
     shared,
     /const \{ fileMenu, openFileMenu, closeFileMenu \} = useChatFileMenu\(\)/,
   );
-  assert.match(shared, /onContextMenu=\{\(event\) => openFileMenu\(event, \{ path \}\)/);
+  assert.match(shared, /onContextMenu=\{\(event\) => openFileMenu\(event, \{ path, quoteImage \}\)/);
   // An image attachment is the same chip as any other attachment now, so that
   // chip carries the file menu and the shared preview card hangs off it.
   assert.match(
@@ -520,7 +552,7 @@ test("every transcript surface that names a file opens that item", () => {
   // Inline-code refs are links too: one menu follows the link destination,
   // never the label. Standalone images keep their own file menu.
   assert.match(markdown, /openFileMenu\(event, \{ path: ref, baseDir \}\)/);
-  assert.match(markdown, /openFileMenu\(event, \{ path: localRef, baseDir \}\)/);
+  assert.match(markdown, /openFileMenu\(event, \{ path: localRef, baseDir, quoteImage: dataUrl && !offline/);
   assert.match(markdown, /onContextMenu=\{onLocalContextMenu\}/);
   // A local image that cannot be shown inline keeps a chip, and both carry the
   // menu only when local tools are allowed and the reference resolved to a file.
@@ -678,5 +710,34 @@ test("a directory reference without a loadable file manager reports and never op
     assert.deepEqual(calls.toasts.map(([message]) => message), ["chat.fileManagerUnavailable:"]);
   } finally {
     state.pluginViews = viewsBefore;
+  }
+});
+
+test("incomplete lookup requires an explicit extension and cannot open the first hit", async () => {
+  const match = projectMatch({ relativePath: "lib/report.pdf", absolutePath: "C:/project/lib/report.pdf", matchedBy: "path-suffix" });
+  reset(() => calls.resolved.length === 1 ? { match: null, reason: "incomplete", candidates: [match] } : { match });
+  await openWithDestination("report.pdf", "default-application");
+  assert.deepEqual(calls.defaultBrowsers, []);
+  assert.equal(state.chatFileChoice.canExtend, true);
+  state.chatFileChoice.respond("extend");
+  await flush();
+  assert.equal(calls.resolveOptions[1].search, "extended");
+  assert.deepEqual(calls.defaultBrowsers, [[match.absolutePath, undefined, state.activeSessionId]]);
+});
+
+test("a candidate cannot be substituted after a file disappears, changes root or the session changes", async () => {
+  const picked = projectMatch({ relativePath: "docs/a.pdf", absolutePath: "C:/project/docs/a.pdf" });
+  const other = projectMatch({ relativePath: "other/a.pdf", absolutePath: "C:/project/other/a.pdf" });
+  for (const replacement of [null, { ...other, matchedBy: "exact-absolute" }, { ...picked, root: "external", matchedBy: "exact-absolute" }, "switch"]) {
+    reset(ref => ref === "a.pdf" ? { match: null, reason: "ambiguous", candidates: [picked, other] } : { match: replacement });
+    await openWithDestination("a.pdf", "default-application");
+    const owner = state.activeSessionId;
+    if (replacement === "switch") state.activeSessionId = "elsewhere";
+    state.chatFileChoice.respond(0);
+    await flush();
+    state.activeSessionId = owner;
+    assert.equal(state.chatFileChoice, undefined);
+    assert.deepEqual(calls.defaultBrowsers, []);
+    assert.equal(calls.resolved.length, replacement === "switch" ? 1 : 2);
   }
 });

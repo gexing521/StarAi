@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
-const { isChatRefOutsideRoots, parseChatRef, resolveChatFileRef } = await import(
+const { isChatRefOutsideRoots, parseChatRef, resolveChatFileRef, resolveChatFileRefResult } = await import(
   "../../../packages/host-runtime/src/chat-ref-resolve.ts"
 );
 
@@ -531,4 +531,27 @@ test("an absolute path outside every root is still reported as restricted", asyn
   const options = roots({ scratch: null, containment: [{ kind: "scratch", path: store }] });
   assert.equal(await isChatRefOutsideRoots(image, options), true);
   assert.equal(await resolveChatFileRef(image, options), null);
+});
+
+test("a verified turn path disambiguates only complete suffixes inside the answering root", async () => {
+  const workspace = tempTree("evidence", ["alpha/docs/page.ts", "beta/docs/page.ts", "alpha/page.ts", "page.ts"]);
+  const outside = tempTree("elsewhere", ["docs/page.ts", "docs/secret.csv"]);
+  const beta = join(workspace, "beta/docs/page.ts");
+  const alpha = join(workspace, "alpha/docs/page.ts");
+  const options = roots({ workspace, containment: [{ kind: "scratch", path: outside }] });
+  const lookup = (ref, evidence) => resolveChatFileRefResult(ref, options, { evidence, literalPath: true });
+  assert.equal((await lookup("docs/page.ts", [beta])).match?.absolutePath, beta);
+  assert.equal((await lookup("docs/page.ts", ["beta/docs/page.ts", beta])).match?.absolutePath, beta);
+  assert.equal((await lookup("page.ts", [beta])).match?.relativePath, "page.ts");
+  for (const refs of [[alpha, beta], [join(outside, "docs/page.ts")], ["alpha/page.ts"], ["alpha/../beta/docs/page.ts"], ["missing/docs/page.ts"]]) {
+    const result = await lookup("docs/page.ts", refs);
+    assert.equal(result.match, null);
+    assert.equal(result.reason, "ambiguous");
+    assert.deepEqual(result.candidates.map(file => file.absolutePath).sort(), [alpha, beta].sort());
+  }
+  assert.equal((await lookup("docs/secret.csv", [join(outside, "docs/secret.csv")])).match, null);
+  symlinkSync(outside, join(workspace, "escape"), process.platform === "win32" ? "junction" : "dir");
+  assert.equal((await lookup("docs/secret.csv", ["escape/docs/secret.csv"])).match, null);
+  assert.equal((await lookup("escape/docs/secret.csv", [])).reason, "outside-allowed-roots");
+  assert.equal((await lookup(join(workspace, "gone/docs/page.ts"), [beta])).match, null);
 });

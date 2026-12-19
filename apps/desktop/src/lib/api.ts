@@ -49,6 +49,7 @@ import type {
   ComposerPastedFile,
   ComposerSuggestionAnswer,
   ComposerSuggestionMessage,
+  ChatRefLookup,
   FsChatRefResolveResult,
   FsEntry,
   FsImageDataUrlResult,
@@ -1814,10 +1815,12 @@ export const api = {
   fsResolveRef: (
     ref: string,
     sessionId?: string,
-    options?: { allowDirectory?: boolean },
+    options?: ChatRefLookup,
   ) =>
     invoke<FsChatRefResolveResult>(IPC.invoke.fsResolveRef, {
       ref, literalPath: true,
+      ...(options?.evidence?.length ? { evidence: options.evidence } : {}),
+      ...(options?.search ? { search: options.search } : {}),
       ...(sessionId ? { sessionId } : {}),
       ...(options?.allowDirectory ? { allowDirectory: true } : {}),
     }),

@@ -37,8 +37,7 @@ const { app } = await import(electron);
 const { setPartition } = await import(relay);
 hooks.deregister();
 
-test("managed Claude account wiring reuses the persisted installation identity after restart", async () => {
-  const secrets = new Map();
+test("managed Claude chats need no installation identity before or after restart", async () => {
   const sent = [];
   let snapshot = null;
   let bindings = [];
@@ -58,17 +57,15 @@ test("managed Claude account wiring reuses the persisted installation identity a
       if (path === "/api/user/models") return Response.json({ success: true, data: ["claude-haiku-5-5"] });
       assert.equal(path, "/pg/chat/completions");
       const body = JSON.parse(init.body);
-      const identity = JSON.parse(body.metadata.user_id);
-      assert.equal(identity.session_id, init.headers.get("x-claude-code-session-id"));
-      assert.match(identity.device_id, /^[0-9a-f]{64}$/);
-      assert.equal(body.messages[1].content, "Calculate 19 + 24.");
-      sent.push(identity);
+      assert.equal(init.headers.get("User-Agent"), "StarAI");
+      assert.equal(init.headers.has("x-claude-code-session-id"), false);
+      assert.equal(body.metadata, undefined);
+      assert.deepEqual(body.messages, [{ role: "user", content: "Calculate 19 + 24." }]);
+      sent.push(body);
       return Response.json({ choices: [{ message: { role: "assistant", content: "43" }, finish_reason: "stop" }] });
     },
   });
   const host = { async call(method, args) {
-    if (method === "secrets.getForRuntime") return { value: secrets.get(args.secretRef) ?? null };
-    if (method === "secrets.set") { secrets.set(args.secretRef, args.value); return; }
     if (method === "settings.get") return {};
     if (method === "providers.starAiSelection") return { selection: snapshot };
     assert.equal(method, "providers.starAiConfigure");
@@ -91,9 +88,8 @@ test("managed Claude account wiring reuses the persisted installation identity a
       account.close();
     }
   }
-  assert.equal(secrets.size, 1);
-  assert.equal(sent[0].device_id, sent[1].device_id);
-  assert.notEqual(sent[0].session_id, sent[1].session_id);
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], sent[1]);
 });
 
 test("only a visible, ready main window prompts, once per visit or explicit relaunch", async () => {

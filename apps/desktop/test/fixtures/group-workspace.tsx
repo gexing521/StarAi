@@ -96,8 +96,15 @@ async function run() {
   await paint();
   check(find('[data-nav="employees"]').parentElement === find('[data-nav="new-group"]').parentElement, "not a peer");
   await click('[data-nav="new-group"]');
+  check(find("dialog .starter-team-card") && !find("dialog .group-create-roster"), "expected starter teams first");
+  const switchTo = (index: number) => click(`dialog .settings-segment button:nth-child(${index})`);
+  await switchTo(2);
   check(find("dialog").innerText.includes("主理人"), "missing guidance");
   await click(".group-create-roster label:first-child");
+  await switchTo(1);
+  check(find("dialog .starter-team-card"), "missing templates after switching");
+  await switchTo(2);
+  check(find(".group-create-roster label:first-child :checked"), "lost manual selection");
   check(find('dialog [type="submit"]').matches(":disabled"), "one member accepted");
   await click(".group-create-roster label:nth-child(2)");
   await click("dialog .group-avatar-picker button");

@@ -15,6 +15,13 @@ Other speakers can see a transient summary of recent statuses and successful
 output paths, not raw payloads. The coordinator must verify artifacts with
 available tools and report blockers. Model affinity IDs never authorize tools.
 
+An ordinary Handoff worker attempting an out-of-role source or screenplay
+write can receive a terminal local policy reply. End the tool batch, account
+for usage and do not ask the provider to diagnose it. Only the discipline and
+tool kind inform owner selection. Never dispatch or replay the denied arguments.
+The next worker uses its own grants and Host approvals. A Host denial, invalid
+tool call, paid operation or explicit user target cannot trigger this redirect.
+
 Trusted-extension `setThinkingLevel` updates both the runtime's public value and
 the Pi Agent state used by subsequent provider requests. Capability clamping
 remains authoritative; a reported change must not leave request effort stale.
@@ -279,9 +286,13 @@ server or calculated value is capped at 30 seconds. The runtime captures the
 failed response status and headers from fetch because pi-ai's ordinary response
 callback only covers an established response.
 
-The main turn's idle watchdog measures each active provider attempt separately;
+The turn and one-shot (including employee) idle watchdog measures each active provider attempt separately;
 retry backoff is outside that clock. Its default is 180 seconds with no provider
-events. `PI_DESKTOP_STREAM_IDLE_TIMEOUT_MS` keeps the 30-second positive minimum,
+events or SSE bytes. A nonempty chunk on a successful event stream counts even
+when the SDK discards a comment or provider ping. Count activity before parsing,
+without interpreting or retaining the payload. Heartbeats are not model output
+and never create a thinking row. A live stream has no three-minute total cap.
+`PI_DESKTOP_STREAM_IDLE_TIMEOUT_MS` keeps the 30-second positive minimum,
 and `0` disables the watchdog. A genuine stall aborts that attempt before recovery
 starts another one. It does not abort the retry loop's user-owned signal or spend
 an additional retry merely because a requested backoff elapsed.

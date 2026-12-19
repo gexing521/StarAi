@@ -1,4 +1,22 @@
-import { addUsage, type MessageUsage } from "@pi-desktop/shared";
+import { addUsage, type GroupRunState, type MessageUsage } from "@pi-desktop/shared";
+
+/** Finish running speakers, but check the same live meter before each new decision or dispatch. */
+export function groupTokenBudget(read: () => GroupRunState, publish: (patch: Partial<GroupRunState>) => void) {
+  const overTokenBudget = () => {
+    const { tokensUsed, maxRunTokens } = read();
+    return Boolean(maxRunTokens && (tokensUsed ?? 0) >= maxRunTokens);
+  };
+  const spend = (usage?: MessageUsage) => {
+    const { maxRunTokens, tokensUsed } = read();
+    if (maxRunTokens && usage?.totalTokens) publish({ tokensUsed: (tokensUsed ?? 0) + usage.totalTokens });
+  };
+  const stopForTokens = () => {
+    if (!overTokenBudget()) return false;
+    publish({ notice: "tokenLimit", queuedSpeakerIds: [] });
+    return true;
+  };
+  return { spend, overTokenBudget, stopForTokens };
+}
 
 /**
  * Meter one group completion against the per-message token budget. A provider

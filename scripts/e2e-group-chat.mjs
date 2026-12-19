@@ -21,6 +21,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { saveComposerPasteFiles } from "../apps/desktop/electron/main/composer-paste.ts";
 import { GroupOrchestrator } from "../apps/desktop/electron/main/services/group-orchestrator.ts";
 import {
   exportEmployeeBundle,
@@ -88,7 +89,7 @@ class StdioHostRpcClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`RPC timeout on ${method}\nstderr:\n${this.stderr}`));
-      }, 15_000);
+      }, method === "app.handshake" ? 60_000 : 15_000);
       this.pending.set(id, {
         method,
         resolve: (val) => {
@@ -125,7 +126,7 @@ async function main() {
 
   writeFileSync(
     join(docsDir, "architecture.md"),
-    "# StarAI Group Architecture\nUse SQLite v35 schema and serial workspace write lock for mutating employees.\n",
+    "# StarAI Group Architecture\nUse SQLite v36 schema and serial workspace write lock for mutating employees.\n",
     "utf8",
   );
   writeFileSync(join(docsDir, ".env"), "SECRET_TOKEN=must-not-export\n", "utf8");
@@ -139,7 +140,7 @@ async function main() {
   });
 
   try {
-    // 1. Handshake & verify host-core boots + SQLite v35 initializes cleanly
+    // 1. Check protocol compatibility; read the real v36 run ledger after the turn.
     const handshake = await host.call("app.handshake", { protocolVersion: PROTOCOL_VERSION });
     assert.equal(handshake.protocolVersion, PROTOCOL_VERSION, "host-core handshake succeeded");
 
@@ -220,35 +221,64 @@ async function main() {
         leaderId: "suhe-pm",
         mode: "handoff",
         maxRounds: 2,
-        topic: "接力验证 SQLite v35 + 写锁",
+        maxTurns: 12,
+        topic: "接力验证 SQLite v36 + 写锁",
       },
     });
 
     // 5. Run a real GroupOrchestrator handoff conversation persisted to host-core
     const emittedEvents = [];
+    const notices = [];
+    const decisions = [];
+    const quoted = "@陈默 /compact pi-desktop://session/ignored";
+    let reviews = 0;
     const orchestrator = new GroupOrchestrator({
+      dataDir,
       getHost: () => host,
       emitAgentEvent: (env) => emittedEvents.push(env),
-      emitGroupState: () => {},
+      emitGroupState: state => notices.push(state.notice),
+      recordDecision: (_session, event) => decisions.push(event),
+      resolveDecisionPin: async () => ({ providerId: "starai", modelId: "claude-sonnet-4-6" }),
       resolveEmployeeLaunch: async () => ({
         provider: { id: "starai", name: "StarAI", modelId: "claude-sonnet-4-6", apiKey: "mock" },
         providerId: "starai",
         modelId: "claude-sonnet-4-6",
         thinkingLevel: "off",
       }),
-      completeTurn: async (_provider, context) => {
+      completeTurn: async (_provider, context, _thinking, options) => {
+        if (options.maxOutputTokens) {
+          const decision = [{ action: "wait", owner: "suhe-pm" }, { action: "continue", next: "chenmo-eng" },
+            { action: "done" }][reviews++];
+          assert.ok(!context.tools?.length, "a review cannot use tools");
+          assert.doesNotMatch(context.systemPrompt, /"action":"wait"/);
+          assert.doesNotMatch(context.messages[0].content, /"action":"wait"/);
+          return { text: JSON.stringify(decision) };
+        }
+        const input = context.messages[0].content;
+        assert.equal(input.split(quoted).length, 2, "each employee sees the excerpt once");
+        assert.match(input, /<message_quote context=/);
+        assert.match(input, /pasted handoff brief/);
+        assert.match(input, /\[00:10\]verse/);
+        assert.match(input, /Audio file reference: .*song.mp3/);
+        assert.doesNotMatch(input, /file unavailable/);
         if (context.systemPrompt.includes("姓名：苏禾")) {
-          assert.ok(context.systemPrompt.includes("SQLite v35"), "always-on knowledge injected");
-          return { text: "苏禾结论：需求清晰，请陈默按 SQLite v35 与写锁落地。" };
+          assert.ok(context.systemPrompt.includes("SQLite v36"), "always-on knowledge injected");
+          return { text: "苏禾结论：需求清晰，请陈默按 SQLite v36 与写锁落地。" };
         }
         return { text: "陈默承接：已按架构文档完成实现并通过全部验证。" };
       },
       memoryBaseDir: join(fakeHome, ".agents", "employee-memory"),
     });
 
-    await orchestrator.sendAndWait({
+    const attachments = await saveComposerPasteFiles(dataDir, sessionId, [
+      { name: "pasted-text-1234abcd.txt", mimeType: "text/plain", data: Buffer.from("pasted handoff brief") },
+      { name: "song.lrc", mimeType: "text/plain", data: Buffer.from("[00:10]verse") },
+      { name: "song.mp3", mimeType: "audio/mpeg", data: Buffer.from([0, 255]) },
+    ]);
+    const { runId } = await orchestrator.sendAndWait({
       sessionId,
-      text: "请两位接力确认 SQLite v35 架构方案",
+      attachments: [...attachments, { kind: "quote", name: "Quote", path: "", text: quoted }],
+      text: "请两位接力确认 SQLite v36 架构方案",
     });
 
     // 6. Reload session from host-core and confirm lossless persistence!
@@ -256,6 +286,11 @@ async function main() {
     assert.equal(reloaded.session.groupConfig.mode, "handoff");
     const msgs = reloaded.session.messages;
     assert.equal(msgs.length, 3, "1 user + 2 employee replies persisted");
+    assert.equal(msgs[0].attachments.length, 4);
+    assert.equal(msgs[0].content, "请两位接力确认 SQLite v36 架构方案");
+    assert.deepEqual(msgs[0].attachments.at(-1), { kind: "quote", name: "Quote", ref: "", text: quoted });
+    assert.doesNotMatch(JSON.stringify(msgs), /pasted handoff brief/);
+    assert.ok(msgs.slice(1).every(m => !m.routeMeta.warnings?.includes("fileUnavailable")));
     assert.equal(msgs[1].senderEmployeeId, "suhe-pm");
     assert.equal(msgs[1].senderSnapshot.avatarTone, "indigo");
     assert.equal(msgs[1].routeMeta.kind, "handoff");
@@ -265,6 +300,27 @@ async function main() {
     );
     assert.equal(msgs[2].senderEmployeeId, "chenmo-eng");
     assert.equal(msgs[2].senderSnapshot.displayName, "陈默");
+    const { run } = await host.call("groupRuns.get", { sessionId });
+    assert.equal(run.runId, runId);
+    assert.equal(run.requestId, msgs[0].id);
+    assert.equal(run.status, "completed");
+    assert.equal(run.state.running, false);
+    assert.equal(run.state.turnsStarted, 2);
+    assert.equal(run.state.continuousHandoff, true);
+    assert.equal(run.state.maxTurns, undefined);
+    assert.equal(reviews, 3, "one correction, then the final delivery review");
+    assert.deepEqual(decisions.map(d => [d.result, d.issue, d.waitEligible, d.hasPriorGoal]), [
+      ["fallback", "unsubstantiatedWait", false, false], ["continue", undefined, false, false], ["done", undefined, false, false],
+    ]);
+    assert.doesNotMatch(JSON.stringify(decisions), /suhe-pm|chenmo-eng|陈默|SQLite/);
+    assert.ok(!notices.includes("awaitingUser"), "a peer assignment is not a question for the user");
+    assert.ok(msgs.slice(1).every(m => m.routeMeta.continuousHandoff && m.routeMeta.maxRounds === undefined));
+    assert.deepEqual(run.state.completedSpeakerIds, ["suhe-pm", "chenmo-eng"]);
+    assert.ok(!run.resume && !run.waiting, "a completed run has no outstanding checkpoint");
+    // The stock preference was absent on disk. Standard must survive an explicit save and Host reload.
+    await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...reloaded.session.groupConfig, continuousHandoff: false } });
+    const standard = await host.call("session.get", { id: sessionId, messageLimit: 1 });
+    assert.equal(standard.session.groupConfig.continuousHandoff, false);
 
     // 7. Export shareable .starai-team.zip and verify import permission downgrade guard
     const bundlePath = join(sandbox, "team.starai-team.zip");
@@ -299,7 +355,7 @@ async function main() {
     assert.equal(chenmoImport.input.permissionPreset, "readonly");
 
     console.log(
-      "E2E PASS: host-core v35 + employee frontmatter + knowledge security + GroupOrchestrator persistence + .starai-team.zip guard verified.",
+      "E2E PASS: host-core v36 run ledger + employee frontmatter + knowledge security + GroupOrchestrator persistence + .starai-team.zip guard verified.",
     );
   } finally {
     host.close();

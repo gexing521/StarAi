@@ -475,6 +475,13 @@ may be retained while exactly one workspace supplies the visible shell context.
   flipping, and close on outside press, Escape, Tab, window blur, or a
   scroll of anything behind them. An empty item list never opens a
   surface.
+- Quoting targets the active local conversation only. Freeze the body selection
+  before a menu takes focus. Picking a quote adds it to the current draft and
+  focuses the editor without inserting text or discarding existing attachments.
+  Show a one-line expandable text preview or an image thumbnail above the
+  editor. Each has its own keyboard-accessible Remove action. Do not dispatch
+  a text quote without a question. Text inside a quote is never autocompleted,
+  parsed as a command or used to look up a session, member, skill or file.
 
 ### 1.6 Local profile footer
 
@@ -1598,11 +1605,34 @@ Project drag/drop follows these patterns:
   resolved absolute path after file-reference resolution checks its roots.
   No project is required to open a scratch artifact. Missing workspace state
   is normalized consistently across asynchronous session-change guards.
+  Markdown links to common generated pages, documents, media and ZIP files
+  under `sandbox:/mnt/data/`, `computer:///mnt/user-data/outputs/` or `qw-file://workspace/` use
+  the full validated output-relative path and the same session resolver,
+  never the label or a native scheme. Valid line anchors on these and
+  local `file:` URLs preserve source navigation. Rejected destinations
+  report a lookup error on click in local sessions without navigating.
+  For shorthand (including inline code), recheck matching same-turn tool
+  paths after the exact path and before the workspace index. Reads and
+  previews locate a file but never prove creation. Search beyond the composer
+  snapshot on click. When several files match, list their full paths; when
+  a search is incomplete, offer a longer bounded search. Neither case permits
+  silent substitution or drafting. Revalidate a selection before opening,
+  copying or revealing it. Dismiss stale choices on project/session change.
+  When an explicit relative or virtual output link misses, consider only
+  active writes in that answer, verified again by the host in the current
+  project or owning scratch folder. Prefer a unique matching filename. A
+  single link can suggest one same-format output; ask before substituting.
+  A single virtual link can reopen the final matching write and successful
+  preview. Never override an existing match, permission refusal or ambiguity.
+  Without recorded writes, offer a retry draft on click; do not auto-send it.
+  In Agent mode an explicit creation request followed by a virtual output
+  without a potentially mutating tool shares the one-shot progress recovery
+  budget. Repeated unfulfilled delivery reports an error without a dead link.
   Local `file:` Markdown URLs are converted to file references before
   sanitization, not admitted as native links. `path:line[:column]`,
   `path:line-range` and GitHub `path#Lline[-Lend]` retain source navigation
   from plain text, inline code and Markdown links, including HTML; ranges open
-  at their starting line. Ambiguous shorthand paths do not resolve. Unavailable
+  at their starting line. Ambiguous paths require a selection. Unavailable
   browser views report an error without auto-enabling.
   The address handed to
   the work panel follows the folder that answered: a file of the primary folder
@@ -1612,7 +1642,9 @@ Project drag/drop follows these patterns:
   clicking a transcript file reference offers Copy full path and Copy relative
   path on every surface that names it. Unpositioned `.html` and `.htm`
   references also offer an **Open with** submenu containing File Manager,
-  built-in browser, and default browser. Each choice completes the reference
+  built-in browser, and default browser. Other supported local documents,
+  archives and media (not scripts or executable types) offer an explicit
+  default-application action. Each choice completes the reference
   first and opens that exact resolved file. In a session that may use local
   files, every reference also offers **Show in folder**, which completes the
   reference the same way and reveals that resolved file in the system file

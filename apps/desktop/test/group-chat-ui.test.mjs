@@ -9,6 +9,19 @@ const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
 const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
 
+test("an employee keeps its identity while a summary streams, with only the answer in Copy", async () => {
+  const { groupTurnSender } = await import("../src/lib/group-turn-display.ts");
+  const { getAssistantTurnContent } = await import("../src/lib/transcript-summary.ts");
+  const row = { id: "m", role: "assistant", senderEmployeeId: "member-a", senderSnapshot: { displayName: "Ada" },
+    content: "", thinking: "Checking the files.", status: "streaming", createdAt: "2026-12-18T17:00:00Z" };
+  const live = buildTranscriptEntries([row]).entries[0];
+  assert.equal(groupTurnSender(live.parts)?.senderSnapshot.displayName, "Ada");
+  assert.equal(live.parts[0].items[0].kind, "thinking");
+  const final = buildTranscriptEntries([{ ...row, status: "complete", content: "Done" }]).entries[0];
+  assert.equal(groupTurnSender(final.parts)?.content, "Done");
+  assert.equal(getAssistantTurnContent(final), "Done");
+});
+
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
 test("buildTranscriptEntries splits consecutive assistant replies by senderEmployeeId and keeps streaming employee cards visible", () => {
@@ -145,6 +158,10 @@ test("group questions hide only the routing prefix in the bubble and copy, prese
     assert.equal(getAssistantTurnContent(shown), "已更新。\n\n四首里你想先定哪一首？");
     assert.ok(asksGroupUser(raw.parts[0].message.content));
   }
+  const options = "**选哪一首？**\n\n- 第一首\n- 第二首";
+  const listed = turn(`说明。\n\n**@用户**：${options}`);
+  assert.equal(getAssistantTurnContent(visibleGroupTurn(listed, [])), `说明。\n\n${options}`);
+  assert.equal(getAssistantTurnContent(visibleGroupTurn(turn(options), [])), options);
   for (const original of [turn("@用户名 你好"), turn("请 @用户 确认"), turn("@用户 示例\n后文"),
     turn("> @用户 示例"), turn("    @用户 示例"), turn("```text\n@用户 示例", "streaming"),
     turn("@洛音 接手"), turn("```\n@用户 示例\n```"), turn("@用户 示例", "complete", null)]) {
@@ -194,4 +211,16 @@ test("group history renders the question without its internal handle", async (t)
   assert.doesNotMatch(html, /@用户/);
   assert.match(render("direct"), /@用户/);
   assert.match(render("namesake"), /@用户/);
+
+  const speakers = ["director", "editor"].map(id => ({
+    id, role: "assistant", senderEmployeeId: id, status: "streaming", turnId: "group-run:1",
+    senderSnapshot: { employeeId: id, displayName: id, avatarGlyph: "A", avatarTone: "cyan" },
+    content: "", thinking: `Summary for ${id}`, createdAt: "2026-12-17T00:00:00Z",
+  }));
+  const parallel = renderToStaticMarkup(createElement(I18nextProvider, { i18n },
+    createElement(SlotSessionProvider, { sessionId: "group" },
+      createElement(TranscriptHistory, { entries: buildTranscriptEntries(speakers).entries, isRunning: true }))));
+  assert.equal(parallel.match(/data-testid="group-message-identity"/g)?.length, 2);
+  assert.equal(parallel.match(/class="turn-process open active"/g)?.length, 2);
+  assert.doesNotMatch(parallel, /group-msg-thinking/);
 });
