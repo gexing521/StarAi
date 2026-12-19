@@ -232,10 +232,30 @@ describe("group chat contracts and perspective projection", () => {
   });
 });
 
-it("enables continuous handoff only by explicit opt-in and preserves the ordinary budgets", () => {
-  const group = { memberIds: ["a", "b"], mode: "handoff" as const, maxTurns: 2, maxRunTokens: 50_000 };
-  expect(normalizeGroupChatConfig(group)).not.toHaveProperty("continuousHandoff");
-  expect(normalizeGroupChatConfig({ ...group, continuousHandoff: true })).toMatchObject({ ...group, continuousHandoff: true });
-  expect(normalizeGroupChatConfig({ ...group, mode: "discuss", continuousHandoff: true })).not.toHaveProperty("continuousHandoff");
-  expect(normalizeGroupChatConfig(JSON.parse('{"mode":"handoff","continuousHandoff":"true"}'))).not.toHaveProperty("continuousHandoff");
+it("defaults new and legacy stock handoffs to continuous without overriding saved limits", () => {
+  const group = { memberIds: ["a", "b"], mode: "handoff" as const, maxRunTokens: 50_000 };
+  for (const raw of [group, { ...group, maxRounds: 4, maxTurns: 12 }]) {
+    const current = normalizeGroupChatConfig(raw);
+    expect(current).toMatchObject({ ...group, continuousHandoff: true, maxTurns: 12 });
+    expect(normalizeGroupChatConfig(current)).toEqual(current);
+  }
+  for (const maxTurns of [1, 5, 24]) {
+    expect(normalizeGroupChatConfig({ ...group, maxTurns })).toMatchObject({ maxTurns, continuousHandoff: false });
+    expect(normalizeGroupChatConfig({ ...group, maxTurns, continuousHandoff: true })).toMatchObject({ maxTurns, continuousHandoff: true });
+  }
+  for (const invalid of ["true", 1, null, {}]) {
+    const raw = JSON.parse(JSON.stringify({ ...group, continuousHandoff: invalid }));
+    expect(normalizeGroupChatConfig(normalizeGroupChatConfig(raw)).continuousHandoff).toBe(false);
+  }
+});
+
+it("retains an explicit standard handoff across mode changes and storage round trips", () => {
+  const standard = normalizeGroupChatConfig({ memberIds: ["a", "b"], mode: "handoff", maxTurns: 12, continuousHandoff: false });
+  expect(standard.continuousHandoff).toBe(false);
+  for (const mode of ["discuss", "parallel", "debate"] as const) {
+    const other = normalizeGroupChatConfig({ ...standard, mode });
+    const restored = normalizeGroupChatConfig({ ...JSON.parse(JSON.stringify(other)), mode: "handoff" });
+    expect(restored).toEqual(standard);
+    expect(normalizeGroupChatConfig({ mode })).not.toHaveProperty("continuousHandoff");
+  }
 });

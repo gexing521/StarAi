@@ -70,7 +70,7 @@ function Fixture() {
     <GroupChatHeader session={current} inspectorOpen onToggleInspector={noop} />
     <GroupComposerBar session={current} />
     <div ref={draft.ref} contentEditable />
-    <GroupMessageIdentityHeader message={{senderSnapshot: { ...employees[2], employeeId: "m2" },
+    <GroupMessageIdentityHeader message={{senderSnapshot: { ...employees[2], employeeId: "m2", modelId: "test/minimax-m4" },
       routeMeta: { kind: "broadcast", round: 1, maxRounds: 4, reason: "擅长交付风险" } }} />
     <GroupMessageIdentityHeader message={{senderSnapshot: { ...employees[0], employeeId: "m0" },
       routeMeta: { kind: "handoff", round: 9, continuousHandoff: true } }} />
@@ -79,7 +79,8 @@ function Fixture() {
 }
 const find = selector => document.querySelector(selector);
 const all = selector => Array.from(document.querySelectorAll(selector));
-const status = () => find('.group-composer-routing [role="status"]').textContent;
+const status = () => find('.group-composer-routing [role="status"]')?.textContent ?? "";
+const stats = () => find('.group-inspector-drawer [data-testid="group-run-stats"]')?.textContent ?? "";
 const handoffRounds = () => find('[data-testid="group-continuous-handoff"]');
 const menu = () => all(".group-member-actions.is-open button");
 const avatar = id => find('[data-testid="group-actions-' + id + '"]');
@@ -113,11 +114,17 @@ window.groupProbe = async () => {
   await nextPaint();
   checkDraft("保留草稿");
   check(all('[role="radio"]').length === 4, "collaboration modes missing");
-  check(find(".group-msg-header").textContent.includes("第 1/4 轮"), "message round label");
-  check(find('[data-testid="group-route-pill"]').title === "安排理由：擅长交付风险", "moderator reason not shown");
-  check(status().includes("智能参与") && status().includes("12 次发言"), "legacy defaults");
-  check(!handoffRounds(), "continuous handoff must not be offered in discussion");
-  check(all('[data-testid="group-route-pill"]')[1].textContent === "接力协作 · 第 9 轮", "continuous reply round missing");
+  check(!find('[data-testid="group-route-pill"]') && all(".group-msg-header").every(el => !el.textContent.includes("轮")), "historical round badges still visible");
+  check(find(".group-msg-name").title.includes("擅长交付风险"), "moderator reason missing from name");
+  check(find(".group-msg-header").textContent.includes("minimax-m4") && find(".group-msg-followup"), "model or follow-up lost");
+  check(!status() && !stats() && !handoffRounds(), "idle discussion should not show counters or relay settings");
+  await click(all('[role="radio"]')[1]);
+  check(handoffRounds().value === "continuous" && configs.at(-1).config.continuousHandoff === true, "first handoff should be unlimited");
+  await select(0, "standard");
+  await click(all('[role="radio"]')[0]);
+  await click(all('[role="radio"]')[1]);
+  check(handoffRounds().value === "standard" && configs.at(-1).config.maxTurns === 12, "a saved default-sized limit was forgotten");
+  await click(all('[role="radio"]')[0]);
   await click(avatar("m1"));
   check(menu().length === 3 && menu()[1].disabled && menu()[2].disabled, "muted actions must be disabled");
   await click(avatar("m1"));
@@ -142,7 +149,7 @@ window.groupProbe = async () => {
   state({ running: true, activeSpeakerIds: ["m0"], queuedSpeakerIds: ["m2"],
     routeKind: "broadcast", turnsStarted: 1, maxTurns: 3 });
   await nextPaint();
-  check(status().includes("全员回应") && status().includes("1/3"), "speaker progress");
+  check(!status() && stats().includes("第 1/4 轮") && stats().includes("已发起 1/3 次发言"), "bounded counters not confined to inspector");
   check(all(".group-member-status").map(s => s.textContent).join() === "正在回复,已静音,等待发言", "in-flight status");
   await click(avatar("m0"));
   check(menu()[1].disabled && menu()[2].disabled, "running actions must be disabled");
@@ -183,9 +190,11 @@ window.groupProbe = async () => {
     limits[1].value === "5" && limits[2].value === "0", "handoff must default to the existing limits");
   useEmployeesStore.setState({ groupRunStates: {} });
   await nextPaint();
-  check(status().includes("最多 4 轮、5 次发言"), "handoff hint must include possible supervised returns for both active members");
-  // Opt in on a paused request without overwriting the standard limits.
-  state({ notice: "turnLimit", resumable: true });
+  check(!status() && !stats(), "idle group has fabricated run counters");
+  // Change the schedule on a paused request without overwriting the standard limits.
+  check(find(".group-participation-settings").textContent.includes("最多 4 轮") && !find(".group-composer-routing"),
+    "standard schedule should reflect the two unmuted members only in group info");
+  state({ notice: "turnLimit", resumable: true, round: 4, maxRounds: 4, turnsStarted: 4, maxTurns: 5 });
   await nextPaint();
   check(!handoffRounds().disabled, "cannot change paused handoff");
   await select(0, "continuous");
@@ -193,19 +202,28 @@ window.groupProbe = async () => {
   check(continuous.continuousHandoff === true && continuous.maxRounds === 1 && continuous.maxTurns === 5 &&
     !find('[data-testid="group-continue"]').disabled, "opting in lost the saved limits or paused request");
   const participation = find(".group-participation-settings");
+  check(stats().includes("最近一次执行") && stats().includes("第 4/4 轮") && stats().includes("已发起 4/5 次发言"),
+    "changing preferences rewrote the paused run");
   check(!participation.textContent.includes("最大发言次数") && participation.textContent.includes("费用") &&
     all(".group-participation-settings select")[1] === find('[data-testid="group-token-budget"]'), "continuous mode limits or cost hint");
   await select(1, "100000");
   check(configs.at(-1).config.continuousHandoff && configs.at(-1).config.maxRunTokens === 100000, "continuous token budget");
   useEmployeesStore.setState({ groupRunStates: {} });
   await nextPaint();
-  check(status() === "接力协作 · 不限轮次，直到完成目标", "continuous handoff hint still capped");
+  check(!status() && !find(".group-composer-routing"), "idle handoff still repeats its setting");
   state({ running: true, continuousHandoff: true, round: 9, maxRounds: 0, turnsStarted: 13,
     routeKind: "handoff", tokensUsed: 10000, maxRunTokens: 100000 });
   await nextPaint();
-  check(handoffRounds().disabled && find(".group-status-pill").textContent === "第 9 轮" &&
-    status() === "接力协作 · 已发起 13 次发言 · 已用 1万/10万 Token", "live handoff must show only the actual token ceiling");
-  check(find('[data-testid="group-route-pill"]').textContent.includes("第 1/4 轮"), "historic bounded round changed");
+  check(handoffRounds().disabled && find(".group-status-pill").textContent === "群内讨论中…" && !status(), "live counters in chat");
+  check(stats().includes("第 9 轮") && stats().includes("已发起 13 次发言") && stats().includes("已用 1万/10万 Token") &&
+    !stats().includes("/0"), "continuous stats or budget missing in inspector");
+  state({ running: true, continuousHandoff: true, round: 9, maxRounds: 0, turnsStarted: 13,
+    retrying: { employeeId: "m2", attempt: 1, maxAttempts: 3 } });
+  await nextPaint();
+  check(status().includes("正在重试 陆鸣") && !status().includes("次发言"), "retry disappeared");
+  state({ notice: "awaitingUser", awaitingSpeakerIds: ["m2"], turnsStarted: 1 });
+  await nextPaint();
+  check(status().includes("陆鸣 在等你回复") && !find('[data-testid="group-continue"]'), "waiting question hidden");
   state({ continuousHandoff: true, maxRounds: 0, notice: "handoffStalled", skippedSpeakerIds: ["m1"], resumable: true });
   await nextPaint();
   check(status().includes("暂无进展") && status().includes("点击「继续」") && !handoffRounds().disabled, "missing stall explanation");
@@ -215,10 +233,13 @@ window.groupProbe = async () => {
   useEmployeesStore.setState({ groupRunStates: {} });
   await nextPaint();
   await select(0, "standard");
-  check(!configs.at(-1).config.continuousHandoff && all(".group-participation-settings select")[1].value === "5" &&
-    find('[data-testid="group-token-budget"]').value === "100000" && status().includes("最多 4 轮、5 次发言"), "standard limits not restored");
+  check(configs.at(-1).config.continuousHandoff === false && all(".group-participation-settings select")[1].value === "5" &&
+    find('[data-testid="group-token-budget"]').value === "100000" && !status(), "standard limits not restored");
   await click(all('[role="radio"]')[0]);
   check(!handoffRounds() && all(".group-participation-settings select")[0].value === "mentions", "policy lost after mode change");
+  await click(all('[role="radio"]')[1]);
+  check(handoffRounds().value === "standard" && configs.at(-1).config.continuousHandoff === false, "explicit standard preference lost");
+  await click(all('[role="radio"]')[0]);
   checkDraft(expected);
   // A reloaded renderer adopts the main process snapshot, but never over a live state.
   useEmployeesStore.setState({ groupRunStates: {} });
@@ -227,7 +248,7 @@ window.groupProbe = async () => {
     activeSpeakerIds: ["m2"], queuedSpeakerIds: [], routeKind: "router", turnsStarted: 2, maxTurns: 5 }] });
   await hydrateGroupRunStates();
   await nextPaint();
-  check(useAppStore.getState().runningSessions[sessionId] && status().includes("2/5") &&
+  check(useAppStore.getState().runningSessions[sessionId] && !status() && stats().includes("2/5") &&
     find(".group-composer-routing .emp-btn--danger"), "reload lost the running group");
   state({ notice: "stopped", resumable: true });
   await hydrateGroupRunStates();
@@ -309,7 +330,7 @@ window.groupProbe = async () => {
 };
 `;
 
-test("group member actions preserve the draft, respect availability and expose per-message limits", {
+test("group chat keeps controls and notices, moves counters to group info and remembers handoff limits", {
   skip: process.platform === "linux" && !process.env.DISPLAY ? "Electron requires a display" : false,
 }, async () => {
   const temp = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-participation-"));

@@ -11,6 +11,8 @@ import {
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
   moveGroupMember,
+  handoffRoundLimit,
+  usesContinuousHandoff,
   type EmployeeProfile,
   type SessionSummary,
 } from "@pi-desktop/shared";
@@ -36,6 +38,34 @@ import { employeesApi } from "../../../lib/employees-api";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { GroupAvatarPicker } from "./GroupAvatarPicker";
+
+/** Read the last run's own budgets, not the settings for the next request. */
+function GroupRunStats({ sessionId }: { sessionId: string }) {
+  const { t, i18n } = useTranslation();
+  const run = useEmployeesStore(s => s.groupRunStates[sessionId]);
+  if (!run || (!run.running && !run.turnsStarted && !run.tokensUsed)) return null;
+  const round = run.continuousHandoff || !run.maxRounds
+    ? t("groupChat.header.continuousRound", { round: run.round })
+    : t("groupChat.header.roundProgress", { round: run.round, max: run.maxRounds });
+  const used = run.turnsStarted ?? 0;
+  const starts = run.continuousHandoff || !run.maxTurns
+    ? t("groupChat.participation.continuousProgress", { used })
+    : t("groupChat.participation.progress", { used, max: run.maxTurns });
+  const compact = run.maxRunTokens ? new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1 }) : null;
+  return (
+    <section className="group-inspector-section" data-testid="group-run-stats">
+      <span className="emp-label">
+        {t(run.running ? "groupChat.participation.currentRun" : "groupChat.participation.latestRun")}
+      </span>
+      <span className="emp-hint">{round} · {starts}</span>
+      {compact && run.maxRunTokens ? (
+        <span className="emp-hint">{t("groupChat.participation.tokenProgress", {
+          used: compact.format(run.tokensUsed ?? 0), max: compact.format(run.maxRunTokens),
+        })}</span>
+      ) : null}
+    </section>
+  );
+}
 
 export function GroupInspectorDrawer({
   session,
@@ -75,7 +105,7 @@ export function GroupInspectorDrawer({
 
   if (!config) return null;
 
-  const continuous = config.mode === "handoff" && config.continuousHandoff === true;
+  const continuous = usesContinuousHandoff(config);
   const mutedSet = new Set(config.mutedIds ?? []);
   const availableToAdd = employees.filter((e) => !config.memberIds.includes(e.id));
   const filteredAvailable = availableToAdd.filter((e) => {
@@ -214,6 +244,7 @@ export function GroupInspectorDrawer({
       </div>
 
       <div className="group-inspector-body">
+        <GroupRunStats sessionId={session.id} />
         {/* Saved titles have no provenance flag. Keep member lists out of image prompts even after roster changes. */}
         <GroupAvatarPicker key={session.id} title={session.title} image={config.avatarImage}
           generationTitle={session.title.includes(" · ") ? "" : session.title}
@@ -423,7 +454,13 @@ export function GroupInspectorDrawer({
                   <option value="continuous">{t("groupChat.participation.continuousHandoff")}</option>
                 </Select>
               </label>
-              <span className="emp-hint">{t("groupChat.participation.continuousHint")}</span>
+              <span className="emp-hint">
+                {continuous ? t("groupChat.participation.continuousHint") : t("groupChat.participation.standardHint", {
+                  rounds: Math.min(config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS, handoffRoundLimit(
+                    config.memberIds.filter(id => !mutedSet.has(id) && byId.get(id)?.enabled !== false).length,
+                  )),
+                })}
+              </span>
             </>
           ) : (
             <label className="group-policy-field">

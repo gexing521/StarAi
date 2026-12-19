@@ -61,7 +61,7 @@ export type GroupChatConfig = {
   maxRounds?: number;
   /** Total speaker starts per user message, independent of concurrency. */
   maxTurns?: number;
-  /** Opt-in supervised handoff without round or speaker limits. Token ceilings still apply. */
+  /** Saved handoff preference. Inactive outside handoff; token ceilings still apply. */
   continuousHandoff?: boolean;
   /**
    * Provider-reported tokens one user message may spend across all speakers
@@ -267,6 +267,14 @@ export function isGroupRunTokenBudget(value: unknown): value is number {
     (GROUP_RUN_TOKEN_BUDGETS as readonly number[]).includes(value);
 }
 
+/** Legacy groups omitted the switch even when using the stock speaker budget.
+ * Retain non-default ceilings and fail closed on malformed preferences. */
+export function usesContinuousHandoff(config: Partial<GroupChatConfig> | null | undefined): boolean {
+  if (config?.mode !== "handoff") return false;
+  if (config.continuousHandoff !== undefined) return config.continuousHandoff === true;
+  return config.maxTurns === undefined || config.maxTurns === DEFAULT_GROUP_MAX_TURNS;
+}
+
 export function normalizeGroupChatConfig(
   raw: Partial<GroupChatConfig> | null | undefined,
 ): GroupChatConfig {
@@ -323,7 +331,10 @@ export function normalizeGroupChatConfig(
     mode,
     ...(mutedIds.length ? { mutedIds } : {}),
     maxRounds: clampGroupMaxRounds(raw?.maxRounds),
-    ...(mode === "handoff" && raw?.continuousHandoff === true ? { continuousHandoff: true } : {}),
+    // Preserve the preference, including false, when switching modes. Only
+    // usesContinuousHandoff activates it, never a truthy flag in another mode.
+    ...(mode === "handoff" ? { continuousHandoff: usesContinuousHandoff(raw) }
+      : raw?.continuousHandoff !== undefined ? { continuousHandoff: raw.continuousHandoff === true } : {}),
     maxTurns: typeof raw?.maxTurns === "number" && Number.isFinite(raw.maxTurns)
       ? Math.max(1, Math.min(MAX_GROUP_MAX_TURNS, Math.round(raw.maxTurns)))
       : DEFAULT_GROUP_MAX_TURNS,

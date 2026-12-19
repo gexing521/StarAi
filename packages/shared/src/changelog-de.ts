@@ -10,7 +10,7 @@ export const deEntries: ChangelogEntry[] = [
       "Lange Aufgaben können über 16 Werkzeugrunden oder 32 Aufrufe hinaus fortgesetzt werden. Du kannst sie jederzeit stoppen.",
       "Im Gruppenchat kannst du Denkzusammenfassungen des Modells aufklappen. Solange die Verbindung Lebenszeichen sendet, bricht sie nach drei Minuten ohne Text nicht mehr ab.",
       "Im Eingabefeld erscheinen @Pfade als kurze Datei- oder Ordnernamen. Zeige mit der Maus darauf, um den ganzen Pfad zu sehen, oder klicke zum Bearbeiten.",
-      "Die letzte Übergabe wird geprüft. In den Gruppeneinstellungen lässt sich die fortlaufende Übergabe ohne Runden- oder Beitragslimit bis zum Ziel aktivieren. Das Tokenbudget gilt weiter. Bei Wiederholungen ohne Fortschritt pausiert der Ablauf.",
+      "Übergaben haben standardmäßig kein Runden- oder Beitragslimit mehr. Die Gruppeninfo zeigt die Zahlen und bietet den Standardmodus und ein Tokenbudget. Bei Rückfragen oder Wiederholungen ohne Fortschritt pausiert die Arbeit.",
       "Pausiert eine Übergabe ohne Entscheidung, prüft „Fortsetzen“ das letzte Ergebnis erneut, ohne die Arbeit zu wiederholen.",
       "Wird eine Antwort abgeschnitten, kann StarAI einen neuen Versuch starten, ohne unvollständige Werkzeugaufrufe auszuführen. Das Team sieht, wessen Antwort fehlt.",
     ],

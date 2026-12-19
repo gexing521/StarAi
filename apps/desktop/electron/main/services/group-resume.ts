@@ -1,5 +1,6 @@
 import {
-  DEFAULT_GROUP_MAX_TURNS, clampGroupMaxRounds, handoffRoundLimit, type EmployeeProfile, type GroupChatConfig, type GroupRunState, type GroupTask, type UiMessage,
+  DEFAULT_GROUP_MAX_TURNS, clampGroupMaxRounds, handoffRoundLimit, usesContinuousHandoff,
+  type EmployeeProfile, type GroupChatConfig, type GroupRunState, type GroupTask, type UiMessage,
 } from "@pi-desktop/shared";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 import { groupRoutingText } from "./group-prompt.ts";
@@ -52,7 +53,7 @@ export type GroupResume = {
   state: GroupRunState;
 };
 
-/** Keep the legacy routing identity. Changing the speaker budget or opting in does not withdraw a paused pass. */
+/** Changing speaker budgets or the handoff policy does not withdraw a paused pass. */
 export function resumeConfigKey(config: GroupChatConfig): string {
   return JSON.stringify([config.mode, config.memberIds, config.mutedIds ?? [], config.leaderId ?? "",
     config.replyPolicy ?? "smart", config.maxRounds ?? null]);
@@ -65,7 +66,7 @@ export function resumeConfigKey(config: GroupChatConfig): string {
 export function plannedRounds(
   config: GroupChatConfig, coordination: GroupCoordination | null, members: readonly EmployeeProfile[],
 ): number {
-  if (config.mode === "handoff" && config.continuousHandoff) return Infinity;
+  if (usesContinuousHandoff(config)) return Infinity;
   return coordination ? coordination.board?.maxRounds ?? coordination.rounds.length : (config.mode === "handoff"
     ? handoffRoundLimit(members.filter(m => m.enabled !== false && !config.mutedIds?.includes(m.id)).length)
     : clampGroupMaxRounds(config.maxRounds));

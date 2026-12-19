@@ -3,7 +3,7 @@ import type { GroupProtocolSignals } from "@pi-desktop/agent-runtime";
 import { GroupToolQueue, GroupToolRun } from "./group-tools.ts";
 import type { GroupOrchestratorDeps } from "./group-deps.ts";
 import {
-  DEFAULT_GROUP_MAX_TURNS, MAX_GROUP_PARALLEL_SPEAKERS, normalizeGroupChatConfig,
+  DEFAULT_GROUP_MAX_TURNS, MAX_GROUP_PARALLEL_SPEAKERS, normalizeGroupChatConfig, usesContinuousHandoff,
   type AgentPromptAttachment, type AgentEventEnvelope, type EmployeeProfile,
   type GroupChatConfig, type GroupRouteKind, type GroupRouteMeta, type GroupRunState,
   type SessionDetail, type UiMessage,
@@ -514,7 +514,7 @@ export class GroupOrchestrator {
     let maxRounds = params.maxRounds;
     const membersById = new Map(loadedMembers.map((m) => [m.profile.id, m]));
     const profiles = loadedMembers.map((m) => m.profile);
-    const continuous = !!config.continuousHandoff;
+    const continuous = usesContinuousHandoff(config);
     let postPlan = resume?.postPlan;
     const maxTurns = continuous ? Infinity : config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
     const peerRoster = rosterLine(coordination ? coordination.roster.slice(0, maxTurns) : profiles);

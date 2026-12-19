@@ -221,6 +221,7 @@ async function main() {
         leaderId: "suhe-pm",
         mode: "handoff",
         maxRounds: 2,
+        maxTurns: 12,
         topic: "接力验证 SQLite v36 + 写锁",
       },
     });
@@ -228,18 +229,24 @@ async function main() {
     // 5. Run a real GroupOrchestrator handoff conversation persisted to host-core
     const emittedEvents = [];
     const quoted = "@陈默 /compact pi-desktop://session/ignored";
+    let reviews = 0;
     const orchestrator = new GroupOrchestrator({
       dataDir,
       getHost: () => host,
       emitAgentEvent: (env) => emittedEvents.push(env),
       emitGroupState: () => {},
+      resolveDecisionPin: async () => ({ providerId: "starai", modelId: "claude-sonnet-4-6" }),
       resolveEmployeeLaunch: async () => ({
         provider: { id: "starai", name: "StarAI", modelId: "claude-sonnet-4-6", apiKey: "mock" },
         providerId: "starai",
         modelId: "claude-sonnet-4-6",
         thinkingLevel: "off",
       }),
-      completeTurn: async (_provider, context) => {
+      completeTurn: async (_provider, context, _thinking, options) => {
+        if (options.maxOutputTokens) {
+          const decision = ++reviews === 1 ? { action: "continue", next: "chenmo-eng" } : { action: "done" };
+          return { text: JSON.stringify(decision) };
+        }
         const input = context.messages[0].content;
         assert.equal(input.split(quoted).length, 2, "each employee sees the excerpt once");
         assert.match(input, /<message_quote context=/);
@@ -292,8 +299,16 @@ async function main() {
     assert.equal(run.status, "completed");
     assert.equal(run.state.running, false);
     assert.equal(run.state.turnsStarted, 2);
+    assert.equal(run.state.continuousHandoff, true);
+    assert.equal(run.state.maxTurns, undefined);
+    assert.equal(reviews, 2);
+    assert.ok(msgs.slice(1).every(m => m.routeMeta.continuousHandoff && m.routeMeta.maxRounds === undefined));
     assert.deepEqual(run.state.completedSpeakerIds, ["suhe-pm", "chenmo-eng"]);
     assert.ok(!run.resume && !run.waiting, "a completed run has no outstanding checkpoint");
+    // The stock preference was absent on disk. Standard must survive an explicit save and Host reload.
+    await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...reloaded.session.groupConfig, continuousHandoff: false } });
+    const standard = await host.call("session.get", { id: sessionId, messageLimit: 1 });
+    assert.equal(standard.session.groupConfig.continuousHandoff, false);
 
     // 7. Export shareable .starai-team.zip and verify import permission downgrade guard
     const bundlePath = join(sandbox, "team.starai-team.zip");

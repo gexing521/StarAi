@@ -100,6 +100,7 @@ window.probe = async () => {
     const config = groups[i]?.groupConfig;
     check(groups[i]?.title === team.name && config.mode === team.mode && config.leaderId === team.leaderPresetId &&
       config.memberIds.join() === team.memberPresetIds.join() && config.maxTurns >= config.memberIds.length, "incomplete roster");
+    if (team.mode === "handoff") check(config.continuousHandoff === true, "starter handoff was capped");
     check(config.memberIds.filter(id => id === "chenmo-engineer").length === 1, "missing developer in group");
     check(records.size === new Set(teams.slice(0, i + 1).flatMap(t => t.memberPresetIds)).size, "shared members");
     await openGroup();

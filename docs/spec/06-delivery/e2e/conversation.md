@@ -170,10 +170,18 @@ and stale, directed, incomplete or already reviewed passes stay closed.
 Coverage: `group-orchestrator.test.mjs`, `group-tools.test.mjs` and the
 terminal ledger assertion in `scripts/e2e-group-chat.mjs`.
 
-In a four-member group, pause on the eighth delivery, enable continuous
-Handoff in group settings and click Continue. Verify review precedes round
-nine, the same message IDs survive, and a scripted goal can close after
-more than twelve additional starts. Check counters without denominators,
+Use a four-member group with the historical 12-start default and no saved
+switch. Confirm Handoff goes beyond eight rounds and twelve starts under
+supervision. Check new and historic replies, title and composer for absence
+of round and speaker counters. Confirm model, follow-up, Stop, retry and
+waiting actions remain. Check actual counts and token usage in group info.
+Choose Standard, switch modes and reload. Confirm a saved false and legacy
+custom limits stay bounded, and other modes keep their turn limits.
+
+In Standard mode pause on the eighth delivery, enable continuous Handoff
+in group info and click Continue. Verify review precedes round nine, the
+same message IDs survive, and a scripted goal can close after more than
+twelve additional starts. Check inspector counts without denominators,
 token budget visibility, the running switch lock and ordinary preferences
 after switching back. Repeat with a stalled cycle, Stop, unavailable
 supervision, an explicit question and a stale tail. Complete a task board
@@ -223,8 +231,8 @@ disappears at once, before anyone presses it. With a simulated supervisor,
 make the second speaker echo the first reply with different punctuation: the
 leader closes with a summary under the repetition notice and no Continue; with
 no round left the discussion simply ends. Ask for a summary right after the
-leader replied: the leader still summarizes. Hover the route label of a routed
-reply to read the supervisor's reason.
+leader replied: the leader still summarizes. Hover the speaker's name on a
+routed reply to read the supervisor's reason.
 
 Have a member end its reply with `@用户 <question>`. The bubble and copied
 reply show the question without the routing prefix, including after reload.

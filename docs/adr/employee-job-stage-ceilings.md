@@ -77,12 +77,18 @@ This permits an internal decision, not another production attempt. Budget
 for at most two turns per active member (one for a solo member), subject to
 the separate run limits. A board still owns its dependency schedule.
 
-## Continuous handoff is an opt-in scheduling policy, not a tool grant
+## Continuous handoff is the default schedule, not a tool grant
 
 Counting speakers does not establish delivery. A four-member relay can
-exhaust all eight ordinary turns while a correction is outstanding. Keep
-the bounded default and allow an explicit per-group `continuousHandoff`
-in Handoff mode. Do not serialize an infinite budget. Review successful
+exhaust all eight ordinary turns while a correction is outstanding. Default
+Handoff to continuous supervision. A missing `continuousHandoff` with no
+speaker budget or the historic default of 12 opts into this default; older
+clients did not distinguish an explicit 12 from their stock setting. Preserve
+non-default ceilings, explicit false and all token budgets. Malformed switches
+stay bounded. Keep the preference across mode changes, but activate it only
+in Handoff. No database rewrite or automatic restart is needed. Read actual
+run totals from the run snapshot in group info, not from the next request's
+settings. Do not serialize an infinite budget. Review successful
 deliveries against the goal with a bounded evidence window. A structured
 decision can return a successful peer other than the reporter more than
 once. Retain board dependencies and output checks; after a settled plan

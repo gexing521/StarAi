@@ -150,9 +150,9 @@ after a stop or budget cut resumes only unfinished tasks, unless an owner has
 left the group.
 
 Group settings also offer Everyone and Mentions only for free discussion.
-Messages without recipients are retained with an explanation. Round limits
-(1–6, default 4) and speaker starts (1–32 per user message, default 12,
-including failed attempts but not retries or routing calls) are independent.
+Messages without recipients are retained with an explanation. Outside Handoff,
+round limits (1–6, default 4) and speaker starts (1–32 per user message, default
+12, including failed attempts but not retries or routing calls) are independent.
 An optional token budget per user message (off, 50K, 100K, 200K or 500K)
 sums provider-reported usage of replies and routing calls, including attempts
 that failed, were retried or were stopped after the provider reported usage.
@@ -168,9 +168,8 @@ It resumes the same message without adding a user row: it plans the round it
 left off again, skips members that completed that round (a failed or stopped
 member is asked again) and starts fresh turn and token budgets. A new message,
 a regeneration, a change of mode, roster, member order, mutes, leader, reply
-policy or rounds, or an app restart withdraws the offer. A settings change
-withdraws it at once, including while that message is still replying; a stale
-request explains why.
+policy or ordinary round count withdraws the offer. Restart restores a valid
+checkpoint without dispatching anyone. A stale request explains why.
 In free discussion, a later non-summary round whose reply restates an earlier
 reply to the same message (identical after case, spacing and punctuation, or
 at least 80% character-trigram overlap for replies of 24+ characters) ends the
@@ -178,8 +177,8 @@ discussion with an explanation and offers no Continue; the reply is kept.
 Members can be moved up or down in group settings. Order decides fallback handoff
 stages, coordinator roster order and the order of whole-group replies; the
 leader stays the same when the implicit first member moves. A supervisor
-summary goes to the leader even right after the leader's own reply. The route
-label on a routed reply shows the supervisor's short reason as a tooltip.
+summary goes to the leader even right after the leader's own reply. Hover
+the speaker's name to read the supervisor's short reason when available.
 A renderer that reloads or opens during a run adopts the main process
 snapshot of running and continuable groups, so Stop, progress and Continue
 survive a reload; a live state event always wins over the snapshot.
@@ -198,16 +197,21 @@ remains, the review can still close, wait or report a block.
 In ordinary Handoff, only a structured supervisor decision can invite an earlier contributor
 back once to review new peer evidence. That return is read-only, including
 on regeneration. A failed review cannot send work back via local fallback.
-The ordinary Handoff hint shows at most twice the active roster size (one
-for a solo member), capped by the run's speaker budget. A board may return
+Standard Handoff allows up to twice the active roster size (one for a solo
+member), capped by the run's speaker budget. A board may return
 to the same worker on a different dependent task. A plan is not delivery
 unless that is all the user requested.
 
-Group settings offer continuous supervision for Handoff only, off by
-default. Allow changing the switch while paused, not during a run. Keep
-the ordinary round and speaker preferences for switching back. When on,
-display actual rounds and starts without fixed denominators and keep the
-token budget and cost warning visible. A supervisor may request further
+Handoff defaults to continuous supervision. Keep explicit standard mode and
+legacy non-default speaker budgets bounded. Preserve a saved choice when
+switching modes; other modes never inherit unlimited scheduling. Change the
+switch while paused, not while running. Keep the ordinary preferences for
+switching back. In group info, show the current or last available run's own
+round, speaker starts and configured token usage. Omit fixed denominators for
+continuous runs. Do not repeat route badges, round numbers or speaker totals
+on messages, the header or the composer. Keep stop, retry, pause, budget and
+waiting notices, Continue and the task board in chat. Group info retains
+the token budget and cost warning. A supervisor may request further
 checks of new evidence, or a narrowly scoped correction within an existing
 grant. Repeated reports without progress pause with a reason and Continue.
 Continue reviews the same delivery before another worker starts, even

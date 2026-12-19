@@ -1,6 +1,7 @@
 import {
   DEFAULT_GROUP_MAX_TURNS,
   groupHandoffTail,
+  usesContinuousHandoff,
   resolveGroupMentions,
   hasGroupBroadcastMention,
   type EmployeeProfile,
@@ -130,7 +131,7 @@ export async function planGroupRound(params: {
 }): Promise<GroupRoundPlan> {
   const { config, members, userText, mentionedEmployeeIds = [], recentTranscript, round, maxRounds,
     alreadySpokenIds, participation = { recent: [], previous: [] }, llmRouter,
-    remainingTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS } = params;
+    remainingTurns = usesContinuousHandoff(config) ? Infinity : config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS } = params;
   const coordination = params.coordination === undefined ? planCoordination(params) : params.coordination;
   if (coordination) return coordination.board?.plan(remainingTurns) ?? coordination.rounds[round - 1] ?? plan([], "handoff");
   const active = members.filter((m) => m.enabled !== false && !config.mutedIds?.includes(m.id));
@@ -139,7 +140,7 @@ export async function planGroupRound(params: {
   const byRecency = (a: EmployeeProfile, b: EmployeeProfile) =>
     participation.recent.lastIndexOf(a.id) - participation.recent.lastIndexOf(b.id);
   // Keep the same ordering across every stage of this run, including after failures.
-  const ordered = !config.continuousHandoff && (config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS) < active.length ? [...active].sort(byRecency) : active;
+  const ordered = !usesContinuousHandoff(config) && (config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS) < active.length ? [...active].sort(byRecency) : active;
   const intent = discussionIntent(userText);
   if (params.closing) {
     return plan([leader], "summary", "Summarize consensus, differences and next steps. Do not introduce new topics.",

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { visionFromModelConfig } from "@pi-desktop/agent-runtime";
 import {
   groupUserQuestion,
+  usesContinuousHandoff,
   extractEmployeeMemoryDirectives,
   stripEmployeeMemoryTags,
   type EmployeeProfile,
@@ -220,7 +221,7 @@ export async function runEmployeeTurn(
     if (params.input.hasImages && !visionFromModelConfig(resolvedLaunch.provider.modelConfig)) warnings.add("noVision");
     signal.throwIfAborted();
 
-    const stage = groupStage(routeMeta, !!params.revision && !replace && !!config.continuousHandoff);
+    const stage = groupStage(routeMeta, !!params.revision && !replace && usesContinuousHandoff(config));
     const worker = run.tools.forEmployee({ session, profile, round, stage, revisionPath: params.revision?.path, launch: resolvedLaunch,
       signal, turnId: run.turnId, deps, onScopeMiss: params.onScopeMiss });
     const ctx = await buildEmployeeSystemContext({

@@ -26,28 +26,16 @@ export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) 
     >
       <div className="group-msg-ident">
         <EmployeeAvatar employeeId={snap.employeeId} tone={snap.avatarTone} glyph={snap.avatarGlyph} image={snap.avatarImage} size="sm" />
-        <span className="group-msg-name">{snap.displayName}</span>
+        <span className="group-msg-name"
+          title={routeMeta?.reason ? t("groupChat.message.routeReason", { reason: routeMeta.reason }) : undefined}>
+          {snap.displayName}
+        </span>
         {snap.role ? (
           <span className={cx("emp-role-pill", `emp-tone-${snap.avatarTone}`)}>
             {snap.role}
           </span>
         ) : null}
         {shortModel ? <span className="group-msg-meta-pill">{shortModel}</span> : null}
-        {/* The moderator's short explanation is model text: shown as plain data, never as markup. */}
-        {routeMeta?.kind ? (
-          <span
-            className="group-msg-meta-pill"
-            data-testid="group-route-pill"
-            title={routeMeta.reason ? t("groupChat.message.routeReason", { reason: routeMeta.reason }) : undefined}
-          >
-            {t(`groupChat.routeKinds.${routeMeta.kind}`, { defaultValue: routeMeta.kind })}
-            {routeMeta.round && routeMeta.continuousHandoff
-              ? ` · ${t("groupChat.header.continuousRound", { round: routeMeta.round })}`
-              : routeMeta.round && routeMeta.maxRounds
-                ? ` · ${t("groupChat.header.roundProgress", { round: routeMeta.round, max: routeMeta.maxRounds })}`
-                : ""}
-          </span>
-        ) : null}
         {routeMeta?.warnings?.map((warning) => (
           <span className="group-msg-warning" key={warning}>{t(`groupChat.warnings.${warning}`)}</span>
         ))}

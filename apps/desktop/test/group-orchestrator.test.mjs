@@ -72,6 +72,8 @@ function makeMockHarness({
       leaderId: members[0].record.id,
       mode,
       maxRounds,
+      // Pin ordinary-schedule fixtures. The default-policy cases omit this flag explicitly.
+      ...(mode === "handoff" ? { continuousHandoff: false } : {}),
       mutedIds,
       topic: "评审 AI 员工与群聊上线方案",
       ...preferences,
@@ -2577,6 +2579,31 @@ test("full relay legacy review rejects a targeted, stale, interrupted, ambiguous
     assert.deepEqual(await h.send("继续接力"), [], variant);
     assert.equal(h.reviews.length, 0, variant);
     assert.equal(h.states.at(-1).notice, variant === "blocked" ? "awaitingUser" : "noTargets", variant);
+  }
+});
+
+test("default handoff passes the former 8 rounds and 12 starts, and an explicit cap still stops it", async () => {
+  for (const standard of [false, true]) {
+    let count = 0;
+    const h = supervisedHandoff({ respond: async () => ({ text: `Evidence ${++count}` }),
+      decide: () => count >= 14 ? { action: "done" } : { action: "continue", next: `member-${count % 4}` } });
+    h.session.groupConfig.maxTurns = 12;
+    if (!standard) delete h.session.groupConfig.continuousHandoff;
+    const speakers = await h.send("核对并修订交付文件");
+    assert.equal(speakers.length, standard ? 8 : 14);
+    assert.equal(h.states.at(-1).maxTurns, standard ? 12 : undefined);
+    assert.equal(h.states.at(-1).notice, standard ? "reviewPending" : undefined);
+    assert.equal(h.persisted.at(-1).routeMeta.round, speakers.length);
+    assert.equal(h.persisted.at(-1).routeMeta.maxRounds, standard ? 8 : undefined);
+  }
+});
+
+test("a handoff preference cannot remove the turn budget of another mode", async () => {
+  for (const mode of ["discuss", "parallel", "debate"]) {
+    const h = discussion({ mode, preferences: { continuousHandoff: true, maxTurns: 1 } });
+    assert.equal((await h.send("@所有人 一起评审交付")).length, 1);
+    assert.equal(h.states.at(-1).maxTurns, 1);
+    assert.ok(!h.states.at(-1).continuousHandoff);
   }
 });
 
