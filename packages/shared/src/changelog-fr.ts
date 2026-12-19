@@ -2,16 +2,21 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
-    version: "0.0.22",
+    version: "0.0.23",
     highlights: [
       "Un clic droit sur un message, une sélection ou une image permet de les citer dans une question. Retirez chaque citation sans perdre votre brouillon.",
-      "Dans les discussions de groupe, chaque membre utilise la fenêtre de contexte de son modèle. Les anciens messages ne sont condensés qu’en cas de besoin.",
       "Sept profils passent d’Opus 5.5 à MiniMax M4 au tarif réduit. Les membres prédéfinis et les nouveaux membres utilisent par défaut le niveau de raisonnement le plus élevé de leur modèle.",
-      "Les tâches longues peuvent dépasser 16 cycles ou 32 appels d’outils. Vous pouvez toujours les arrêter à tout moment.",
       "Dans les discussions de groupe, dépliez les résumés de raisonnement fournis par le modèle. Tant que le serveur envoie des signaux de présence, trois minutes sans texte ne coupent plus la connexion.",
       "La zone de saisie affiche les @chemins sous forme de noms de fichiers ou de dossiers abrégés. Survolez un nom pour voir le chemin complet ou cliquez pour le modifier.",
       "Par défaut, le relais ne limite plus les tours ni les interventions. Consultez les compteurs, repassez en mode standard ou fixez un budget de jetons dans les informations du groupe. Le travail s’interrompt si une confirmation est nécessaire ou si les rapports se répètent sans progrès.",
       "Le relais attendait parfois votre réponse alors qu’un membre de l’équipe devait décider. En cas de pause, choisissez Continuer pour réexaminer le dernier résultat sans refaire le travail.",
+    ],
+  },
+  {
+    version: "0.0.22",
+    highlights: [
+      "Dans les discussions de groupe, chaque membre utilise la fenêtre de contexte de son modèle. Les anciens messages ne sont condensés qu’en cas de besoin.",
+      "Les tâches longues peuvent dépasser 16 cycles ou 32 appels d’outils. Vous pouvez toujours les arrêter à tout moment.",
       "Si une réponse est tronquée, StarAI peut réessayer sans exécuter les appels d’outils incomplets. L’équipe sait qui n’a pas pu répondre.",
     ],
   },

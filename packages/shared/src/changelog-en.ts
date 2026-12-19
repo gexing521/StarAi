@@ -2,16 +2,21 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
-    version: "0.0.22",
+    version: "0.0.23",
     highlights: [
       "Right-click a message, selected text or image to quote it in a follow-up. Remove individual quotes above the input without losing your draft.",
-      "In group chats, each teammate now keeps the conversation history that fits their model. Older messages are condensed only when needed.",
       "Seven presets now use MiniMax M4 on the discount plan instead of Opus 5.5. Preset and new teammates default to the highest reasoning level their model supports.",
-      "Long tasks can continue beyond 16 tool rounds or 32 calls. You can still stop work at any time.",
       "Expand model-provided thinking summaries in group chats. A live stream with heartbeats no longer times out after three minutes without text.",
       "The composer shows @paths as compact file or folder labels. Hover for the full path or click to edit.",
       "Handoff now defaults to unlimited rounds and turns. Open group info to see counts, switch to Standard or set a token budget. Work pauses for confirmation or repeated reports without progress.",
       "Fixed a handoff issue that asked you to reply when a teammate needed to decide. Select Continue to recheck a paused delivery without repeating the work.",
+    ],
+  },
+  {
+    version: "0.0.22",
+    highlights: [
+      "In group chats, each teammate now keeps the conversation history that fits their model. Older messages are condensed only when needed.",
+      "Long tasks can continue beyond 16 tool rounds or 32 calls. You can still stop work at any time.",
       "If a reply is cut off, StarAI can try again without running incomplete tool calls. Teammates can see whose reply is missing.",
     ],
   },

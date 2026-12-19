@@ -2,16 +2,21 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
-    version: "0.0.22",
+    version: "0.0.23",
     highlights: [
       "Bir mesaja, seçili metne veya görsele sağ tıklayıp alıntı yaparak soru sorun. Taslağı kaybetmeden alıntıları tek tek kaldırabilirsiniz.",
-      "Grup sohbetlerinde her ekip üyesi kendi modelinin bağlam penceresini kullanır. Eski mesajlar yalnızca gerektiğinde kısaltılır.",
       "Yedi hazır profil artık Opus 5.5 yerine indirimli gruptaki MiniMax M4’ü kullanıyor. Hazır ve yeni ekip üyeleri varsayılan olarak modelin desteklediği en yüksek akıl yürütme düzeyini kullanır.",
-      "Uzun görevler artık 16 turdan veya 32 araç çağrısından sonra da devam edebilir. Çalışmayı istediğiniz an durdurabilirsiniz.",
       "Grup sohbetlerinde modelin sunduğu düşünme özetlerini genişletebilirsiniz. Bağlantı sinyali gelmeye devam ettiği sürece üç dakika metin gelmemesi bağlantıyı kesmez.",
       "Mesaj alanında @yollar kısa dosya veya klasör adlarıyla gösterilir. Tam yolu görmek için üzerine gelin, düzenlemek için tıklayın.",
       "Görev devrinde artık varsayılan olarak tur ve söz hakkı sınırı yok. Sayıları görmek, standart moda dönmek veya token bütçesi belirlemek için grup bilgilerini açın. Onay gerektiğinde veya ilerleme olmadan raporlar tekrarlandığında çalışma duraklar.",
       "Bir ekip üyesinin karar vermesi gerekirken sizden yanıt istenmesine neden olan sorunu düzelttik. Görev devri duraklarsa işi tekrarlamadan son teslimi yeniden incelemek için Devam et’i seçin.",
+    ],
+  },
+  {
+    version: "0.0.22",
+    highlights: [
+      "Grup sohbetlerinde her ekip üyesi kendi modelinin bağlam penceresini kullanır. Eski mesajlar yalnızca gerektiğinde kısaltılır.",
+      "Uzun görevler artık 16 turdan veya 32 araç çağrısından sonra da devam edebilir. Çalışmayı istediğiniz an durdurabilirsiniz.",
       "Yanıt yarıda kesilirse StarAI eksik araç çağrılarını çalıştırmadan yeniden deneyebilir. Ekip hangi üyenin yanıt veremediğini görebilir.",
     ],
   },
