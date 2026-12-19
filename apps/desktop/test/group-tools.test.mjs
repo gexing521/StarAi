@@ -261,9 +261,19 @@ const ask = f => new Promise(resolve => {
 });
 const pending = f => f.host.call("permissions.pending", { sessionId: f.sessionId }).then(r => r.requests);
 
+test("a direct request for visual confirmation pauses before any design handoff", options, async t => {
+  const f = await fixture(t, [text("请确认视觉"), text("Unexpected design work")], "auto", ["产品总监", "体验设计师"]);
+  const messages = await f.send("按方向 A 做一个页面");
+  assert.deepEqual(messages.slice(1).map(m => m.senderEmployeeId), [presets[0].id]);
+  const { run } = await f.host.call("groupRuns.get", { sessionId: f.sessionId });
+  assert.equal(run.state.notice, "awaitingUser");
+  assert.deepEqual(run.state.awaitingSpeakerIds, [presets[0].id]);
+  assert.equal(f.executed.length, 0);
+});
+
 test("a confirmed design handoff skips the designer and writes once under the named engineer", options, async t => {
   const target = presets[2];
-  const f = await fixture(t, [text("请确认视觉"),
+  const f = await fixture(t, [text("按方向 A 进行视觉设计。"),
     text(`交接对象：@${target.displayName}\n视觉方向已确认完毕，是否现在请 @${target.displayName} 开始实现代码？`),
     tools(write("ok", "page.html")), text("已完成")], "auto", ["产品总监", "体验设计师", "全栈工程师", "文案"]);
   const before = await f.send("按方向 A 做一个页面");
