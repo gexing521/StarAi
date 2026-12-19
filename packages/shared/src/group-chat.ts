@@ -105,6 +105,24 @@ export type GroupDeliveryWarning = "imageUnavailable" | "noVision" | "fileUnavai
 export type GroupTurnFailure = "empty" | "unavailable" | "rateLimit" | "context" | "failed"
   | "inputLimit" | "toolContext" | "outputLimit" | "toolLimit" | "invalidTool" | "timeout" | "interrupted";
 
+/** Safe, bounded diagnostic details stored alongside a failed group reply (never raw credentials/bodies). */
+export type GroupTurnFailureDetail = {
+  code?: string;
+  providerStatus?: number;
+  requestId?: string;
+  phase?: "request" | "stream";
+  attempts?: number;
+};
+
+/** Live retry status surfaced in GroupRunState so users see recovery progress instead of a silent stall. */
+export type GroupRetryState = {
+  employeeId: string;
+  attempt: number;
+  maxAttempts: number;
+  code?: string;
+  delayMs: number;
+};
+
 /** A proposed transfer with no unique recipient must not fall back to the roster. */
 export type GroupHandoff = { targetId?: string };
 
@@ -121,11 +139,17 @@ export type GroupRouteMeta = {
   reason?: string;
   warnings?: GroupDeliveryWarning[];
   failure?: GroupTurnFailure;
+  failureDetail?: GroupTurnFailureDetail;
   citations?: GroupKnowledgeCitation[];
 };
 
 export type GroupRunState = {
   sessionId: string;
+  /** Fencing token identifying the active/latest run; used to drop stale events and writes. */
+  runId?: string;
+  /** Monotonic state sequence within a run (or session), preventing out-of-order UI overwrites. */
+  seq?: number;
+  updatedAt?: number;
   running: boolean;
   activeSpeakerIds: string[];
   queuedSpeakerIds: string[];
@@ -137,13 +161,15 @@ export type GroupRunState = {
   tokensUsed?: number;
   maxRunTokens?: number;
   notice?: "noTargets" | "mentionRequired" | "turnLimit" | "tokenLimit" | "allSpoken" | "stopped" | "skippedTargets"
-    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser" | "reviewPending";
+    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser" | "reviewPending" | "interrupted";
   /** Members whose latest reply asked the user something; set with the `awaitingUser` notice. */
   awaitingSpeakerIds?: string[];
+  /** Current retry progress for an in-flight speaker, cleared on stream resume or settlement. */
+  retrying?: GroupRetryState;
   routeKind?: GroupRouteKind;
   skippedSpeakerIds?: string[];
   /**
-   * A stopped, budget-limited or review-pending run that can pick up its own request again
+   * A stopped, budget-limited, interrupted or review-pending run that can pick up its own request again
    * without a new user message. Only ever set on a settled state.
    */
   resumable?: boolean;

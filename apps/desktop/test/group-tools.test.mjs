@@ -68,8 +68,10 @@ async function fixture(t, responses, permissionMode = "auto", roles = ["Software
   return { host, sidecar, projectPath, sessionId, send, events, seen, executed, orchestrator, faux };
 }
 
+const PROTOCOL_TOOLS = new Set(["GroupHandoff", "GroupAskUser", "GroupTaskPlan"]);
+const hostTools = context => context.tools.map(t => t.name).filter(name => !PROTOCOL_TOOLS.has(name));
 const assertReadOnly = context => {
-  assert.deepEqual(context.tools.map(t => t.name).sort(), ["Glob", "Grep", "Read"]);
+  assert.deepEqual(hostTools(context).sort(), ["Glob", "Grep", "Read"]);
   assert.match(context.systemPrompt, /read-only stage/i);
   assert.doesNotMatch(context.systemPrompt, /complete your assigned part now/i);
 };
@@ -358,11 +360,13 @@ test("a cut tool call resumes from the last real write without partial execution
   assert.deepEqual(f.executed.map(e => e.args.path), ["once.txt"]);
   assert.equal(await readFile(join(f.projectPath, "once.txt"), "utf8"), "fixture");
   assert.equal(existsSync(join(f.projectPath, "partial.txt")), false);
-  assert.equal(f.seen.at(-1).messages.at(-1).role, "toolResult");
+  assert.equal(f.seen.at(-1).systemPrompt, f.seen[0].systemPrompt);
+  assert.ok(f.seen.at(-1).messages.some(m => m.role === "toolResult"));
+  assert.equal(f.seen.at(-1).messages.at(-1).role, "user");
 });
 
 test("stop during group preparation prevents dispatch; a failed final response does not replay a write", options, async t => {
-  const f = await fixture(t, [tools(write("once", "once.txt")), text(""), tools(write("again", "twice.txt")), text("unexpected")]);
+  const f = await fixture(t, [tools(write("once", "once.txt")), text(""), text(""), tools(write("again", "twice.txt")), text("unexpected")]);
   const cancelled = f.send("@苏禾 first");
   assert.equal(f.orchestrator.stop(f.sessionId), true);
   await assert.rejects(cancelled, { name: "AbortError" });
@@ -370,23 +374,23 @@ test("stop during group preparation prevents dispatch; a failed final response d
   const history = await f.send("@苏禾 next");
   assert.deepEqual(f.executed.map(e => e.args.path), ["once.txt"]);
   assert.equal(await readFile(join(f.projectPath, "once.txt"), "utf8"), "fixture");
-  assert.equal(f.seen.length, 2);
+  assert.equal(f.seen.length, 3);
   assert.equal(history.at(-1).status, "error");
 });
 
 test("Host replaces a failed cue in place before a fresh peer, without automatic replay of a dispatched write", options, async t => {
-  const f = await fixture(t, [tools(write("once", "once.txt")), text(""), text("Artifact verified.\n@陆鸣 接棒"), text("Reviewed.")]);
+  const f = await fixture(t, [tools(write("once", "once.txt")), text(""), text(""), text("Artifact verified.\n@陆鸣 接棒"), text("Reviewed.")]);
   const original = await f.send("@苏禾");
   assert.equal(original.length, 2);
   assert.equal(original[1].status, "error");
-  assert.equal(f.seen.length, 2);
+  assert.equal(f.seen.length, 3);
   await f.orchestrator.regenerate({ sessionId: f.sessionId, messageId: original[1].id });
   await t.waitFor(() => assert.ok(!f.orchestrator.isRunning(f.sessionId)));
   const { session } = await f.host.call("session.get", { id: f.sessionId });
   assert.deepEqual(session.messages.slice(0, 2).map(m => m.id), original.map(m => m.id));
   assert.deepEqual(session.messages.slice(1).map(m => [m.senderEmployeeId, m.routeMeta.round, m.status]),
     [[presets[0].id, 1, "complete"], [presets[1].id, 2, "complete"]]);
-  assert.equal(f.seen.length, 4);
+  assert.equal(f.seen.length, 5);
   assert.match(JSON.stringify(f.seen.at(-1).messages), /Artifact verified/);
   assert.deepEqual(f.executed.map(e => e.args.path), ["once.txt"]);
   assert.equal(await readFile(join(f.projectPath, "once.txt"), "utf8"), "fixture");
@@ -402,7 +406,7 @@ test("allow-once applies to the requested file alone, and a custom tool subset c
   assert.equal(await readFile(join(f.projectPath, "approved.txt"), "utf8"), "fixture");
   await f.host.call("agents.update", { id: presets[0].id, subagent: { tools: ["Read", "Bash"], permissionPreset: "auto" } });
   await f.send("@苏禾 next");
-  assert.deepEqual(f.seen.at(-1).tools.map(t => t.name), ["Read", "Bash"]);
+  assert.deepEqual(hostTools(f.seen.at(-1)), ["Read", "Bash"]);
   assert.equal(f.executed.length, 1);
   assert.deepEqual(await pending(f), []);
 });

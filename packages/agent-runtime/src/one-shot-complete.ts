@@ -32,6 +32,7 @@ import {
 import { withSessionAffinityOptions } from "./session-affinity.js";
 import { mergeProviderHeaders, withProviderHeaders } from "./provider-headers.js";
 import {
+  createProviderTransportHealth,
   withProviderFetchFailure,
   type ProviderFetchFailure,
 } from "./provider-transport-recovery.js";
@@ -43,6 +44,7 @@ import {
   isTransientProviderRetryCode,
   streamIdleTimeoutMs,
   withStreamIdleAttempt,
+  type ProviderRetryController,
 } from "./provider-retry.js";
 
 export type OneShotCompleteStream = (
@@ -80,6 +82,14 @@ export type OneShotCompleteOptions = {
   idleTimeoutMs?: number;
   /** Test hook for the retry backoff; production waits on an abortable timer. */
   retrySleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Observe pre-stream retry progress so callers can surface recovery status in the UI. */
+  onRetry?: ProviderRetryController["onRetry"];
+  /** Override pre-stream transient retry count (defaults to PROVIDER_TRANSIENT_MAX_RETRIES). */
+  maxTransientRetries?: number;
+  /** Override pre-stream rate-limit retry count (defaults to PROVIDER_RATE_LIMIT_MAX_RETRIES). */
+  maxRateLimitRetries?: number;
+  /** Optional hook invoked when consecutive unanswered transport failures warrant a pool rebuild. */
+  onTransportRebuild?: () => void;
 };
 
 export type OneShotCompleteResult = {
@@ -118,6 +128,10 @@ export async function requestCompletion(
   let providerFailure: ProviderFetchFailure | undefined;
   let transientRetryAttempt = 0;
   let rateLimitRetryAttempt = 0;
+  let sawStart = false;
+  const maxTransientRetries = Math.max(0, options.maxTransientRetries ?? PROVIDER_TRANSIENT_MAX_RETRIES);
+  const maxRateLimitRetries = Math.max(0, options.maxRateLimitRetries ?? PROVIDER_RATE_LIMIT_MAX_RETRIES);
+  const transportHealth = createProviderTransportHealth();
 
   const requestOptions: SimpleStreamOptions = withProviderHeaders(
     withOpenCodeSessionHeaders(
@@ -138,6 +152,11 @@ export async function requestCompletion(
             providerStatus = response?.status;
             providerHeaders = response?.headers;
             providerFailure = failure;
+            if (response) {
+              transportHealth.observeResponse();
+            } else if (failure && transportHealth.observeFailure(failure)) {
+              options.onTransportRebuild?.();
+            }
           }),
           provider.authKind,
         ),
@@ -202,14 +221,14 @@ export async function requestCompletion(
       claim: (error, phase) => {
         if (phase !== "request" || !error.retriable) return undefined;
         if (error.code === "PROVIDER_RATE_LIMITED") {
-          if (rateLimitRetryAttempt >= PROVIDER_RATE_LIMIT_MAX_RETRIES) {
+          if (rateLimitRetryAttempt >= maxRateLimitRetries) {
             return undefined;
           }
           rateLimitRetryAttempt += 1;
           return rateLimitRetryAttempt;
         }
         if (!isTransientProviderRetryCode(error.code)) return undefined;
-        if (transientRetryAttempt >= PROVIDER_TRANSIENT_MAX_RETRIES) {
+        if (transientRetryAttempt >= maxTransientRetries) {
           return undefined;
         }
         transientRetryAttempt += 1;
@@ -218,14 +237,14 @@ export async function requestCompletion(
       headers: () => providerHeaders,
       status: () => providerStatus,
       failure: () => providerFailure,
+      ...(options.onRetry ? { onRetry: options.onRetry } : {}),
       ...(options.retrySleep ? { sleep: options.retrySleep } : {}),
     },
   );
-  if (options.onText) {
-    const onText = options.onText;
-    for await (const event of stream) {
-      if (event.type !== "text_delta" && event.type !== "text_end") continue;
-      try { onText(assistantContent(event.partial.content).text); } catch { /* Observers never fail a request. */ }
+  for await (const event of stream) {
+    if (event.type === "start") sawStart = true;
+    if (options.onText && (event.type === "text_delta" || event.type === "text_end")) {
+      try { options.onText(assistantContent(event.partial.content).text); } catch { /* Observers never fail a request. */ }
     }
   }
   const result = await stream.result();
@@ -234,14 +253,34 @@ export async function requestCompletion(
     throw completeError("TURN_ABORTED", "The completion was aborted.");
   }
   if (result.stopReason === "error") {
-    const classified = withProviderFetchFailure(
+    const phase = sawStart ? "stream" : "request";
+    let classified = withProviderFetchFailure(
       classifyAgentError(result.errorMessage || "Completion failed."),
       providerFailure,
     );
+    // Match runtime.ts: any mid-stream drop without an explicit HTTP status
+    // belongs to the retriable STREAM_FAILED recovery path.
+    if (
+      phase === "stream" &&
+      (classified.code === "NETWORK_ERROR" ||
+        (classified.code === "PROVIDER_ERROR" &&
+          classified.details?.providerStatus === undefined))
+    ) {
+      classified = { ...classified, code: "STREAM_FAILED", retriable: true };
+    }
+    const headerReqId = providerHeaders?.["x-oneapi-request-id"];
+    const bodyReqId = result.errorMessage?.match(/\b(\d{23}[A-Za-z0-9]{16})\b/)?.[1];
+    const requestId = (headerReqId && /^\d{23}[A-Za-z0-9]{16}$/.test(headerReqId) ? headerReqId : bodyReqId);
     throw completeError(
       classified.code,
       classified.message,
-      classified.details,
+      {
+        ...classified.details,
+        phase,
+        ...(providerStatus !== undefined ? { providerStatus } : {}),
+        ...(requestId ? { requestId } : {}),
+        attempts: 1 + transientRetryAttempt + rateLimitRetryAttempt,
+      },
       classified.retriable,
     );
   }

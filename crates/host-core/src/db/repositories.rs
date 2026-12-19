@@ -151,6 +151,7 @@ impl Database {
                 super::mode_run_elapsed_migration::initialize(&tx)?;
                 super::completion_report_migration::initialize(&tx)?;
                 super::group_chat_migration::initialize(&tx)?;
+                super::group_runs_migration::initialize(&tx)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -228,6 +229,7 @@ impl Database {
             32 => {}
             33 => {}
             34 => {}
+            35 => {}
             legacy @ 1..=6 => {
                 let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
                 drop(conn);
@@ -323,9 +325,14 @@ impl Database {
         if version == 34 {
             super::group_chat_migration::migrate(&conn, path)?;
         }
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version == 35 {
+            super::group_runs_migration::migrate(&conn, path)?;
+        }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;
+        let _ = db.group_run_recover_stale()?;
         Ok(db)
     }
 

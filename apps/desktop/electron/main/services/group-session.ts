@@ -43,6 +43,27 @@ export async function loadGroupSession(host: KnowledgeHostClient, sessionId: str
   return session;
 }
 
+/** Truncate from an edited user message and reload the session with revision metadata. */
+export async function truncateGroupRevision(
+  host: KnowledgeHostClient,
+  sessionId: string,
+  truncateFromMessageId: string,
+  signal: AbortSignal,
+): Promise<{
+  session: SessionDetail;
+  revisionMeta?: { rootUserId: string; revisionCount: number; activeRevision: number };
+}> {
+  signal.throwIfAborted();
+  const truncated = await host.call<{
+    revision?: { rootUserId?: string; revisionCount?: number; activeRevision?: number } | null;
+  }>("session.truncateFrom", { sessionId, fromMessageId: truncateFromMessageId });
+  const rev = truncated?.revision;
+  const revisionMeta = rev?.rootUserId && typeof rev.revisionCount === "number" && typeof rev.activeRevision === "number"
+    ? { rootUserId: rev.rootUserId, revisionCount: rev.revisionCount, activeRevision: rev.activeRevision }
+    : undefined;
+  return { session: await loadGroupSession(host, sessionId), revisionMeta };
+}
+
 /** Read member profiles and bodies in member order. A deleted or unreadable member is skipped. */
 export async function loadGroupMembers(host: KnowledgeHostClient, memberIds: readonly string[]): Promise<LoadedEmployee[]> {
   const rows = await Promise.all(memberIds.map(async (id): Promise<LoadedEmployee | null> => {

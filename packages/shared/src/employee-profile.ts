@@ -285,6 +285,8 @@ export type EmployeeProfile = {
   memoryEnabled: boolean;
   skills: string[];
   mcpServers: string[];
+  /** Optional explicit group discipline grants so custom job titles are not forced read-only. */
+  groupDisciplines?: Array<"document" | "code" | "writing" | "shell" | "images" | "video" | "audio">;
   enabled: boolean;
   source: SubagentSource;
   path?: string;

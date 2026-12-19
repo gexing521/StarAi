@@ -7,11 +7,23 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 type Selection = { accountId: number; group: string; models: readonly string[] };
 type ChatBody = Record<string, unknown>;
 export type StarAiChatRoute = { accountId: number; group: string; model: string; sessionId?: string };
+export type StarAiTransportError = {
+  phase: "submit" | "pipeline";
+  route: StarAiChatRoute;
+  status?: number;
+  requestId?: string;
+  code?: string;
+  message: string;
+};
 type SubmitChat = (
   route: StarAiChatRoute,
   body: ChatBody,
   signal: AbortSignal,
 ) => Promise<Response>;
+type TransportOptions = {
+  onError?: (error: StarAiTransportError) => void;
+  onDrained?: () => void;
+};
 const host = "127.0.0.1";
 const maxBodyBytes = 32 * 1024 * 1024;
 
@@ -105,6 +117,12 @@ async function handleChat(
   response: ServerResponse,
   scope: Scope | undefined,
   submit: SubmitChat,
+  lifecycle: {
+    retired: () => boolean;
+    enter: () => void;
+    leave: () => void;
+    onError?: (error: StarAiTransportError) => void;
+  },
 ): Promise<void> {
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("X-Content-Type-Options", "nosniff");
@@ -115,6 +133,9 @@ async function handleChat(
   }
   if (request.url !== "/v1/chat/completions") return fail(response, 404, "Unknown endpoint.");
   if (request.method !== "POST") return fail(response, 405, "Expected POST.");
+  if (lifecycle.retired()) {
+    return fail(response, 401, "The local StarAI connection has changed.");
+  }
   const authorization = Buffer.from(request.headers.authorization ?? "");
   if (!scope || authorization.length !== scope.authorization.length || !timingSafeEqual(authorization, scope.authorization)) {
     return fail(response, 401, "The local StarAI connection is inactive.");
@@ -125,76 +146,144 @@ async function handleChat(
   const disconnected = new AbortController();
   response.once("close", () => disconnected.abort());
   const signal = AbortSignal.any([disconnected.signal, scope.revoked.signal]);
-  const body = await receiveBody(request, response);
-  if (!body) return;
-  if (signal.aborted) return fail(response, 401, "The local StarAI connection has changed.");
-  const model = body.model;
-  if (typeof model !== "string" || !scope.models.has(model)) return fail(response, 403, "Model unavailable in the selected group.");
-  const route: StarAiChatRoute = { accountId: scope.accountId, group: scope.group, model };
-  const sessionId = request.headers["x-session-affinity"];
-  if (typeof sessionId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
-    route.sessionId = sessionId;
-  }
-  let upstream: Response;
+  lifecycle.enter();
   try {
-    upstream = await submit(route, { ...body, group: route.group }, signal);
-  } catch (error) {
-    const code = (error as { errorCode?: unknown } | null)?.errorCode;
-    if (code === "STARAI_LOGIN_REQUIRED") {
-      return fail(response, 401, "Sign in to StarAI.");
+    const body = await receiveBody(request, response);
+    if (!body) return;
+    if (signal.aborted || lifecycle.retired()) return fail(response, 401, "The local StarAI connection has changed.");
+    const model = body.model;
+    if (typeof model !== "string" || !scope.models.has(model)) return fail(response, 403, "Model unavailable in the selected group.");
+    const route: StarAiChatRoute = { accountId: scope.accountId, group: scope.group, model };
+    const sessionId = request.headers["x-session-affinity"];
+    if (typeof sessionId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
+      route.sessionId = sessionId;
     }
-    if (code === "STARAI_UNAVAILABLE") {
-      return fail(response, 503, "StarAI service unavailable (HTTP 503).");
+    let upstream: Response;
+    try {
+      upstream = await submit(route, { ...body, group: route.group }, signal);
+    } catch (error) {
+      const code = (error as { errorCode?: unknown } | null)?.errorCode;
+      if (typeof code !== "string" || code !== "STARAI_LOGIN_REQUIRED") {
+        const msg = error instanceof Error ? error.message : String(error);
+        lifecycle.onError?.({
+          phase: "submit",
+          route,
+          ...(typeof code === "string" ? { code } : {}),
+          message: msg.slice(0, 240),
+        });
+      }
+      if (code === "STARAI_LOGIN_REQUIRED") {
+        return fail(response, 401, "Sign in to StarAI.");
+      }
+      if (code === "STARAI_UNAVAILABLE") {
+        return fail(response, 503, "StarAI service unavailable (HTTP 503).");
+      }
+      // The request never reached the relay (offline, DNS, proxy, or socket error).
+      // Close the loopback socket without a synthetic HTTP status so agent-runtime
+      // classifies it as a real NETWORK_ERROR instead of a relay HTTP 502.
+      if (!response.destroyed) response.destroy();
+      return;
     }
-    // The request never reached the relay (offline, DNS, proxy, or socket error).
-    // Close the loopback socket without a synthetic HTTP status so agent-runtime
-    // classifies it as a real NETWORK_ERROR instead of a relay HTTP 502.
-    if (!response.destroyed) response.destroy();
-    return;
+    if (signal.aborted) {
+      await upstream.body?.cancel().catch(() => {});
+      return fail(response, 401, "The local StarAI connection has changed.");
+    }
+    const rawRequestId = upstream.headers.get("X-Oneapi-Request-Id");
+    const requestId = rawRequestId && /^\d{23}[A-Za-z0-9]{16}$/.test(rawRequestId) ? rawRequestId : undefined;
+    if (!upstream.ok) {
+      // The relay generates a 23-digit timestamp followed by 16 alphanumeric characters.
+      const status = upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502;
+      const trace = requestId ? ` Request ID: ${requestId}` : "";
+      const failure = await readRelayFailure(upstream, signal);
+      if (signal.aborted) return fail(response, 401, "The local StarAI connection has changed.");
+      if (failure === "busy") {
+        const delay = upstream.headers.get("retry-after");
+        if (delay && /^\d{1,3}$/.test(delay)) response.setHeader("Retry-After", delay);
+        return fail(response, status, `StarAI session verification is temporarily busy.${trace}`, "STARAI_AUTH_BUSY");
+      }
+      if (failure === "session-refusal") {
+        return fail(response, status, `StarAI conversation paused by content policy. Start a new conversation.${trace}`, "STARAI_SESSION_REFUSAL");
+      }
+      if (failure === "refusal") {
+        return fail(response, status, `The model refused to complete the request due to content policy.${trace}`, "content_policy_violation");
+      }
+      return fail(response, status, `StarAI chat request failed (HTTP ${status}).${trace}`);
+    }
+    const mime = upstream.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (!upstream.body || (mime !== "application/json" && mime !== "text/event-stream")) {
+      await upstream.body?.cancel().catch(() => {});
+      return fail(response, 502, "Unexpected StarAI chat response.");
+    }
+    response.writeHead(upstream.status, {
+      "Content-Type": mime,
+      ...(requestId ? { "X-Oneapi-Request-Id": requestId } : {}),
+    });
+    response.flushHeaders();
+    const upstreamStream = Readable.fromWeb(upstream.body as NodeReadableStream<Uint8Array>);
+    let streamError: unknown;
+    upstreamStream.once("error", (err) => {
+      streamError = err;
+    });
+    try {
+      await pipeline(upstreamStream, response, { signal });
+    } catch (error) {
+      const cause = streamError ?? error;
+      const isExpectedAbort = (cause instanceof Error && cause.name === "AbortError")
+        && (disconnected.signal.aborted || scope.revoked.signal.aborted);
+      if (streamError !== undefined || !isExpectedAbort) {
+        const msg = cause instanceof Error ? cause.message : String(cause);
+        const code = (cause as { code?: unknown } | null)?.code;
+        lifecycle.onError?.({
+          phase: "pipeline",
+          route,
+          status: upstream.status,
+          ...(requestId ? { requestId } : {}),
+          ...(typeof code === "string" ? { code } : {}),
+          message: msg.slice(0, 240),
+        });
+      }
+      if (!response.destroyed) response.destroy();
+    }
+  } finally {
+    lifecycle.leave();
   }
-  if (signal.aborted) {
-    await upstream.body?.cancel().catch(() => {});
-    return fail(response, 401, "The local StarAI connection has changed.");
-  }
-  if (!upstream.ok) {
-    // The relay generates a 23-digit timestamp followed by 16 alphanumeric characters.
-    const status = upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502;
-    const requestId = upstream.headers.get("X-Oneapi-Request-Id");
-    const trace = requestId && /^\d{23}[A-Za-z0-9]{16}$/.test(requestId) ? ` Request ID: ${requestId}` : "";
-    const failure = await readRelayFailure(upstream, signal);
-    if (signal.aborted) return fail(response, 401, "The local StarAI connection has changed.");
-    if (failure === "busy") {
-      const delay = upstream.headers.get("retry-after");
-      if (delay && /^\d{1,3}$/.test(delay)) response.setHeader("Retry-After", delay);
-      return fail(response, status, `StarAI session verification is temporarily busy.${trace}`, "STARAI_AUTH_BUSY");
-    }
-    if (failure === "session-refusal") {
-      return fail(response, status, `StarAI conversation paused by content policy. Start a new conversation.${trace}`, "STARAI_SESSION_REFUSAL");
-    }
-    if (failure === "refusal") {
-      return fail(response, status, `The model refused to complete the request due to content policy.${trace}`, "content_policy_violation");
-    }
-    return fail(response, status, `StarAI chat request failed (HTTP ${status}).${trace}`);
-  }
-  const mime = upstream.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (!upstream.body || (mime !== "application/json" && mime !== "text/event-stream")) {
-    await upstream.body?.cancel().catch(() => {});
-    return fail(response, 502, "Unexpected StarAI chat response.");
-  }
-  response.writeHead(upstream.status, { "Content-Type": mime });
-  response.flushHeaders();
-  await pipeline(Readable.fromWeb(upstream.body as NodeReadableStream<Uint8Array>), response, { signal });
 }
 
 /** Only the host receives the scoped loopback bearer. StarAI session credentials stay in main. */
-export function createStarAiTransport(submit: SubmitChat) {
+export function createStarAiTransport(submit: SubmitChat, options?: TransportOptions) {
   let active: Scope | undefined;
   let generation = 0;
   let listener: ReturnType<typeof start> | undefined;
+  let retired = false;
+  let inFlight = 0;
+
+  function stopListener(current: ReturnType<typeof start> | undefined, force: boolean) {
+    if (!current) return;
+    const stop = () => {
+      current.server.close();
+      if (force) current.server.closeAllConnections();
+    };
+    if (current.server.listening) stop();
+    else void current.ready.then(stop, () => {});
+  }
 
   function start() {
     const server = createServer((request, response) => {
-      void handleChat(request, response, active, submit).catch(() => fail(response, 502, "StarAI connection failed."));
+      void handleChat(request, response, active, submit, {
+        retired: () => retired,
+        enter: () => { inFlight += 1; },
+        leave: () => {
+          inFlight = Math.max(0, inFlight - 1);
+          if (retired && inFlight === 0 && listener) {
+            const current = listener;
+            listener = undefined;
+            active = undefined;
+            stopListener(current, false);
+            options?.onDrained?.();
+          }
+        },
+        onError: options?.onError,
+      }).catch(() => fail(response, 502, "StarAI connection failed."));
     });
     const ready = new Promise<number>((resolve, reject) => {
       server.once("error", reject);
@@ -214,6 +303,7 @@ export function createStarAiTransport(submit: SubmitChat) {
       if (!Number.isSafeInteger(accountId) || accountId <= 0 || !group) {
         throw new Error("Invalid StarAI account or model selection.");
       }
+      retired = false;
       const current = listener ??= start();
       const revision = ++generation;
       let port: number;
@@ -240,20 +330,27 @@ export function createStarAiTransport(submit: SubmitChat) {
         rollback() { prepared = false; },
       };
     },
+    /** Stop accepting new requests while allowing already-accepted streams to finish draining. */
+    retire() {
+      if (retired) return;
+      retired = true;
+      ++generation;
+      if (inFlight === 0) {
+        const current = listener;
+        listener = undefined;
+        active = undefined;
+        stopListener(current, false);
+        options?.onDrained?.();
+      }
+    },
     close() {
+      retired = true;
       const current = listener;
       listener = undefined;
       ++generation;
       active?.revoked.abort();
       active = undefined;
-      if (current) {
-        const stop = () => {
-          current.server.close();
-          current.server.closeAllConnections();
-        };
-        if (current.server.listening) stop();
-        else void current.ready.then(stop, () => {});
-      }
+      stopListener(current, true);
     },
   };
 }

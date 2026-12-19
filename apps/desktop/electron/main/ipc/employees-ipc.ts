@@ -337,7 +337,9 @@ export function registerEmployeesIpc({
       .catch((error: unknown) => { throw groupActionError(error); });
   });
 
-  handle(IPC.invoke.groupStates, async () => ({ states: groupOrchestrator?.runStates() ?? [] }));
+  handle(IPC.invoke.groupStates, async () => ({
+    states: groupOrchestrator ? await groupOrchestrator.hydrateFromHost() : [],
+  }));
 
   handle(IPC.invoke.groupStop, async (payload: { sessionId?: string } = {}) => {
     if (!groupOrchestrator) {

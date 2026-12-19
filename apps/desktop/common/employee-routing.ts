@@ -39,6 +39,52 @@ export function groupDecisionRoute(providers: readonly EmployeeProvider[], curre
   return providerId ? { providerId, modelId } : undefined;
 }
 
+/**
+ * Ordered supervisor decision candidates: primary high-concurrency Flash route,
+ * then other authorized flash routes (so a renamed group never stalls handoff
+ * supervision), and finally an explicit leader pin if live.
+ */
+export function groupDecisionRoutes(
+  providers: readonly EmployeeProvider[],
+  currentProviderId?: string,
+  leaderPin?: SubagentModelPin,
+): SubagentModelPin[] {
+  if (currentProviderId && !isStarAiProviderId(currentProviderId)) return [];
+  const out: SubagentModelPin[] = [];
+  const seen = new Set<string>();
+  const add = (pin: SubagentModelPin | undefined) => {
+    if (!pin) return;
+    const key = `${pin.providerId}\0${pin.modelId}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(pin);
+  };
+  add(groupDecisionRoute(providers, currentProviderId));
+  const flashId = "deepseek-v4.1-flash";
+  const otherDeepSeek = providers
+    .filter(p => grantsChat(p, flashId))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  for (const p of otherDeepSeek) {
+    if (out.length >= 2) break;
+    add({ providerId: p.id, modelId: flashId });
+  }
+  const anyFlash = providers
+    .filter(p => isStarAiProviderId(p.id) && p.enabled !== false && p.starAiGroup?.chatModels?.length)
+    .flatMap(p => (p.starAiGroup?.chatModels ?? [])
+      .filter(m => /flash/i.test(m) && grantsChat(p, m))
+      .map(modelId => ({ providerId: p.id, modelId })))
+    .sort((a, b) => `${a.providerId}\0${a.modelId}`.localeCompare(`${b.providerId}\0${b.modelId}`));
+  if (out.length < 2 && anyFlash[0]) add(anyFlash[0]);
+  if (leaderPin && providers.some(p => p.id === leaderPin.providerId && grantsChat(p, leaderPin.modelId))) {
+    add(leaderPin);
+  }
+  for (const p of otherDeepSeek) {
+    if (out.length >= 3) break;
+    add({ providerId: p.id, modelId: flashId });
+  }
+  return out.slice(0, 3);
+}
+
 /** Resolve only verified chat grants in this account's live directory. Never persist a route. */
 export function employeeRoute(id: string | undefined, providers: readonly EmployeeProvider[]): SubagentModelPin | undefined {
   const modelId = id && findEmployeeStarterPreset(id)?.recommendedModelHint;

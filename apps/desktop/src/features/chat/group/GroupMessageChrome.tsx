@@ -49,6 +49,23 @@ export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) 
         {routeMeta?.warnings?.map((warning) => (
           <span className="group-msg-warning" key={warning}>{t(`groupChat.warnings.${warning}`)}</span>
         ))}
+        {routeMeta?.failureDetail ? (
+          <span
+            className="group-msg-warning"
+            data-testid="group-failure-detail"
+            title={[
+              routeMeta.failureDetail.code,
+              routeMeta.failureDetail.providerStatus ? `HTTP ${routeMeta.failureDetail.providerStatus}` : "",
+              routeMeta.failureDetail.phase,
+              routeMeta.failureDetail.requestId ? `ID ${routeMeta.failureDetail.requestId}` : "",
+            ].filter(Boolean).join(" · ")}
+          >
+            {[
+              routeMeta.failureDetail.providerStatus ? `HTTP ${routeMeta.failureDetail.providerStatus}` : "",
+              routeMeta.failureDetail.code ?? routeMeta.failure,
+            ].filter(Boolean).join(" · ")}
+          </span>
+        ) : null}
       </div>
 
       {activeSessionId ? (

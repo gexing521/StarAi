@@ -274,17 +274,29 @@ function balancedObjects(text: string): string[] {
 }
 
 /** The first routing decision in the reply, tolerating prose, fences or braces around it. */
-function routerDecision(rawText: string): Record<string, unknown> | null {
-  for (const span of balancedObjects(rawText.trim().slice(0, ROUTER_TEXT_LIMIT))) {
+export function extractFirstJsonObject(
+  rawText: string,
+  predicate: (parsed: Record<string, unknown>) => boolean,
+  maxChars = ROUTER_TEXT_LIMIT,
+): Record<string, unknown> | null {
+  for (const span of balancedObjects(rawText.trim().slice(0, maxChars))) {
     try {
       const parsed: unknown = JSON.parse(span);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) &&
-        ["nextSpeakers", "done", "summarize"].some((key) => Object.hasOwn(parsed, key))) return parsed as Record<string, unknown>;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && predicate(parsed as Record<string, unknown>)) {
+        return parsed as Record<string, unknown>;
+      }
     } catch {
-      // Not JSON; try the next span.
+      // Not valid JSON; try the next balanced span.
     }
   }
   return null;
+}
+
+function routerDecision(rawText: string): Record<string, unknown> | null {
+  return extractFirstJsonObject(
+    rawText,
+    parsed => ["nextSpeakers", "done", "summarize"].some((key) => Object.hasOwn(parsed, key)),
+  );
 }
 
 export function parseRouterJsonResponse(rawText: string, handoff = false): LightweightRouterOutput | null {

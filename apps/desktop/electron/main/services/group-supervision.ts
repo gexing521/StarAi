@@ -5,7 +5,7 @@ import type { RequestDecision } from "./group-decision.ts";
 import type { GroupOrchestratorDeps } from "./group-deps.ts";
 import { employeeScope } from "./employee-scope.ts";
 import type { RelayCue } from "./group-relay-cue.ts";
-import { parseRouterJsonResponse } from "./group-router.ts";
+import { extractFirstJsonObject, parseRouterJsonResponse } from "./group-router.ts";
 import { GroupTaskBoard, validateGroupTasks } from "./group-task-board.ts";
 import { safeGroupText, type GroupToolRun } from "./group-tools.ts";
 
@@ -107,10 +107,12 @@ function recipient(value: unknown, members: readonly EmployeeProfile[]): string 
 
 function decisionObject(raw: string): Record<string, unknown> | undefined {
   if (raw.length > 16_000) return;
-  try {
-    const value: unknown = JSON.parse(raw.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/iu, "$1"));
-    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
-  } catch { /* Invalid JSON is a failed decision, never a successful finish. */ }
+  const extracted = extractFirstJsonObject(
+    raw,
+    value => typeof value.action === "string" || ["nextSpeakers", "done", "summarize"].some(k => Object.hasOwn(value, k)),
+    16_000,
+  );
+  return extracted ?? undefined;
 }
 
 /** Reject mixed, malformed and out-of-scope decisions rather than guessing at a model's intent. */

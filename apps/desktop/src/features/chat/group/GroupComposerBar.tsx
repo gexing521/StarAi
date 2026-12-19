@@ -96,11 +96,19 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
       <div className="group-composer-routing">
         <span role="status" title={detail}>
           {runState?.running
-            ? [t("groupChat.participation.progress", {
-                used: runState.turnsStarted ?? 0,
-                max: runState.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
-                reason: runState.routeKind ? t(`groupChat.routeKinds.${runState.routeKind}`) : t("groupChat.header.runningStatus"),
-              }), tokenProgress].filter(Boolean).join(" · ")
+            ? [
+                t("groupChat.participation.progress", {
+                  used: runState.turnsStarted ?? 0,
+                  max: runState.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
+                  reason: runState.routeKind ? t(`groupChat.routeKinds.${runState.routeKind}`) : t("groupChat.header.runningStatus"),
+                }),
+                runState.retrying ? t("groupChat.participation.retrying", {
+                  name: byId.get(runState.retrying.employeeId)?.displayName ?? runState.retrying.employeeId,
+                  attempt: runState.retrying.attempt,
+                  max: runState.retrying.maxAttempts,
+                }) : "",
+                tokenProgress,
+              ].filter(Boolean).join(" · ")
             : detail || t("groupChat.composer.routingAutoHint", {
                   mode: policy,
                   max: config.mode === "handoff" ? config.memberIds.filter((id) => !mutedSet.has(id)).length : config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,

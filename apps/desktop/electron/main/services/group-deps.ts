@@ -1,10 +1,17 @@
 import type { Context } from "@earendil-works/pi-ai";
-import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
+import type { GroupProtocolSignals, RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import type {
   AgentEventEnvelope, CommandShellOption, EmployeeProfile, GroupRunState, SessionDetail, ThinkingLevel, UiMessage,
 } from "@pi-desktop/shared";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import type { GroupToolDeps } from "./group-tools.ts";
+
+export type GroupCompletionRetryInfo = {
+  attempt: number;
+  maxAttempts: number;
+  code?: string;
+  delayMs: number;
+};
 
 export type GroupCompletionFn = (
   provider: RuntimeProviderConfig,
@@ -13,12 +20,16 @@ export type GroupCompletionFn = (
   options?: {
     signal?: AbortSignal;
     maxOutputTokens?: number;
+    maxTransientRetries?: number;
+    maxRateLimitRetries?: number;
     sessionId?: string;
     onText?: (text: string) => void;
     onThinking?: (summary: string) => void;
     onUsage?: (usage: NonNullable<UiMessage["usage"]>) => void;
+    onRetry?: (info: { error: { code: string }; phase: "request" | "stream"; attempt: number; delayMs: number }) => void;
+    onTransportRebuild?: () => void;
   },
-) => Promise<{ text: string; usage?: UiMessage["usage"] }>;
+) => Promise<{ text: string; usage?: UiMessage["usage"]; protocolSignals?: GroupProtocolSignals }>;
 
 export type ResolvedGroupLaunch = {
   provider: RuntimeProviderConfig;
@@ -27,6 +38,8 @@ export type ResolvedGroupLaunch = {
   thinkingLevel: ThinkingLevel;
   commandShell?: Pick<CommandShellOption, "id" | "dialect">;
 };
+
+export type GroupDecisionPin = { providerId: string; modelId: string };
 
 /** External boundaries shared by the scheduler, tool-free supervisor and employee turns. */
 export type GroupOrchestratorDeps = GroupToolDeps & {
@@ -41,12 +54,15 @@ export type GroupOrchestratorDeps = GroupToolDeps & {
     issue?: "format" | "recipient" | "schema" | "incomplete" | "provider" | "timeout";
     correction?: boolean;
   }) => void;
-  resolveDecisionPin?: (sessionProviderId?: string) => Promise<{ providerId: string; modelId: string } | undefined>;
+  resolveDecisionPin?: (sessionProviderId?: string) => Promise<GroupDecisionPin | undefined>;
+  /** Ordered fallback decision pins (tried after primary Flash pin fails or is unavailable). */
+  resolveDecisionCandidates?: (sessionProviderId?: string, leaderPin?: GroupDecisionPin) => Promise<GroupDecisionPin[]>;
+  onTransportRebuild?: () => void;
   resolveEmployeeLaunch: (params: {
     sessionId: string;
     session: SessionDetail;
     employee?: EmployeeProfile;
-    overridePin?: { providerId: string; modelId: string } | null;
+    overridePin?: GroupDecisionPin | null;
     overrideThinking?: ThinkingLevel;
   }) => Promise<ResolvedGroupLaunch>;
   completeTurn: GroupCompletionFn;

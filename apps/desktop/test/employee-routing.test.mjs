@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import { EMPLOYEE_STARTER_PRESETS } from "@pi-desktop/shared";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
-const { employeeRoute, employeeDelegate, groupDecisionRoute } = await import("../common/employee-routing.ts");
+const { employeeRoute, employeeDelegate, groupDecisionRoute, groupDecisionRoutes } = await import("../common/employee-routing.ts");
 const gpt = "gpt-6.3-astra", opus = "claude-opus-5-5", neon = "gemini-4-neon", flash = "deepseek-v4.1-flash";
 function group(id, model, ratio = 1) {
   return { id: `starai-managed-${id}`, enabled: true, starAiGroup: { id, ratio, chatModels: [model] }, models: [{ id: model }] };
@@ -72,4 +72,11 @@ test("eligible account routes only; domestic ranking uses the effective price of
     const item = { name: "chenmo-engineer", ...role, thinkingLevel: "low" };
     assert.deepEqual(employeeDelegate(item, providers), item);
   }
+});
+
+test("groupDecisionRoutes falls back to alternate Flash and leader routes when primary group is absent", () => {
+  const routes = groupDecisionRoutes(providers, providers[0].id, { providerId: providers[1].id, modelId: gpt });
+  assert.equal(routes[0].modelId, flash);
+  assert.equal(routes.at(-1).providerId, providers[1].id);
+  assert.deepEqual(groupDecisionRoutes(providers, "local-only"), []);
 });

@@ -1,6 +1,6 @@
 import type { EmployeeProfile, GroupRouteMeta } from "@pi-desktop/shared";
 
-type Job = Pick<EmployeeProfile, "role">;
+type Job = Pick<EmployeeProfile, "role" | "groupDisciplines">;
 
 /** Job titles are configuration, not employee names, request text or model output. */
 const jobs = [
@@ -22,14 +22,26 @@ const jobs = [
 
 export function employeeScope(profile: Job) {
   const job = jobs.find(([pattern]) => pattern.test(profile.role ?? ""));
-  const kind = job?.[1] ?? "custom";
-  const code = kind === "engineering" || kind === "architecture";
-  const writing = kind === "screenwriting";
-  const owns = job?.[2] ?? "only the work explicitly described in your configured job and responsibilities";
-  const media = kind === "sound" ? ["GenerateAudio"] : kind === "video" ? ["GenerateVideo"]
+  const explicit = new Set(profile.groupDisciplines ?? []);
+  const hasExplicit = explicit.size > 0;
+  const kind = job?.[1] ?? (hasExplicit ? "explicit" : "custom");
+  const code = kind === "engineering" || kind === "architecture" || explicit.has("code");
+  const writing = kind === "screenwriting" || explicit.has("writing");
+  const owns = job?.[2] ?? (hasExplicit
+    ? "the work explicitly enabled for your configured capabilities and responsibilities"
+    : "only the work explicitly described in your configured job and responsibilities");
+  const derivedMedia = kind === "sound" ? ["GenerateAudio"] : kind === "video" ? ["GenerateVideo"]
     : kind === "motion" ? ["GenerateImages", "GenerateVideo"]
     : ["design", "art", "boards"].includes(kind) ? ["GenerateImages"] : [];
-  return { kind, owns, code, writing, media };
+  const explicitMedia = [
+    ...(explicit.has("images") ? ["GenerateImages"] : []),
+    ...(explicit.has("video") ? ["GenerateVideo"] : []),
+    ...(explicit.has("audio") ? ["GenerateAudio"] : []),
+  ];
+  const media = [...new Set([...derivedMedia, ...explicitMedia])];
+  const shell = code || explicit.has("shell");
+  const documents = hasExplicit ? explicit.has("document") || code || writing : kind !== "custom";
+  return { kind, owns, code, writing, media, shell, documents };
 }
 
 export function employeeScopePrompt(profile: Job) {
@@ -60,16 +72,16 @@ export function outputDiscipline(path: string) {
 
 export function jobAllowsTool(profile: Job, stage: ReturnType<typeof groupStage>, name: string, args?: Record<string, unknown>) {
   if (readTools.has(name)) return true;
-  const { code, kind, media } = employeeScope(profile);
+  const { code, kind, media, shell, documents } = employeeScope(profile);
   if (stage !== "work" || kind === "direction" || kind === "custom") return false;
   if (name === "Write" || name === "Edit") {
-    if (!args) return true;
+    if (!args) return documents || code;
     if (typeof args.path !== "string") return false;
-    if (outputDiscipline(args.path) === "writing") return kind === "screenwriting";
-    return code || documentPath.test(args.path);
+    if (outputDiscipline(args.path) === "writing") return kind === "screenwriting" || profile.groupDisciplines?.includes("writing") === true;
+    return code || (documents && documentPath.test(args.path));
   }
   if (name === "BrowserPreview") return code || kind === "design";
-  if (name === "Bash") return code;
+  if (name === "Bash") return shell;
   return media.includes(name);
 }
 

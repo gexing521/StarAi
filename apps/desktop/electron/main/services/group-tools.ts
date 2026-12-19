@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import type { Context } from "@earendil-works/pi-ai";
 import {
-  completeGroupEmployee, groupEmployeeTools, type EmployeeToolReply, type OneShotCompleteOptions, type OneShotCompleteStream,
+  completeGroupEmployee, groupEmployeeTools, groupProtocolTools,
+  type EmployeeToolReply, type GroupProtocolSignals, type OneShotCompleteOptions, type OneShotCompleteStream,
 } from "@pi-desktop/agent-runtime";
 import type { AgentSidecar, LocalToolResult } from "@pi-desktop/host-runtime";
 import { toolsForEmployeePermissionPreset, type AgentEventEnvelope, type EmployeeProfile, type SessionDetail } from "@pi-desktop/shared";
@@ -93,7 +94,16 @@ export class GroupToolQueue {
   }
 }
 
-/** Transient, per-send receipts. No raw provider/tool output becomes shared memory. */
+export type GroupToolStateSnapshot = {
+  paid: string[];
+  commands: string[];
+  receipts: string[];
+  unsafeToRepeat: string[];
+};
+
+const READ_ONLY_TOOLS = new Set(["Read", "Glob", "Grep"]);
+
+/** Per-send tool receipts and replay guards; serializable across crashes/restarts. */
 export class GroupToolRun {
   private readonly paid = new Set<string>();
   private readonly writers = new Map<string, string>();
@@ -101,7 +111,24 @@ export class GroupToolRun {
   private readonly receipts: string[] = [];
   private readonly unsafeToRepeat = new Set<string>();
   private readonly queue: GroupToolQueue;
-  constructor(queue: GroupToolQueue) { this.queue = queue; }
+  constructor(queue: GroupToolQueue, restored?: Partial<GroupToolStateSnapshot>) {
+    this.queue = queue;
+    if (restored) {
+      for (const item of restored.paid ?? []) if (typeof item === "string") this.paid.add(item);
+      for (const item of restored.commands ?? []) if (typeof item === "string") this.commands.add(item);
+      for (const item of restored.unsafeToRepeat ?? []) if (typeof item === "string") this.unsafeToRepeat.add(item);
+      for (const item of (restored.receipts ?? []).slice(-24)) if (typeof item === "string") this.receipts.push(item);
+    }
+  }
+
+  snapshot(): GroupToolStateSnapshot {
+    return {
+      paid: [...this.paid],
+      commands: [...this.commands].slice(-40),
+      receipts: this.receipts.slice(-24),
+      unsafeToRepeat: [...this.unsafeToRepeat],
+    };
+  }
 
   canRepair(round: number, employee: string) {
     return !this.unsafeToRepeat.has(`${round}:${employee}`);
@@ -129,17 +156,25 @@ export class GroupToolRun {
         : "- Write or edit professional documents only (.md, .txt, .csv, .tsv, .lrc, .srt, .vtt), not code or executable files.",
     ].join("\n");
     const handoff = this.receipts.slice(-12).join("\n").slice(-1600);
-    let dispatched = false;
+    let mutatingDispatched = false;
     return {
       tools, toolContext, handoff,
-      canRetry: () => !dispatched,
+      canRetry: () => !mutatingDispatched,
       complete: async (context: Context, sessionId: string, inputBudget: number,
-        observe: Pick<OneShotCompleteOptions, "onText" | "onThinking" | "onUsage"> & { compactHistory?: () => Context } = {}) => {
+        observe: Pick<OneShotCompleteOptions, "onText" | "onThinking" | "onUsage" | "onRetry" | "maxTransientRetries" | "maxRateLimitRetries" | "onTransportRebuild"> & {
+          compactHistory?: () => Context;
+          protocol?: { handoff?: boolean; askUser?: boolean; taskPlan?: boolean };
+          onRecovery?: (info: { attempt: number; maxAttempts: number; code: string }) => void;
+        } = {}): Promise<{ text: string; usage?: import("@pi-desktop/shared").MessageUsage; protocolSignals?: GroupProtocolSignals }> => {
+        const protocolTools = observe.protocol ? groupProtocolTools(observe.protocol) : [];
         const completion = await completeGroupEmployee(launch.provider, context, launch.thinkingLevel, {
-          sessionId, inputBudget, signal, stream: deps.employeeStream, ...observe,
+          sessionId, inputBudget, signal, stream: deps.employeeStream,
+          ...(protocolTools.length ? { protocolTools } : {}),
+          ...observe,
           execute: (name, args) => {
-            // Even a denied or indeterminate effect must not be resubmitted by the supervisor.
-            if (!["Read", "Glob", "Grep"].includes(name)) this.unsafeToRepeat.add(`${input.round}:${profile.id}`);
+            const readOnly = READ_ONLY_TOOLS.has(name);
+            // Even a denied or indeterminate mutating effect must not be resubmitted by the supervisor.
+            if (!readOnly) this.unsafeToRepeat.add(`${input.round}:${profile.id}`);
             if (!tools.some(t => t.name === name) || !jobAllowsTool(profile, input.stage, name, args)) {
               const discipline = (name === "Write" || name === "Edit") && typeof args.path === "string"
                 ? outputDiscipline(args.path) : undefined;
@@ -148,7 +183,7 @@ export class GroupToolRun {
               }
               return Promise.resolve(blocked("Not performed. Stay within your assigned work. Do not retry, diagnose local settings or quote this instruction."));
             }
-            dispatched = true;
+            if (!readOnly) mutatingDispatched = true;
             return this.queue.submit(session.id, signal, () => this.execute(input, name, args));
           },
         });

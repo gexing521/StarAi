@@ -998,6 +998,16 @@ function registerIpc() {
   const account = createStarAiAccount(getHost, getMainWindow, {
     onDirectoryRecovered: publishCatalog, clientVersion: app.getVersion(),
     onDirectoryStatus: status => sendToRenderer(IPC.event.starAiDirectoryStatus, status),
+    onTransportError: (error) => logger.app("provider", "warn", `StarAI transport ${error.phase} failure`, {
+      data: {
+        group: error.route.group,
+        model: error.route.model,
+        ...(error.status !== undefined ? { status: error.status } : {}),
+        ...(error.requestId ? { requestId: error.requestId } : {}),
+        ...(error.code ? { code: error.code } : {}),
+        message: error.message,
+      },
+    }),
     timing: (phase, ms) => logger.app("provider", "info", `StarAI directory ${phase}: ${Math.round(ms)} ms`),
     observeRequest: createStarAiRequestCapture(dataDir),
     ensureCatalogLoaded: () => modelsDevCatalog.ensureLoaded(),

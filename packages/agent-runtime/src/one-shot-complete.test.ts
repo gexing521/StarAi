@@ -110,4 +110,33 @@ describe("completeOneShot silent connections", () => {
       stream: () => createAssistantMessageEventStream(),
     })).rejects.toMatchObject({ data: { retriable: true } });
   });
+
+  it("reports onRetry, respects maxTransientRetries, and normalizes mid-stream drops with requestId", async () => {
+    const reqId = "20261219084500123456789AbCdEfGhIjKlMnOp";
+    const retries: number[] = [];
+    let attempts = 0;
+    await expect(completeOneShot(provider, ask, "off", {
+      maxTransientRetries: 2,
+      retrySleep: async () => undefined,
+      onRetry: (info) => retries.push(info.attempt),
+      stream: () => {
+        attempts += 1;
+        const s = createAssistantMessageEventStream();
+        queueMicrotask(() => {
+          const msg = fauxAssistantMessage([], { stopReason: "error", errorMessage: `upstream dropped Request ID: ${reqId}` });
+          if (attempts >= 3) {
+            s.push({ type: "start", partial: { ...msg, stopReason: "stop" } });
+          }
+          s.push({ type: "error", reason: "error", error: msg });
+          s.end(msg);
+        });
+        return s;
+      },
+    })).rejects.toMatchObject({
+      errorCode: "STREAM_FAILED",
+      data: { retriable: true, phase: "stream", requestId: reqId, attempts: 3 },
+    });
+    expect(retries).toEqual([1, 2]);
+    expect(attempts).toBe(3);
+  });
 });

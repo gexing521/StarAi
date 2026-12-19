@@ -46,24 +46,41 @@ type EmployeesStoreState = {
 
 let subscribed = false;
 
+function isNewerGroupState(current: GroupRunState | undefined, incoming: GroupRunState): boolean {
+  if (!current) return true;
+  if (incoming.runId && current.runId && incoming.runId === current.runId &&
+      typeof incoming.seq === "number" && typeof current.seq === "number") {
+    return incoming.seq >= current.seq;
+  }
+  return true;
+}
+
 /**
  * A renderer that reloads or opens during a group run missed its state
- * events. Adopt the main process snapshot, but never over a live event.
+ * events. Adopt the main process snapshot whenever missing or newer.
  */
 export async function hydrateGroupRunStates() {
   const result = await employeesApi.groupRunStates().catch(() => null);
   const states = result?.states ?? [];
   if (!states.length) return;
   const known = useEmployeesStore.getState().groupRunStates;
-  const missing = states.filter((runState) => !known[runState.sessionId]);
-  if (!missing.length) return;
+  const fresh = states.filter((runState) => {
+    const existing = known[runState.sessionId];
+    if (!existing) return true;
+    return Boolean(
+      existing.runId && runState.runId && existing.runId === runState.runId &&
+      typeof existing.seq === "number" && typeof runState.seq === "number" &&
+      runState.seq > existing.seq,
+    );
+  });
+  if (!fresh.length) return;
   useEmployeesStore.setState((state) => ({
     groupRunStates: {
-      ...Object.fromEntries(missing.map((runState) => [runState.sessionId, runState])),
       ...state.groupRunStates,
+      ...Object.fromEntries(fresh.map((runState) => [runState.sessionId, runState])),
     },
   }));
-  const running = missing.filter((runState) => runState.running).map((runState) => runState.sessionId);
+  const running = fresh.filter((runState) => runState.running).map((runState) => runState.sessionId);
   if (!running.length) return;
   useAppStore.setState((appState) => ({
     runningSessions: { ...Object.fromEntries(running.map((id) => [id, true])), ...appState.runningSessions },
@@ -102,12 +119,15 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
   groupRunStates: {},
 
   setGroupRunState: (runState) => {
-    set((state) => ({
-      groupRunStates: {
-        ...state.groupRunStates,
-        [runState.sessionId]: runState,
-      },
-    }));
+    set((state) => {
+      if (!isNewerGroupState(state.groupRunStates[runState.sessionId], runState)) return state;
+      return {
+        groupRunStates: {
+          ...state.groupRunStates,
+          [runState.sessionId]: runState,
+        },
+      };
+    });
   },
 
   refreshEmployees: async () => {

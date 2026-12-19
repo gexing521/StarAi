@@ -98,3 +98,54 @@ test("logout and cancellation during renewal fence the pending replay", async ()
     assert.equal(f.calls.length, 1);
   }
 });
+
+test("retired transport drains in-flight streams while rejecting new requests and logs pipeline faults", async (t) => {
+  const errors = [];
+  const hold = Promise.withResolvers();
+  const reqId = "20261219084500123456789AbCdEfGhIjKlMnOp";
+  const transport = createStarAiTransport(async (r) => {
+    if (r.model === "gpt-6.3-astra") {
+      return new Response(new ReadableStream({
+        async start(controller) {
+          controller.enqueue(new TextEncoder().encode("data: first\n\n"));
+          await hold.promise;
+          controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      }), { headers: { "Content-Type": "text/event-stream", "X-Oneapi-Request-Id": reqId } });
+    }
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("data: partial\n\n"));
+        controller.error(Object.assign(new Error("upstream reset"), { code: "ECONNRESET" }));
+      },
+    }), { headers: { "Content-Type": "text/event-stream", "X-Oneapi-Request-Id": reqId } });
+  }, { onError: (error) => errors.push(error) });
+  t.after(() => transport.close());
+  const binding = await transport.bind({ accountId: 42, group: "default", models: ["gpt-6.3-astra", "broken-stream"] });
+  binding.commit();
+
+  const live = await fetch(`${binding.baseUrl}/chat/completions`, {
+    method: "POST", headers: { Authorization: `Bearer ${binding.secretValue}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, model: "gpt-6.3-astra" }),
+  });
+  assert.equal(live.status, 200);
+  assert.equal(live.headers.get("X-Oneapi-Request-Id"), reqId);
+  transport.retire();
+  const rejected = await fetch(`${binding.baseUrl}/chat/completions`, {
+    method: "POST", headers: { Authorization: `Bearer ${binding.secretValue}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, model: "gpt-6.3-astra" }),
+  });
+  assert.equal(rejected.status, 401);
+  hold.resolve();
+  assert.equal(await live.text(), "data: first\n\ndata: [DONE]\n\n");
+
+  const next = await transport.bind({ accountId: 42, group: "default", models: ["broken-stream"] });
+  next.commit();
+  const failing = await fetch(`${next.baseUrl}/chat/completions`, {
+    method: "POST", headers: { Authorization: `Bearer ${next.secretValue}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, model: "broken-stream" }),
+  });
+  await assert.rejects(() => failing.text());
+  assert.ok(errors.some((e) => e.phase === "pipeline" && e.requestId === reqId));
+});

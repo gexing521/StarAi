@@ -39,6 +39,7 @@ export * from "./plugin-skills-prompt.js";
 export * from "./plugin-session-context.js";
 export { completeOneShot, type OneShotCompleteOptions, type OneShotCompleteResult, type OneShotCompleteStream } from "./one-shot-complete.js";
 export * from "./group-employee.js";
+export { rebuildNodeNetworkTransport } from "./node-proxy.js";
 export * from "./prompt-templates.js";
 export * from "./provider-headers.js";
 export {

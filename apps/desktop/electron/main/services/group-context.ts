@@ -128,10 +128,12 @@ export function boundedGroupContext(
   }
   const remaining = limit - contextCost(context);
   const refsText = referenceText(refs, config, role, new Set(selected.map((row) => row.id)), remaining - 90);
-  const first = context.messages[0];
-  if (refsText && first?.role === "user" && groupTextCost(refsText) + 8 <= remaining) {
-    if (typeof first.content === "string") first.content = refsText + first.content;
-    else first.content.unshift({ type: "text", text: refsText });
+  // Append dynamic query-specific references at the tail so the shared
+  // conversation prefix remains cacheable across consecutive group turns.
+  const tail = context.messages.at(-1);
+  if (refsText && tail?.role === "user" && groupTextCost(refsText) + 8 <= remaining) {
+    if (typeof tail.content === "string") tail.content = `${tail.content}\n${refsText}`;
+    else tail.content.push({ type: "text", text: `\n${refsText}` });
   }
   return context;
 }

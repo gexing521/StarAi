@@ -118,9 +118,10 @@ describe("bounded group employee requests", () => {
     const f = script([batch(write), fauxAssistantMessage([], { stopReason: "error", errorMessage: "stream interrupted" }),
       batch({ ...write, id: "new" }), answer()]);
     expect((await f.run()).text).toBe("done");
-    expect(f.seen[2]?.messages.at(-1)?.role).toBe("toolResult");
+    expect(f.seen[2]?.messages.filter(m => m.role === "toolResult")).toHaveLength(1);
+    expect(f.seen[2]?.systemPrompt).toBe(f.seen[0]?.systemPrompt);
     expect(f.execute).toHaveBeenCalledTimes(1);
-    expect(f.seen[3]?.messages.at(-1)).toMatchObject({ role: "toolResult", isError: true });
+    expect(f.seen[3]?.messages.filter(m => m.role === "toolResult").at(-1)).toMatchObject({ role: "toolResult", isError: true });
   });
 
   it("counts reported usage exactly once across a failed stream and recovery", async () => {
@@ -152,8 +153,8 @@ describe("bounded group employee requests", () => {
     expect((await f.run()).text).toBe("done");
     expect(f.execute).toHaveBeenCalledTimes(1);
     expect(f.limits[0]).toBeGreaterThan(4096);
-    expect(f.seen[2]?.messages).toEqual(f.seen[1]?.messages);
-    expect(f.seen[2]?.systemPrompt).toMatch(/smaller/);
+    expect(f.seen[2]?.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", content: expect.stringMatching(/smaller/) })]));
+    expect(f.seen[2]?.systemPrompt).toBe(f.seen[1]?.systemPrompt);
     expect(JSON.stringify(f.seen[2])).not.toContain('"id":"cut"');
   });
 
@@ -201,7 +202,8 @@ describe("bounded group employee requests", () => {
     expect((await f.run()).text).toBe("done");
     expect(f.execute).toHaveBeenCalledTimes(36);
     expect(f.seen.every(ctx => ctx.tools?.length && groupRequestCost(ctx) <= 6000)).toBe(true);
-    expect(f.seen.some(ctx => ctx.systemPrompt?.includes("Earlier tool activity"))).toBe(true);
+    expect(f.seen.some(ctx => ctx.messages.some(m => m.role === "user" && typeof m.content === "string" && m.content.includes("Earlier tool activity")))).toBe(true);
+    expect(f.seen.every(ctx => ctx.systemPrompt === f.seen[0]?.systemPrompt)).toBe(true);
     for (const ctx of f.seen.slice(1)) {
       const ids = ctx.messages.flatMap(m => m.role === "assistant" ? m.content.flatMap(c => c.type === "toolCall" ? [c.id] : []) : []);
       expect(ctx.messages.flatMap(m => m.role === "toolResult" ? [m.toolCallId] : [])).toEqual(ids);
@@ -213,10 +215,11 @@ describe("bounded group employee requests", () => {
     const f = script([batch(write), ...Array.from({ length: 8 }, (_, n) => batch(read(`check-${n}`))),
       batch({ ...write, id: "replay" }), answer()], 3000, "x".repeat(1800));
     await f.run();
-    expect(f.seen.at(-2)?.systemPrompt).toContain("Write:ok");
+    expect(JSON.stringify(f.seen.at(-2)?.messages)).toContain("Write:ok");
+    expect(f.seen.at(-2)?.systemPrompt).toBe(f.seen[0]?.systemPrompt);
     expect(f.seen.at(-2)?.messages.some(m => m.role === "toolResult" && m.toolCallId === "first")).toBe(false);
     expect(f.execute).toHaveBeenCalledTimes(9);
-    expect(f.seen.at(-1)?.messages.at(-1)).toMatchObject({ role: "toolResult", toolCallId: "replay", isError: true });
+    expect(f.seen.at(-1)?.messages.filter(m => m.role === "toolResult").at(-1)).toMatchObject({ role: "toolResult", toolCallId: "replay", isError: true });
   });
 
   it("does not dispatch the rest of an aborted batch", async () => {
@@ -225,5 +228,49 @@ describe("bounded group employee requests", () => {
     await expect(f.run()).rejects.toMatchObject({ name: "AbortError" });
     expect(f.execute).toHaveBeenCalledTimes(1);
     expect(f.seen).toHaveLength(1);
+  });
+
+  it("recovers from multiple stream drops across separate tool steps and empty post-tool completion", async () => {
+    const drop = fauxAssistantMessage([], { stopReason: "error", errorMessage: "stream interrupted" });
+    const empty = fauxAssistantMessage([{ type: "text", text: "   " }]);
+    const f = script([
+      batch(read("step-1")),
+      drop,
+      batch(read("step-2")),
+      drop,
+      empty,
+      answer(),
+    ]);
+    const recoveries: string[] = [];
+    const result = await completeGroupEmployee(provider, base, "off", {
+      stream: f.stream,
+      signal: f.controller.signal,
+      inputBudget: 12000,
+      execute: f.execute,
+      onRecovery: (info) => recoveries.push(info.code),
+    });
+    expect(result.text).toBe("done");
+    expect(f.execute).toHaveBeenCalledTimes(2);
+    expect(recoveries).toHaveLength(2);
+  });
+
+  it("intercepts structured protocol tools locally without invoking the host executor", async () => {
+    const f = script([
+      batch(
+        { type: "toolCall", name: "GroupHandoff", id: "h1", arguments: { targetId: "dev-1", summary: "Ready for build" } },
+      ),
+      answer(),
+    ]);
+    const { groupProtocolTools } = await import("./group-employee.js");
+    const result = await completeGroupEmployee(provider, base, "off", {
+      stream: f.stream,
+      signal: f.controller.signal,
+      inputBudget: 12000,
+      execute: f.execute,
+      protocolTools: groupProtocolTools({ handoff: true, askUser: true, taskPlan: true }),
+    });
+    expect(result.text).toBe("done");
+    expect(result.protocolSignals?.handoff).toEqual({ targetId: "dev-1", summary: "Ready for build" });
+    expect(f.execute).not.toHaveBeenCalled();
   });
 });
