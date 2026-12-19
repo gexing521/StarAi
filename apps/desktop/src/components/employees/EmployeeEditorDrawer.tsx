@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  DEFAULT_EMPLOYEE_THINKING_LEVEL,
   effectiveStarterBody,
   starterPortrait,
   findEmployeeStarterPreset,
@@ -42,7 +43,7 @@ import { employeesApi } from "../../lib/employees-api";
 import { ModalLayer } from "../../lib/portal-visibility";
 import { useAppStore } from "../../stores/app-store";
 import { useEmployeesStore } from "../../stores/employees-store";
-import { cx } from "../ui";
+import { cx, Select } from "../ui";
 import { EmployeeAvatar } from "./EmployeeAvatar";
 import { EmployeeModelPicker } from "./EmployeeModelPicker";
 
@@ -110,7 +111,7 @@ export function EmployeeEditorDrawer({
   const [memoryContent, setMemoryContent] = useState("");
   const [memoryDirty, setMemoryDirty] = useState(false);
   const [modelPin, setModelPin] = useState(employee?.model ?? "");
-  const [thinkingLevel, setThinkingLevel] = useState<string>(employee ? employee.thinkingLevel ?? "" : "xhigh");
+  const [thinkingLevel, setThinkingLevel] = useState<string>(employee ? employee.thinkingLevel ?? "" : DEFAULT_EMPLOYEE_THINKING_LEVEL);
   const [permissionPreset, setPermissionPreset] = useState<EmployeePermissionPreset>(
     employee?.permissionPreset ?? "auto",
   );
@@ -712,7 +713,8 @@ export function EmployeeEditorDrawer({
 
               <div className="emp-field">
                 <label className="emp-label">{t("employees.editor.thinkingLabel")}</label>
-                <select
+                <Select
+                  aria-label={t("employees.editor.thinkingLabel")}
                   className="emp-select"
                   value={thinkingLevel}
                   onChange={(e) => setThinkingLevel(e.target.value)}
@@ -723,7 +725,8 @@ export function EmployeeEditorDrawer({
                   <option value="medium">Medium</option>
                   <option value="high">High</option>
                   <option value="xhigh">XHigh</option>
-                </select>
+                  <option value="max">{t("employees.editor.thinkingMax")}</option>
+                </Select>
               </div>
 
               <div className="emp-field">

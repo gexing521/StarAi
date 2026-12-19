@@ -949,9 +949,11 @@ Malformed results, timeouts and unavailable candidates use local fallback.
 
 Resolve the starter's model hint against enabled, live StarAI bindings with
 an explicit matching `starAiGroup.chatModels` grant, never a display preview.
-GPT uses the top group, Claude uses Quick, and Gemini uses stable. For a
-domestic model compare finite nonnegative effective group multipliers for
-that exact model only, excluding automatic selection; tie-break by provider ID.
+GPT uses the top group and Gemini uses stable. The former Opus roles use
+only the `minimax特价` grant for `minimax-m4`, not the official-key group
+or a similarly named or higher-priced route. For other domestic models
+compare finite nonnegative effective multipliers for that exact model only,
+excluding automatic selection; tie-break by provider ID.
 Do not persist automatic provider IDs in employee documents or sessions.
 
 Use the same policy for direct employee sessions, group speakers and user
@@ -959,6 +961,7 @@ delegates. Explicit direct session choices and employee pins take precedence.
 Group speakers resolve independently of the group's shared model. If the
 desired grant is absent, inherit the existing session or parent default;
 never manufacture a grant. Built-in and mode-owned roles are not starters.
-New profiles request `xhigh`. Resolve against supported levels at launch
-without replacing that preference. The Host's initial session `off` is not
-an employee override. An explicit employee `off` disables reasoning.
+New employees and the sixteen starters request `max`. Choose the highest
+supported level at launch without replacing that preference. The Host's
+initial session `off` is not an employee override. An explicit employee
+`off` disables reasoning.

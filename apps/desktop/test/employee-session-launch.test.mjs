@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { HostProcess } from "@pi-desktop/host-runtime";
-import { EMPLOYEE_STARTER_PRESETS as presets } from "@pi-desktop/shared";
+import { EMPLOYEE_STARTER_PRESETS as presets, highestSupportedThinkingLevel } from "@pi-desktop/shared";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { starterEmployeeInput } = await import("../common/starter-employee-input.ts");
 const { seedStarterEmployees } = await import("../electron/main/services/starter-employees.ts");
@@ -51,7 +51,7 @@ test("upgrade changes only unmodified starter effort once, including English pro
     const { subagent } = await host.call("agents.read", { id: preset.id });
     const expected = before.get(preset.id);
     assert.equal(await readFile(subagent.path, "utf8"), i >= 5 && i <= 11 ? expected :
-      expected.replace(/thinkingLevel: (high|medium)/, "thinkingLevel: xhigh"), preset.id);
+      expected.replace(/thinkingLevel: (high|medium)/, "thinkingLevel: max"), preset.id);
   }
   await host.call("agents.update", { id: presets[0].id, subagent: { thinkingLevel: "high" } });
   await host.call("agents.remove", { id: presets[1].id });
@@ -60,11 +60,44 @@ test("upgrade changes only unmodified starter effort once, including English pro
   assert.equal((await host.call("agents.read", { id: presets[0].id })).subagent.thinkingLevel, "high");
 });
 
+test("existing auto starters migrate xhigh once without restoring permissions, pins or deleted roles", options, async t => {
+  const { host, dataDir, seed } = await isolated(t);
+  const original = new Map();
+  for (const [i, preset] of presets.entries()) {
+    for (const receipt of ["starter-employees-v1", "starter-auto-v1"]) {
+      await mkdir(join(dataDir, "agent-capabilities", receipt, preset.id), { recursive: true });
+    }
+    if (i === 5) continue;
+    const input = { ...starterEmployeeInput(preset, i % 2 ? "en" : "zh-CN"), thinkingLevel: "xhigh" };
+    if (i === 6) input.model = "manual/claude-opus-5-5";
+    if (i === 7) input.thinkingLevel = "low";
+    if (i === 8) input.body = "Personal instructions";
+    if (i === 9) { input.permissionPreset = "readonly"; input.tools = ["Read", "Glob", "Grep"]; }
+    if (i === 10) input.enabled = false;
+    const { subagent } = await host.call("agents.create", { subagent: input });
+    original.set(preset.id, await readFile(subagent.path, "utf8"));
+  }
+  await seed();
+  const roster = (await host.call("agents.list")).subagents;
+  assert.equal(roster.length, 15);
+  for (const [i, preset] of presets.entries()) {
+    const row = roster.find(r => r.id === preset.id);
+    if (i === 5) { assert.equal(row, undefined); continue; }
+    const before = original.get(row.id);
+    assert.equal(await readFile(row.path, "utf8"), i >= 6 && i <= 10 ? before :
+      before.replace("thinkingLevel: xhigh", "thinkingLevel: max"), row.id);
+  }
+  await host.call("agents.update", { id: presets[0].id, subagent: { thinkingLevel: "xhigh" } });
+  await seed();
+  assert.equal((await host.call("agents.read", { id: presets[0].id })).subagent.thinkingLevel, "xhigh");
+});
+
+const m4 = "minimax-m4";
 const gpt = "gpt-6.3-astra", opus = "claude-opus-5-5", neon = "gemini-4-neon", flash = "deepseek-v4.1-flash";
 function directory(accountId) {
   return [["vip用户gpt", gpt, 3], ["gpt顶级渠道[推荐]", gpt, .3], ["claude-ccmax[0注入现签]", opus, 1.3],
     ["Gemini稳定分组-高缓", neon, 1.4], ["DeepSeek【自建】", flash, .3], ["Deepseek【官key】", flash, .5],
-    ["Claude[Quick渠道超高智商][推荐]", opus, .5], ["claude [kiro企业超高智商]", opus, .7]]
+    ["Claude[Quick渠道超高智商][推荐]", opus, .5], ["minimax官key", "MiniMax-M4", 2], ["minimax特价", m4, .1]]
     .map(([id, model, ratio], i) => ({ id, ratio, models: [model], chatModels: [model],
       providerId: "starai-managed-" + createHash("sha256").update(`${accountId}\0${id}`).digest("hex"),
       baseUrl: `http://127.0.0.1:${41000 + i}/v1`, secretValue: "local-fixture-only-not-a-real-key-" + i }));
@@ -76,7 +109,7 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
   const roster = (await host.call("agents.list")).subagents;
   assert.equal(roster.length, 16);
   assert.ok(roster.every(row => row.permissionPreset === "auto" && row.tools.includes("Bash")));
-  assert.ok(roster.every(row => row.thinkingLevel === "xhigh"));
+  assert.ok(roster.every(row => row.thinkingLevel === "max"));
   const publish = (accountId, groups) => host.call("providers.starAiConfigure", { accountId, groups, forceDefault: true,
     selection: { group: groups[0].id, providerId: groups[0].providerId, model: gpt } });
   const groups = directory("42");
@@ -93,18 +126,18 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
     await host.call("settings.get"), overrides)).sidecarParams;
   const general = { id: "general", providerId: groups[0].providerId, modelId: gpt, thinkingLevel: "low" };
   const parent = await launch(general);
-  const expected = new Map([[gpt, 1], [opus, 2], [neon, 3], [flash, 5]]);
+  const expected = new Map([[gpt, 1], [m4, 8], [neon, 3], [flash, 5]]);
   for (const preset of presets) {
     const role = parent.subagents.find(r => r.name === preset.id);
     const modelId = preset.recommendedModelHint;
     const providerId = groups[expected.get(modelId)].providerId;
     assert.deepEqual(role?.model, { providerId, modelId }, preset.id);
-    assert.equal(role.thinkingLevel, "xhigh");
+    assert.equal(role.thinkingLevel, "max");
     assert.deepEqual(role.tools, ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "BrowserPreview"]);
     assert.equal(parent.subagentProviders[`${providerId}/${modelId}`]?.id, providerId);
   }
   const sessions = [];
-  for (const [employeeId, i] of [["chenmo-engineer", 1], ["linche-designer", 2], ["wenxi-copywriter", 3], ["zhouyan-researcher", 5]]) {
+  for (const [employeeId, i] of [["chenmo-engineer", 1], ["linche-designer", 8], ["wenxi-copywriter", 3], ["zhouyan-researcher", 5], ["luoyin-mv", 8]]) {
     const { session } = await host.call("session.create", { mode: "agent", sessionKind: "employee", employeeId });
     assert.equal(session.thinkingLevel, "off");
     sessions.push(session);
@@ -115,10 +148,10 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
       assert.equal(result.provider.id, groups[i].providerId);
       assert.equal(result.provider.modelId, groups[i].models[0]);
       const levels = result.provider.supportedThinkingLevels;
-      const effort = ["xhigh", "max", "high", "medium", "low", "minimal"].find(l => levels.includes(l)) ?? "off";
+      const effort = highestSupportedThinkingLevel(levels);
       assert.equal(result.thinkingLevel, effort, employeeId);
-      if (i === 1) assert.equal(effort, "xhigh");
-      if (i === 5) assert.equal(effort, "max");
+      assert.notEqual(effort, "off", employeeId);
+      if (i === 5 || i === 8) assert.equal(effort, "max");
     }
     t.diagnostic(`${employeeId}: ${groups[i].id} / ${direct.thinkingLevel}`);
   }
@@ -129,10 +162,10 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
   const pinned = await launch(sessions[0]);
   assert.equal(pinned.provider.id, groups[2].providerId);
   assert.equal(pinned.thinkingLevel, "off");
-  await host.call("agents.update", { id: "chenmo-engineer", subagent: { thinkingLevel: "xhigh", model: "" } });
+  await host.call("agents.update", { id: "chenmo-engineer", subagent: { thinkingLevel: "max", model: "" } });
   const next = directory("43");
   next[4].ratio = 1.5;
-  await publish("43", next.filter((_, i) => i !== 1 && i !== 2));
+  await publish("43", next.filter((_, i) => i !== 1 && i !== 8));
   assert.equal((await launch(sessions[1])).provider.id, next[0].providerId);
   assert.equal((await launch(sessions[3])).provider.id, next[4].providerId);
   assert.equal((await launch(sessions[0])).provider.id, next[0].providerId);
@@ -141,13 +174,13 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
 });
 
 test("v1 receipts migrate original permissions once, never resurrect deleted staff or overwrite custom tools", options, async t => {
-  const { mkdir } = await import("node:fs/promises");
   const { toolsForEmployeePermissionPreset } = await import("@pi-desktop/shared");
   const { host, seed, dataDir } = await isolated(t);
   for (const [i, preset] of presets.entries()) {
     await mkdir(join(dataDir, "agent-capabilities", "starter-employees-v1", preset.id), { recursive: true });
     if (i === 5) continue;
     const input = starterEmployeeInput(preset, i % 2 ? "en" : "zh-CN");
+    input.thinkingLevel = "xhigh";
     input.permissionPreset = i === 1 ? "edit" : i === 3 ? "auto" : "readonly";
     input.tools = toolsForEmployeePermissionPreset(input.permissionPreset);
     if (i === 6) input.tools = ["Read"];

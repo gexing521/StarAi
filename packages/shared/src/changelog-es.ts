@@ -5,6 +5,7 @@ export const esEntries: ChangelogEntry[] = [
     version: "0.0.22",
     highlights: [
       "En los chats de grupo, cada integrante aprovecha la ventana de contexto de su modelo. Los mensajes antiguos solo se condensan cuando hace falta.",
+      "Siete perfiles pasan de Opus 5.5 a MiniMax M4 con tarifa reducida. Los miembros nuevos y predefinidos usan por defecto el nivel de razonamiento más alto que admite su modelo.",
       "Las tareas largas pueden superar las 16 rondas o 32 llamadas a herramientas. Puedes detenerlas en cualquier momento.",
       "En los chats de grupo puedes desplegar los resúmenes de razonamiento que ofrece el modelo. Si la conexión sigue enviando señales de actividad, ya no se corta tras tres minutos sin texto.",
       "Las @rutas se muestran como etiquetas cortas de archivo o carpeta. Pasa el cursor para ver la ruta completa o haz clic para editarla.",

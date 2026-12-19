@@ -7,9 +7,10 @@ all sixteen staff are already available with no install action on opening
 the page. Upgrade a partial roster, preserving disabled and customized staff
 and unrecognized same-name files. Remove a starter, restart, verify it stays
 removed, then restore manually. With an authorized simulated directory check
-individual sessions, group speakers and delegates choose GPT top, Claude
-Quick, Gemini stable and the highest numeric domestic multiplier respectively.
-Verify xhigh clamping, manual overrides and revocation. For recovery, start
+individual sessions, group speakers and delegates choose GPT top, discount
+MiniMax M4, Gemini stable and the highest numeric DeepSeek multiplier.
+Verify the New employee editor selects `max`, a lower selection is retained,
+and each model runs at its highest supported level by default. For recovery, start
 with missing staff and simulate a persistent write failure. Verify starter card
 images decode. Fail one member installation: show the error, create no group,
 then retry without overwriting existing staff. Create all five teams. Verify
@@ -229,10 +230,15 @@ an ordinary retry question and a baton across Continue. Attempt a source
 write as a designer: no denied content, troubleshooting or replay; the
 permitted specialist acts independently. Without a specialist, stop.
 
-With ccmax, Quick and kiro authorized for Opus, verify unpinned Claude
-employees use `claude-ccmax[0注入现签]` in direct chats, group turns and
-delegations. Keep explicit pins. Remove the ccmax grant and verify fallback
-to the session default (`employee-session-launch.test.mjs`).
+With Opus, official-key MiniMax and discount MiniMax authorized, verify all
+seven former Opus roles select `minimax特价` / `minimax-m4` on their cards
+and in the delegate catalog. Check representative direct and group launches
+use this same route even when another group costs more. Remove the grant
+and verify session inheritance, not selection by price. Check manual pins,
+the separate Flash supervisor, and one-time upgrade of unchanged `xhigh`
+profiles without reapplying tool grants or restoring deleted employees.
+Coverage: `employee-routing.test.mjs`, `employee-session-launch.test.mjs`
+and `creative-crew-user-path.test.mjs`.
 
 Use a scripted high-concurrency Flash grant. Verify a ten-second request
 timeout for tool-free decisions in Smart discussion and Handoff,

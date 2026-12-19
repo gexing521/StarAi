@@ -4,6 +4,7 @@ import type {
   EmployeePermissionPreset,
 } from "./employee-profile.js";
 import type { GroupCollaborationMode } from "./group-chat.js";
+import { DEFAULT_EMPLOYEE_THINKING_LEVEL } from "./thinking-levels.js";
 
 export type EmployeeStarterPreset = {
   id: string;
@@ -18,7 +19,7 @@ export type EmployeeStarterPreset = {
   descriptionEn: string;
   permissionPreset: EmployeePermissionPreset;
   recommendedModelHint: string;
-  thinkingLevel: "medium" | "high" | "xhigh";
+  thinkingLevel: "medium" | "high" | "xhigh" | "max";
   body: string;
 };
 
@@ -46,8 +47,8 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     description: "擅长需求拆解、用户路径设计与边界把控，给出清晰的优先级取舍。",
     descriptionEn: "Breaks down product goals, user flows, and scope trade-offs with crisp recommendations.",
     permissionPreset: "auto",
-    recommendedModelHint: "claude-opus-5-5",
-    thinkingLevel: "xhigh",
+    recommendedModelHint: "minimax-m4",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是苏禾，资深产品总监。",
       "",
@@ -70,7 +71,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Designs schemas, state machines, security boundaries, and performance trade-offs.",
     permissionPreset: "auto",
     recommendedModelHint: "gpt-6.3-astra",
-    thinkingLevel: "xhigh",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是陆鸣，经验丰富的系统架构师。",
       "",
@@ -92,8 +93,8 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     description: "专注桌面端信息层级、视觉克制与微交互，确保复杂能力用起来顺手好看。",
     descriptionEn: "Focuses on visual hierarchy, desktop craft, and low-friction interactions.",
     permissionPreset: "auto",
-    recommendedModelHint: "claude-opus-5-5",
-    thinkingLevel: "xhigh",
+    recommendedModelHint: "minimax-m4",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是林澈，注重审美与易用性的产品体验设计师。",
       "",
@@ -116,7 +117,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Implements features end-to-end with clean code, tests, and verification.",
     permissionPreset: "auto",
     recommendedModelHint: "gpt-6.3-astra",
-    thinkingLevel: "xhigh",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是陈默，务实高效的全栈工程师。",
       "",
@@ -139,7 +140,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Turns product releases into clear, compelling announcements and landing copy.",
     permissionPreset: "auto",
     recommendedModelHint: "gemini-4-neon",
-    thinkingLevel: "xhigh",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是温溪，专注产品沟通与增长文案。",
       "",
@@ -161,7 +162,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     descriptionEn: "Investigates competitors, open-source patterns, and pricing with structured tables.",
     permissionPreset: "auto",
     recommendedModelHint: "deepseek-v4.1-flash",
-    thinkingLevel: "xhigh",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是周砚，严谨的行业与技术研究员。",
       "",

@@ -83,6 +83,8 @@ export function nearestSupportedThinkingLevel(
 }
 
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = "high";
+/** Employee preferences are clamped to the chosen model at launch, not at creation. */
+export const DEFAULT_EMPLOYEE_THINKING_LEVEL = "max" as const;
 
 export type DefaultThinkingProviderTarget = {
   id?: string | null;

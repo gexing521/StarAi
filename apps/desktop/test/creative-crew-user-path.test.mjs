@@ -124,19 +124,29 @@ window.probe = async () => {
   await paint();
   const model = "gpt-6.3-astra", group = "gpt顶级渠道[推荐]";
   useAppStore.setState({ providers: [{ id: "starai-managed-fixture", enabled: true,
-    models: [{ id: model }], starAiGroup: { id: group, chatModels: [model] } }] });
+    models: [{ id: model }], starAiGroup: { id: group, chatModels: [model] } },
+    { id: "starai-managed-discount", enabled: true, models: [{ id: "minimax-m4" }],
+      starAiGroup: { id: "minimax特价", chatModels: ["minimax-m4"] } }] });
   await paint();
   const chips = () => all(".employee-card .emp-meta-chip").filter(el => el.title === group && el.textContent === model);
   check(chips().length === 5, "role models on employee cards");
+  const discountChips = () => all(".employee-card .emp-meta-chip").filter(el => el.title === "minimax特价" && el.textContent === "minimax-m4");
+  check(discountChips().length === 7, "seven discount M4 roles");
   useAppStore.setState({ providers: [] });
   await paint();
-  check(!chips().length, "stale group after revocation");
+  check(!chips().length && !discountChips().length, "stale group after revocation");
   check([...records.values()].every(r => r.permissionPreset === "auto" && r.tools.includes("Bash")), "starter tools");
   all("button").find(b => b.textContent.includes("新建员工")).click();
   await paint();
   all(".emp-tab-btn").find(b => b.textContent.includes("模型与权限")).click();
   await paint();
   check(document.querySelector(".emp-perm-card.is-active")?.textContent.includes("全自动执行"), "new employee default tools");
+  const effort = all(".emp-select").find(field => field.querySelector('option[value="max"]'));
+  check(effort?.value === "max" && effort.selectedOptions[0].textContent === "最高（Max）", "new employee maximum thinking");
+  effort.value = "xhigh";
+  effort.dispatchEvent(new Event("change", { bubbles: true }));
+  await paint();
+  check(effort.value === "xhigh", "manual effort selection");
   all(".emp-perm-card")[0].click();
   await paint();
   check(all(".emp-perm-card")[0].classList.contains("is-active"), "manual downgrade");
@@ -144,7 +154,9 @@ window.probe = async () => {
   await store.createEmployee({ id: "bare-employee", name: "bare-employee", body: "x" });
   const bare = records.get("bare-employee");
   check(bare?.permissionPreset === "auto" && bare.tools.includes("Bash") && bare.tools.includes("Write"), "create default tools");
-  await store.createEmployee({ id: "custom-employee", name: "custom-employee", body: "x", tools: ["Read"] });
+  check(bare.thinkingLevel === "max", "create default effort");
+  await store.createEmployee({ id: "custom-employee", name: "custom-employee", body: "x", tools: ["Read"], thinkingLevel: "low" });
+  check(records.get("custom-employee")?.thinkingLevel === "low", "custom effort kept");
   check(records.get("custom-employee")?.tools.join() === "Read", "custom tools kept");
   app.unmount();
   return "passed";

@@ -14,15 +14,17 @@ never open a partial team on installation failure. Desktop startup installs
 all sixteen presets locally without a click. Seed each ID once, preserving
 customizations and disabled state, retrying failed creations on next boot.
 Only canonical unmodified starters matching the previous preset, including
-its prior effort, migrate once to `xhigh`. New employees and presets default
-to the highest tool preset (`auto`); a separate one-time migration upgrades
+its prior effort, migrate once from `xhigh` or earlier defaults to `max`.
+The effort migration does not reapply previously migrated permissions.
+New employees and presets default to `max` and the highest tool preset
+(`auto`); a separate one-time migration upgrades
 unchanged previous starter permissions. Keep manual pins, custom tools,
 import downgrades and user edits. Never reset subsequent changes.
 Later deletion sticks. Offer manual restore only for missing staff after the
-roster loads. Staff prefer `xhigh` within supported capabilities. Resolve
-automatic model labels and runtime routes from the same authorized chat
-directory: GPT top, `claude-ccmax[0注入现签]`, Gemini stable, or the highest effective
-numeric group multiplier for the specific domestic model. Manual pins win;
+roster loads. Staff request `max`, clamped to the model's highest supported
+level. Resolve automatic labels and launches from the same chat grants:
+GPT top, `minimax特价` for `minimax-m4`, Gemini stable, or the highest
+effective multiplier for the research model. Manual pins win;
 missing preferred grants inherit the session default. Never persist account
 routes as employee defaults. The sixteen presets have versioned
 offline portraits available before installation. Personal portraits take

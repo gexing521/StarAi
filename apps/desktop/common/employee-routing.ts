@@ -17,7 +17,7 @@ type EmployeeProvider = {
 function priority(model: string, group: StarAiGroupInfo): number | undefined {
   const name = group.id.replace(/\s/g, "").toLowerCase();
   if (model.startsWith("gpt-")) return /^gpt顶级(?:渠道|分组)(?:\[推荐\])?$/.test(name) ? 1 : undefined;
-  if (model.startsWith("claude-")) return name === "claude-ccmax[0注入现签]" ? 1 : undefined;
+  if (model === "minimax-m4") return name === "minimax特价" ? 1 : undefined;
   if (model.startsWith("gemini-")) return /^gemini稳定分组(?:-高缓)?$/.test(name) ? 1 : undefined;
   if (!/^(?:deepseek|kimi|glm|minimax|qwen|doubao|baichuan|ernie|hunyuan)-/.test(model)) return;
   if (name === "auto" || typeof group.ratio !== "number" || !Number.isFinite(group.ratio) || group.ratio < 0) return;

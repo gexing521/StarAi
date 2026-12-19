@@ -1,4 +1,5 @@
 import type { EmployeeStarterPreset, StarterEmployeeTeam } from "./employee-presets.js";
+import { DEFAULT_EMPLOYEE_THINKING_LEVEL } from "./thinking-levels.js";
 
 type CreativeRole = Pick<EmployeeStarterPreset,
   "id" | "displayName" | "displayNameEn" | "role" | "roleEn" | "avatarTone" | "description" | "descriptionEn"
@@ -18,8 +19,8 @@ function creative({ instructions, ...role }: CreativeRole): EmployeeStarterPrese
     category: "content",
     avatarGlyph: role.displayName[0]!,
     permissionPreset: "auto",
-    thinkingLevel: "xhigh",
-    recommendedModelHint: creativeModels[role.id] ?? "claude-opus-5-5",
+    thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
+    recommendedModelHint: creativeModels[role.id] ?? "minimax-m4",
     body: [
       `你是${role.displayName}，${role.role}。${role.description}`,
       ...instructions,

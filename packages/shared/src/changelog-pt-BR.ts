@@ -5,6 +5,7 @@ export const ptBREntries: ChangelogEntry[] = [
     version: "0.0.22",
     highlights: [
       "Nas conversas em grupo, cada integrante aproveita a janela de contexto do próprio modelo. As mensagens antigas só são condensadas quando necessário.",
+      "Sete perfis passam do Opus 5.5 para o MiniMax M4 com tarifa reduzida. Integrantes novos e predefinidos usam por padrão o nível de raciocínio mais alto aceito pelo modelo.",
       "Tarefas longas podem passar de 16 rodadas ou 32 chamadas de ferramentas. Você ainda pode pará-las a qualquer momento.",
       "Nos chats em grupo, expanda os resumos de raciocínio fornecidos pelo modelo. Enquanto houver sinais de atividade, a conexão não cai após três minutos sem texto.",
       "O campo de mensagem mostra @caminhos como nomes curtos de arquivos ou pastas. Passe o mouse para ver o caminho completo ou clique para editar.",

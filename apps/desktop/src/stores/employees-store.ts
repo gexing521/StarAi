@@ -1,6 +1,7 @@
 import i18n from "i18next";
 import { create } from "zustand";
 import {
+  DEFAULT_EMPLOYEE_THINKING_LEVEL,
   EMPLOYEE_STARTER_PRESETS,
   employeeProfileFromSubagentRecord,
   toolsForEmployeePermissionPreset,
@@ -154,9 +155,11 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
 
   createEmployee: async (input) => {
     const permissionPreset = input.permissionPreset || "auto";
-    const res = await api.createUserSubagent(input.tools == null
-      ? { ...input, permissionPreset, tools: toolsForEmployeePermissionPreset(permissionPreset) }
-      : input);
+    const res = await api.createUserSubagent({
+      ...input,
+      thinkingLevel: input.thinkingLevel ?? DEFAULT_EMPLOYEE_THINKING_LEVEL,
+      ...(input.tools == null ? { permissionPreset, tools: toolsForEmployeePermissionPreset(permissionPreset) } : {}),
+    });
     const created = employeeProfileFromSubagentRecord(res.subagent);
     await get().refreshEmployees();
     return created;
