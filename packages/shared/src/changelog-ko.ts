@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
-    version: "0.0.23",
+    version: "0.0.24",
     highlights: [
       "메시지, 선택한 텍스트 또는 이미지를 마우스 오른쪽 버튼으로 클릭해 인용하고 추가 질문을 하세요. 입력창 위에서 초안을 유지한 채 인용을 하나씩 삭제할 수 있습니다.",
       "기본 팀원 7명이 Opus 5.5 대신 특가 그룹의 MiniMax M4를 사용합니다. 기본 팀원과 새 팀원은 모델이 지원하는 가장 높은 추론 수준을 기본으로 사용합니다.",

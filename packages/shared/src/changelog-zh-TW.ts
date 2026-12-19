@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
-    version: "0.0.23",
+    version: "0.0.24",
     highlights: [
       "在訊息、選取的文字或圖片上按右鍵，即可引用並追問。引用會顯示在輸入框上方，可個別移除，不會覆蓋草稿。",
       "原用 Opus 5.5 的 7 名預設成員改用特價群組的 MiniMax M4。所有預設與新建成員皆預設使用模型支援的最高思考強度。",

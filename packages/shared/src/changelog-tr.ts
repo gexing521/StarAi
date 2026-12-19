@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
-    version: "0.0.23",
+    version: "0.0.24",
     highlights: [
       "Bir mesaja, seçili metne veya görsele sağ tıklayıp alıntı yaparak soru sorun. Taslağı kaybetmeden alıntıları tek tek kaldırabilirsiniz.",
       "Yedi hazır profil artık Opus 5.5 yerine indirimli gruptaki MiniMax M4’ü kullanıyor. Hazır ve yeni ekip üyeleri varsayılan olarak modelin desteklediği en yüksek akıl yürütme düzeyini kullanır.",

@@ -1,8 +1,13 @@
-# Employee job scope and group stage ceilings
+# ADR: Employee job scope and group stage ceilings
 
-Status: Accepted, 2026-12-18
+- Status: Accepted
+- Date: 2026-12-18
+
+## Context
 
 A broad employee preset used to let a coordinator implement the entire request. Prompt-only boundaries were insufficient; per-person exceptions would not apply to renamed, imported or new employees.
+
+## Decision
 
 The group scheduler marks an opening handoff brief and carries the optional bit in existing route metadata. This distinguishes a resumed worker from an opening speaker without changing the database schema. Old first-round multi-stage handoffs are conservatively read-only when regenerated. Main intersects job, stage and existing tool grants and checks dispatch before queuing. Host permissions still apply. Direct chat shares professional scope instructions but retains its existing tool policy.
 
@@ -140,3 +145,9 @@ to one reported project file. Require a successful matching Read in this
 turn before each exact replacement. No general writes, shell, media or
 expanded role. Do not persist the live assignment as authority. Rewrites
 fall back to review; keep effect fingerprints across explicit recovery.
+
+## Consequences
+
+A group may pause when no eligible specialist can perform the next step.
+Keeping that limit across retries prevents a review from silently gaining
+production privileges. Additional supervision consumes the run's token budget.

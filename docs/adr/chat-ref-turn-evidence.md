@@ -1,4 +1,4 @@
-# Chat references use turn evidence and explicit incomplete results
+# ADR: Chat references use turn evidence and explicit incomplete results
 
 - Status: Accepted
 - Date: 2026-12-18
