@@ -41,9 +41,11 @@ export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) 
             title={routeMeta.reason ? t("groupChat.message.routeReason", { reason: routeMeta.reason }) : undefined}
           >
             {t(`groupChat.routeKinds.${routeMeta.kind}`, { defaultValue: routeMeta.kind })}
-            {routeMeta.round && routeMeta.maxRounds
-              ? ` · ${t("groupChat.header.roundProgress", { round: routeMeta.round, max: routeMeta.maxRounds })}`
-              : ""}
+            {routeMeta.round && routeMeta.continuousHandoff
+              ? ` · ${t("groupChat.header.continuousRound", { round: routeMeta.round })}`
+              : routeMeta.round && routeMeta.maxRounds
+                ? ` · ${t("groupChat.header.roundProgress", { round: routeMeta.round, max: routeMeta.maxRounds })}`
+                : ""}
           </span>
         ) : null}
         {routeMeta?.warnings?.map((warning) => (

@@ -43,7 +43,7 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
     ? t("groupChat.skipped", { names: names(runState.skippedSpeakerIds) }) : undefined;
   const notice = runState?.notice
     ? t(`groupChat.participation.notices.${runState.notice}`, { names: names(runState.awaitingSpeakerIds) }) : undefined;
-  const limitNotice = runState?.notice === "turnLimit" || runState?.notice === "tokenLimit";
+  const showWithSkipped = runState?.notice === "turnLimit" || runState?.notice === "tokenLimit" || runState?.notice === "handoffStalled";
   const compact = new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1 });
   const tokenProgress = runState?.maxRunTokens ? t("groupChat.participation.tokenProgress", {
     used: compact.format(runState.tokensUsed ?? 0),
@@ -52,9 +52,20 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
   // A budget stop also says how much the run spent.
   const detail = [
     skipped,
-    skipped && !limitNotice ? "" : notice,
+    skipped && !showWithSkipped ? "" : notice,
     runState?.notice === "tokenLimit" ? tokenProgress : "",
   ].filter(Boolean).join(" · ") || undefined;
+  const reason = runState?.routeKind ? t(`groupChat.routeKinds.${runState.routeKind}`) : t("groupChat.header.runningStatus");
+  const used = runState?.turnsStarted ?? 0;
+  const routingHint = config.mode === "handoff" && config.continuousHandoff
+    ? t("groupChat.composer.continuousHint", { mode: policy })
+    : t("groupChat.composer.routingAutoHint", {
+        mode: policy,
+        max: config.mode === "handoff"
+          ? Math.min(config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS, handoffRoundLimit(config.memberIds.filter(id => !mutedSet.has(id) && byId.get(id)?.enabled !== false).length))
+          : config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,
+        turns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
+      });
 
   return (
     <div className="group-composer-bar" data-testid="group-composer-bar">
@@ -98,11 +109,9 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
         <span role="status" title={detail}>
           {runState?.running
             ? [
-                t("groupChat.participation.progress", {
-                  used: runState.turnsStarted ?? 0,
-                  max: runState.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
-                  reason: runState.routeKind ? t(`groupChat.routeKinds.${runState.routeKind}`) : t("groupChat.header.runningStatus"),
-                }),
+                runState.continuousHandoff
+                  ? t("groupChat.participation.continuousProgress", { used, reason })
+                  : t("groupChat.participation.progress", { used, reason, max: runState.maxTurns ?? DEFAULT_GROUP_MAX_TURNS }),
                 runState.retrying ? t("groupChat.participation.retrying", {
                   name: byId.get(runState.retrying.employeeId)?.displayName ?? runState.retrying.employeeId,
                   attempt: runState.retrying.attempt,
@@ -110,13 +119,7 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
                 }) : "",
                 tokenProgress,
               ].filter(Boolean).join(" · ")
-            : detail || t("groupChat.composer.routingAutoHint", {
-                  mode: policy,
-                  max: config.mode === "handoff"
-                    ? Math.min(config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS, handoffRoundLimit(config.memberIds.filter(id => !mutedSet.has(id) && byId.get(id)?.enabled !== false).length))
-                    : config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,
-                  turns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
-                })}
+            : detail || routingHint}
         </span>
         {runState?.running ? (
           <button

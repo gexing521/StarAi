@@ -231,3 +231,11 @@ describe("group chat contracts and perspective projection", () => {
     expect(moveGroupMember(config, "ghost", 1)).toBe(config);
   });
 });
+
+it("enables continuous handoff only by explicit opt-in and preserves the ordinary budgets", () => {
+  const group = { memberIds: ["a", "b"], mode: "handoff" as const, maxTurns: 2, maxRunTokens: 50_000 };
+  expect(normalizeGroupChatConfig(group)).not.toHaveProperty("continuousHandoff");
+  expect(normalizeGroupChatConfig({ ...group, continuousHandoff: true })).toMatchObject({ ...group, continuousHandoff: true });
+  expect(normalizeGroupChatConfig({ ...group, mode: "discuss", continuousHandoff: true })).not.toHaveProperty("continuousHandoff");
+  expect(normalizeGroupChatConfig(JSON.parse('{"mode":"handoff","continuousHandoff":"true"}'))).not.toHaveProperty("continuousHandoff");
+});

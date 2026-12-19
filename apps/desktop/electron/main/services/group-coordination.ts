@@ -75,7 +75,7 @@ export function planCoordination({ config, members, userText, mentionedEmployeeI
   const limit = config.mode === "handoff" ? active.length + 1 : clampGroupMaxRounds(config.maxRounds);
   if (limit < 2) return null;
   const peers = active.filter(m => m !== lead);
-  const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
+  const maxTurns = config.continuousHandoff && config.mode === "handoff" ? Infinity : config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
   const review = limit >= 3 && maxTurns > active.length;
   const stages = Math.min(peers.length, limit - 1 - Number(review));
   const coordination: GroupCoordination = { roster: [lead, ...peers], rounds: [],

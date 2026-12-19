@@ -61,6 +61,8 @@ export type GroupChatConfig = {
   maxRounds?: number;
   /** Total speaker starts per user message, independent of concurrency. */
   maxTurns?: number;
+  /** Opt-in supervised handoff without round or speaker limits. Token ceilings still apply. */
+  continuousHandoff?: boolean;
   /**
    * Provider-reported tokens one user message may spend across all speakers
    * before no further speaker starts. Omitted means no ceiling.
@@ -137,6 +139,9 @@ export type GroupRouteMeta = {
   brief?: boolean;
   /** A previously heard member is returning only to inspect new evidence. */
   returnReview?: boolean;
+  /** A new scoped correction, never an automatic replay of an earlier tool call. */
+  returnRevision?: boolean;
+  continuousHandoff?: boolean;
   /** Bind an approval to the original recipient, not a later reuse of the same name. */
   proposedHandoff?: GroupHandoff;
   /** A single owner, not a position in a fixed pipeline. */
@@ -164,11 +169,13 @@ export type GroupRunState = {
   failedSpeakerIds?: string[];
   turnsStarted?: number;
   maxTurns?: number;
+  /** No per-run speaker or round ceiling. Numeric budget denominators are not displayed. */
+  continuousHandoff?: boolean;
   /** Provider-reported tokens spent by this run; present only when a ceiling is set. */
   tokensUsed?: number;
   maxRunTokens?: number;
   notice?: "noTargets" | "mentionRequired" | "turnLimit" | "tokenLimit" | "allSpoken" | "stopped" | "skippedTargets"
-    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser" | "reviewPending" | "interrupted";
+    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser" | "reviewPending" | "handoffStalled" | "interrupted";
   /** Members whose latest reply asked the user something; set with the `awaitingUser` notice. */
   awaitingSpeakerIds?: string[];
   /** Current retry progress for an in-flight speaker, cleared on stream resume or settlement. */
@@ -316,6 +323,7 @@ export function normalizeGroupChatConfig(
     mode,
     ...(mutedIds.length ? { mutedIds } : {}),
     maxRounds: clampGroupMaxRounds(raw?.maxRounds),
+    ...(mode === "handoff" && raw?.continuousHandoff === true ? { continuousHandoff: true } : {}),
     maxTurns: typeof raw?.maxTurns === "number" && Number.isFinite(raw.maxTurns)
       ? Math.max(1, Math.min(MAX_GROUP_MAX_TURNS, Math.round(raw.maxTurns)))
       : DEFAULT_GROUP_MAX_TURNS,

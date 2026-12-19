@@ -9,7 +9,7 @@ export const ptBREntries: ChangelogEntry[] = [
       "Tarefas longas podem passar de 16 rodadas ou 32 chamadas de ferramentas. Você ainda pode pará-las a qualquer momento.",
       "Nos chats em grupo, expanda os resumos de raciocínio fornecidos pelo modelo. Enquanto houver sinais de atividade, a conexão não cai após três minutos sem texto.",
       "O campo de mensagem mostra @caminhos como nomes curtos de arquivos ou pastas. Passe o mouse para ver o caminho completo ou clique para editar.",
-      "Na passagem de tarefa, a última entrega é verificada mesmo depois que todos participam. Cada integrante pode ser chamado de volta uma vez para revisar novos resultados sem alterá-los.",
+      "A última entrega é verificada. Ative o repasse contínuo nas configurações do grupo para trabalhar até atingir a meta, sem limite de rodadas ou falas. O orçamento de tokens continua valendo, e relatos repetidos sem progresso pausam a execução.",
       "Se a passagem de tarefa pausar sem uma decisão, selecione Continuar para revisar a última entrega sem refazer o trabalho.",
       "Se uma resposta for cortada, o StarAI pode tentar de novo sem executar chamadas incompletas. A equipe sabe quem não conseguiu responder.",
     ],

@@ -504,3 +504,93 @@ test("Host persists a final protocol handoff review and resumes its result witho
   assert.equal(messages.at(-1).routeMeta.returnReview, true);
   assert.equal((await ledger()).status, "completed");
 });
+
+async function continuousFixture(t, responses) {
+  const f = await fixture(t, responses);
+  const { host, sessionId } = f;
+  const { session } = await host.call("session.get", { id: sessionId });
+  await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...session.groupConfig, maxTurns: 1, continuousHandoff: true } });
+  const ledger = async () => (await host.call("groupRuns.get", { sessionId })).run;
+  const makeRun = (completeTurn, useTools = true) => new GroupOrchestrator({ ...f.orchestrator.deps,
+    resolveDecisionPin: async () => ({ providerId: "starai-managed-test", modelId: "deepseek-v4.1-flash" }),
+    resolveEmployeeLaunch: async ({ overridePin }) => ({ provider, ...overridePin, thinkingLevel: "off" }),
+    ...(!useTools ? { executeTool: undefined } : {}), completeTurn,
+  });
+  return { ...f, makeRun, ledger };
+}
+
+test("continuous handoff restores a paged Host history and rechecks the tail before round 65", options, async t => {
+  const { host, sessionId, makeRun, ledger } = await continuousFixture(t, []);
+  let delivered = 0, resumed = false;
+  const checks = [];
+  const complete = async (_p, ctx, _thinking, opts) => {
+    if (!opts.maxOutputTokens) return { text: `Record ${++delivered}` };
+    checks.push(ctx.messages[0].content);
+    if (delivered === 64 && !resumed) throw Error("offline");
+    return { text: JSON.stringify(delivered >= 65 ? { action: "done" } : { action: "continue", next: presets[delivered % 2].id }) };
+  };
+  await makeRun(complete, false).sendAndWait({ sessionId, text: "Compare all observations to goal-X." });
+  const paused = await ledger();
+  assert.equal(paused.status, "paused");
+  assert.equal(paused.resume.round, 65);
+  assert.equal(paused.state.continuousHandoff, true);
+  assert.equal(paused.state.maxTurns, undefined);
+  const recent = (await host.call("session.get", { id: sessionId, messageLimit: 60 })).session;
+  assert.ok(recent.hasMoreBefore && !recent.messages.some(m => m.id === paused.requestId));
+  assert.equal(recent.messages.at(-1).id, paused.resume.pendingCueReview);
+  const next = makeRun(complete, false);
+  assert.equal((await next.hydrateFromHost())[0].resumable, true);
+  assert.equal(delivered, 64);
+  resumed = true;
+  await next.continue({ sessionId });
+  await t.waitFor(() => assert.ok(!next.isRunning(sessionId)));
+  assert.equal(delivered, 65);
+  assert.match(checks.at(-2), /goal-X/);
+  assert.match(checks.at(-2), /Record 64/);
+  assert.doesNotMatch(checks.join(""), /Infinity|"remainingTurns":null/);
+  const last = (await host.call("session.get", { id: sessionId, messageLimit: 1 })).session.messages.at(-1);
+  assert.equal(last.routeMeta.round, 65);
+  assert.equal(last.routeMeta.maxRounds, undefined);
+  assert.equal(last.routeMeta.returnReview, true);
+  assert.equal((await ledger()).status, "completed");
+});
+
+test("continuous handoff allows a fresh scoped Edit only after Read, without replay across Host recovery", options, async t => {
+  const path = "notes.txt";
+  const edit = (id, file = path) => tool(id, "Edit", { path: file, old_string: "fixture", new_string: "fixture corrected" });
+  const f = await continuousFixture(t, [text("Brief"), tools(write("first", path)), text("Delivered notes.txt"), text("Fix a typo in notes.txt"),
+    tools(edit("unread"), write("denied", "other.txt"), tool("cmd", "Bash", { command: "echo no" }), image("media")),
+    tools(tool("inspect", "Read", { path })), tools(edit("wrong", "other.txt"), edit("correct")), text("Corrected notes.txt"),
+    text("Review updates to notes.txt"), tools(tool("read-again", "Read", { path })), tools(edit("replay")), text("Verified unchanged."),
+    text("Regenerated review.")]);
+  const { host, sessionId, projectPath, ledger, makeRun } = f;
+  let decisions = 0;
+  const decide = async () => {
+    decisions++;
+    if (decisions === 4) throw Error("offline");
+    const next = presets[[2, 5].includes(decisions) ? 0 : 1].id;
+    const revision = [3, 6].includes(decisions) ? { path, change: "Correct the fixture spelling" } : undefined;
+    return { text: JSON.stringify(decisions >= 7 ? { action: "done" } : { action: "continue", next, revision }) };
+  };
+  await makeRun(decide).sendAndWait({ sessionId, text: "Produce and correct notes.txt using peer feedback." });
+  const paused = await ledger();
+  assert.equal(paused.status, "paused");
+  assert.equal(paused.resume.round, 5);
+  assert.equal(await readFile(join(projectPath, path), "utf8"), "fixture corrected");
+  assert.equal(existsSync(join(projectPath, "other.txt")), false);
+  assert.deepEqual(hostTools(f.seen[4]).sort(), ["Edit", "Glob", "Grep", "Read"]);
+  assert.deepEqual(f.executed.map(x => x.toolName), ["Write", "Read", "Edit"]);
+  const resumed = makeRun(decide);
+  await resumed.hydrateFromHost();
+  await resumed.continue({ sessionId });
+  await t.waitFor(() => assert.ok(!resumed.isRunning(sessionId)));
+  const messages = (await host.call("session.get", { id: sessionId })).session.messages;
+  assert.equal(messages[4].routeMeta.returnRevision, true);
+  assert.equal(messages[6].routeMeta.returnRevision, true);
+  assert.equal((await ledger()).status, "completed");
+  assert.deepEqual(f.executed.map(x => x.toolName), ["Write", "Read", "Edit", "Read"]);
+  await resumed.regenerate({ sessionId, messageId: messages[4].id });
+  await t.waitFor(() => assert.ok(!resumed.isRunning(sessionId)));
+  assertReadOnly(f.seen.at(-1));
+  assert.equal(await readFile(join(projectPath, path), "utf8"), "fixture corrected");
+});

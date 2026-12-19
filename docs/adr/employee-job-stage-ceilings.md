@@ -76,3 +76,28 @@ return in route metadata so the review ceiling survives regeneration.
 This permits an internal decision, not another production attempt. Budget
 for at most two turns per active member (one for a solo member), subject to
 the separate run limits. A board still owns its dependency schedule.
+
+## Continuous handoff is an opt-in scheduling policy, not a tool grant
+
+Counting speakers does not establish delivery. A four-member relay can
+exhaust all eight ordinary turns while a correction is outstanding. Keep
+the bounded default and allow an explicit per-group `continuousHandoff`
+in Handoff mode. Do not serialize an infinite budget. Review successful
+deliveries against the goal with a bounded evidence window. A structured
+decision can return a successful peer other than the reporter more than
+once. Retain board dependencies and output checks; after a settled plan
+the coordinator's summary is evidence, not a reason to restart the board.
+
+The trade-off is additional model spend. Stop, token ceilings, user
+questions and grants take precedence. Missing decisions and repeated
+reports pause on the same delivery. Restore the offer, not execution,
+using the existing v36 ledger and physical transcript page cursors.
+The switch does not invalidate a paused ordinary pass. Changing the
+roster or replacing the request or its tail invalidates the offer.
+
+Returns are read-only by default. For an explicit user change request a
+validated supervisor assignment may narrow a worker's existing Edit grant
+to one reported project file. Require a successful matching Read in this
+turn before each exact replacement. No general writes, shell, media or
+expanded role. Do not persist the live assignment as authority. Rewrites
+fall back to review; keep effect fingerprints across explicit recovery.

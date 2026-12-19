@@ -139,7 +139,7 @@ export async function planGroupRound(params: {
   const byRecency = (a: EmployeeProfile, b: EmployeeProfile) =>
     participation.recent.lastIndexOf(a.id) - participation.recent.lastIndexOf(b.id);
   // Keep the same ordering across every stage of this run, including after failures.
-  const ordered = (config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS) < active.length ? [...active].sort(byRecency) : active;
+  const ordered = !config.continuousHandoff && (config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS) < active.length ? [...active].sort(byRecency) : active;
   const intent = discussionIntent(userText);
   if (params.closing) {
     return plan([leader], "summary", "Summarize consensus, differences and next steps. Do not introduce new topics.",

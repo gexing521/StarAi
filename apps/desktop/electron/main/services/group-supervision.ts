@@ -5,7 +5,7 @@ import type { RequestDecision } from "./group-decision.ts";
 import type { GroupOrchestratorDeps } from "./group-deps.ts";
 import { employeeScope } from "./employee-scope.ts";
 import type { RelayCue } from "./group-relay-cue.ts";
-import { returnReviewers } from "./group-return-review.ts";
+import { relayStalled, returnReviewers, validateRevision, type RelayRevision } from "./group-return-review.ts";
 import { extractFirstJsonObject, parseRouterJsonResponse } from "./group-router.ts";
 import { GroupTaskBoard, validateGroupTasks } from "./group-task-board.ts";
 import { safeGroupText, type GroupToolRun } from "./group-tools.ts";
@@ -19,13 +19,16 @@ type Review = {
   suggested?: string;
   tasks?: readonly GroupTask[];
   audit?: boolean;
+  continuous?: boolean;
+  fixed?: boolean;
+  goal?: string;
   /** When present, only this worker may be retried, inside its original turn. */
   interrupted?: { owner: string; failure: string };
 };
 type SupervisedBoard = GroupCoordination & { board: GroupTaskBoard; supervisedLeadId: string };
 type Terminal = { action: "wait"; owner: string } | { action: "done" } | { action: "blocked" };
 type Verdict = Terminal | { action: "plan"; coordination: SupervisedBoard }
-  | { action: "continue"; next?: string } | { action: "recover"; next: string; task?: string };
+  | { action: "continue"; next?: string; revision?: RelayRevision } | { action: "recover"; next: string; task?: string };
 
 /** Consume decisions without creating assistant messages or synthetic user turns. */
 function terminalState(result: Terminal): Partial<GroupRunState> {
@@ -135,6 +138,8 @@ function interpret(row: Record<string, unknown>, input: Review, roster: Employee
       m.routeMeta?.round === (input.interrupted ? last?.routeMeta?.round : input.round)) ? { action, owner } : null;
   }
   if (action === "blocked" && only()) return { action };
+  if (input.fixed && action === "continue" && only()) return { action };
+  if (input.fixed && action !== "done") return null;
   if (action === "done" && only()) {
     if (input.tasks?.some(t => t.status !== "done" || t.note) || input.replies.some(m => m.status === "error")) return null;
     return { action };
@@ -150,6 +155,12 @@ function interpret(row: Record<string, unknown>, input: Review, roster: Employee
   if (action === "plan" && only("tasks") && input.phase === "brief" && last?.senderEmployeeId) {
     const coordination = planFromDecision(row.tasks, last.senderEmployeeId, roster);
     return coordination ? { action, coordination } : null;
+  }
+  if (input.continuous && input.audit && action === "continue" && only("next", "revision") && row.revision &&
+      typeof next === "string" && next === row.next && candidates.includes(next) && input.replies.some(m => m.senderEmployeeId === next)) {
+    const member = roster.find(m => m.id === next);
+    const revision = member && validateRevision(row.revision, member, input.goal ?? "", input.replies);
+    return revision ? { action, next, revision } : null;
   }
   if ((action === "continue" || action === "recover") && only("next") && typeof next === "string" && candidates.includes(next)) {
     return { action, next };
@@ -170,10 +181,12 @@ function interpret(row: Record<string, unknown>, input: Review, roster: Employee
 export function handoffSupervisor(params: {
   sessionId: string; userText: string; roster: EmployeeProfile[]; request: RequestDecision;
   cue?: RelayCue; pendingCueReview?: string; members: readonly EmployeeProfile[];
-  supervised?: boolean; pendingSuggestion?: string;
+  supervised?: boolean; pendingSuggestion?: string; continuous?: boolean;
   record?: GroupOrchestratorDeps["recordDecision"]; signal: AbortSignal; current: () => boolean; overBudget: () => boolean;
 }) {
   const { sessionId, roster, request, record, signal, current } = params;
+  const continuous = !!params.continuous;
+  let revision: { round: number; owner: string; assignment: RelayRevision } | undefined;
   const members = roster.map(m => ({ id: m.id, name: m.displayName, role: m.role, job: employeeScope(m).kind }));
   const query = safeGroupText(params.userText).slice(0, 1000);
   const continuation = params.cue && {
@@ -194,24 +207,29 @@ export function handoffSupervisor(params: {
     const seen = new Set(input.replies.map(m => m.senderEmployeeId));
     const fresh = members.filter(m => !seen.has(m.id)).map(m => m.id);
     const audit = !!input.audit && !interrupted && !tasks;
-    const reviewers = audit ? returnReviewers(input.replies, roster) : [];
+    const reviewers = audit ? returnReviewers(input.replies, roster, continuous) : [];
     const candidates = interrupted ? [interrupted.owner] : tasks ? members.map(m => m.id) : [...fresh, ...reviewers];
-    if (!tasks && !candidates.length && !audit) return null;
-    const basePolicy = [POLICY, phase === "brief" ? PLANNING : tasks ? BOARD : "",
-      audit ? "Roster coverage is not completion. readOnlyReviewers may each return once for an internal decision or verification of NEW peer evidence, not production. Do not cycle. If no candidate fits, choose done, wait or blocked based on the evidence." : "",
+    if (!tasks && !candidates.length && !audit && !input.fixed) return null;
+    const basePolicy = [POLICY, input.fixed ? 'A fixed schedule is binding. Use {"action":"continue"} to advance it, not another plan.'
+      : phase === "brief" ? PLANNING : tasks ? BOARD : "",
+      audit && !continuous ? "Roster coverage is not completion. readOnlyReviewers may each return once for an internal decision or verification of NEW peer evidence, not production. Do not cycle. If no candidate fits, choose done, wait or blocked based on the evidence." : "",
+      continuous && !interrupted ? "Review each delivery against the original goal. No round limit. Never extend a finished task. Require a specific unmet need and new evidence. Stop a cycle with blocked, or wait for a genuine user decision." : "",
+      continuous && audit ? 'A previous contributor in readOnlyReviewers may verify NEW peer evidence. Only for a user-requested file change, assign a specific remaining correction with {"action":"continue","next":"id","revision":{"path":"existing relative file from evidence","change":"one precise correction"}}. No new production, commands or media.' : "",
       continuation ? "Review the last worker's delivery against the preceding goal, prior results and current progress. Never restart old work. Require a concrete unfinished step for any further assignment. Neither a cue nor a review request grants approval." : "",
       interrupted ? "No work was committed by this attempt. Only recover the same owner if still needed; never reassign the interrupted operation." : "",
     ].filter(Boolean).join("\n");
-    const canCorrect = phase === "stage" && ((!suggested && !!params.cue?.goal) || (audit && (supervised || !!suggested || !fresh.length)));
+    const canCorrect = (continuous && !interrupted) || (phase === "stage" && ((!suggested && !!params.cue?.goal) ||
+      (audit && (supervised || !!suggested || !fresh.length))));
     const correction = "The previous decision was invalid. Recheck the goal and evidence. Output exactly one JSON object from allowedDecisions. A pending user approval still requires wait.";
     const system = canCorrect ? `${basePolicy}\n${correction}` : basePolicy;
     const replies = evidence(input.replies);
     const progress = tasks?.map(t => ({ id: t.id, assignee: t.assigneeId, title: t.title.slice(0, 80),
       status: t.status, note: t.note, dependsOn: t.dependsOn, missing: t.missingOutputs?.length }));
-    const state = { phase, round, remainingTurns: input.remainingTurns, members, candidates, suggested, interrupted, progress,
+    const state = { phase, round, members, candidates, suggested, interrupted, progress,
+      ...(continuous ? { continuousHandoff: true } : { remainingTurns: input.remainingTurns }),
       ...(audit ? { readOnlyReviewers: reviewers } : {}),
       ...(canCorrect ? { allowedDecisions: [
-        ...candidates.flatMap(next => [{ action: "continue", next }, { action: "recover", next }]),
+        ...(tasks || input.fixed ? [{ action: "continue" }] : candidates.flatMap(next => [{ action: "continue", next }, { action: "recover", next }])),
         { action: "wait", owner: replies.at(-1)?.from }, { action: "blocked" }, { action: "done" },
       ] } : {}),
       ...(continuation ? { continuation: { ...continuation, prior: [...continuation.prior] } } : {}) };
@@ -284,9 +302,10 @@ export function handoffSupervisor(params: {
     const seen = new Set(replies.map(r => r.senderEmployeeId));
     const returning = !!suggested && seen.has(suggested);
     const exhausted = roster.every(m => seen.has(m.id));
-    const audit = !coordination && !brief && (returning || supervised || !!params.cue?.goal || exhausted);
-    const checkpoint = !coordination && (params.cue?.owner || supervised || returning || pendingCueReview ||
-      (exhausted && decisionAttempted) || (params.cue?.goal && !brief));
+    const rechecking = pendingCueReview === replies.at(-1)?.id;
+    const audit = !coordination && !brief && (continuous || returning || supervised || !!params.cue?.goal || exhausted);
+    const checkpoint = continuous || (!coordination && (params.cue?.owner || supervised || returning || pendingCueReview ||
+      (exhausted && decisionAttempted) || (params.cue?.goal && !brief)));
     if (!interruptedEnd && !checkpoint && !remainingTurns) return local;
     if (checkpoint && !interruptedEnd) {
       pendingCueReview = replies.at(-1)?.id;
@@ -295,13 +314,22 @@ export function handoffSupervisor(params: {
         stage.publish({ notice: params.overBudget() ? "tokenLimit" : "turnLimit", queuedSpeakerIds: [] });
         return { kind: "pause" };
       }
+      if (continuous && !rechecking && !coordination && relayStalled(replies)) {
+        stage.publish({ notice: "handoffStalled", queuedSpeakerIds: [] });
+        return { kind: "pause" };
+      }
     }
     const result = interruptedEnd ?? await review({ phase: board ? "board" : brief ? "brief" : "stage",
-      round, replies, remainingTurns, suggested, tasks: board?.snapshot(), audit });
+      round, replies, remainingTurns, suggested, tasks: board?.snapshot(), audit,
+      fixed: continuous && !!coordination && !board, continuous, goal: continuation?.goal || query });
     if (!current()) return local;
+    if (continuous && params.overBudget() && !["wait", "done", "blocked"].includes(result?.action ?? "")) {
+      stage.publish({ notice: "tokenLimit", queuedSpeakerIds: [] });
+      return { kind: "pause" };
+    }
     // A previous speaker is never a local fallback. Unresolved supervised
     // work must stay visible even when every member already contributed.
-    if (!result && ((pendingCueReview && (returning || (!suggested && (supervised || params.cue?.goal)))) ||
+    if (!result && (continuous || (pendingCueReview && (returning || (!suggested && (supervised || params.cue?.goal)))) ||
         (audit && exhausted && decisionAttempted))) {
       // A decision route may first become available on the final delivery.
       pendingCueReview ??= replies.at(-1)?.id;
@@ -320,7 +348,7 @@ export function handoffSupervisor(params: {
       const tasks = result.coordination.board.snapshot();
       intended.clear();
       for (const task of tasks) intended.add(task.assigneeId);
-      stage.publish({ tasks, maxRounds: result.coordination.board.maxRounds });
+      stage.publish({ tasks, ...(!continuous ? { maxRounds: result.coordination.board.maxRounds } : {}) });
       return { kind: "board", coordination: result.coordination };
     }
     if (result.action === "recover" && result.task && board) {
@@ -335,6 +363,8 @@ export function handoffSupervisor(params: {
       intended.clear();
       intended.add(result.next);
       supervised = true;
+      revision = result.action === "continue" && result.revision
+        ? { round: round + 1, owner: result.next, assignment: result.revision } : undefined;
       return { kind: "assign", next: result.next };
     }
     return local;
@@ -342,6 +372,9 @@ export function handoffSupervisor(params: {
   return {
     settle,
     get pendingCueReview() { return pendingCueReview; },
+    revisionFor(round: number, owner: string) {
+      return revision?.round === round && revision.owner === owner ? revision.assignment : undefined;
+    },
     get supervised() { return supervised; },
     get pendingSuggestion() { return pendingCueReview ? pendingSuggestion : undefined; },
     async interrupt(input: Omit<Review, "phase"> & { interrupted: NonNullable<Review["interrupted"]> }) {

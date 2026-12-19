@@ -62,7 +62,7 @@ export async function buildEmployeeSystemContext(params: {
     mode: string;
     peerRoster: string;
     round: number;
-    maxRounds: number;
+    maxRounds?: number;
     instruction?: string;
     allowHandoff?: boolean;
     toolContext?: string;
@@ -167,7 +167,8 @@ export async function buildEmployeeSystemContext(params: {
         `# 群聊协作上下文`,
         groupContext.groupTitle ? `- 群名称：${groupContext.groupTitle}` : "",
         groupContext.topic ? `- 群议题/背景：${groupContext.topic}` : "",
-        `- 协作模式：${groupContext.mode}（第 ${groupContext.round}/${groupContext.maxRounds} 轮）`,
+        groupContext.maxRounds == null ? `- 协作模式：${groupContext.mode}（第 ${groupContext.round} 轮）`
+          : `- 协作模式：${groupContext.mode}（第 ${groupContext.round}/${groupContext.maxRounds} 轮）`,
         `- 群成员：${groupContext.peerRoster}`,
         groupContext.instruction ? `- 本轮任务指引：${groupContext.instruction}` : "",
         `- Speak only as ${employee.displayName}. Do not repeat your name or answer on behalf of another employee. Be concrete and concise.`,

@@ -2579,3 +2579,121 @@ test("full relay legacy review rejects a targeted, stale, interrupted, ambiguous
     assert.equal(h.states.at(-1).notice, variant === "blocked" ? "awaitingUser" : "noTargets", variant);
   }
 });
+
+const continuous = { continuousHandoff: true, maxTurns: 2 };
+test("continuous handoff upgrades a paused 8/8 review and passes 12 starts without replay", async () => {
+  const owners = [0, 1, 3, 1, 0, 2, 3, 2];
+  let count = 0;
+  const h = supervisedHandoff({ respond: async () => ({ text: `Result ${++count}${count === 8 ? "\n@陈默 接棒" : ""}` }),
+    decide: () => count >= 22 ? { action: "done" } : { action: "continue", next: `member-${owners[count] ?? (count % 2 ? 2 : 3)}` } });
+  assert.equal((await h.send("核对并修订交付文件")).length, 8);
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  Object.assign(h.session.groupConfig, { continuousHandoff: true });
+  h.orchestrator.configChanged(groupId, h.session.groupConfig);
+  const before = h.persisted.map(m => m.id);
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.equal(count, 22);
+  assert.deepEqual(h.persisted.slice(0, before.length).map(m => m.id), before);
+  assert.equal(h.persisted[9].senderEmployeeId, "member-3");
+  assert.equal(h.persisted[9].routeMeta.returnReview, true);
+  assert.equal(h.persisted.at(-1).routeMeta.round, 22);
+  assert.equal(h.persisted.at(-1).routeMeta.continuousHandoff, true);
+  assert.equal(h.states.at(-1).turnsStarted, 14);
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.deepEqual(h.orchestrator.runStates(), []);
+  assert.match(h.reviews.at(-1).ctx.messages[0].content, /核对并修订交付文件/);
+});
+
+test("continuous handoff pauses a repeated cycle, reviews on Continue and respects a real question", async () => {
+  let close = false, workers = 0;
+  const h = supervisedHandoff({ preferences: continuous,
+    respond: async () => ({ text: ++workers % 2 ? "Same review" : "Same report" }),
+    decide: () => close || workers >= 10 ? { action: "done" } : { action: "continue", next: `member-${workers % 2}` } });
+  await h.send("确认文件是否可交付");
+  assert.equal(h.states.at(-1).notice, "handoffStalled");
+  assert.equal(h.states.at(-1).resumable, true);
+  assert.ok(workers < 10);
+  const before = workers;
+  close = true;
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.equal(workers, before);
+  assert.deepEqual(h.orchestrator.runStates(), []);
+  const q = supervisedHandoff({ preferences: continuous, respond: async () => ({ text: "@用户 确认付款吗？" }),
+    decide: () => ({ action: "continue", next: "member-1" }) });
+  assert.deepEqual(await q.send("梳理执行进度"), ["member-0"]);
+  assert.equal(q.states.at(-1).notice, "awaitingUser");
+  assert.equal(q.reviews.length, 0);
+});
+
+test("continuous handoff requires a supervisor, respects token limits, Stop and explicit targeting", async () => {
+  for (const reason of ["offline", "tokenLimit", "stopped"]) {
+    let workers = 0;
+    const h = supervisedHandoff({ preferences: { ...continuous, maxRunTokens: 50_000 },
+      respond: async () => ({ text: `Result ${++workers}\n@江律 接棒` }),
+      decide: (n, _ctx, opts) => {
+        if (reason === "offline") throw Error("offline");
+        if (reason === "tokenLimit") opts.onUsage({ inputTokens: 50_000, outputTokens: 0, totalTokens: 50_000 });
+        if (reason === "stopped") h.orchestrator.stop(groupId);
+        return { action: "continue", next: "member-1" };
+      } });
+    assert.deepEqual(await h.send("核对工作进度"), ["member-0"]);
+    assert.equal(h.states.at(-1).notice, reason === "offline" ? "reviewPending" : reason);
+    assert.equal(h.states.at(-1).resumable, true);
+    const audits = h.reviews.length;
+    assert.deepEqual(await h.send("@洛音 只要你检查进度"), ["member-0"]);
+    assert.equal(h.reviews.length, audits);
+  }
+});
+
+test("continuous handoff resumes the coordinator's final review without rebuilding the board", async () => {
+  const tasks = [{ id: "mix", title: "Verify cues", assignee: "member-1" }];
+  let count = 0, ready = false;
+  const h = supervisedHandoff({ preferences: continuous,
+    respond: async ctx => {
+      assert.doesNotMatch(ctx.systemPrompt, /Infinity/);
+      return { text: `Stage ${++count}` };
+    },
+    decide: () => {
+      if (count === 1) return { action: "plan", tasks };
+      if (count === 2) return { action: "continue" };
+      if (!ready) throw Error("offline");
+      return count === 3 ? { action: "continue", next: "member-1" } : { action: "done" };
+    } });
+  assert.deepEqual(await h.send("按计划检查并交付"), ["member-0", "member-1", "member-0"]);
+  assert.equal(h.persisted.at(-1).routeMeta.kind, "summary");
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  ready = true;
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.equal(count, 4);
+  assert.equal(h.persisted.at(-1).routeMeta.returnReview, true);
+  assert.equal(h.states.at(-1).tasks[0].status, "done");
+  assert.ok(h.states.every(s => s.continuousHandoff && s.maxRounds === 0));
+  assert.equal(h.states.at(-1).notice, undefined);
+});
+
+test("continuous handoff denies an unbound revision and refuses a stale paused delivery", async () => {
+  const h = supervisedHandoff({ preferences: continuous, respond: async () => ({ text: "Can inspect the brief." }),
+    decide: n => n === 1 ? { action: "continue", next: "member-1" } :
+      { action: "continue", next: "member-0", revision: { path: "../outside.txt", change: "Replace existing data" } } });
+  assert.deepEqual(await h.send("只读核对文档"), ["member-0", "member-1"]);
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  assert.equal(h.reviews.length, 3);
+  h.persisted.push({ ...h.persisted.at(-1), id: "intervening-reply" });
+  await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), /conversation changed/);
+  assert.equal(h.reviews.length, 3);
+  assert.deepEqual(h.orchestrator.runStates(), []);
+});
+
+test("continuous handoff never falls through to the roster after a failed brief or an unbound cue", async () => {
+  const failed = supervisedHandoff({ preferences: continuous, respond: async () => { throw Error("fixture failure"); },
+    decide: () => ({ action: "continue", next: "member-1" }) });
+  assert.deepEqual(await failed.send("核对交付进度"), ["member-0"]);
+  assert.equal(failed.states.at(-1).notice, "runFailed");
+  const cue = supervisedHandoff({ preferences: continuous, respond: async () => ({ text: "Ready." }),
+    decide: () => ({ action: "done" }) });
+  assert.deepEqual(await cue.send("@唐粒"), ["member-2"]);
+  assert.equal(cue.reviews.length, 0);
+});

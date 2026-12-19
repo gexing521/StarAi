@@ -49,6 +49,8 @@ export function GroupInspectorDrawer({
   const employees = useEmployeesStore((s) => s.employees);
   const loaded = useEmployeesStore((s) => s.loaded);
   const updateGroupConfig = useEmployeesStore((s) => s.updateGroupConfig);
+  const groupRunning = useEmployeesStore((s) => s.groupRunStates[session.id]?.running);
+  const sessionRunning = useAppStore((s) => s.runningSessions[session.id]);
   const setPage = useAppStore((s) => s.setPage);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -73,6 +75,7 @@ export function GroupInspectorDrawer({
 
   if (!config) return null;
 
+  const continuous = config.mode === "handoff" && config.continuousHandoff === true;
   const mutedSet = new Set(config.mutedIds ?? []);
   const availableToAdd = employees.filter((e) => !config.memberIds.includes(e.id));
   const filteredAvailable = availableToAdd.filter((e) => {
@@ -406,7 +409,23 @@ export function GroupInspectorDrawer({
               <span className="emp-hint">{t(`groupChat.participation.hints.${config.replyPolicy ?? "smart"}`)}</span>
             </>
           ) : null}
-          {config.mode !== "handoff" ? (
+          {config.mode === "handoff" ? (
+            <>
+              <label className="group-policy-field">
+                <span className="emp-label">{t("groupChat.participation.handoffRounds")}</span>
+                <Select
+                  data-testid="group-continuous-handoff"
+                  value={continuous ? "continuous" : "standard"}
+                  disabled={groupRunning || sessionRunning}
+                  onChange={(event) => void commitConfig({ continuousHandoff: event.target.value === "continuous" })}
+                >
+                  <option value="standard">{t("groupChat.participation.standardHandoff")}</option>
+                  <option value="continuous">{t("groupChat.participation.continuousHandoff")}</option>
+                </Select>
+              </label>
+              <span className="emp-hint">{t("groupChat.participation.continuousHint")}</span>
+            </>
+          ) : (
             <label className="group-policy-field">
               <span className="emp-label">{t("groupChat.inspector.maxRounds")}</span>
               <Select value={config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS}
@@ -414,15 +433,19 @@ export function GroupInspectorDrawer({
                 {Array.from({ length: MAX_GROUP_MAX_ROUNDS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
               </Select>
             </label>
-          ) : null}
-          <label className="group-policy-field">
-            <span className="emp-label">{t("groupChat.participation.maxTurns")}</span>
-            <Select value={config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS}
-              onChange={(event) => void commitConfig({ maxTurns: Number(event.target.value) })}>
-              {Array.from({ length: MAX_GROUP_MAX_TURNS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-            </Select>
-          </label>
-          <span className="emp-hint">{t("groupChat.participation.budgetHint")}</span>
+          )}
+          {!continuous && (
+            <>
+              <label className="group-policy-field">
+                <span className="emp-label">{t("groupChat.participation.maxTurns")}</span>
+                <Select value={config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS}
+                  onChange={(event) => void commitConfig({ maxTurns: Number(event.target.value) })}>
+                  {Array.from({ length: MAX_GROUP_MAX_TURNS }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+                </Select>
+              </label>
+              <span className="emp-hint">{t("groupChat.participation.budgetHint")}</span>
+            </>
+          )}
           <label className="group-policy-field">
             <span className="emp-label">{t("groupChat.participation.maxRunTokens")}</span>
             <Select value={config.maxRunTokens ?? 0} data-testid="group-token-budget"

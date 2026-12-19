@@ -25,7 +25,7 @@ const FALLBACK_DECISION_TIMEOUT_MS = 12_000;
 export function requestGroupDecision(
   deps: GroupOrchestratorDeps, session: SessionDetail, config: GroupChatConfig, signal: AbortSignal,
   spend: (usage: UiMessage["usage"]) => void,
-  leaderPin?: GroupDecisionPin,
+  leaderPin?: GroupDecisionPin, overBudget?: () => boolean,
 ): RequestDecision {
   return async input => {
     if (signal.aborted) return null;
@@ -45,7 +45,7 @@ export function requestGroupDecision(
 
     let lastError: unknown;
     for (let i = 0; i < candidates.length; i += 1) {
-      if (signal.aborted) return null;
+      if (signal.aborted || overBudget?.()) return null;
       const pin = candidates[i];
       try {
         const launch = await deps.resolveEmployeeLaunch({

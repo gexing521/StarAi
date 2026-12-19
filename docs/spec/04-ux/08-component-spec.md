@@ -195,13 +195,24 @@ into a validated board, choose a specialist or detect a dropped handoff.
 Check the final delivery even after everyone has spoken. When no candidate
 remains, the review can still close, wait or report a block.
 
-Only a structured supervisor decision can invite an earlier contributor
+In ordinary Handoff, only a structured supervisor decision can invite an earlier contributor
 back once to review new peer evidence. That return is read-only, including
 on regeneration. A failed review cannot send work back via local fallback.
 The ordinary Handoff hint shows at most twice the active roster size (one
 for a solo member), capped by the run's speaker budget. A board may return
 to the same worker on a different dependent task. A plan is not delivery
 unless that is all the user requested.
+
+Group settings offer continuous supervision for Handoff only, off by
+default. Allow changing the switch while paused, not during a run. Keep
+the ordinary round and speaker preferences for switching back. When on,
+display actual rounds and starts without fixed denominators and keep the
+token budget and cost warning visible. A supervisor may request further
+checks of new evidence, or a narrowly scoped correction within an existing
+grant. Repeated reports without progress pause with a reason and Continue.
+Continue reviews the same delivery before another worker starts, even
+when the paused run previously exhausted its ordinary budget. Neither the
+switch nor restoring an offer starts execution. Stop and questions still win.
 
 Done and waiting add no chat rows or reminders. A waiting state identifies
 the owner for an unaddressed answer in the same session. A missing output
@@ -213,7 +224,7 @@ Do not resume historical work on startup or replay a payment or tool action.
 
 In Handoff, a single bare member name with `@` or a short continuation cue
 selects the first worker. Review a valid handoff or an unfinished preceding
-task with the same supervisor. When unavailable, only a deliberate final
+task with the same supervisor. In ordinary mode, when unavailable, only a deliberate final
 transfer line can start a fresh peer. A bare name in an employee reply is not
 such a transfer. A concrete directed task, pending question, restricted
 audience or broadcast cannot turn into an open relay. An explicit retry of

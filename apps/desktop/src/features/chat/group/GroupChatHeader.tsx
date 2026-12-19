@@ -238,10 +238,9 @@ export function GroupChatHeader({
             <span className="group-status-pill">
               <span className="group-speaking-dot" />
               <span>
-                {t("groupChat.header.roundProgress", {
-                  round: runState.round,
-                  max: runState.maxRounds,
-                })}
+                {runState.continuousHandoff
+                  ? t("groupChat.header.continuousRound", { round: runState.round })
+                  : t("groupChat.header.roundProgress", { round: runState.round, max: runState.maxRounds })}
               </span>
             </span>
           ) : null}

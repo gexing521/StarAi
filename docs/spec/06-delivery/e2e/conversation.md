@@ -170,6 +170,23 @@ and stale, directed, incomplete or already reviewed passes stay closed.
 Coverage: `group-orchestrator.test.mjs`, `group-tools.test.mjs` and the
 terminal ledger assertion in `scripts/e2e-group-chat.mjs`.
 
+In a four-member group, pause on the eighth delivery, enable continuous
+Handoff in group settings and click Continue. Verify review precedes round
+nine, the same message IDs survive, and a scripted goal can close after
+more than twelve additional starts. Check counters without denominators,
+token budget visibility, the running switch lock and ordinary preferences
+after switching back. Repeat with a stalled cycle, Stop, unavailable
+supervision, an explicit question and a stale tail. Complete a task board
+and resume its final review without replaying the plan.
+
+Using an isolated Host and simulated decisions, exceed sixty deliveries,
+hydrate a fresh orchestrator and verify the original goal and last delivery
+are available before the next worker starts. Check that only a concrete
+correction permits an exact Edit after Read on the assigned project file.
+Reject an unrelated path, an unread change, replay, commands and media.
+Regeneration is read-only. Coverage: `group-participation-user-path.test.mjs`,
+`group-orchestrator.test.mjs` and `group-tools.test.mjs`.
+
 Verify a final explicit handoff can invite a fresh peer but cannot override
 user targeting or loop. In Handoff, have A pass to B and B to D. Verify D
 answers once without C starting. Repeat with a two-turn budget and confirm

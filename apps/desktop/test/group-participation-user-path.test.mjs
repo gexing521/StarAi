@@ -72,12 +72,15 @@ function Fixture() {
     <div ref={draft.ref} contentEditable />
     <GroupMessageIdentityHeader message={{senderSnapshot: { ...employees[2], employeeId: "m2" },
       routeMeta: { kind: "broadcast", round: 1, maxRounds: 4, reason: "擅长交付风险" } }} />
+    <GroupMessageIdentityHeader message={{senderSnapshot: { ...employees[0], employeeId: "m0" },
+      routeMeta: { kind: "handoff", round: 9, continuousHandoff: true } }} />
     <GroupInspectorDrawer session={current} onClose={noop} />
   </>;
 }
 const find = selector => document.querySelector(selector);
 const all = selector => Array.from(document.querySelectorAll(selector));
 const status = () => find('.group-composer-routing [role="status"]').textContent;
+const handoffRounds = () => find('[data-testid="group-continuous-handoff"]');
 const menu = () => all(".group-member-actions.is-open button");
 const avatar = id => find('[data-testid="group-actions-' + id + '"]');
 const nextPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -113,6 +116,8 @@ window.groupProbe = async () => {
   check(find(".group-msg-header").textContent.includes("第 1/4 轮"), "message round label");
   check(find('[data-testid="group-route-pill"]').title === "安排理由：擅长交付风险", "moderator reason not shown");
   check(status().includes("智能参与") && status().includes("12 次发言"), "legacy defaults");
+  check(!handoffRounds(), "continuous handoff must not be offered in discussion");
+  check(all('[data-testid="group-route-pill"]')[1].textContent === "接力协作 · 第 9 轮", "continuous reply round missing");
   await click(avatar("m1"));
   check(menu().length === 3 && menu()[1].disabled && menu()[2].disabled, "muted actions must be disabled");
   await click(avatar("m1"));
@@ -174,12 +179,46 @@ window.groupProbe = async () => {
   check(status().includes("@所有人") && find('[data-status="idle"]'), "missing no-reply explanation");
   await click(all('[role="radio"]')[1]);
   const limits = all(".group-participation-settings select");
-  check(limits.length === 2 && limits[0].value === "5" && limits[1].value === "0", "handoff uses only the turn and token limits");
+  check(limits.length === 3 && handoffRounds() === limits[0] && limits[0].value === "standard" &&
+    limits[1].value === "5" && limits[2].value === "0", "handoff must default to the existing limits");
   useEmployeesStore.setState({ groupRunStates: {} });
   await nextPaint();
   check(status().includes("最多 4 轮、5 次发言"), "handoff hint must include possible supervised returns for both active members");
+  // Opt in on a paused request without overwriting the standard limits.
+  state({ notice: "turnLimit", resumable: true });
+  await nextPaint();
+  check(!handoffRounds().disabled, "cannot change paused handoff");
+  await select(0, "continuous");
+  const continuous = configs.at(-1).config;
+  check(continuous.continuousHandoff === true && continuous.maxRounds === 1 && continuous.maxTurns === 5 &&
+    !find('[data-testid="group-continue"]').disabled, "opting in lost the saved limits or paused request");
+  const participation = find(".group-participation-settings");
+  check(!participation.textContent.includes("最大发言次数") && participation.textContent.includes("费用") &&
+    all(".group-participation-settings select")[1] === find('[data-testid="group-token-budget"]'), "continuous mode limits or cost hint");
+  await select(1, "100000");
+  check(configs.at(-1).config.continuousHandoff && configs.at(-1).config.maxRunTokens === 100000, "continuous token budget");
+  useEmployeesStore.setState({ groupRunStates: {} });
+  await nextPaint();
+  check(status() === "接力协作 · 不限轮次，直到完成目标", "continuous handoff hint still capped");
+  state({ running: true, continuousHandoff: true, round: 9, maxRounds: 0, turnsStarted: 13,
+    routeKind: "handoff", tokensUsed: 10000, maxRunTokens: 100000 });
+  await nextPaint();
+  check(handoffRounds().disabled && find(".group-status-pill").textContent === "第 9 轮" &&
+    status() === "接力协作 · 已发起 13 次发言 · 已用 1万/10万 Token", "live handoff must show only the actual token ceiling");
+  check(find('[data-testid="group-route-pill"]').textContent.includes("第 1/4 轮"), "historic bounded round changed");
+  state({ continuousHandoff: true, maxRounds: 0, notice: "handoffStalled", skippedSpeakerIds: ["m1"], resumable: true });
+  await nextPaint();
+  check(status().includes("暂无进展") && status().includes("点击「继续」") && !handoffRounds().disabled, "missing stall explanation");
+  await click(find('[data-testid="group-continue"]'));
+  check(continued.length === 1 && continued[0] === sessionId && handoffRounds().disabled, "pending continuation not protected");
+  useAppStore.setState({ runningSessions: {}, isRunning: false });
+  useEmployeesStore.setState({ groupRunStates: {} });
+  await nextPaint();
+  await select(0, "standard");
+  check(!configs.at(-1).config.continuousHandoff && all(".group-participation-settings select")[1].value === "5" &&
+    find('[data-testid="group-token-budget"]').value === "100000" && status().includes("最多 4 轮、5 次发言"), "standard limits not restored");
   await click(all('[role="radio"]')[0]);
-  check(all(".group-participation-settings select")[0].value === "mentions", "policy lost after mode change");
+  check(!handoffRounds() && all(".group-participation-settings select")[0].value === "mentions", "policy lost after mode change");
   checkDraft(expected);
   // A reloaded renderer adopts the main process snapshot, but never over a live state.
   useEmployeesStore.setState({ groupRunStates: {} });
@@ -200,7 +239,7 @@ window.groupProbe = async () => {
   useAppStore.setState({ runningSessions: {} });
   await nextPaint();
   await click(find('[data-testid="group-continue"]'));
-  check(continued.length === 1 && continued[0] === sessionId && useAppStore.getState().runningSessions[sessionId],
+  check(continued.length === 2 && continued[1] === sessionId && useAppStore.getState().runningSessions[sessionId],
     "continue target or running state");
   state({ notice: "allSpoken" });
   await nextPaint();
