@@ -191,8 +191,15 @@ uses fresh workers for production. Direct user targets, confirmed transfers
 and explicit questions are resolved locally. A handoff line or protocol
 signal is advice, not a decision. A tool-free supervisor can turn a brief
 into a validated board, choose a specialist or detect a dropped handoff.
-Check the final delivery even after everyone has spoken. When no candidate
-remains, the review can still close, wait or report a block.
+Check the final delivery even after everyone has spoken. No eligible worker
+is not a user question. Offer waiting only for a current reporter's verified
+user dependency. Future release permission neither blocks independent
+internal work nor implies consent to release.
+
+Typing `continue` after a completed modern handoff starts a new pass with
+the eligible preceding goal as context, not a new permission or a replay of
+earlier stages. Clicking **Continue** on a pending review instead checks
+the same delivery before assigning anyone.
 
 In ordinary Handoff, only a structured supervisor decision can invite an earlier contributor
 back once to review new peer evidence. That return is read-only, including
@@ -224,8 +231,8 @@ a question or request for the user's input from that reporter, not merely a
 supervisor decision. Include any omitted structured question and choices
 in the reporter's reply, not in a new turn. A peer decision is not user
 approval. If correction fails, show the review pause and Continue, not a
-request to reply. For a
-verified legacy internal transfer, restore this offer without running work.
+request to reply. For a verified legacy internal transfer, restore this
+offer without running work.
 Continue rechecks the same delivery and does not grant consent. A missing output
 or unfinished dependency cannot be declared delivered. One additional safe
 recovery per run can retry an interrupted model turn before tool dispatch

@@ -229,6 +229,7 @@ async function main() {
     // 5. Run a real GroupOrchestrator handoff conversation persisted to host-core
     const emittedEvents = [];
     const notices = [];
+    const decisions = [];
     const quoted = "@陈默 /compact pi-desktop://session/ignored";
     let reviews = 0;
     const orchestrator = new GroupOrchestrator({
@@ -236,6 +237,7 @@ async function main() {
       getHost: () => host,
       emitAgentEvent: (env) => emittedEvents.push(env),
       emitGroupState: state => notices.push(state.notice),
+      recordDecision: (_session, event) => decisions.push(event),
       resolveDecisionPin: async () => ({ providerId: "starai", modelId: "claude-sonnet-4-6" }),
       resolveEmployeeLaunch: async () => ({
         provider: { id: "starai", name: "StarAI", modelId: "claude-sonnet-4-6", apiKey: "mock" },
@@ -248,6 +250,8 @@ async function main() {
           const decision = [{ action: "wait", owner: "suhe-pm" }, { action: "continue", next: "chenmo-eng" },
             { action: "done" }][reviews++];
           assert.ok(!context.tools?.length, "a review cannot use tools");
+          assert.doesNotMatch(context.systemPrompt, /"action":"wait"/);
+          assert.doesNotMatch(context.messages[0].content, /"action":"wait"/);
           return { text: JSON.stringify(decision) };
         }
         const input = context.messages[0].content;
@@ -305,6 +309,10 @@ async function main() {
     assert.equal(run.state.continuousHandoff, true);
     assert.equal(run.state.maxTurns, undefined);
     assert.equal(reviews, 3, "one correction, then the final delivery review");
+    assert.deepEqual(decisions.map(d => [d.result, d.issue, d.waitEligible, d.hasPriorGoal]), [
+      ["fallback", "unsubstantiatedWait", false, false], ["continue", undefined, false, false], ["done", undefined, false, false],
+    ]);
+    assert.doesNotMatch(JSON.stringify(decisions), /suhe-pm|chenmo-eng|陈默|SQLite/);
     assert.ok(!notices.includes("awaitingUser"), "a peer assignment is not a question for the user");
     assert.ok(msgs.slice(1).every(m => m.routeMeta.continuousHandoff && m.routeMeta.maxRounds === undefined));
     assert.deepEqual(run.state.completedSpeakerIds, ["suhe-pm", "chenmo-eng"]);

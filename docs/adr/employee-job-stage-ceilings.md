@@ -53,6 +53,22 @@ round before supervision. An unsupported wait gets at most one metered
 correction. Retain a required review across pauses if it fails, rather than
 following a local suggestion or treating silence as permission.
 
+Build the prompt, allowed wait owners and response check from the same
+settled reporting round. Label evidence by round. Pending release permission
+is neither authorization nor a reason to stop unrelated internal work. If
+the remaining work cannot be assigned safely, report a block rather than
+inventing a question or treating a read-only reviewer as a producer.
+Record only goal presence, candidate and reviewer counts and wait eligibility
+alongside the decision outcome. Do not record messages or provider replies.
+
+Reopening a legacy pass and finding the goal for a new plain `continue`
+are different checks. If a completed modern handoff cannot be reopened,
+retain the bounded preceding untargeted goal for supervision without
+importing earlier attempts. Compare production requests against delivery,
+not just the opening brief. This context does not authorize an Edit, and
+the Continue control still reviews its bound delivery rather than starting
+a new request.
+
 Old supervisor waits lack a resume cursor. Project a review offer only for
 an intact sequential pass with a clear internal transfer, no apparent
 approval, and the original effect guards. Keep this projection in memory;

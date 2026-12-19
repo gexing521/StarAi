@@ -929,6 +929,8 @@ test("Flash can recover a transport interruption once without persisting a faile
     return { text: "Brief only as requested." };
   }, decide: n => n === 1 ? { action: "recover", next: "member-0" } : { action: "done" } });
   assert.deepEqual(await h.send("只需提供分工表"), ["member-0"]);
+  assert.deepEqual(supervisorState(h.reviews[0]).allowedDecisions, [{ action: "recover", next: "member-0" }, { action: "blocked" }]);
+  assert.doesNotMatch(h.reviews[0].ctx.systemPrompt, /"action":"(?:wait|continue|plan|done)"/);
   assert.equal(attempts, 2);
   assert.equal(h.persisted[1].status, "complete");
   assert.doesNotMatch(JSON.stringify(h.reviews), /private provider detail/);
@@ -939,6 +941,8 @@ test("a supervised wait binds the answer to the worker and a missing-grant fallb
   const h = supervisedHandoff({ respond: async () => ({ text: "Need your color selection before proceeding." }),
     decide: n => n === 1 ? { action: "continue", next: "member-2" } : { action: "wait" } });
   assert.deepEqual(await h.send("制作配色表"), ["member-0", "member-2"]);
+  assert.deepEqual(supervisorState(h.reviews[1]).allowedDecisions.filter(d => d.action === "wait"), [{ action: "wait", owner: "member-2" }]);
+  assert.match(h.reviews[1].ctx.systemPrompt, /"action":"wait"/);
   assert.deepEqual(h.states.at(-1).awaitingSpeakerIds, ["member-2"]);
   assert.deepEqual(await h.send("蓝色"), ["member-2"]);
   assert.equal(h.reviews.length, 2);
@@ -2530,6 +2534,73 @@ test("a failed stage is not offered again and a finished worker can end the pipe
   assert.deepEqual(await done.send("评估项目"), ["member-0", "member-1"]);
   assert.equal(done.states.at(-1).notice, undefined);
   assert.ok(!done.states.at(-1).skippedSpeakerIds?.length);
+});
+
+function supervisorState(review) {
+  const content = review.ctx.messages[0].content;
+  return JSON.parse(content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1));
+}
+
+test("plain continuation after a modern handoff carries the goal and separates current work from past approvals", async () => {
+  for (const continuousHandoff of [true, false]) {
+    const observations = [];
+    const reports = ["Plan: deliver a preview. Publishing needs permission.", "Measurement ready.",
+      "Internal timing decision. Publishing needs permission.", "待确认：要洛音定帧号。已交接陈默重渲。", "Timing decision delivered."];
+    const h = supervisedHandoff({ preferences: { continuousHandoff }, respond: async () => ({ text: reports.shift() }),
+      recordDecision: (_id, event) => observations.push(event),
+      decide: n => [{ action: "continue", next: "member-3" }, { action: "continue", next: "member-0" },
+        { action: "continue", next: "member-2" }, { action: "wait", owner: "member-2" },
+        { action: "continue", next: "member-0" }, { action: "done" }][n - 1] });
+    const goal = "Produce a preview, not a public release.";
+    h.persisted.push({ id: "goal", role: "user", status: "complete", content: goal },
+      { id: "previous", role: "assistant", status: "complete", senderEmployeeId: "member-2", content: "Prior timing checks.",
+        routeMeta: { kind: "handoff", maxRounds: 8, round: 8, brief: false, returnReview: true } });
+    const workers = await h.send("继续");
+    assert.equal(supervisorState(h.reviews[0]).continuation?.goal, goal);
+    assert.equal(supervisorState(h.reviews[0]).allowedDecisions.some(d => d.action === "done"), false);
+    assert.equal(supervisorState(h.reviews[0]).continuation.prior[0].round, 8);
+    assert.equal(supervisorState(h.reviews[0]).replies.length, 1);
+    const stage = supervisorState(h.reviews[3]);
+    assert.equal(stage.continuation.goal, goal);
+    assert.equal(stage.round, 4);
+    assert.deepEqual(stage.replies.map(m => m.round), [1, 2, 3, 4]);
+    assert.deepEqual(stage.readOnlyReviewers, continuousHandoff ? ["member-0", "member-3"] : ["member-3"]);
+    assert.equal(stage.allowedDecisions.some(d => d.action === "wait"), false);
+    assert.deepEqual(observations.slice(3).map(d => [d.hasPriorGoal, d.candidateCount, d.reviewerCount, d.waitEligible]),
+      Array(continuousHandoff ? 3 : 2).fill(continuousHandoff ? [true, 3, 2, false] : [true, 2, 1, false]));
+    assert.doesNotMatch(JSON.stringify(observations), /preview|member-|Publishing|待确认/u);
+    assert.doesNotMatch(h.reviews[3].ctx.systemPrompt, /"action":"wait"|choose done, wait|or wait for a genuine user/i);
+    assert.ok(!h.states.some(s => s.notice === "awaitingUser"));
+    assert.deepEqual(workers, ["member-0", "member-3", "member-0", "member-2", ...(continuousHandoff ? ["member-0"] : [])]);
+    assert.equal(h.states.at(-1).notice, continuousHandoff ? undefined : "reviewPending");
+    if (continuousHandoff) assert.equal(h.persisted.at(-1).routeMeta.returnReview, true);
+  }
+});
+
+test("plain continuation gives no editing authority and does not reopen a targeted or failed pass", async () => {
+  for (const variant of ["normal", "targeted", "failed"]) {
+    const reports = ["Opening brief.", "Verified notes.txt", "New correction needed."];
+    const h = supervisedHandoff({ preferences: { continuousHandoff: true }, respond: async () => ({ text: reports.shift() }),
+      decide: n => n < 3 ? { action: "continue", next: n === 1 ? "member-2" : "member-1" }
+        : { action: "continue", next: "member-2", revision: { path: "notes.txt", change: "Correct a spelling issue" } } });
+    h.persisted.push({ id: "goal", role: "user", status: "complete", content: `${variant === "targeted" ? "@洛音 " : ""}Edit notes.txt.` },
+      { id: "prev", role: "assistant", status: variant === "failed" ? "error" : "complete", senderEmployeeId: "member-3",
+        routeMeta: { kind: "handoff", round: 3, maxRounds: 8 }, content: "Prior evidence only." });
+    assert.deepEqual(await h.send("continue"), ["member-0", "member-2", "member-1"]);
+    assert.equal(supervisorState(h.reviews[0]).continuation?.goal, variant === "normal" ? "Edit notes.txt." : undefined);
+    assert.ok(!h.persisted.some(m => m.routeMeta?.returnRevision));
+    assert.equal(h.states.at(-1).notice, "reviewPending");
+  }
+});
+
+test("a supervisor without a current user dependency is not prompted to wait, even with no eligible reviewers", async () => {
+  const h = supervisedHandoff({ names: ["洛音", "江律"], respond: async () => ({ text: "Internal decision still pending." }),
+    decide: n => n < 4 ? { action: "continue", next: `member-${n % 2}` } : { action: "blocked" } });
+  await h.send("Review the timing");
+  const review = h.reviews.at(-1);
+  assert.deepEqual(supervisorState(review).candidates, []);
+  assert.doesNotMatch(review.ctx.systemPrompt, /"action":"wait"|choose done, wait/i);
+  assert.equal(h.states.at(-1).notice, "runFailed");
 });
 
 const relayOrder = ["member-0", "member-2", "member-3", "member-1"];

@@ -54,6 +54,11 @@ export type GroupOrchestratorDeps = GroupToolDeps & {
     issue?: "format" | "recipient" | "schema" | "incomplete" | "unsubstantiatedWait" | "provider" | "timeout";
     correction?: boolean;
     returnAssignment?: boolean;
+    /** Decision context only. Never log names, message text or raw provider output. */
+    hasPriorGoal: boolean;
+    candidateCount: number;
+    reviewerCount: number;
+    waitEligible: boolean;
   }) => void;
   resolveDecisionPin?: (sessionProviderId?: string) => Promise<GroupDecisionPin | undefined>;
   /** Ordered fallback decision pins (tried after primary Flash pin fails or is unavailable). */

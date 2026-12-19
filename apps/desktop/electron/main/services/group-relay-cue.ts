@@ -93,11 +93,21 @@ export function relayCue(config: GroupChatConfig, members: readonly EmployeeProf
     // A resumed plain continuation may already have delivered its own brief.
     // Only a reopened old pass should import a previous chain as live attempts.
     if (review?.routeMeta?.kind === "handoff" && !(plain && history[start + 1]?.routeMeta?.brief)) {
-      return legacyReturn(config, members, history, start);
+      const reopened = legacyReturn(config, members, history, start);
+      if (reopened || !plain) return reopened;
     }
     // A plain continuation keeps the ordinary opening stage but supplies the real goal to its supervisor.
     if (plain) {
+      // Failing the legacy roster check does not erase the preceding goal.
+      // A fresh pass may use it for context, never as a dispatch or revision grant.
+      if (review?.routeMeta?.kind === "handoff" && (review.status !== "complete" || review.role !== "assistant" ||
+          review.parentToolCallId || !members.some(m => m.id === review.senderEmployeeId && m.enabled !== false &&
+            !config.mutedIds?.includes(m.id)))) return;
       const evidence = precedingGoal(history, start, members);
+      if (review?.routeMeta?.kind === "handoff" && evidence.goal) {
+        const address = resolveGroupMentions(evidence.goal, members);
+        if (address.ids.length || address.unresolved || hasGroupBroadcastMention(evidence.goal)) return;
+      }
       return evidence.goal ? { owner: "", ...evidence } : undefined;
     }
     if (!review?.senderEmployeeId || review.role !== "assistant" || review.status !== "complete" || review.parentToolCallId ||

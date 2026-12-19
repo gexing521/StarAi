@@ -275,6 +275,13 @@ dependency board: run sound and art together, measure after sound, then send
 verification back to sound. Stop and Continue without recreating done tasks.
 Reject cycles, unknown owners, missing outputs marked done, and a second repair.
 Simulate an implicit wait and answer without a mention; only the owner reacts.
+After a modern handoff, type `continue`. Verify the original untargeted
+production goal is available from the first brief and that the brief
+alone cannot complete it. Include future release permission in earlier
+reports and an internal decision in the fourth. Check round labels, no
+wait example or allowed wait, and unchanged reviewer limits in standard
+and continuous mode. A prior edit request cannot grant a new revision.
+Check decision diagnostics for counts and flags, not text or identities.
 Return wait on an internal peer decision. Verify one tool-free correction
 within budget, then a review pause if still unsupported, even with a fresh
 baton. Stop, direct requests for cost approval and GroupAskUser take priority.

@@ -102,6 +102,9 @@ test("Host rechecks a legacy unsupported wait in place after Continue without re
   const order = [1, 0, 2];
   await run(() => order.length ? { action: "continue", next: presets[order.shift()].id } : { action: "done" })
     .sendAndWait({ sessionId, text: "继续" });
+  assert.equal(audits.length, 4);
+  assert.ok(audits.every(input => input.includes('"goal":"Verify the animation timing and measured.txt."') && !input.includes('"action":"wait"')));
+  assert.match(audits[0], /"prior":\[\{"from":"[^"]+","round":8,/);
   const original = await ledger();
   const history = async () => (await host.call("session.get", { id: sessionId })).session.messages;
   const messages = await history();
@@ -123,6 +126,7 @@ test("Host rechecks a legacy unsupported wait in place after Continue without re
   await restart.continue({ sessionId });
   await t.waitFor(() => assert.ok(!restart.isRunning(sessionId)));
   assert.equal(audits.length, 2);
+  assert.ok(audits.every(input => !input.includes('"action":"wait"')));
   assert.match(audits[0], /Verify the animation timing/);
   assert.match(audits[0], /Internal timing conflict/);
   assert.match(audits[0], /"round":4/);
