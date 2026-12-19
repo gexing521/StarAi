@@ -186,14 +186,20 @@ individual tool permissions. All batches in a round see the same prior history.
 Parallel mode collects independent proposals before optional leader synthesis.
 Debate has a proposer, peer reviewers and a leader decision; with two members
 the leader reviews and decides in one turn. Outside a task board, Handoff
-uses fresh eligible members within the speaker budget. Direct user targets,
-confirmed transfers and explicit questions are resolved locally. An employee's
-baton is advisory: a tool-free high-concurrency Flash call can check the
-brief and later progress, including an otherwise terminal directed stage.
-It can turn a prose brief into a validated board, choose the next specialist,
-or detect a dropped handoff. A board may return to the same worker on a
-different dependent task. Unavailable or invalid decisions retain the local
-schedule. A plan is not delivery unless that is all the user requested.
+uses fresh workers for production. Direct user targets, confirmed transfers
+and explicit questions are resolved locally. A handoff line or protocol
+signal is advice, not a decision. A tool-free supervisor can turn a brief
+into a validated board, choose a specialist or detect a dropped handoff.
+Check the final delivery even after everyone has spoken. When no candidate
+remains, the review can still close, wait or report a block.
+
+Only a structured supervisor decision can invite an earlier contributor
+back once to review new peer evidence. That return is read-only, including
+on regeneration. A failed review cannot send work back via local fallback.
+The ordinary Handoff hint shows at most twice the active roster size (one
+for a solo member), capped by the run's speaker budget. A board may return
+to the same worker on a different dependent task. A plan is not delivery
+unless that is all the user requested.
 
 Done and waiting add no chat rows or reminders. A waiting state identifies
 the owner for an unaddressed answer in the same session. A missing output
@@ -211,15 +217,16 @@ such a transfer. A concrete directed task, pending question, restricted
 audience or broadcast cannot turn into an open relay. An explicit retry of
 the latest failed cue can replace it in place and continue the same request;
 rewriting history or a completed reply never starts additional workers.
-If a budget pauses a cue before review, Continue must first review the
-same settled reply rather than dispatch the suggested worker directly.
-For a cue with a preceding goal and no transfer line, one invalid supervisor
-decision can be corrected once within budget, without calling a worker.
-If no usable decision arrives, show the paused review and offer Continue;
-never treat a failed review as completion. The standalone `resume handoff`
-command (also recognized in Simplified and Traditional Chinese) can ask for
-review of the immediately preceding completed cue, including after a restart.
-Neither path repeats the reporting worker or confirms a pending question.
+If a budget pauses a review, Continue must first review the same settled
+reply, not dispatch the suggested worker. An invalid decision at a required
+review can be corrected once within budget. When a required review remains
+unresolved, show the paused review and offer Continue. Restore this offer
+from the Host ledger on restart without automatically calling anyone.
+Reject stale deliveries and changes to routing settings. The standalone
+`resume handoff` command (also recognized in Simplified and Traditional
+Chinese) can ask for review of the immediately preceding completed cue or a
+complete legacy roster pass ending in an unresolved return. It cannot reopen
+a reviewed pass, repeat the reporter or confirm an outstanding question.
 
 Outside named coordination, short budgets favor less recent participants when scheduling a full roster.
 

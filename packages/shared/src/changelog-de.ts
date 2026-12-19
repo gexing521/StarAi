@@ -8,6 +8,7 @@ export const deEntries: ChangelogEntry[] = [
       "Lange Aufgaben können über 16 Werkzeugrunden oder 32 Aufrufe hinaus fortgesetzt werden. Du kannst sie jederzeit stoppen.",
       "Im Gruppenchat kannst du Denkzusammenfassungen des Modells aufklappen. Solange die Verbindung Lebenszeichen sendet, bricht sie nach drei Minuten ohne Text nicht mehr ab.",
       "Im Eingabefeld erscheinen @Pfade als kurze Datei- oder Ordnernamen. Zeige mit der Maus darauf, um den ganzen Pfad zu sehen, oder klicke zum Bearbeiten.",
+      "Auch wenn alle zu Wort kamen, wird das letzte Ergebnis geprüft. Bei Bedarf kann jedes frühere Teammitglied einmal neue Ergebnisse prüfen, ohne sie zu ändern.",
       "Pausiert eine Übergabe ohne Entscheidung, prüft „Fortsetzen“ das letzte Ergebnis erneut, ohne die Arbeit zu wiederholen.",
       "Wird eine Antwort abgeschnitten, kann StarAI einen neuen Versuch starten, ohne unvollständige Werkzeugaufrufe auszuführen. Das Team sieht, wessen Antwort fehlt.",
     ],

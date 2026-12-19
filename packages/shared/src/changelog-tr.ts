@@ -8,6 +8,7 @@ export const trEntries: ChangelogEntry[] = [
       "Uzun görevler artık 16 turdan veya 32 araç çağrısından sonra da devam edebilir. Çalışmayı istediğiniz an durdurabilirsiniz.",
       "Grup sohbetlerinde modelin sunduğu düşünme özetlerini genişletebilirsiniz. Bağlantı sinyali gelmeye devam ettiği sürece üç dakika metin gelmemesi bağlantıyı kesmez.",
       "Mesaj alanında @yollar kısa dosya veya klasör adlarıyla gösterilir. Tam yolu görmek için üzerine gelin, düzenlemek için tıklayın.",
+      "Görev devrinde herkes söz aldıktan sonra da son teslim kontrol edilir. Her ekip üyesi yeni sonuçları salt okunur olarak incelemek üzere bir kez daha çağrılabilir.",
       "Görev devri karar alınamadan duraklarsa işi tekrarlamadan son teslimi yeniden incelemek için Devam et’i seçin.",
       "Yanıt yarıda kesilirse StarAI eksik araç çağrılarını çalıştırmadan yeniden deneyebilir. Ekip hangi üyenin yanıt veremediğini görebilir.",
     ],

@@ -2218,7 +2218,11 @@ test("a relay cannot loop back or extend a user mention", async () => {
   const h = discussion({ mode: "handoff", names: ["洛音", "江律", "陈默"],
     completeTurn: async () => ({ text: replies.shift() }) });
   assert.deepEqual(await h.send("开始制作"), ["member-0", "member-1"]);
-  assert.equal(h.states.at(-1).notice, "noTargets");
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  assert.equal(h.states.at(-1).resumable, true);
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.equal(h.persisted.length, 3); // No supervisor grant: no loop, including on Continue.
   assert.deepEqual(await h.send("@江律 核对结果"), ["member-1"]);
 });
 
@@ -2297,11 +2301,14 @@ test("Flash steers unresolved decisions with a ten-second timeout, no tools and 
     const calls = [];
     const h = discussion({ mode, resolveDecisionPin: async () => flash, completeTurn: async (p, ctx, effort, opts) => {
       calls.push({ model: p.modelId, effort, ctx, max: opts.maxOutputTokens });
+      if (opts.maxOutputTokens && calls.filter(c => c.max).length > 1) return { text: '{"action":"done"}' };
       return { text: opts.maxOutputTokens ? '{"nextSpeakers":["member-2"],"done":true}' : "stage done" };
     } });
     assert.deepEqual(await h.send("整理本次交付"), mode === "handoff" ? ["member-0", "member-2"] : ["member-2"]);
     const decisions = calls.filter(c => c.max);
-    assert.equal(decisions.length, 1);
+    assert.equal(decisions.length, mode === "handoff" ? 2 : 1);
+    if (mode === "handoff") assert.match(decisions[1].ctx.messages[0].content, /stage done/);
+    assert.equal(h.states.at(-1).notice, undefined);
     assert.equal(decisions[0].model, flash.modelId);
     assert.equal(decisions[0].effort, "off");
     assert.equal(decisions[0].max, 220);
@@ -2309,9 +2316,9 @@ test("Flash steers unresolved decisions with a ten-second timeout, no tools and 
     assert.ok(calls.filter(c => !c.max).every(c => c.model === "claude-sonnet-4-6"));
     assert.ok(!h.states.at(-1).skippedSpeakerIds?.length);
     await h.send("@林澈 说一下");
-    assert.equal(calls.filter(c => c.max).length, 1);
+    assert.equal(calls.filter(c => c.max).length, decisions.length);
   }
-  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [10_000, 10_000]);
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [10_000, 10_000, 10_000]);
 });
 
 test("Flash is bypassed for a confirmed transfer, and invalid or unavailable decisions use roster order", async () => {
@@ -2358,7 +2365,35 @@ test("a custom provider keeps its route; Flash cannot turn a malformed result in
   assert.equal(lookups, 0);
   h.session.providerId = "starai-managed-original";
   assert.deepEqual(await h.send("规划流程"), ["member-0", "member-1", "member-2"]);
-  assert.equal(lookups, 2);
+  assert.equal(lookups, 4); // Brief, stage, final review and one bounded correction.
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  assert.equal(h.states.at(-1).resumable, true);
+});
+
+test("a failed final audit stays pending when the decision route disappears on Continue", async () => {
+  const pin = { providerId: "starai-managed-fixture", modelId: "deepseek-v4.1-flash" };
+  for (const onlyAtEnd of [false, true]) {
+    let route = "invalid", workers = 0;
+    const h = discussion({ mode: "handoff",
+      resolveDecisionPin: async () => route === "missing" || (onlyAtEnd && workers < 3) ? undefined : pin,
+      completeTurn: async (_p, _ctx, _e, opts) => {
+        if (opts.maxOutputTokens) return { text: route === "valid" ? '{"action":"done"}' : "not a decision" };
+        workers++;
+        return { text: "Evidence" };
+      } });
+    await h.send("Review the plan together");
+    assert.equal(h.states.at(-1).notice, "reviewPending");
+    route = "missing";
+    await h.orchestrator.continue({ sessionId: groupId });
+    await settled(h.orchestrator);
+    assert.equal(h.states.at(-1).notice, "reviewPending");
+    assert.equal(h.states.at(-1).resumable, true);
+    route = "valid";
+    await h.orchestrator.continue({ sessionId: groupId });
+    await settled(h.orchestrator);
+    assert.equal(workers, 3);
+    assert.deepEqual(h.orchestrator.runStates(), []);
+  }
 });
 
 test("a billed routing failure can stop further handoff work; a stopped decision cannot start a peer", async () => {
@@ -2396,4 +2431,151 @@ test("a failed stage is not offered again and a finished worker can end the pipe
   assert.deepEqual(await done.send("评估项目"), ["member-0", "member-1"]);
   assert.equal(done.states.at(-1).notice, undefined);
   assert.ok(!done.states.at(-1).skippedSpeakerIds?.length);
+});
+
+const relayOrder = ["member-0", "member-2", "member-3", "member-1"];
+const lastDelivery = "Timing verified. Contrast conflict needs an internal director decision.\n@洛音 接棒";
+function fullRelay({ finish, delivery = lastDelivery, ...options }) {
+  const decisions = [], workers = [];
+  const h = supervisedHandoff({ recordDecision: (_id, event) => decisions.push(event),
+    respond: async ctx => {
+      workers.push(ctx);
+      return { text: ["Initial brief\n@唐粒 接棒", "Art reviewed\n@陈默 接棒", "Engineering checked", delivery][workers.length - 1]
+        ?? "Decision on the newly measured contrast recorded." };
+    },
+    decide: (n, ctx, opts) => n === 1 ? { action: "plan", tasks: [] } : n < 4
+      ? { action: "continue", next: relayOrder[n] } : finish(n, ctx, opts), ...options });
+  missingArt(h);
+  return { ...h, workers, decisions };
+}
+
+test("full relay reviews the fourth delivery, returns to the director and audits the result", async () => {
+  const h = fullRelay({ finish: n => n === 4 ? { action: "continue", next: "member-0" } : { action: "done" } });
+  assert.deepEqual(await h.send("继续"), [...relayOrder, "member-0"]);
+  assert.deepEqual(h.decisions.map(d => [d.round, d.result]), [[1, "fallback"], [2, "continue"], [3, "continue"], [4, "continue"], [5, "done"]]);
+  assert.deepEqual(h.decisions.filter(d => d.returnAssignment).map(d => d.round), [4]);
+  const input = h.reviews[3].ctx.messages[0].content;
+  assert.match(input, /"suggested":"member-0"/);
+  assert.match(input, /Produce the final video/);
+  assert.match(input, /Contrast conflict/);
+  assert.doesNotMatch(h.workers[3].systemPrompt, /Do not hand back/);
+  assert.match(h.workers[4].systemPrompt, /Read-only stage/);
+  assert.equal(h.persisted.at(-1).routeMeta.round, 5);
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.equal(h.states.at(-1).turnsStarted, 5);
+});
+
+test("full relay can redirect without a baton, wait, close or stop even after every member spoke", async () => {
+  for (const action of ["recover", "wait", "done", "stop", "change"]) {
+    const h = fullRelay({ delivery: action === "recover" ? "Missing internal signoff." : lastDelivery,
+      finish: n => {
+        if (n > 4) return { action: "done" };
+        if (action === "stop") h.orchestrator.stop(groupId);
+        if (action === "change") h.orchestrator.configChanged(groupId, { ...h.session.groupConfig, mutedIds: ["member-2"] });
+        return ["wait", "done"].includes(action) ? { action } : { action: "recover", next: "member-2" };
+      } });
+    assert.deepEqual(await h.send("继续"), action === "recover" ? [...relayOrder, "member-2"] : relayOrder, action);
+    assert.ok(h.reviews.length >= 4);
+    assert.equal(h.states.at(-1).notice, { wait: "awaitingUser", stop: "stopped" }[action]);
+    if (action === "wait") assert.deepEqual(h.states.at(-1).awaitingSpeakerIds, ["member-1"]);
+  }
+});
+
+test("full relay keeps the same delivery pending after failed decisions or a turn cut", async () => {
+  for (const variant of ["budget", "bad", "stale", "provider"]) {
+    let ready = false;
+    const h = fullRelay({ preferences: { maxTurns: variant === "budget" ? 4 : 12 }, finish: () => {
+      if (!ready && variant === "provider") throw new Error("offline");
+      if (!ready) return { action: "continue", next: "member-1" };
+      return h.workers.length === 4 ? { action: "continue", next: "member-0" } : { action: "done" };
+    } });
+    assert.deepEqual(await h.send("继续"), relayOrder);
+    assert.equal(h.states.at(-1).notice, variant === "budget" ? "turnLimit" : "reviewPending");
+    assert.equal(h.states.at(-1).resumable, true);
+    assert.equal(h.reviews.length, variant === "budget" ? 3 : variant === "provider" ? 4 : 5);
+    if (variant === "stale") {
+      h.persisted.push({ id: "other", role: "assistant", status: "complete", content: "Unrelated." });
+      await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), { errorCode: "INVALID_ARGUMENT" });
+      continue;
+    }
+    ready = true;
+    await h.orchestrator.continue({ sessionId: groupId });
+    await settled(h.orchestrator);
+    assert.deepEqual(h.persisted.slice(-5).map(m => m.senderEmployeeId), [...relayOrder, "member-0"]);
+    assert.equal(h.workers.length, 5);
+    assert.match(h.reviews.at(-2).ctx.messages[0].content, /"suggested":"member-0"/);
+    assert.deepEqual(h.orchestrator.runStates(), []);
+  }
+});
+
+test("full relay explicit review repairs a legacy completed roster without starting the opening brief", async () => {
+  const h = supervisedHandoff({ respond: async () => ({ text: "Contrast decided." }),
+    decide: n => n === 1 ? { action: "continue", next: "member-0" } : { action: "done" } });
+  missingArt(h);
+  h.persisted.push({ id: "start", role: "user", status: "complete", content: "继续" }, ...relayOrder.map((id, i) => ({
+    id: `result-${i}`, senderEmployeeId: id, role: "assistant", status: "complete", content: i === 3 ? lastDelivery : `Result ${i}`,
+    routeMeta: { kind: "handoff", round: i + 1, maxRounds: 4, brief: !i, directed: i > 0 },
+  })));
+  assert.deepEqual(await h.send("继续接力"), ["member-0"]);
+  assert.equal(h.reviews.length, 2);
+  assert.match(h.reviews[0].ctx.messages[0].content, /Produce the final video/);
+  assert.match(h.reviews[0].ctx.messages[0].content, /"round":4/);
+  assert.equal(h.persisted.at(-1).routeMeta.round, 5);
+  assert.equal(h.persisted.at(-1).routeMeta.returnReview, true);
+});
+
+test("full relay bounds review cycles even at the last possible decision and across Continue", async () => {
+  let close = false;
+  const replies = ["Brief", "New evidence.\n@洛音 接棒", "Decision.\n@江律 接棒", "Verified.\n@洛音 接棒"];
+  const h = supervisedHandoff({ names: ["洛音", "江律"], respond: async () => ({ text: replies.shift() }),
+    decide: n => close ? { action: "done" } : { action: "continue", next: `member-${n % 2}` } });
+  assert.deepEqual(await h.send("Review the results"), ["member-0", "member-1", "member-0", "member-1"]);
+  assert.deepEqual(h.persisted.slice(1).map(m => !!m.routeMeta.returnReview), [false, false, true, true]);
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  assert.equal(h.states.at(-1).resumable, true);
+  assert.match(h.reviews.at(-1).ctx.messages[0].content, /"candidates":\[\]/);
+  close = true;
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.equal(h.persisted.length, 5);
+  assert.equal(h.states.at(-1).turnsStarted, 0);
+  assert.deepEqual(h.orchestrator.runStates(), []);
+});
+
+test("full relay respects a token cutoff and a real user question before reviewing a return", async () => {
+  for (const question of [false, true]) {
+    const h = fullRelay({ preferences: { maxRunTokens: 50_000 },
+      delivery: question ? "@用户 是否允许付费？" : lastDelivery,
+      finish: (n, _ctx, opts) => {
+        if (n === 4) opts.onUsage({ inputTokens: 50_000, outputTokens: 0, totalTokens: 50_000 });
+        return n === 4 ? { action: "continue", next: "member-0" } : { action: "done" };
+      } });
+    assert.deepEqual(await h.send("继续"), relayOrder);
+    assert.equal(h.states.at(-1).notice, question ? "awaitingUser" : "tokenLimit");
+    if (question) {
+      assert.equal(h.reviews.length, 3);
+      assert.deepEqual(h.orchestrator.runStates(), []);
+    } else {
+      await h.orchestrator.continue({ sessionId: groupId });
+      await settled(h.orchestrator);
+      assert.equal(h.persisted.at(-1).routeMeta.returnReview, true);
+      assert.equal(h.workers.length, 5);
+      assert.equal(h.states.at(-1).notice, undefined);
+    }
+  }
+});
+
+test("full relay legacy review rejects a targeted, stale, interrupted, ambiguous or already closed pass", async () => {
+  for (const variant of ["directed", "gap", "failed", "muted", "duplicate", "closed", "quoted", "blocked"]) {
+    const h = supervisedHandoff({ mutedIds: variant === "muted" ? ["member-0"] : [],
+      respond: async () => ({ text: "Unexpected" }), decide: () => ({ action: "continue", next: "member-0" }) });
+    h.persisted.push({ id: "old", role: "user", content: variant === "directed" ? "@洛音 只要你回答" : "Review the video" },
+      ...relayOrder.map((id, i) => ({ role: "assistant", id: `msg-${i}`, status: i === 1 && variant === "failed" ? "error" : "complete",
+        senderEmployeeId: i === 1 && variant === "duplicate" ? "member-0" : id,
+        content: i === 3 ? ({ closed: "Delivered", quoted: "> @洛音 接棒", blocked: "@用户 确认付款？" }[variant] ?? lastDelivery) : "Evidence",
+        routeMeta: { kind: "handoff", round: i === 1 && variant === "gap" ? 3 : i + 1, brief: !i, maxRounds: 4 } })));
+    assert.deepEqual(await h.send("继续接力"), [], variant);
+    assert.equal(h.reviews.length, 0, variant);
+    assert.equal(h.states.at(-1).notice, variant === "blocked" ? "awaitingUser" : "noTargets", variant);
+  }
 });

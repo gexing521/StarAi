@@ -1,5 +1,5 @@
 import {
-  DEFAULT_GROUP_MAX_TURNS, clampGroupMaxRounds, type EmployeeProfile, type GroupChatConfig, type GroupRunState, type GroupTask, type UiMessage,
+  DEFAULT_GROUP_MAX_TURNS, clampGroupMaxRounds, handoffRoundLimit, type EmployeeProfile, type GroupChatConfig, type GroupRunState, type GroupTask, type UiMessage,
 } from "@pi-desktop/shared";
 import type { GroupCoordination } from "./group-coordination.ts";
 import type { GroupToolRun } from "./group-tools.ts";
@@ -14,9 +14,8 @@ export function initialRunState(sessionId: string, config: GroupChatConfig | und
 }
 
 /**
- * Where a stopped or budget-limited run picks up again. It belongs to one
- * request and one configuration, and lives only in memory: a new message,
- * a regeneration, a changed roster or mode, or a restart discards it.
+ * The v36 ledger binds a continuation to its own request and routing
+ * configuration. Hydration restores an offer, never an automatic restart.
  */
 export type GroupResume = {
   requestId: string;
@@ -28,8 +27,12 @@ export type GroupResume = {
   alreadySpokenIds: string[];
   handoffIds: string[];
   intended: string[];
-  /** A manual relay paused before its last delivery was reviewed. Never resume from a different tail. */
+  /** The supervisor accepted an assignment for this request before the pause. */
+  supervised?: boolean;
+  /** Recheck only the exact delivery at the tail of this relay. */
   pendingCueReview?: string;
+  /** Evidence for the pending review only, never a dispatch instruction. */
+  pendingSuggestion?: string;
   /** Preserve receipts and effect guards across a pause, not the previous turn or token budget. */
   tools?: GroupToolRun;
   /** The discussion stalled and the next round is the leader's closing summary. */
@@ -49,15 +52,14 @@ export function resumeConfigKey(config: GroupChatConfig): string {
 }
 
 /**
- * Rounds a request may use: a coordination schedule, one stage per handoff
- * member that can speak (unmuted, enabled and still present), or the
- * configured rounds.
+ * A board owns its schedule. The handoff horizon includes optional reviews;
+ * maxTurns remains the independent per-run speaker budget, fresh on Continue.
  */
 export function plannedRounds(
   config: GroupChatConfig, coordination: GroupCoordination | null, members: readonly EmployeeProfile[],
 ): number {
   return coordination ? coordination.board?.maxRounds ?? coordination.rounds.length : (config.mode === "handoff"
-    ? Math.max(1, members.filter((m) => m.enabled !== false && !config.mutedIds?.includes(m.id)).length)
+    ? handoffRoundLimit(members.filter(m => m.enabled !== false && !config.mutedIds?.includes(m.id)).length)
     : clampGroupMaxRounds(config.maxRounds));
 }
 
@@ -125,10 +127,11 @@ export function resumeAfterRun(params: {
   state: GroupRunState;
   request?: { id: string; mentionedEmployeeIds: readonly string[]; configKey: string };
   configKey: string;
-  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing" | "tasks" | "supervisedLeadId" | "pendingCueReview" | "tools">;
+  progress: Pick<GroupResume, "alreadySpokenIds" | "handoffIds" | "intended" | "closing" | "tasks" | "supervisedLeadId" | "pendingCueReview" | "pendingSuggestion" | "supervised" | "tools">;
 }): GroupResume | null {
   const { request, state } = params;
-  const next = params.cursor.next(params.maxRounds);
+  // After the last possible review a decision alone may still be pending.
+  const next = params.cursor.next(params.maxRounds + Number(!!params.progress.pendingCueReview));
   const cutShort = params.stopped || (!params.aborted && (state.notice === "turnLimit" || state.notice === "tokenLimit" ||
     (state.notice === "reviewPending" && !!params.progress.pendingCueReview)));
   if (!request || !cutShort || !next || request.configKey !== params.configKey) return null;

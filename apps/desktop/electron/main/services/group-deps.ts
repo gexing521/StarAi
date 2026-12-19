@@ -53,6 +53,7 @@ export type GroupOrchestratorDeps = GroupToolDeps & {
     result: "done" | "wait" | "continue" | "recover" | "plan" | "blocked" | "fallback" | "unavailable" | "cancelled";
     issue?: "format" | "recipient" | "schema" | "incomplete" | "provider" | "timeout";
     correction?: boolean;
+    returnAssignment?: boolean;
   }) => void;
   resolveDecisionPin?: (sessionProviderId?: string) => Promise<GroupDecisionPin | undefined>;
   /** Ordered fallback decision pins (tried after primary Flash pin fails or is unavailable). */

@@ -8,6 +8,7 @@ export const frEntries: ChangelogEntry[] = [
       "Les tâches longues peuvent dépasser 16 cycles ou 32 appels d’outils. Vous pouvez toujours les arrêter à tout moment.",
       "Dans les discussions de groupe, dépliez les résumés de raisonnement fournis par le modèle. Tant que le serveur envoie des signaux de présence, trois minutes sans texte ne coupent plus la connexion.",
       "La zone de saisie affiche les @chemins sous forme de noms de fichiers ou de dossiers abrégés. Survolez un nom pour voir le chemin complet ou cliquez pour le modifier.",
+      "Le relais vérifie la dernière livraison même si tout le monde a participé. Chaque membre peut être sollicité une fois de plus pour examiner les nouveaux résultats en lecture seule.",
       "Si le relais est suspendu faute de décision, choisissez Continuer pour réexaminer le dernier résultat sans refaire le travail.",
       "Si une réponse est tronquée, StarAI peut réessayer sans exécuter les appels d’outils incomplets. L’équipe sait qui n’a pas pu répondre.",
     ],

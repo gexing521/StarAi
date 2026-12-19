@@ -12,11 +12,11 @@ Matching configured titles avoids rewriting existing profiles. Unknown titles de
 
 Resuming every question at its author can send confirmed implementation work back to a designer. Main binds the proposed recipient to the settled question in optional route metadata and validates it against the live roster when the user answers. Legacy rows can still use the final question. A rejected cross-job write ends the tool loop locally rather than asking the model to diagnose a policy decision. The next specialist receives neither the denied payload nor additional permissions.
 
-Explicit addressing, decisions and job boundaries stay local. For unresolved intermediate stages and Smart discussion, a tool-free Flash decision can avoid unnecessary replies at the cost of one bounded request. Select the authorized high-concurrency grant separately from worker defaults, never persist its account route and keep roster fallback available. A model can suggest an eligible owner or closure, not authorize a tool or override a pending question.
+Explicit addressing, decisions and job boundaries stay local. For unresolved stages, final handoff reviews and Smart discussion, a tool-free Flash decision can avoid unnecessary replies. Select the authorized high-concurrency grant separately from worker defaults, never persist its account route and keep fresh-member fallback available. A model can suggest an eligible owner or closure, not authorize a tool or override a pending question.
 
 ## Supervised handoff checkpoints
 
-Peer-selected owners used to terminate a relay even when the visible brief still had work. Review the settled stage rather than asking another model only when no name was supplied. This costs a bounded tool-free decision, but keeps the execution plan separate from conversational suggestions. A structured decision can populate the existing dependency board; the local scheduler alone admits work and checks files. Log only round, phase and decision category. The board and implicit waiting owner are transient, not a second durable job queue.
+Peer-selected owners used to terminate a relay even when the visible brief still had work. Review the settled stage rather than asking another model only when no name was supplied. This costs a bounded tool-free decision, but keeps the execution plan separate from conversational suggestions. A structured decision can populate the existing dependency board; the local scheduler alone admits work and checks files. The v36 Host ledger preserves paused progress and waiting owners without becoming a background job queue.
 
 Keep transport recovery inside the same employee turn and share a one-recovery allowance with missing-output repair. Never replay a dispatched employee turn. A stopped, superseded or budget-limited run cannot be restarted by a late decision. A definitive user question takes precedence over the supervisor.
 
@@ -37,10 +37,11 @@ failed rewrite preserves the original. Historical edits and completed replies
 never start peers. This reuses the live run's budgets, cancellation and tool
 guards without scheduling durable work on startup.
 
-If a budget runs out before review, keep the delivery ID and tool guards
-in the in-memory continuation. A user-initiated Continue checks the tail
-and reviews the delivery before admitting a peer. The suggestion is not
-a pre-approved assignment, and no worker repeats an already settled turn.
+If a budget runs out before a required review, keep the delivery ID,
+advisory recipient, supervision state and tool guards in the v36 run
+ledger. Hydration restores an offer, not a running job. Continue validates
+the request, routing configuration and tail before reviewing. A pending
+decision may outlive the last speaker slot without adding a new slot.
 
 ## Review failure is not completion
 
@@ -52,8 +53,26 @@ Allow one metered, tool-free correction for an invalid structured answer at
 this checkpoint. Never echo the rejected text or promote it to a task. Log
 only categorical diagnostics, not bodies, identities or tool calls.
 
-If no decision is usable, keep the checkpoint and offer Continue. A separate
-explicit `resume handoff` message can request review of a just-delivered
-single-mention cue after restart. Treat its author as already heard and do
-not run any worker until a valid decision. This does not persist work or
-approvals, start a background retry, or reopen a prior task on app launch.
+If no decision is usable at a required checkpoint, offer Continue instead
+of treating a failed review as completion. A standalone `resume handoff`
+can also reopen the immediately preceding completed single-mention cue or
+a legacy sequential pass that stopped at the old roster limit with a clear
+return suggestion. Require a matching complete roster, original goal and no
+pending question. Count just that pass as heard; start with a decision, not
+another opening brief. No command authorizes tools or answers a question.
+
+## Roster coverage is not completion
+
+Previously the last speaker exhausted both the schedule and the set of new
+workers. That bypassed the decision even if new evidence needed the lead's
+attention. Review the final delivery even with no candidates. An older
+speaker-list response can choose a fresh owner but cannot exempt the next
+delivery from review or send work back to a previous contributor.
+
+In an ordinary relay, a structured supervisor assignment may bring back a
+successful earlier contributor once to review new peer evidence. Exclude
+the reporter, unsuccessful contributors and spent reviewers. Mark the
+return in route metadata so the review ceiling survives regeneration.
+This permits an internal decision, not another production attempt. Budget
+for at most two turns per active member (one for a solo member), subject to
+the separate run limits. A board still owns its dependency schedule.

@@ -22,6 +22,7 @@ import { employeeHandoff, planGroupRound } from "./group-router.ts";
 import { groupParticipationHistory, type GroupParticipationHistory } from "./group-discussion.ts";
 import { scopeTransfer, settleHandoff } from "./group-handoff.ts";
 import { matchesRelayTail, relayCue, requestsRelayReview, retryRelayCue } from "./group-relay-cue.ts";
+import { relayHistory, splitRelayTargets } from "./group-return-review.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 import { isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
 import { GroupRunLedgerStore } from "./group-ledger.ts";
@@ -375,6 +376,7 @@ export class GroupOrchestrator {
       const round = route?.round ?? 1;
       const maxRounds = retryCue ? plannedRounds(config, null, profiles) : route?.maxRounds ?? 1;
       const routeMeta: GroupRouteMeta = { kind, round, maxRounds, brief: route?.brief, directed: route?.directed,
+        ...(route?.returnReview ? { returnReview: true } : {}),
         ...(route?.reason ? { reason: route.reason } : {}) };
       const runId = target.turnId?.trim() || `group-run:${randomUUID()}`;
       const state = initialRunState(sessionId, retryCue ? config : undefined, maxRounds, round);
@@ -454,7 +456,7 @@ export class GroupOrchestrator {
         ? supervisedBoard(profiles.filter(m => m.enabled !== false && !config.mutedIds?.includes(m.id)), resume.supervisedLeadId, resume.tasks)
         : planCoordination({ config, members: profiles, userText, mentionedEmployeeIds: resume.mentionedEmployeeIds, tasks: resume.tasks });
       const maxRounds = plannedRounds(config, coordination, profiles);
-      if (!request || !loadedMembers.length || resume.round > maxRounds || (resume.tasks && !coordination?.board) ||
+      if (!request || !loadedMembers.length || resume.round > maxRounds + Number(!!resume.pendingCueReview) || (resume.tasks && !coordination?.board) ||
           (resume.pendingCueReview && !matchesRelayTail(messages, request, resume.pendingCueReview))) {
         // An edit, a deletion or a changed roster made the stopped plan meaningless.
         this.withdraw(sessionId, resume);
@@ -521,14 +523,15 @@ export class GroupOrchestrator {
     const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
     const peerRoster = rosterLine(coordination ? coordination.roster.slice(0, maxTurns) : profiles);
     const cue = !coordination ? relayCue(config, profiles, params.userMessage, mentionedEmployeeIds, participation, history) : undefined;
-    const alreadySpokenIds: string[] = [...(resume?.alreadySpokenIds ?? (cue?.review ? [cue.owner] : []))];
+    const relay = relayHistory(cue, history, params.userMessage);
+    const alreadySpokenIds: string[] = [...(resume?.alreadySpokenIds ?? relay.priorOwners)];
     const intended = new Set([...(coordination?.roster.map(m => m.id) ?? []), ...(resume?.intended ?? [])]);
     const producedMessageIds: string[] = [];
     let input = retry?.turnInput;
     let references = retry?.references;
     let handoffIds: string[] = [...(resume?.handoffIds ?? [])];
     let closing = resume?.closing ?? false;
-    const cursor = new GroupResumeCursor(resume ?? (cue?.review ? { round: 2, spokenInRound: [] } : undefined));
+    const cursor = new GroupResumeCursor(resume ?? { round: relay.firstRound, spokenInRound: [] });
     // Speakers already running finish; the ceiling only stops new starts.
     const tokenCeiling = config.maxRunTokens;
     const overTokenBudget = () => Boolean(tokenCeiling && (activeRun.state.tokensUsed ?? 0) >= tokenCeiling);
@@ -550,10 +553,10 @@ export class GroupOrchestrator {
       activeRun.request?.configKey === resumeConfigKey(config);
     const supervisor = handoffSupervisor({ sessionId, userText, cue, members: profiles,
       pendingCueReview: resume ? resume.pendingCueReview : cue?.review?.id,
+      supervised: resume?.supervised, pendingSuggestion: resume ? resume.pendingSuggestion : cue?.suggested,
       signal, request, current, overBudget: overTokenBudget, record: this.deps.recordDecision,
       roster: profiles.filter(m => m.enabled !== false && !config.mutedIds?.includes(m.id)) });
-    const replies = () => [...(cue?.review ? [cue.review] : []), ...history.slice(history.indexOf(params.userMessage) + 1)];
-    let finalAssignment: boolean = false;
+    const { replies } = relay;
     const settle = (round: number, remainingTurns: number, eligible: boolean, suggested?: string, brief?: boolean) =>
       supervisor.settle({ round, brief, replies: replies(), remainingTurns, suggested, coordination, intended, tools: activeRun.tools, eligible,
         publish: patch => this.updateRunState(activeRun, patch),
@@ -570,16 +573,15 @@ export class GroupOrchestrator {
           awaitingSpeakerIds: participation.awaiting });
         return;
       }
-      for (let round = cursor.firstRound; round <= maxRounds; round += 1) {
+      for (let round = cursor.firstRound; round <= maxRounds || supervisor.pendingCueReview; round += 1) {
         cursor.enter(round);
         if (signal.aborted || stopForTokens() || (config.mode === "handoff" && !current())) break;
         const remainingTurns = maxTurns - (activeRun.state.turnsStarted ?? 0);
         if (remainingTurns <= 0) break;
         if (supervisor.pendingCueReview) {
-          if (!cue) { cursor.exhausted = true; break; }
-          const step = await settle(round - 1, remainingTurns, true, handoffIds[0]);
+          const step = await settle(round - 1, remainingTurns, true, supervisor.pendingSuggestion ?? handoffIds[0]);
           if (!current() || step.kind === "pause") break;
-          if (step.kind === "assign") { handoffIds = [step.next]; finalAssignment = step.last; }
+          if (step.kind === "assign") handoffIds = [step.next];
           if (step.kind === "end" || !handoffIds.length) { cursor.exhausted = true; break; }
           if (stopForTokens()) break;
         }
@@ -630,9 +632,9 @@ export class GroupOrchestrator {
         if (signal.aborted) break;
         const cueStart = !!cue && round === 1 && plan.routeKind === "mention" && admitted.length === 1 && admitted[0].id === cue.owner;
         const pipeline = cueStart || (!coordination && config.mode === "handoff" && plan.routeKind === "handoff");
-        const openRelay: boolean = pipeline && (!plan.directed || handoffIds.length > 0) && !finalAssignment;
-        const relay = openRelay && round < maxRounds;
-        const allowHandoff = relay || Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
+        const openRelay = pipeline && (!plan.directed || handoffIds.length > 0);
+        const allowHandoff = openRelay || Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
+        const blockedIds = [...(openRelay ? [] : attemptedIds), ...admitted.map(m => m.id)];
         const transfer = pipeline ? scopeTransfer(profiles, config, [...attemptedIds, ...admitted.map(m => m.id)],
           userText, round < maxRounds) : undefined;
 
@@ -644,6 +646,7 @@ export class GroupOrchestrator {
           const routeMeta: GroupRouteMeta = {
             kind: plan.routeKind, ...(plan.routeKind === "handoff" ? { brief: !!plan.brief } : {}),
             ...(plan.directed ? { directed: true } : {}),
+            ...(openRelay && alreadySpokenIds.includes(emp.id) ? { returnReview: true } : {}),
             round, maxRounds, ...(plan.reason ? { reason: plan.reason } : {}),
           };
 
@@ -699,7 +702,7 @@ export class GroupOrchestrator {
         }
 
         const proto = applyRoundProtocol({
-          roundSignals, coordination, round, profiles, config, attemptedIds,
+          roundSignals, coordination, round, profiles, config, attemptedIds: blockedIds,
           admittedIds: admitted.map(m => m.id), allowHandoff, outcomeAwaiting: outcome.awaiting,
         });
         if (proto.boardCreated) this.updateRunState(activeRun, { tasks: proto.boardCreated.tasks, maxRounds: (maxRounds = proto.boardCreated.maxRounds) });
@@ -708,9 +711,10 @@ export class GroupOrchestrator {
           awaiting: outcome.awaiting, projectPath: session.projectPath, intended });
         if (board) this.updateRunState(activeRun, { tasks: board.tasks, maxRounds: (maxRounds = board.maxRounds) });
         if (pipeline && !roundResults.some(m => m?.status === "complete") && (signal.aborted || budgetCut)) break;
-        const baton = proto.baton ?? (allowHandoff ? employeeHandoff(roundResults, profiles, config, [...attemptedIds, ...admitted.map(m => m.id)], !!cue) : undefined);
-        const transferResult = pipeline ? settleHandoff(intended, transfer?.request, baton) : undefined;
-        handoffIds = transferResult?.ids ?? baton ?? [];
+        const baton = proto.baton ?? (allowHandoff ? employeeHandoff(roundResults, profiles, config, blockedIds, !!cue || openRelay) : undefined);
+        const { suggested, local } = splitRelayTargets(baton, attemptedIds);
+        const transferResult = pipeline ? settleHandoff(intended, transfer?.request, local) : undefined;
+        handoffIds = transferResult?.ids ?? local ?? [];
         if (signal.aborted) break;
         if (outcome.awaiting.length) {
           this.updateRunState(activeRun, { notice: "awaitingUser", awaitingSpeakerIds: outcome.awaiting });
@@ -720,9 +724,9 @@ export class GroupOrchestrator {
         this.persistRun(activeRun);
         if (config.mode === "handoff") {
           const reviewable = Boolean((openRelay || coordination?.board || (coordination && plan.brief)) && plan.routeKind !== "summary" &&
-            (!cue || (relay && (baton === undefined ? !!cue.goal : baton.length > 0))) && !transfer?.request &&
+            (!cue?.owner || (baton === undefined ? !!cue.goal : baton.length > 0) || supervisor.supervised) && !transfer?.request &&
             !participation.awaiting?.length && !budgetCut && roundResults.some(m => m?.status === "complete"));
-          const step = await settle(round, remainingTurns - admitted.length, reviewable, baton?.[0], plan.brief);
+          const step = await settle(round, remainingTurns - admitted.length, reviewable, suggested, plan.brief);
           if (!current() || step.kind === "pause") break;
           if (step.kind === "end") { cursor.exhausted = true; break; }
           if (step.kind === "board") {
@@ -731,7 +735,7 @@ export class GroupOrchestrator {
             handoffIds = [];
             continue;
           }
-          if (step.kind === "assign") { handoffIds = [step.next]; finalAssignment = step.last; continue; }
+          if (step.kind === "assign") { handoffIds = [step.next]; continue; }
         }
         if (transferResult?.unavailable) {
           this.updateRunState(activeRun, { notice: "noTargets" });
@@ -770,7 +774,8 @@ export class GroupOrchestrator {
       const resume = resumeAfterRun({ cursor, maxRounds, stopped: activeRun.stopReason === "stop" && (!retry || !!producedMessageIds.length), aborted: signal.aborted,
         state: activeRun.state, request: activeRun.request, configKey: resumeConfigKey(config),
         progress: { alreadySpokenIds: [...alreadySpokenIds], handoffIds: [...handoffIds], intended: [...intended], closing,
-          ...(cue ? { pendingCueReview: supervisor.pendingCueReview, tools: activeRun.tools } : {}),
+          pendingCueReview: supervisor.pendingCueReview, pendingSuggestion: supervisor.pendingSuggestion,
+          supervised: supervisor.supervised, tools: activeRun.tools,
           ...(coordination?.board ? { tasks: coordination.board.snapshot(), supervisedLeadId: coordination.supervisedLeadId } : {}) } });
       if (resume) {
         activeRun.state = resume.state;

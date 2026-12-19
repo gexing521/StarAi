@@ -55,7 +55,7 @@ export function employeeScopePrompt(profile: Job) {
 }
 
 export function groupStage(route: GroupRouteMeta) {
-  if (route.kind === "summary" || (route.kind === "debate" && (route.round ?? 1) > 1)) return "review";
+  if (route.kind === "summary" || route.returnReview || (route.kind === "debate" && (route.round ?? 1) > 1)) return "review";
   // Older handoff rows have no stage marker. Do not upgrade an old opening brief on retry.
   if (route.kind === "handoff" && (route.brief ?? (route.round === 1 && (route.maxRounds ?? 1) > 1))) return "brief";
   return "work";

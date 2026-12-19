@@ -150,6 +150,25 @@ Check stale tails, questions, limits, ambiguous recipients and Stop.
 Renderer coverage: `group-participation-user-path.test.mjs`.
 Coverage: `group-orchestrator.test.mjs` and `group-tools.test.mjs`.
 
+In a four-member Handoff, send a plain continuation after a production goal.
+Have the lead brief, a peer report, an engineer deliver, and the fourth
+member return a decision to the lead. Verify a fourth supervisor review
+sees the goal and new evidence. A structured return starts a read-only
+fifth turn, followed by another review. Test redirection, explicit wait,
+Stop and closure without another worker. Exhaust the return slots and check
+that a final decision is possible with no candidates. A failed decision or
+budget cut must not treat a proposed return as permission to dispatch.
+
+With an isolated Host, write once and signal a return via `GroupHandoff`.
+Fail review, check `groupRuns.get` for a paused row and reload the v36
+ledger in a fresh orchestrator. No worker starts until Continue reviews
+the exact delivery. Verify the new turn cannot repeat the write and the
+final row is completed. Reopen an old complete roster pass with an explicit
+unresolved return using `resume handoff`; verify review precedes any worker
+and stale, directed, incomplete or already reviewed passes stay closed.
+Coverage: `group-orchestrator.test.mjs`, `group-tools.test.mjs` and the
+terminal ledger assertion in `scripts/e2e-group-chat.mjs`.
+
 Verify a final explicit handoff can invite a fresh peer but cannot override
 user targeting or loop. In Handoff, have A pass to B and B to D. Verify D
 answers once without C starting. Repeat with a two-turn budget and confirm

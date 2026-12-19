@@ -3,6 +3,7 @@ import {
 } from "@pi-desktop/shared";
 import { groupParticipationHistory, type GroupParticipationHistory } from "./group-discussion.ts";
 import { groupRoutingText } from "./group-prompt.ts";
+import { employeeHandoff } from "./group-router.ts";
 
 /** A cue names the first worker, not an exclusive audience. A concrete task,
  * broadcast, unresolved name or outstanding decision must remain targeted. */
@@ -21,7 +22,11 @@ function cueOwner(text: string, members: readonly EmployeeProfile[]) {
   }
 }
 
-export type RelayCue = { owner: string; goal?: string; prior: UiMessage[]; review?: UiMessage };
+export type RelayCue = {
+  owner: string; goal?: string; prior: UiMessage[]; review?: UiMessage;
+  /** Only the contiguous old roster belongs to a reopened delivery, not earlier evidence. */
+  chain?: UiMessage[]; suggested?: string;
+};
 
 /** Explicit user request only. Do not interpret generic approval, an attachment or a mention as a review. */
 export function requestsRelayReview(config: GroupChatConfig, request: UiMessage, mentioned: readonly string[]) {
@@ -35,14 +40,62 @@ export function matchesRelayTail(messages: readonly UiMessage[], request: UiMess
   return tail?.role === "assistant" && tail.status === "complete" && tail.id === id;
 }
 
-/** Only the immediately preceding task and its chain of manual nudges supply
- * evidence. Old replies are context, not attempts, approvals or replayable work. */
+const continuation = /^(?:继续|繼續|continue)[。.!！]?$/iu;
+
+/** Prior results inform the decision, but never authorize a tool or count as new attempts. */
+function precedingGoal(history: readonly UiMessage[], start: number, members: readonly EmployeeProfile[]) {
+  const prior: UiMessage[] = [];
+  for (let i = start - 1; i >= Math.max(0, start - 24); i--) {
+    const row = history[i];
+    if (row.parentToolCallId) continue;
+    if (row.role === "user") {
+      const text = groupRoutingText(row);
+      if (!row.attachments?.length && (cueOwner(text, members) || continuation.test(text.trim()))) continue;
+      return { goal: text, prior };
+    }
+    if (row.role === "assistant" && row.status === "complete" && row.senderEmployeeId && prior.length < 4) prior.unshift(row);
+  }
+  return { prior };
+}
+
+/** Old builds exhausted the roster without reviewing a return. Only reopen a
+ * complete, sequential, untargeted pass with an explicit unresolved return. */
+function legacyReturn(config: GroupChatConfig, members: readonly EmployeeProfile[], history: readonly UiMessage[], start: number): RelayCue | undefined {
+  const ids = new Set(members.filter(m => m.enabled !== false && !config.mutedIds?.includes(m.id)).map(m => m.id));
+  const count = ids.size;
+  if (count < 2 || start <= count) return;
+  const chain = history.slice(start - count, start);
+  const original = history[start - count - 1];
+  if (original.role !== "user" || original.parentToolCallId || hasGroupBroadcastMention(original.content)) return;
+  const text = groupRoutingText(original);
+  const address = resolveGroupMentions(text, members);
+  if (address.ids.length || address.unresolved || groupParticipationHistory(history.slice(0, start - count - 1), members).awaiting?.length) return;
+  for (const [i, row] of chain.entries()) {
+    const meta = row.routeMeta;
+    if (row.role !== "assistant" || row.status !== "complete" || row.parentToolCallId || !row.senderEmployeeId || !ids.delete(row.senderEmployeeId) ||
+        meta?.kind !== "handoff" || meta.round !== i + 1 || meta.maxRounds !== count || meta.brief !== (i === 0) ||
+        meta.returnReview || meta.proposedHandoff || (!i && meta.directed)) return;
+  }
+  const review = chain[count - 1];
+  const owner = review.senderEmployeeId!;
+  const suggested = employeeHandoff([review], members, config, [owner], true)?.[0];
+  const evidence = continuation.test(text.trim()) ? precedingGoal(history, start - count - 1, members) : { goal: text, prior: [] };
+  if (suggested && evidence.goal) return { owner, ...evidence, review, chain, suggested };
+}
+
 export function relayCue(config: GroupChatConfig, members: readonly EmployeeProfile[], request: UiMessage,
   mentioned: readonly string[], participation: GroupParticipationHistory, history: readonly UiMessage[]): RelayCue | undefined {
   if (config.mode !== "handoff" || config.replyPolicy === "mentions" || participation.awaiting?.length || request.attachments?.length) return;
   const start = history.lastIndexOf(request);
-  if (requestsRelayReview(config, request, mentioned)) {
+  const plain = !mentioned.length && continuation.test(request.content.trim());
+  if (requestsRelayReview(config, request, mentioned) || plain) {
     const review = history[start - 1], previous = history[start - 2];
+    if (review?.routeMeta?.kind === "handoff") return legacyReturn(config, members, history, start);
+    // A plain continuation keeps the ordinary opening stage but supplies the real goal to its supervisor.
+    if (plain) {
+      const evidence = precedingGoal(history, start, members);
+      return evidence.goal ? { owner: "", ...evidence } : undefined;
+    }
     if (!review?.senderEmployeeId || review.role !== "assistant" || review.status !== "complete" || review.parentToolCallId ||
         review.routeMeta?.kind !== "mention" || review.routeMeta.round !== 1 || previous?.role !== "user" ||
         previous.parentToolCallId || previous.attachments?.length || cueOwner(previous.content, members) !== review.senderEmployeeId) return;
@@ -53,18 +106,7 @@ export function relayCue(config: GroupChatConfig, members: readonly EmployeeProf
   const owner = cueOwner(request.content, members);
   if (!owner || mentioned.some(id => id !== owner) || config.mutedIds?.includes(owner) ||
       !members.some(m => m.id === owner && m.enabled !== false)) return;
-  const prior: UiMessage[] = [];
-  for (let i = start - 1; i >= Math.max(0, start - 24); i--) {
-    const row = history[i];
-    if (row.parentToolCallId) continue;
-    if (row.role === "user") {
-      const text = groupRoutingText(row);
-      if (!row.attachments?.length && cueOwner(text, members)) continue;
-      return { owner, goal: text, prior };
-    }
-    if (row.role === "assistant" && row.status === "complete" && row.senderEmployeeId && prior.length < 4) prior.unshift(row);
-  }
-  return { owner, prior };
+  return { owner, ...precedingGoal(history, start, members) };
 }
 
 /** A retry must still own the latest request, not just the end of a centered

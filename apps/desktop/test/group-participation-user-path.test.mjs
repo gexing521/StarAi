@@ -175,6 +175,9 @@ window.groupProbe = async () => {
   await click(all('[role="radio"]')[1]);
   const limits = all(".group-participation-settings select");
   check(limits.length === 2 && limits[0].value === "5" && limits[1].value === "0", "handoff uses only the turn and token limits");
+  useEmployeesStore.setState({ groupRunStates: {} });
+  await nextPaint();
+  check(status().includes("最多 4 轮、5 次发言"), "handoff hint must include possible supervised returns for both active members");
   await click(all('[role="radio"]')[0]);
   check(all(".group-participation-settings select")[0].value === "mentions", "policy lost after mode change");
   checkDraft(expected);

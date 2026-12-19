@@ -4,6 +4,7 @@ import {
   DEFAULT_GROUP_MAX_TURNS,
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
+  handoffRoundLimit,
   type EmployeeProfile,
   type SessionSummary,
 } from "@pi-desktop/shared";
@@ -111,7 +112,9 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
               ].filter(Boolean).join(" · ")
             : detail || t("groupChat.composer.routingAutoHint", {
                   mode: policy,
-                  max: config.mode === "handoff" ? config.memberIds.filter((id) => !mutedSet.has(id)).length : config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,
+                  max: config.mode === "handoff"
+                    ? Math.min(config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS, handoffRoundLimit(config.memberIds.filter(id => !mutedSet.has(id) && byId.get(id)?.enabled !== false).length))
+                    : config.maxRounds ?? DEFAULT_GROUP_MAX_ROUNDS,
                   turns: config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS,
                 })}
         </span>

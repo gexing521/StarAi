@@ -91,14 +91,16 @@ test("Host reopens a completed cue for review only and never repeats the enginee
     resolveEmployeeLaunch: async ({ overridePin }) => ({ provider, ...overridePin, thinkingLevel: "off" }),
     completeTurn: async (_p, ctx, _effort, opts) => {
       requests.push({ ctx, max: opts.maxOutputTokens });
-      return { text: opts.maxOutputTokens ? JSON.stringify({ action: "recover", next: presets[1].id }) : "Art checked." };
+      return { text: opts.maxOutputTokens ? JSON.stringify(requests.length === 1
+        ? { action: "recover", next: presets[1].id } : { action: "done" }) : "Art checked." };
     },
   });
   await fresh.sendAndWait({ sessionId, text: "继续接力" });
   const { session } = await host.call("session.get", { id: sessionId });
   assert.deepEqual(session.messages.slice(0, original.length).map(m => m.id), original.map(m => m.id));
   assert.deepEqual(session.messages.slice(original.length).map(m => m.senderEmployeeId ?? m.role), ["user", presets[1].id]);
-  assert.deepEqual(requests.map(r => Boolean(r.max)), [true, false]);
+  assert.deepEqual(requests.map(r => Boolean(r.max)), [true, false, true]);
+  assert.match(requests[2].ctx.messages[0].content, /Art checked/);
   assert.match(JSON.stringify(requests[0].ctx.messages), /Artwork still needed/);
   assert.deepEqual(f.executed.map(e => e.args.path), ["verified.txt"]);
   assert.equal(await readFile(join(f.projectPath, "verified.txt"), "utf8"), "fixture");
@@ -465,4 +467,40 @@ test("concurrent speakers cannot overwrite a peer, repeat commands, or leak prov
   assert.equal(executions.filter(n => n === "Read").length, 2);
   assert.equal(executions.filter(n => n === "BrowserPreview").length, 2);
   assert.doesNotMatch(JSON.stringify([results, events, seen]), /hidden-credential|hidden-provider-detail/);
+});
+
+test("Host persists a final protocol handoff review and resumes its result without repeating the write", options, async t => {
+  const f = await fixture(t, [text("Brief"), tools(write("once", "measured.txt")),
+    tools(tool("return", "GroupHandoff", { targetId: presets[0].id })), text("Decision needed on new evidence."),
+    tools(write("again", "measured.txt")), text("Decision recorded.")]);
+  const { sessionId, host } = f;
+  const reviews = [];
+  const pin = { providerId: "starai-managed-test", modelId: "deepseek-v4.1-flash" };
+  const makeRun = ready => new GroupOrchestrator({ ...f.orchestrator.deps,
+    resolveDecisionPin: async () => pin,
+    resolveEmployeeLaunch: async ({ overridePin }) => ({ provider, ...overridePin, thinkingLevel: "off" }),
+    completeTurn: async (_p, ctx) => {
+      reviews.push(ctx.messages[0].content);
+      if (reviews.length === 1) return { text: JSON.stringify({ action: "continue", next: presets[1].id }) };
+      if (!ready) throw new Error("unavailable");
+      return { text: JSON.stringify(reviews.length === 3 ? { action: "continue", next: presets[0].id } : { action: "done" }) };
+    },
+  });
+  await makeRun(false).sendAndWait({ sessionId, text: "Review the measurements together." });
+  const ledger = async () => (await host.call("groupRuns.get", { sessionId })).run;
+  const paused = await ledger();
+  assert.equal(paused.status, "paused");
+  assert.equal(paused.state.notice, "reviewPending");
+  assert.ok(reviews[1].includes(`"suggested":"${presets[0].id}"`));
+  const next = makeRun(true);
+  assert.equal((await next.hydrateFromHost())[0].resumable, true);
+  await next.continue({ sessionId });
+  await t.waitFor(() => assert.ok(!next.isRunning(sessionId)));
+  assert.ok(reviews[2].includes(`"suggested":"${presets[0].id}"`));
+  assertReadOnly(f.seen.at(-1));
+  assert.deepEqual(f.executed.map(e => e.args.path), ["measured.txt"]);
+  const messages = (await host.call("session.get", { id: sessionId })).session.messages;
+  assert.deepEqual(messages.map(m => m.senderEmployeeId ?? m.role), ["user", presets[0].id, presets[1].id, presets[0].id]);
+  assert.equal(messages.at(-1).routeMeta.returnReview, true);
+  assert.equal((await ledger()).status, "completed");
 });

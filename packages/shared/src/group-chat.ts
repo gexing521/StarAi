@@ -123,6 +123,11 @@ export type GroupRetryState = {
   delayMs: number;
 };
 
+/** At most one initial turn and one supervised read-only return per member. */
+export function handoffRoundLimit(active: number): number {
+  return active > 1 ? 2 * active : 1;
+}
+
 /** A proposed transfer with no unique recipient must not fall back to the roster. */
 export type GroupHandoff = { targetId?: string };
 
@@ -130,6 +135,8 @@ export type GroupRouteMeta = {
   kind: GroupRouteKind;
   /** Scheduler-owned handoff phase. A resumed worker can also be in round one. */
   brief?: boolean;
+  /** A previously heard member is returning only to inspect new evidence. */
+  returnReview?: boolean;
   /** Bind an approval to the original recipient, not a later reuse of the same name. */
   proposedHandoff?: GroupHandoff;
   /** A single owner, not a position in a fixed pipeline. */
