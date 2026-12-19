@@ -74,6 +74,34 @@ const assertReadOnly = context => {
   assert.doesNotMatch(context.systemPrompt, /complete your assigned part now/i);
 };
 
+test("Host reopens a completed cue for review only and never repeats the engineer's write", options, async t => {
+  const f = await fixture(t, [tools(write("once", "verified.txt")), text("Data import verified. Artwork still needed.")]);
+  const { host, sessionId } = f;
+  await host.call("session.appendMessage", { sessionId, message: { id: "initial", role: "user", status: "complete",
+    createdAt: new Date().toISOString(), content: "Produce and verify the assets." } });
+  const original = await f.send("@苏禾");
+  assert.equal(original.at(-1).status, "complete");
+  assert.equal(f.orchestrator.runStates()[0].notice, "reviewPending");
+  const requests = [];
+  const pin = { providerId: "starai-managed-test", modelId: "deepseek-v4.1-flash" };
+  const fresh = new GroupOrchestrator({ dataDir: f.projectPath, getHost: () => host, emitAgentEvent() {}, emitGroupState() {},
+    resolveDecisionPin: async () => pin,
+    resolveEmployeeLaunch: async ({ overridePin }) => ({ provider, ...overridePin, thinkingLevel: "off" }),
+    completeTurn: async (_p, ctx, _effort, opts) => {
+      requests.push({ ctx, max: opts.maxOutputTokens });
+      return { text: opts.maxOutputTokens ? JSON.stringify({ action: "recover", next: presets[1].id }) : "Art checked." };
+    },
+  });
+  await fresh.sendAndWait({ sessionId, text: "继续接力" });
+  const { session } = await host.call("session.get", { id: sessionId });
+  assert.deepEqual(session.messages.slice(0, original.length).map(m => m.id), original.map(m => m.id));
+  assert.deepEqual(session.messages.slice(original.length).map(m => m.senderEmployeeId ?? m.role), ["user", presets[1].id]);
+  assert.deepEqual(requests.map(r => Boolean(r.max)), [true, false]);
+  assert.match(JSON.stringify(requests[0].ctx.messages), /Artwork still needed/);
+  assert.deepEqual(f.executed.map(e => e.args.path), ["verified.txt"]);
+  assert.equal(await readFile(join(f.projectPath, "verified.txt"), "utf8"), "fixture");
+});
+
 test("accepted per-member summaries survive Host reload but stay out of peer context", options, async t => {
   const f = await fixture(t, [tools(tool("read", "Read", { path: "source.txt" })), text("Brief"), text("Complete"), text("Verified")]);
   await writeFile(join(f.projectPath, "source.txt"), "fixture");

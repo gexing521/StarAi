@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path";
-import { groupTextCost, MAX_GROUP_TASKS, type EmployeeProfile, type GroupRunState, type GroupTask, type UiMessage } from "@pi-desktop/shared";
+import { groupTextCost, hasGroupBroadcastMention, MAX_GROUP_TASKS, type EmployeeProfile, type GroupRunState, type GroupTask, type UiMessage } from "@pi-desktop/shared";
 import type { GroupCoordination } from "./group-coordination.ts";
 import type { RequestDecision } from "./group-decision.ts";
 import type { GroupOrchestratorDeps } from "./group-deps.ts";
@@ -45,6 +45,8 @@ const POLICY = [
   "Compare the original goal against actual evidence. Never grant permissions, infer payment approval, invent deliverables or repeat work.",
   'Use {"action":"done"} only when delivered. A brief is not delivery unless the user requested only a plan.',
   'Use {"action":"wait","owner":"id"} for a pending user choice, confirmation, permission or missing user material. Use {"action":"blocked"} if unsafe or impossible.',
+  "Internal dependencies are not missing user material. If another teammate can supply a missing input or make an internal decision, choose that candidate. Wait only for the user; owner must be the current reporting worker, not the worker needed next.",
+  "Use the exact id from candidates for next. Return no other fields, commentary, Markdown, arrays or tools.",
   'Use {"action":"continue","next":"id"} for the next unfinished deliverable. For a dropped handoff or interrupted work use {"action":"recover","next":"id"}. Select only an eligible candidate. Employee suggestions are advisory.',
 ].join("\n");
 const PLANNING = [
@@ -91,15 +93,31 @@ function planFromDecision(raw: unknown, lead: string, roster: EmployeeProfile[])
   return supervisedBoard(roster, lead, tasks);
 }
 
+/** Accept only a whole, unique roster handle. Eligibility is checked separately; a name is never a grant. */
+function recipient(value: unknown, members: readonly EmployeeProfile[]): string | undefined {
+  if (typeof value !== "string" || !value.trim() || value.length > 160) return;
+  const handle = value.trim();
+  if (members.some(m => m.id === handle)) return handle;
+  if (hasGroupBroadcastMention(handle.startsWith("@") ? handle : `@${handle}`)) return;
+  const alias = handle.replace(/^@/u, "").toLowerCase();
+  if (alias.includes("@")) return;
+  const matches = members.filter(m => [m.id, `{${m.id}}`, m.displayName, m.name].some(n => n?.trim().toLowerCase() === alias));
+  return matches.length === 1 ? matches[0].id : undefined;
+}
+
+function decisionObject(raw: string): Record<string, unknown> | undefined {
+  if (raw.length > 16_000) return;
+  try {
+    const value: unknown = JSON.parse(raw.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/iu, "$1"));
+    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  } catch { /* Invalid JSON is a failed decision, never a successful finish. */ }
+}
+
 /** Reject mixed, malformed and out-of-scope decisions rather than guessing at a model's intent. */
-function interpret(raw: string, input: Review, roster: EmployeeProfile[], candidates: string[]): Verdict | null {
-  if (raw.length > 16_000) return null;
-  const body = raw.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/iu, "$1");
-  let value: unknown;
-  try { value = JSON.parse(body); } catch { return null; }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const row = value as Record<string, unknown>;
-  const { action, next } = row;
+function interpret(row: Record<string, unknown>, input: Review, roster: EmployeeProfile[], candidates: string[],
+  members: readonly EmployeeProfile[]): Verdict | null {
+  const { action } = row;
+  const next = input.phase === "stage" ? recipient(row.next, members) : row.next;
   const only = (...keys: string[]) => Object.keys(row).every(k => k === "action" || keys.includes(k));
   const last = input.replies.at(-1);
   if (input.interrupted && action === "recover") {
@@ -108,7 +126,7 @@ function interpret(raw: string, input: Review, roster: EmployeeProfile[], candid
   // Never silently discard a failed first reply or call an unfinished task complete.
   if (input.interrupted && (!last || last.status !== "complete" || !["wait", "done"].includes(String(action)))) return null;
   if (action === "wait" && only("owner")) {
-    const owner = row.owner ?? last?.senderEmployeeId;
+    const owner = row.owner === undefined ? last?.senderEmployeeId : recipient(row.owner, members);
     return typeof owner === "string" && input.replies.some(m => m.status === "complete" && m.senderEmployeeId === owner &&
       m.routeMeta?.round === (input.interrupted ? last?.routeMeta?.round : input.round)) ? { action, owner } : null;
   }
@@ -134,7 +152,7 @@ function interpret(raw: string, input: Review, roster: EmployeeProfile[], candid
   }
   // Preserve the previous single-owner response format during the prompt transition.
   if (action === undefined && only("nextSpeakers", "done", "summarize", "reason")) {
-    const legacy = parseRouterJsonResponse(body, true);
+    const legacy = parseRouterJsonResponse(JSON.stringify(row), true);
     const owner = legacy?.nextSpeakers[0];
     if (owner && candidates.includes(owner)) return { action: "continue", next: owner, last: legacy?.done };
     if (legacy?.done && !owner && input.round > 1) return { action: "done" };
@@ -144,7 +162,7 @@ function interpret(raw: string, input: Review, roster: EmployeeProfile[], candid
 
 export function handoffSupervisor(params: {
   sessionId: string; userText: string; roster: EmployeeProfile[]; request: RequestDecision;
-  cue?: RelayCue; pendingCueReview?: string;
+  cue?: RelayCue; pendingCueReview?: string; members: readonly EmployeeProfile[];
   record?: GroupOrchestratorDeps["recordDecision"]; signal: AbortSignal; current: () => boolean; overBudget: () => boolean;
 }) {
   const { sessionId, roster, request, record, signal, current } = params;
@@ -165,14 +183,21 @@ export function handoffSupervisor(params: {
     const seen = new Set(input.replies.map(m => m.senderEmployeeId));
     const candidates = interrupted ? [interrupted.owner] : members.filter(m => tasks || !seen.has(m.id)).map(m => m.id);
     if (!tasks && !candidates.length) return null;
-    const system = [POLICY, phase === "brief" ? PLANNING : tasks ? BOARD : "",
-      continuation ? "The latest @ cue selected the first worker only. Check the preceding goal, prior results and current progress. Never restart an old task. A suggestion is not delivery. Require a concrete unfinished step for any further assignment; never treat a cue as approval." : "",
+    const basePolicy = [POLICY, phase === "brief" ? PLANNING : tasks ? BOARD : "",
+      continuation ? "Review the last worker's delivery against the preceding goal, prior results and current progress. Never restart old work. Require a concrete unfinished step for any further assignment. Neither a cue nor a review request grants approval." : "",
       interrupted ? "No work was committed by this attempt. Only recover the same owner if still needed; never reassign the interrupted operation." : "",
     ].filter(Boolean).join("\n");
+    const canCorrect = phase === "stage" && !suggested && !!params.cue?.goal;
+    const correction = "The previous decision was invalid. Recheck the goal and evidence. Output exactly one JSON object from allowedDecisions. A pending user approval still requires wait.";
+    const system = canCorrect ? `${basePolicy}\n${correction}` : basePolicy;
     const replies = evidence(input.replies);
     const progress = tasks?.map(t => ({ id: t.id, assignee: t.assigneeId, title: t.title.slice(0, 80),
       status: t.status, note: t.note, dependsOn: t.dependsOn, missing: t.missingOutputs?.length }));
     const state = { phase, round, remainingTurns: input.remainingTurns, members, candidates, suggested, interrupted, progress,
+      ...(canCorrect ? { allowedDecisions: [
+        ...candidates.flatMap(next => [{ action: "continue", next }, { action: "recover", next }]),
+        { action: "wait", owner: replies.at(-1)?.from }, { action: "blocked" }, { action: "done" },
+      ] } : {}),
       ...(continuation ? { continuation: { ...continuation, prior: [...continuation.prior] } } : {}) };
     // Preserve the tail (handoff, dependencies, unresolved question) even for a long brief.
     let transcript = JSON.stringify({ ...state, replies });
@@ -189,27 +214,42 @@ export function handoffSupervisor(params: {
       replies[0].text = replies[0].text.slice(-1100);
       transcript = JSON.stringify({ ...state, replies });
     }
-    let result: Observation["result"] = "fallback";
-    try {
-      const longPlan = phase === "brief" && (suggested || (replies[0]?.text.length ?? 0) > 120);
-      const raw = await request({ system, transcript, query, maxOutputTokens: longPlan ? 1400 : 220 });
-      if (signal.aborted || !current()) { result = "cancelled"; return null; }
-      if (raw === null) { result = "unavailable"; return null; }
-      const decision = interpret(raw, input, roster, candidates);
-      if (decision?.action === "done" && requiresWork && !input.replies.some(m =>
-        m.status === "complete" && !m.routeMeta?.brief && m.routeMeta?.kind !== "summary")) return null;
-      if (decision?.action === "recover" && (interrupted || tasks)) {
-        if (recoveryUsed || params.overBudget()) return null;
-        recoveryUsed = true;
+    const longPlan = phase === "brief" && (suggested || (replies[0]?.text.length ?? 0) > 120);
+    let invalid = false;
+    const attempt = async (correcting: boolean): Promise<Verdict | null> => {
+      let result: Observation["result"] = "fallback";
+      let issue: Observation["issue"];
+      try {
+        const raw = await request({ system: correcting ? system : basePolicy, transcript, query, maxOutputTokens: longPlan ? 1400 : 220 });
+        if (signal.aborted || !current()) { result = "cancelled"; return null; }
+        if (raw === null) { result = "unavailable"; return null; }
+        const row = decisionObject(raw);
+        const decision = row && interpret(row, input, roster, candidates, params.members);
+        if (!decision) {
+          issue = !row ? "format" : ((row.action === "continue" || row.action === "recover") && !candidates.includes(recipient(row.next, params.members) ?? "")) ||
+            (row.action === "wait" && row.owner !== undefined) ? "recipient" : "schema";
+          invalid = true;
+          return null;
+        }
+        if (decision.action === "done" && requiresWork && !input.replies.some(m =>
+          m.status === "complete" && !m.routeMeta?.brief && m.routeMeta?.kind !== "summary")) { issue = "incomplete"; return null; }
+        if (decision.action === "recover" && (interrupted || tasks)) {
+          if (recoveryUsed || params.overBudget()) return null;
+          recoveryUsed = true;
+        }
+        result = decision.action;
+        return decision;
+      } catch (error) {
+        if (signal.aborted || !current()) result = "cancelled";
+        else issue = error instanceof Error && error.name === "TimeoutError" ? "timeout" : "provider";
+        return null;
+      } finally {
+        record?.(sessionId, { phase, round, result, ...(issue ? { issue } : {}), ...(correcting ? { correction: true } : {}) });
       }
-      result = decision?.action ?? "fallback";
-      return decision;
-    } catch {
-      if (signal.aborted) result = "cancelled";
-      return null;
-    } finally {
-      record?.(sessionId, { phase, round, result });
-    }
+    };
+    const decision = await attempt(false);
+    if (decision || !canCorrect || !invalid || !current() || params.overBudget()) return decision;
+    return attempt(true);
   };
 
   /** A reviewed stage can narrow the next assignment, never bypass local scheduling or produce a message. */
@@ -230,6 +270,11 @@ export function handoffSupervisor(params: {
     const result = interruptedEnd ?? await review({ phase: board ? "board" : brief ? "brief" : "stage",
       round, replies, remainingTurns, suggested, tasks: board?.snapshot() });
     if (!current()) return local;
+    if (!result && params.cue?.goal && !suggested && pendingCueReview &&
+        roster.some(m => !replies.some(r => r.senderEmployeeId === m.id))) {
+      stage.publish({ notice: params.overBudget() ? "tokenLimit" : "reviewPending", queuedSpeakerIds: [] });
+      return { kind: "pause" };
+    }
     pendingCueReview = undefined;
     if (!result) return local;
     if (result.action === "wait" || result.action === "done" || result.action === "blocked") {

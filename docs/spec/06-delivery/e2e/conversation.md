@@ -140,6 +140,14 @@ Exhaust either budget before review. Continue must review the settled tail
 before dispatch, or withdraw the offer if the tail changed. Verify with a
 real isolated Host that the failed row keeps its ID and the next worker
 sees the replacement, without automatically replaying a prior write.
+Simulate a worker reporting missing peer inputs with no handoff line.
+Return an ineligible recipient, then one valid decision. Check one correction,
+no worker replay, and the original goal and delivery in both reviews. When
+review still fails, show the localized pause and Continue. Verify Continue
+can close without another employee call. After a restart, explicitly ask to
+resume the last cue and verify the supervisor runs before any fresh worker.
+Check stale tails, questions, limits, ambiguous recipients and Stop.
+Renderer coverage: `group-participation-user-path.test.mjs`.
 Coverage: `group-orchestrator.test.mjs` and `group-tools.test.mjs`.
 
 Verify a final explicit handoff can invite a fresh peer but cannot override

@@ -41,3 +41,19 @@ If a budget runs out before review, keep the delivery ID and tool guards
 in the in-memory continuation. A user-initiated Continue checks the tail
 and reviews the delivery before admitting a peer. The suggestion is not
 a pre-approved assignment, and no worker repeats an already settled turn.
+
+## Review failure is not completion
+
+When a cue has a goal but no transfer line, a missing decision used to
+silently exhaust the round. Offer the supervisor the eligible actions and
+distinguish internal dependencies from user approvals. Accept a unique,
+exact roster handle only within the same eligibility constraints as an ID.
+Allow one metered, tool-free correction for an invalid structured answer at
+this checkpoint. Never echo the rejected text or promote it to a task. Log
+only categorical diagnostics, not bodies, identities or tool calls.
+
+If no decision is usable, keep the checkpoint and offer Continue. A separate
+explicit `resume handoff` message can request review of a just-delivered
+single-mention cue after restart. Treat its author as already heard and do
+not run any worker until a valid decision. This does not persist work or
+approvals, start a background retry, or reopen a prior task on app launch.

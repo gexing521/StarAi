@@ -21,18 +21,39 @@ function cueOwner(text: string, members: readonly EmployeeProfile[]) {
   }
 }
 
-export type RelayCue = { owner: string; goal?: string; prior: UiMessage[] };
+export type RelayCue = { owner: string; goal?: string; prior: UiMessage[]; review?: UiMessage };
+
+/** Explicit user request only. Do not interpret generic approval, an attachment or a mention as a review. */
+export function requestsRelayReview(config: GroupChatConfig, request: UiMessage, mentioned: readonly string[]) {
+  return config.mode === "handoff" && !request.attachments?.length && !mentioned.length &&
+    /^(?:继续接力|繼續接力|resume handoff)[。.!！]?$/iu.test(request.content.trim());
+}
+
+/** Normally the bound delivery is the tail. A review command can immediately follow it. */
+export function matchesRelayTail(messages: readonly UiMessage[], request: UiMessage, id: string) {
+  const tail = messages.at(-1) === request ? messages.at(-2) : messages.at(-1);
+  return tail?.role === "assistant" && tail.status === "complete" && tail.id === id;
+}
 
 /** Only the immediately preceding task and its chain of manual nudges supply
  * evidence. Old replies are context, not attempts, approvals or replayable work. */
 export function relayCue(config: GroupChatConfig, members: readonly EmployeeProfile[], request: UiMessage,
   mentioned: readonly string[], participation: GroupParticipationHistory, history: readonly UiMessage[]): RelayCue | undefined {
   if (config.mode !== "handoff" || config.replyPolicy === "mentions" || participation.awaiting?.length || request.attachments?.length) return;
+  const start = history.lastIndexOf(request);
+  if (requestsRelayReview(config, request, mentioned)) {
+    const review = history[start - 1], previous = history[start - 2];
+    if (!review?.senderEmployeeId || review.role !== "assistant" || review.status !== "complete" || review.parentToolCallId ||
+        review.routeMeta?.kind !== "mention" || review.routeMeta.round !== 1 || previous?.role !== "user" ||
+        previous.parentToolCallId || previous.attachments?.length || cueOwner(previous.content, members) !== review.senderEmployeeId) return;
+    const before = groupParticipationHistory(history.slice(0, start - 2), members);
+    const cue = relayCue(config, members, previous, [review.senderEmployeeId], before, history);
+    return cue?.goal ? { ...cue, review } : undefined;
+  }
   const owner = cueOwner(request.content, members);
   if (!owner || mentioned.some(id => id !== owner) || config.mutedIds?.includes(owner) ||
       !members.some(m => m.id === owner && m.enabled !== false)) return;
   const prior: UiMessage[] = [];
-  const start = history.lastIndexOf(request);
   for (let i = start - 1; i >= Math.max(0, start - 24); i--) {
     const row = history[i];
     if (row.parentToolCallId) continue;

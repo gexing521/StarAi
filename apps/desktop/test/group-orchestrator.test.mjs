@@ -52,7 +52,7 @@ function makeMockHarness({
   memoryBaseDir,
   dataDir,
   modelFor = () => undefined,
-  projectPath, read, referenced, resolveLaunch, searchGroup, resolveDecisionPin,
+  projectPath, read, referenced, resolveLaunch, searchGroup, resolveDecisionPin, recordDecision,
   retryDelaysMs = [],
 }) {
   const persisted = [];
@@ -125,7 +125,7 @@ function makeMockHarness({
     getHost: () => host,
     emitAgentEvent: (env) => events.push(env),
     emitGroupState: (st) => states.push(st),
-    resolveDecisionPin,
+    resolveDecisionPin, recordDecision,
     resolveEmployeeLaunch: resolveLaunch ?? (async ({ overridePin, employee }) => ({
       provider: { id: overridePin?.providerId ?? "starai", name: "StarAI", modelId: overridePin?.modelId ?? "claude-sonnet-4-6", apiKey: "test",
         modelConfig: modelFor(employee?.id) },
@@ -1899,6 +1899,146 @@ test("a Handoff cue submits the worker's suggestion for review, including droppe
     assert.equal(h.reviews.length, expected.length);
     assert.equal(h.states.at(-1).notice, verdict.action === "wait" ? "awaitingUser" : undefined);
   }
+});
+
+function missingArt(h) {
+  h.persisted.push({ id: "goal", role: "user", status: "complete", content: "Produce the final video and verify it." },
+    { id: "art-cue", role: "user", status: "complete", content: "@唐粒" },
+    { id: "art", role: "assistant", status: "complete", senderEmployeeId: "member-2", content: "Palette agreed.\n@陈默 接棒" });
+}
+const engineeringDelivery = "Importer verified. " + "Completed check. ".repeat(120) + "Missing: pixel data from art and an internal director review.";
+
+test("a dropped relay accepts one exact eligible handle but not duplicate or ambiguous alternatives", async () => {
+  for (const next of ["@唐粒", "唐粒", "@{member-2}", "member-2"]) {
+    const h = supervisedHandoff({ respond: async () => ({ text: engineeringDelivery }),
+      decide: n => n === 1 ? { action: "continue", next } : { action: "done" } });
+    missingArt(h);
+    assert.deepEqual(await h.send("@陈默"), ["member-3", "member-2"], next);
+    assert.equal(h.reviews.length, 2);
+  }
+  for (const next of ["唐粒", "@陈默", "@洛音 @唐粒", "@所有人", "member-9"]) {
+    const h = supervisedHandoff({ names: ["唐粒", "洛音", "唐粒", "陈默"], respond: async () => ({ text: engineeringDelivery }),
+      decide: () => ({ action: "continue", next }) });
+    h.persisted.push({ id: "goal", role: "user", content: "Produce the video." });
+    assert.deepEqual(await h.send("@陈默"), ["member-3"]);
+    assert.equal(h.states.at(-1).notice, "reviewPending");
+  }
+});
+
+test("a dropped relay repairs an unusable review once with evidence, never a second worker attempt", async () => {
+  const decisions = [], speakers = [];
+  const h = supervisedHandoff({ recordDecision: (_id, event) => decisions.push(event),
+    respond: async ctx => { speakers.push(ctx); return { text: speakers.length === 1 ? engineeringDelivery : "Art delivered." }; },
+    decide: n => n === 1 ? { action: "continue", next: "unknown-private-name" } : n === 2
+      ? { action: "recover", next: "member-2" } : { action: "done" } });
+  missingArt(h);
+  assert.deepEqual(await h.send("@陈默"), ["member-3", "member-2"]);
+  assert.equal(speakers.length, 2);
+  assert.equal(h.reviews.length, 3);
+  const repair = h.reviews[1].ctx;
+  assert.ok(!repair.tools?.length && contextCost(repair) <= 6000);
+  for (const phrase of ["Produce the final video", "Palette agreed", "Missing: pixel data"]) assert.ok(JSON.stringify(repair.messages).includes(phrase));
+  assert.match(repair.systemPrompt, /internal/i);
+  assert.doesNotMatch(JSON.stringify([repair, decisions]), /unknown-private-name/);
+  assert.deepEqual(decisions.map(d => d.result), ["fallback", "recover", "done"]);
+  assert.equal(decisions[0].issue, "recipient");
+  assert.equal(decisions[1].correction, true);
+});
+
+test("a dropped relay keeps failed supervision visible and Continue reviews only the same delivery", async () => {
+  for (const failure of ["malformed", "transport", "unavailable"]) {
+    let ready = false;
+    const decisions = [];
+    const h = supervisedHandoff({ recordDecision: (_id, event) => decisions.push(event),
+      respond: async () => ({ text: engineeringDelivery }),
+      ...(failure === "unavailable" ? { resolveDecisionPin: async () => ready ? { providerId: "starai", modelId: "deepseek-v4.1-flash" } : undefined } : {}),
+      decide: () => {
+        if (ready) return { action: "done" };
+        if (failure === "transport") throw new Error("private failure");
+        return "not an action";
+      } });
+    missingArt(h);
+    assert.deepEqual(await h.send("@陈默"), ["member-3"]);
+    const ids = h.persisted.map(m => m.id);
+    assert.equal(h.states.at(-1).notice, "reviewPending", failure);
+    assert.equal(h.orchestrator.runStates()[0].resumable, true);
+    assert.equal(h.reviews.length, failure === "malformed" ? 2 : failure === "transport" ? 1 : 0);
+    assert.doesNotMatch(JSON.stringify(decisions), /private failure/);
+    ready = true;
+    await h.orchestrator.continue({ sessionId: groupId });
+    await settled(h.orchestrator);
+    assert.deepEqual(h.persisted.map(m => m.id), ids);
+    assert.deepEqual(h.events.at(-1).event, { type: "agent_end", messageIds: [] });
+    assert.equal(h.states.at(-1).notice, undefined);
+    assert.deepEqual(h.orchestrator.runStates(), []);
+  }
+});
+
+test("a dropped relay respects Stop, token caps, changed settings and explicit questions during repair", async () => {
+  for (const scenario of ["stop", "budget", "change", "question"]) {
+    const h = supervisedHandoff({ preferences: { maxRunTokens: 50_000 },
+      respond: async () => ({ text: scenario === "question" ? "@用户 请授权继续吗？" : engineeringDelivery }),
+      decide: (n, _ctx, opts) => {
+        if (scenario === "budget") opts.onUsage({ inputTokens: 50_000, outputTokens: 0, totalTokens: 50_000 });
+        if (scenario === "change") h.orchestrator.configChanged(groupId, { ...h.session.groupConfig, mutedIds: ["member-2"] });
+        if (scenario === "stop" && n === 2) h.orchestrator.stop(groupId);
+        return n === 1 ? { action: "continue", next: "member-3" } : { action: "continue", next: "member-2" };
+      } });
+    missingArt(h);
+    assert.deepEqual(await h.send("@陈默"), ["member-3"]);
+    assert.equal(h.reviews.length, scenario === "question" ? 0 : scenario === "stop" ? 2 : 1);
+    assert.equal(h.states.at(-1).notice, { question: "awaitingUser", stop: "stopped", budget: "tokenLimit" }[scenario]);
+    if (scenario === "budget") assert.ok(h.states.at(-1).resumable);
+  }
+});
+
+test("an explicit resume handoff rechecks a prior cue delivery before any employee after restart", async () => {
+  for (const action of ["continue", "done", "wait", "invalid"]) {
+    const h = supervisedHandoff({ respond: async () => ({ text: "Pixel data delivered." }),
+      decide: n => action === "invalid" ? {} : n > 1 ? { action: "done" } : action === "continue"
+        ? { action, next: "member-2" } : { action } });
+    missingArt(h);
+    h.persisted.push({ id: "manual", role: "user", content: "@陈默", status: "complete" },
+      { id: "delivered", role: "assistant", senderEmployeeId: "member-3", status: "complete", content: engineeringDelivery,
+        routeMeta: { kind: "mention", round: 1, maxRounds: 4 } });
+    assert.deepEqual(h.orchestrator.runStates(), []);
+    assert.deepEqual(await h.send("继续接力"), action === "continue" ? ["member-2"] : [], action);
+    const ctx = h.reviews[0].ctx;
+    assert.match(JSON.stringify(ctx.messages), /Missing: pixel data/);
+    assert.match(JSON.stringify(ctx.messages), /Produce the final video/);
+    assert.equal(h.states.at(-1).notice, { wait: "awaitingUser", invalid: "reviewPending" }[action]);
+    if (action === "invalid") {
+      await h.orchestrator.continue({ sessionId: groupId });
+      await settled(h.orchestrator);
+      assert.equal(h.persisted.length, 6);
+      assert.equal(h.states.at(-1).resumable, true);
+    }
+  }
+});
+
+test("an explicit resume handoff cannot override questions, failed replies or a restricted audience", async () => {
+  for (const variant of ["question", "direct", "muted", "failed", "aborted", "no goal", "mentions"]) {
+    const h = supervisedHandoff({ respond: async () => ({ text: "Unexpected" }), decide: () => ({ action: "continue", next: "member-1" }),
+      mutedIds: variant === "muted" ? ["member-3"] : [], preferences: { replyPolicy: variant === "mentions" ? "mentions" : "smart" } });
+    if (variant !== "no goal") missingArt(h);
+    h.persisted.push({ id: "cue", role: "user", content: variant === "direct" ? "@陈默 只要你回答" : "@陈默", status: "complete" },
+      { id: "reply", role: "assistant", senderEmployeeId: "member-3", status: variant === "failed" ? "error" : variant === "aborted" ? "aborted" : "complete",
+        content: variant === "question" ? "@用户 是否允许付费？" : engineeringDelivery, routeMeta: { kind: "mention", round: 1 } });
+    assert.deepEqual(await h.send("继续接力"), [], variant);
+    assert.equal(h.reviews.length, 0, variant);
+    assert.equal(h.states.at(-1).notice, variant === "question" ? "awaitingUser" : "noTargets");
+  }
+});
+
+test("a dropped relay cannot turn a stale confirmation into a new assignment", async () => {
+  const h = supervisedHandoff({ respond: async () => ({ text: "Pending a decision on delivery." }),
+    decide: () => ({ action: "wait", owner: "member-3" }) });
+  missingArt(h);
+  assert.deepEqual(await h.send("@陈默"), ["member-3"]);
+  assert.deepEqual(await h.send("继续接力"), []);
+  assert.equal(h.states.at(-1).notice, "awaitingUser");
+  assert.deepEqual(await h.send("先不要执行"), ["member-3"]);
+  assert.equal(h.reviews.length, 1);
 });
 
 test("a Handoff cue falls back to a fresh baton across a budget cut without inviting the whole group", async () => {

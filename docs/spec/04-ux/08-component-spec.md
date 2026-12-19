@@ -213,6 +213,13 @@ the latest failed cue can replace it in place and continue the same request;
 rewriting history or a completed reply never starts additional workers.
 If a budget pauses a cue before review, Continue must first review the
 same settled reply rather than dispatch the suggested worker directly.
+For a cue with a preceding goal and no transfer line, one invalid supervisor
+decision can be corrected once within budget, without calling a worker.
+If no usable decision arrives, show the paused review and offer Continue;
+never treat a failed review as completion. The standalone `resume handoff`
+command (also recognized in Simplified and Traditional Chinese) can ask for
+review of the immediately preceding completed cue, including after a restart.
+Neither path repeats the reporting worker or confirms a pending question.
 
 Outside named coordination, short budgets favor less recent participants when scheduling a full roster.
 

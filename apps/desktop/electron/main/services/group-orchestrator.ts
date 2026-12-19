@@ -27,7 +27,7 @@ import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import { employeeHandoff, planGroupRound } from "./group-router.ts";
 import { groupParticipationHistory, type GroupParticipationHistory } from "./group-discussion.ts";
 import { scopeTransfer, settleHandoff } from "./group-handoff.ts";
-import { relayCue, retryRelayCue } from "./group-relay-cue.ts";
+import { matchesRelayTail, relayCue, requestsRelayReview, retryRelayCue } from "./group-relay-cue.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 import { isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
 import {
@@ -473,7 +473,7 @@ export class GroupOrchestrator {
         : planCoordination({ config, members: profiles, userText, mentionedEmployeeIds: resume.mentionedEmployeeIds, tasks: resume.tasks });
       const maxRounds = plannedRounds(config, coordination, profiles);
       if (!request || !loadedMembers.length || resume.round > maxRounds || (resume.tasks && !coordination?.board) ||
-          (resume.pendingCueReview && messages.at(-1)?.id !== resume.pendingCueReview)) {
+          (resume.pendingCueReview && !matchesRelayTail(messages, request, resume.pendingCueReview))) {
         // An edit, a deletion or a changed roster made the stopped plan meaningless.
         this.withdraw(sessionId, resume);
         throw invalidArgument("The conversation changed since it stopped");
@@ -536,14 +536,15 @@ export class GroupOrchestrator {
     const profiles = loadedMembers.map((m) => m.profile);
     const maxTurns = config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
     const peerRoster = rosterLine(coordination ? coordination.roster.slice(0, maxTurns) : profiles);
-    const alreadySpokenIds: string[] = [...(resume?.alreadySpokenIds ?? [])];
+    const cue = !coordination ? relayCue(config, profiles, params.userMessage, mentionedEmployeeIds, participation, history) : undefined;
+    const alreadySpokenIds: string[] = [...(resume?.alreadySpokenIds ?? (cue?.review ? [cue.owner] : []))];
     const intended = new Set([...(coordination?.roster.map(m => m.id) ?? []), ...(resume?.intended ?? [])]);
     const producedMessageIds: string[] = [];
     let input = retry?.turnInput;
     let references = retry?.references;
     let handoffIds: string[] = [...(resume?.handoffIds ?? [])];
     let closing = resume?.closing ?? false;
-    const cursor = new GroupResumeCursor(resume);
+    const cursor = new GroupResumeCursor(resume ?? (cue?.review ? { round: 2, spokenInRound: [] } : undefined));
     // Speakers already running finish; the ceiling only stops new starts.
     const tokenCeiling = config.maxRunTokens;
     const overTokenBudget = () => Boolean(tokenCeiling && (activeRun.state.tokensUsed ?? 0) >= tokenCeiling);
@@ -561,11 +562,11 @@ export class GroupOrchestrator {
     const llmRouter = config.mode === "discuss" ? discussionRouter(request) : undefined;
     const current = () => this.activeRuns.get(sessionId) === activeRun && !signal.aborted &&
       activeRun.request?.configKey === resumeConfigKey(config);
-    const cue = !coordination ? relayCue(config, profiles, params.userMessage, mentionedEmployeeIds, participation, history) : undefined;
-    const supervisor = handoffSupervisor({ sessionId, userText, cue, pendingCueReview: resume?.pendingCueReview,
+    const supervisor = handoffSupervisor({ sessionId, userText, cue, members: profiles,
+      pendingCueReview: resume ? resume.pendingCueReview : cue?.review?.id,
       signal, request, current, overBudget: overTokenBudget, record: this.deps.recordDecision,
       roster: profiles.filter(m => m.enabled !== false && !config.mutedIds?.includes(m.id)) });
-    const replies = () => history.slice(history.indexOf(params.userMessage) + 1);
+    const replies = () => [...(cue?.review ? [cue.review] : []), ...history.slice(history.indexOf(params.userMessage) + 1)];
     let finalAssignment: boolean = false;
     const settle = (round: number, remainingTurns: number, eligible: boolean, suggested?: string, brief?: boolean) =>
       supervisor.settle({ round, brief, replies: replies(), remainingTurns, suggested, coordination, intended, tools: activeRun.tools, eligible,
@@ -574,6 +575,15 @@ export class GroupOrchestrator {
       });
 
     try {
+      if (requestsRelayReview(config, params.userMessage, mentionedEmployeeIds) && (!cue?.review || maxRounds < 2)) {
+        // A review command does not answer a question. Keep the next answer bound to its owner.
+        if (participation.awaiting?.length === 1) this.waiting.set(sessionId, {
+          lastId: params.userMessage.id, owner: participation.awaiting[0], configKey: resumeConfigKey(config),
+        });
+        this.updateRunState(activeRun, { notice: participation.awaiting?.length ? "awaitingUser" : "noTargets",
+          awaitingSpeakerIds: participation.awaiting });
+        return;
+      }
       for (let round = cursor.firstRound; round <= maxRounds; round += 1) {
         cursor.enter(round);
         if (signal.aborted || stopForTokens() || (config.mode === "handoff" && !current())) break;

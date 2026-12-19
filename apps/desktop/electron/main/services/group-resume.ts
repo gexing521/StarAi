@@ -114,9 +114,8 @@ export class GroupResumeCursor {
 }
 
 /**
- * Offer a continuation only where the request still has planned work: after
- * an explicit Stop, or when a turn or token budget cut it short, and only if
- * the settings that decide who speaks are the ones it was planned with.
+ * Continue a stopped or budget-limited run, or retry a missing supervisor
+ * decision on its bound delivery. Never manufacture a new worker request.
  */
 export function resumeAfterRun(params: {
   cursor: GroupResumeCursor;
@@ -130,7 +129,8 @@ export function resumeAfterRun(params: {
 }): GroupResume | null {
   const { request, state } = params;
   const next = params.cursor.next(params.maxRounds);
-  const cutShort = params.stopped || (!params.aborted && (state.notice === "turnLimit" || state.notice === "tokenLimit"));
+  const cutShort = params.stopped || (!params.aborted && (state.notice === "turnLimit" || state.notice === "tokenLimit" ||
+    (state.notice === "reviewPending" && !!params.progress.pendingCueReview)));
   if (!request || !cutShort || !next || request.configKey !== params.configKey) return null;
   return {
     ...next,

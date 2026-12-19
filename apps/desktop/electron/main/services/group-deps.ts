@@ -38,6 +38,8 @@ export type GroupOrchestratorDeps = GroupToolDeps & {
   recordDecision?: (sessionId: string, data: {
     round: number; phase: "brief" | "stage" | "board" | "interruption";
     result: "done" | "wait" | "continue" | "recover" | "plan" | "blocked" | "fallback" | "unavailable" | "cancelled";
+    issue?: "format" | "recipient" | "schema" | "incomplete" | "provider" | "timeout";
+    correction?: boolean;
   }) => void;
   resolveDecisionPin?: (sessionProviderId?: string) => Promise<{ providerId: string; modelId: string } | undefined>;
   resolveEmployeeLaunch: (params: {

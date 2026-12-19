@@ -8,6 +8,7 @@ export const enEntries: ChangelogEntry[] = [
       "Long tasks can continue beyond 16 tool rounds or 32 calls. You can still stop work at any time.",
       "Expand model-provided thinking summaries in group chats. A live stream with heartbeats no longer times out after three minutes without text.",
       "The composer shows @paths as compact file or folder labels. Hover for the full path or click to edit.",
+      "If a handoff pauses without a decision, select Continue to review the last delivery again without repeating the work.",
       "If a reply is cut off, StarAI can try again without running incomplete tool calls. Teammates can see whose reply is missing.",
     ],
   },

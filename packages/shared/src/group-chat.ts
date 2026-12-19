@@ -137,13 +137,13 @@ export type GroupRunState = {
   tokensUsed?: number;
   maxRunTokens?: number;
   notice?: "noTargets" | "mentionRequired" | "turnLimit" | "tokenLimit" | "allSpoken" | "stopped" | "skippedTargets"
-    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser";
+    | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser" | "reviewPending";
   /** Members whose latest reply asked the user something; set with the `awaitingUser` notice. */
   awaitingSpeakerIds?: string[];
   routeKind?: GroupRouteKind;
   skippedSpeakerIds?: string[];
   /**
-   * A stopped or budget-limited run that can pick up its own request again
+   * A stopped, budget-limited or review-pending run that can pick up its own request again
    * without a new user message. Only ever set on a settled state.
    */
   resumable?: boolean;

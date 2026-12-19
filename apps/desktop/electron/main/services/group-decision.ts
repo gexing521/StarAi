@@ -29,10 +29,16 @@ export function requestGroupDecision(
     const context = routerContext(launch.provider, config, input.system, input.transcript, input.query);
     if (!context) return null;
     const deadline = pin ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : signal;
-    const result = await meteredGroupCompletion(spend, onUsage => deps.completeTurn(launch.provider, context, "off", {
-      signal: deadline, maxOutputTokens: input.maxOutputTokens, sessionId: groupAffinitySessionId(session.id, "__router__"), onUsage,
-    }));
-    return deadline.aborted ? null : result.text;
+    try {
+      const result = await meteredGroupCompletion(spend, onUsage => deps.completeTurn(launch.provider, context, "off", {
+        signal: deadline, maxOutputTokens: input.maxOutputTokens, sessionId: groupAffinitySessionId(session.id, "__router__"), onUsage,
+      }));
+      deadline.throwIfAborted();
+      return result.text;
+    } catch (error) {
+      if (deadline.aborted) throw deadline.reason;
+      throw error;
+    }
   };
 }
 
