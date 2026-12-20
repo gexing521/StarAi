@@ -210,6 +210,10 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
       from: "resources/skills",
       to: "skills",
     },
+    {
+      from: "resources/licenses",
+      to: "licenses",
+    },
     // The inline visualization kit (stylesheet, runtime, pinned libraries)
     // is read from disk by the pi-genui: protocol handler.
     {

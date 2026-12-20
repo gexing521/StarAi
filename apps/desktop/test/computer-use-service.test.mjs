@@ -105,6 +105,7 @@ function harness(overrides = {}) {
           ],
         };
       }
+      if (method === "computer.ocr" && overrides.ocr) return overrides.ocr(params);
       if (method === "computer.inspect") {
         return {
           grantId: current?.grantId,
@@ -160,6 +161,46 @@ const input = (args = { instruction: "open preferences" }) => ({
   toolCallId: "call-1",
   args,
   signal: new AbortController().signal,
+});
+
+test("Computer rechecks text with local OCR before dispatching the original point", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  for (const scenario of ["stable", "moved", "unavailable", "stopped"]) {
+    const controller = new AbortController();
+    let scans = 0;
+    let decisions = 0;
+    const h = harness({
+      grant: grantFixture({ capture: "a11y-and-pixels", bounds: { x: -800, y: 100, width: 800, height: 600 } }),
+      ocr: () => {
+        scans += 1;
+        if (scans === 2 && scenario === "stopped") controller.abort();
+        if (scans === 2 && scenario === "unavailable") throw new Error("OCR offline");
+        const x = scans === 2 && scenario === "moved" ? 0.7 : 0.5;
+        return { boxes: [{ text: "保存", bounds: { x, y: 0.5, width: 0.1, height: 0.1 } }] };
+      },
+    });
+    const tool = createComputerUseTool(deps(h, {
+      capture: async ({ enrichNodes }) => {
+        await enrichNodes("clean");
+        return { mimeType: "image/png", base64: "annotated" };
+      },
+      complete: async () => ({ text: ++decisions === 1
+        ? '{"kind":"action","action":{"kind":"click","label":"保存"}}'
+        : '{"kind":"done","summary":"finished"}' }),
+    }));
+    await tool({ ...input({ instruction: "click save", maxSteps: 1 }), signal: controller.signal });
+    assert.ok(scans >= 2, scenario);
+    assert.equal(decisions, 1, "the verification frame does not go to a model");
+    const actions = h.log.filter(({ method }) => method === "computer.act");
+    assert.equal(actions.length, scenario === "stable" ? 1 : 0, scenario);
+    if (scenario === "stable") {
+      assert.deepEqual(actions[0].params.action, {
+        kind: "click", point: { x: 440, y: 330 }, basis: { revision: 1, bounds: h.grant.bounds },
+      });
+      assert.equal(h.calls.slice(0, h.calls.indexOf("computer.act")).filter((m) => m === "computer.ocr").length, 2);
+    }
+    assert.equal(h.cursor.at(-1).kind, "hide");
+  }
 });
 
 test("a disabled feature refuses before anything is read", async (t) => {

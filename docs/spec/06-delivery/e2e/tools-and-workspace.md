@@ -2625,6 +2625,20 @@ indicator, Stop aborting the turn, the drawn cursor, and the loop against a real
 model — is still `NOT RUN`, and so is anything needing Screen Recording. The
 permission-request UI below has isolated fixture automation.
 
+## E2E-COMPUTER-USE-text-targets
+
+- **Platforms**: macOS (Apple Vision) and Windows (Windows.Media.Ocr), including
+  a scaled display with a nonzero window origin. Use a disposable fixture.
+- **Steps**: Ask Computer to click a uniquely named accessible button without
+  pixels. Then grant pixels and repeat with a canvas-only text target. Between
+  observation and dispatch, move, duplicate or remove the text, or press Stop.
+- **Expected**: Native button uses a UID. Stable OCR uses the original center
+  after a fresh local scan without another model call. Changed or ambiguous
+  targets and Stop dispatch nothing; remaining batch actions do not execute.
+- **Automation**: `pnpm --filter @pi-desktop/computer-use test` and
+  `node --test apps/desktop/test/computer-use-service.test.mjs` exercise
+  simulated observations and host calls; native device checks remain separate.
+
 ## E2E-COMPUTER-USE-request-accessibility-from-settings
 
 - **Layout regression**: Open Settings → Behavior. Computer use is the final card,

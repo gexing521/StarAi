@@ -227,6 +227,29 @@ describe("parseLoopAnswer", () => {
 });
 
 describe("validateAnswerAction", () => {
+  it("binds only one exact normalized label, never a value, substring, or disabled control", () => {
+    const request = { kind: "click", label: "save as" } as const;
+    const match = node({ label: " Save  As " });
+    expect(validateAnswerAction(request, inspection([match]))).toMatchObject({ ok: true, action: { uid: match.uid } });
+    for (const nodes of [
+      [match, node({ uid: "other", label: "SAVE AS" })],
+      [node({ label: "Save as PDF" })],
+      [node({ label: "Other", value: "Save As" })],
+      [{ ...match, enabled: false }],
+      [{ ...match, actions: [] }],
+    ]) expect(validateAnswerAction(request, inspection(nodes)).ok).toBe(false);
+  });
+
+  it("rejects mixed selectors, invalid labels and non-pointer label actions", () => {
+    for (const fields of [
+      { label: " " }, { label: 42 }, { label: "x".repeat(2000) }, { uid: "other" }, { mark: 1 },
+      { normPoint: { x: 1, y: 2 } }, { point: { x: 1, y: 2 } }, { kind: "press_keys", keys: ["enter"] },
+    ]) {
+      const action = { kind: "click", label: "Save", ...fields };
+      expect(parseLoopAnswer(JSON.stringify({ kind: "action", action })).ok).toBe(false);
+    }
+  });
+
   it("binds a coordinate to the host's own measurement", () => {
     const result = validateAnswerAction({ kind: "click", point: { x: 5, y: 6 } }, inspection());
     expect(result.ok).toBe(true);

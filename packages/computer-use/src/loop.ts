@@ -22,7 +22,8 @@ import {
   type ComputerStepRecord,
 } from "@pi-desktop/shared";
 
-import { parseLoopAnswer, validateAnswerAction, type LoopAnswer } from "./answer.js";
+import { parseLoopAnswer, validateAnswerAction, type LoopAnswer, type ModelAction } from "./answer.js";
+import { isOcrNode, verifyOcrTarget } from "./open-skydive.js";
 import { computeFrameDiff, FRAME_DIFF_STALE_THRESHOLD } from "./diff.js";
 import {
   buildDecisionRequest,
@@ -236,7 +237,7 @@ export async function runComputerLoop(
     | { kind: "refused"; code: string; terminal?: ComputerRunOutcome };
 
   const dispatchSingleAction = async (
-    rawAction: ComputerAction,
+    rawAction: ModelAction,
     note?: string,
   ): Promise<DispatchOutcome> => {
     const validated = validateAnswerAction(rawAction, observation.inspection, activeZoomRect);
@@ -274,6 +275,14 @@ export async function runComputerLoop(
     }
 
     try {
+      if (validated.node && isOcrNode(validated.node) && validated.action.point) {
+        const verified = await verifyOcrTarget(validated.node, observation, deps.observe);
+        if (!verified) {
+          const reason = "OCR target changed, ambiguous or unavailable; inspect again before acting";
+          record({ index, action: rawAction.kind, ok: false, errorCode: "COMPUTER_ACTION_REJECTED", target: reason });
+          return { kind: "invalid", reason };
+        }
+      }
       const actResult = await deps.act(validated.action, observation.inspection.revision);
       if (point && validated.action.kind !== "hover") {
         deps.onCursor?.(

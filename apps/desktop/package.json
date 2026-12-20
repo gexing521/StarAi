@@ -148,6 +148,10 @@
         "to": "skills"
       },
       {
+        "from": "resources/licenses",
+        "to": "licenses"
+      },
+      {
         "from": "resources/gen-ui",
         "to": "gen-ui"
       },

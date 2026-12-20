@@ -1,13 +1,10 @@
 # Computer Use v1
 
-> Status: Stage 1 implemented, device-unverified. This page is the
-> authoritative contract for the capability described in
+> Status: macOS and Windows backends implemented; device coverage varies.
+> This page is the authoritative contract for the capability described in
 > [ADR 0342](../../adr/0342-os-computer-use-capability.md) and amended by
 > [ADR 0344](../../adr/0344-computer-use-whole-desktop-grant.md). The agent is
-> the only caller; the spoken entry point is specified here and built in
-> stage 3. The refusals, the loop, and the tool's own paths are unit-covered;
-> no real application has been driven, and Windows and Linux report
-> `COMPUTER_PLATFORM_UNSUPPORTED` until stage 2. See
+> the only caller. For platform-specific validation, see
 > [computer-use evidence](../../implementation/computer-use-evidence.md).
 
 ## Scope
@@ -173,6 +170,21 @@ under an `a11y-only` grant. When the accessibility tree is sparse or partial und
 non-overlapping text boxes into the Set-of-Mark badges; clicking an OCR badge
 resolves locally to a `basis`-validated window coordinate rather than a synthetic
 native handle.
+
+The bound model may address a click (single, double, triple, right) or hover
+by `label` alone. Match a unique observed name, not its value or a substring,
+using NFKC, whitespace folding and lowercase. Resolve native names to existing
+UIDs and enforce action availability. No label reaches the host action wire.
+
+Before dispatching any point derived from an OCR node (label, mark or UID),
+including in a batch, re-observe the full window locally without another model
+call. Require the same active pixel grant, window, revision and geometry, no
+secure input, a unique matching OCR name in both observations and a fresh box
+containing the original center within 2/1000 center drift per axis. Never
+redirect to a new point. Reject stale or ambiguous targets and interrupt the
+batch. Raw coordinates are not text targets and retain host basis checks.
+This adapts [Open Skydive's OCR matching and verification](https://github.com/Valen-Team/open-skydive/blob/752c021c1925e1715545ac5c176bc69e6d76a9f5/desktop/ocr.mjs)
+without its external OCR process or app runtime.
 
 Element identity is accessibility-first. A `uid` is opaque, minted per grant,
 and invalidated by a revision change. `inspect` returns no element values, only

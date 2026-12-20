@@ -90,6 +90,62 @@ function coded(code: string): Error & { code: string } {
   return Object.assign(new Error(code), { code });
 }
 
+describe("Open Skydive text targets", () => {
+  const pixels = grant({ capture: "a11y-and-pixels" });
+  const ocr = { ...saveButton, uid: "ocr:1", source: "ocr" as const, label: "保存" };
+  const frame = (nodes: ComputerNode[] = [ocr]) => observation(nodes, {
+    grant: pixels, capture: { mimeType: "image/png", base64: "AAAA" },
+  });
+  const click = '{"kind":"action","action":{"kind":"click","mark":1}}';
+  const done = '{"kind":"done","summary":"finished"}';
+
+  it("uses a unique accessibility label without a pixel grant", async () => {
+    const h = harness(['{"kind":"action","action":{"kind":"click","label":"ＳＡＶＥ"}}', done]);
+    await runComputerLoop({ instruction: "save" }, h.deps);
+    expect(h.acted).toEqual([{ kind: "click", uid: saveButton.uid }]);
+  });
+
+  it("rechecks OCR without redirecting the click or trusting a recycled mark", async () => {
+    let reads = 0;
+    const h = harness(['{"kind":"action","action":{"kind":"click","label":"保存"}}', done], {
+      observe: () => ++reads === 1 ? frame() : frame([
+        { ...ocr, label: "取消" },
+        { ...ocr, uid: "ocr:2", bounds: { x: 151, y: 200, width: 80, height: 24 } },
+      ]),
+    });
+    await runComputerLoop({ instruction: "save" }, h.deps);
+    expect(h.acted).toEqual([{
+      kind: "click", point: { x: 90, y: 112 }, basis: { revision: 3, bounds: pixels.bounds },
+    }]);
+  });
+
+  it.each([
+    ["moved", frame([{ ...ocr, bounds: { x: 230, y: 200, width: 80, height: 24 } }])],
+    ["missing", frame([])],
+    ["renamed", frame([{ ...ocr, label: "取消" }])],
+    ["duplicated", frame([ocr, { ...ocr, uid: "ocr:2" }])],
+    ["rebound", { ...frame(), grant: { ...pixels, targetId: "88:4" } }],
+    ["resized", { ...frame(), inspection: { ...frame().inspection, revision: 4 } }],
+    ["secure", { ...frame(), inspection: { ...frame().inspection, secureInput: true } }],
+    ["revoked pixels", observation([ocr])],
+  ] as const)("does not dispatch a stale OCR mark: %s", async (_, fresh) => {
+    let reads = 0;
+    const h = harness([click, done], { observe: () => ++reads === 1 ? frame() : fresh });
+    const result = await runComputerLoop({ instruction: "save" }, h.deps);
+    expect(h.acted).toEqual([]);
+    expect(result.steps[0]).toMatchObject({ ok: false });
+  });
+
+  it("stops a batch when the second OCR target disappears", async () => {
+    let reads = 0;
+    const h = harness([
+      '{"kind":"batch","actions":[{"kind":"click","uid":"ocr:1"},{"kind":"click","mark":1},{"kind":"press_keys","keys":["enter"]}]}', done,
+    ], { observe: () => ++reads <= 2 ? frame() : frame([]) });
+    await runComputerLoop({ instruction: "save" }, { ...h.deps, batchStepDelayMs: 0 });
+    expect(h.acted.map((action) => action.kind)).toEqual(["click"]);
+  });
+});
+
 describe("runComputerLoop", () => {
   it("acts once and stops on done", async () => {
     const h = harness([
