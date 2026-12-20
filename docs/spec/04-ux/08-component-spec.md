@@ -23,8 +23,8 @@ import downgrades and user edits. Never reset subsequent changes.
 Later deletion sticks. Offer manual restore only for missing staff after the
 roster loads. Staff request `max`, clamped to the model's highest supported
 level. Resolve automatic labels and launches from the same chat grants:
-GPT top, `minimax特价` for `minimax-m4`, Gemini stable, or the highest
-effective multiplier for the research model. Manual pins win;
+GPT top, stable Gemini Neon (specifically `Gemini稳定分组-高缓` for the seven
+former M4 roles), or the highest effective multiplier for the research model. Manual pins win;
 missing preferred grants inherit the session default. Never persist account
 routes as employee defaults. The sixteen presets have versioned
 offline portraits available before installation. Personal portraits take

@@ -124,18 +124,21 @@ window.probe = async () => {
   pick.click();
   await paint();
   const model = "gpt-6.3-astra", group = "gpt顶级渠道[推荐]";
+  const neon = "gemini-4-neon", neonGroup = "Gemini稳定分组-高缓";
   useAppStore.setState({ providers: [{ id: "starai-managed-fixture", enabled: true,
     models: [{ id: model }], starAiGroup: { id: group, chatModels: [model] } },
+    { id: "starai-managed-neon", enabled: true, models: [{ id: neon }], starAiGroup: { id: neonGroup, chatModels: [neon] } },
     { id: "starai-managed-discount", enabled: true, models: [{ id: "minimax-m4" }],
       starAiGroup: { id: "minimax特价", chatModels: ["minimax-m4"] } }] });
   await paint();
   const chips = () => all(".employee-card .emp-meta-chip").filter(el => el.title === group && el.textContent === model);
   check(chips().length === 5, "role models on employee cards");
-  const discountChips = () => all(".employee-card .emp-meta-chip").filter(el => el.title === "minimax特价" && el.textContent === "minimax-m4");
-  check(discountChips().length === 7, "seven discount M4 roles");
+  const neonChips = () => all(".employee-card .emp-meta-chip").filter(el => el.title === neonGroup && el.textContent === neon);
+  check(neonChips().length === 10, "ten stable high-cache Neon roles");
+  check(!all(".employee-card .emp-meta-chip").some(el => el.textContent === "minimax-m4"), "stale M4 starter");
   useAppStore.setState({ providers: [] });
   await paint();
-  check(!chips().length && !discountChips().length, "stale group after revocation");
+  check(!chips().length && !neonChips().length, "stale group after revocation");
   check([...records.values()].every(r => r.permissionPreset === "auto" && r.tools.includes("Bash")), "starter tools");
   all("button").find(b => b.textContent.includes("新建员工")).click();
   await paint();

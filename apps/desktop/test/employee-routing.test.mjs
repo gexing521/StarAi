@@ -27,18 +27,17 @@ test("group decisions prefer only the live high-concurrency Flash grant, indepen
   }
 });
 
-test("all 16 starters request max; only the seven former Opus roles move to discount M4", () => {
-  const selected = new Map([[gpt, 1], [m4, 3], [neon, 5], [flash, 7]]);
+test("all 16 starters request max; ten use Neon, five use Astra and one uses Flash", () => {
+  const selected = new Map([[gpt, 1], [neon, 5], [flash, 7]]);
   assert.equal(EMPLOYEE_STARTER_PRESETS.length, 16);
-  assert.deepEqual(EMPLOYEE_STARTER_PRESETS.filter(p => p.recommendedModelHint === m4).map(p => p.id).sort(),
-    ["guchuan-board", "linche-designer", "luoyin-mv", "moran-art", "shenyan-director", "suhe-pm", "tangli-pixel"]);
+  assert.deepEqual([neon, gpt, flash].map(model => EMPLOYEE_STARTER_PRESETS.filter(p => p.recommendedModelHint === model).length), [10, 5, 1]);
   for (const preset of EMPLOYEE_STARTER_PRESETS) {
     assert.equal(preset.thinkingLevel, "max");
     const route = employeeRoute(preset.id, providers.toReversed());
     assert.equal(route.providerId, providers[selected.get(preset.recommendedModelHint)].id);
     assert.equal(route.modelId, preset.recommendedModelHint);
   }
-  for (const [name, expected] of [["chenmo-engineer", gpt], ["linche-designer", m4], ["wenxi-copywriter", neon], ["zhouyan-researcher", flash]]) {
+  for (const [name, expected] of [["chenmo-engineer", gpt], ["linche-designer", neon], ["wenxi-copywriter", neon], ["zhouyan-researcher", flash]]) {
     assert.equal(employeeRoute(name, providers).modelId, expected);
     const role = employeeDelegate({ name, source: "user", thinkingLevel: "max" }, providers);
     assert.equal(employeeDelegate({ name, source: "user" }, providers).thinkingLevel, undefined);
@@ -47,19 +46,25 @@ test("all 16 starters request max; only the seven former Opus roles move to disc
   }
 });
 
-test("M4 employees require the live discount grant even when higher-priced routes exist", () => {
+test("the seven former M4 starters require the authorized high-cache Neon route, not lookalikes or M4", () => {
   const name = "linche-designer";
-  const target = providers[3];
-  const alternatives = [providers[2], group("minimax官key", "MiniMax-M4", 2), group("minimax官key", m4, 2),
-    group("minimax非特价", m4, 5), group("auto", m4, 4), group("minimax特价", "minimax-m3")];
-  assert.deepEqual(employeeRoute(name, [...alternatives, target]), { providerId: target.id, modelId: m4 });
-  assert.equal(employeeRoute(name, alternatives), undefined);
+  const target = providers[5];
+  const plain = group("Gemini稳定分组", neon, 2);
+  const alternatives = [providers[2], providers[3], providers[4], plain, group("auto", neon, 4),
+    group("Gemini稳定分组-高缓", "gemini-4-helium"), group("Gemini稳定分组-高缓备用", neon, 5)];
+  for (const id of ["guchuan-board", "linche-designer", "luoyin-mv", "moran-art", "shenyan-director", "suhe-pm", "tangli-pixel"]) {
+    assert.deepEqual(employeeRoute(id, [...alternatives, target]), { providerId: target.id, modelId: neon });
+    assert.equal(employeeRoute(id, alternatives), undefined);
+  }
   for (const unavailable of [{ ...target, enabled: false }, { ...target, id: "custom" }, { ...target, models: [] },
     { ...target, starAiGroup: { ...target.starAiGroup, chatModels: [] } }]) {
     assert.equal(employeeRoute(name, [unavailable, ...alternatives]), undefined);
   }
-  const pinned = { name, source: "user", model: { providerId: providers[2].id, modelId: opus }, thinkingLevel: "low" };
-  assert.deepEqual(employeeDelegate(pinned, providers), pinned);
+  for (const [providerId, modelId] of [[providers[2].id, opus], [providers[3].id, m4]]) {
+    const pinned = { name, source: "user", model: { providerId, modelId }, thinkingLevel: "low" };
+    assert.deepEqual(employeeDelegate(pinned, providers), pinned);
+  }
+  assert.equal(employeeRoute("wenxi-copywriter", [plain]).providerId, plain.id);
 });
 
 test("eligible account routes only; domestic ranking uses the effective price of that model", () => {

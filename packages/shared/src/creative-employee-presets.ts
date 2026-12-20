@@ -5,12 +5,15 @@ type CreativeRole = Pick<EmployeeStarterPreset,
   "id" | "displayName" | "displayNameEn" | "role" | "roleEn" | "avatarTone" | "description" | "descriptionEn"
 > & { instructions: string[] };
 
-const creativeModels: Record<string, string> = {
-  "jianglv-sound": "gemini-4-neon",
-  "xiazhi-writer": "gemini-4-neon",
-  "qifan-motion": "gpt-6.3-astra",
-  "yinxing-video": "gpt-6.3-astra",
-  "luzhou-editor": "gpt-6.3-astra",
+export const HIGH_CACHE_NEON = { recommendedModelHint: "gemini-4-neon", recommendedGroupHint: "Gemini稳定分组-高缓" } as const;
+const neon = { recommendedModelHint: "gemini-4-neon" };
+const astra = { recommendedModelHint: "gpt-6.3-astra" };
+const creativeModels: Record<string, Pick<EmployeeStarterPreset, "recommendedModelHint" | "recommendedGroupHint">> = {
+  "jianglv-sound": neon,
+  "xiazhi-writer": neon,
+  "qifan-motion": astra,
+  "yinxing-video": astra,
+  "luzhou-editor": astra,
 };
 
 function creative({ instructions, ...role }: CreativeRole): EmployeeStarterPreset {
@@ -20,7 +23,7 @@ function creative({ instructions, ...role }: CreativeRole): EmployeeStarterPrese
     avatarGlyph: role.displayName[0]!,
     permissionPreset: "auto",
     thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
-    recommendedModelHint: creativeModels[role.id] ?? "minimax-m4",
+    ...(creativeModels[role.id] ?? HIGH_CACHE_NEON),
     body: [
       `你是${role.displayName}，${role.role}。${role.description}`,
       ...instructions,

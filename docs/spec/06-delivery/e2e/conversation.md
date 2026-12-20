@@ -7,8 +7,8 @@ all sixteen staff are already available with no install action on opening
 the page. Upgrade a partial roster, preserving disabled and customized staff
 and unrecognized same-name files. Remove a starter, restart, verify it stays
 removed, then restore manually. With an authorized simulated directory check
-individual sessions, group speakers and delegates choose GPT top, discount
-MiniMax M4, Gemini stable and the highest numeric DeepSeek multiplier.
+individual sessions, group speakers and delegates choose GPT top, stable
+Gemini Neon and the highest numeric DeepSeek multiplier.
 Verify the New employee editor selects `max`, a lower selection is retained,
 and each model runs at its highest supported level by default. For recovery, start
 with missing staff and simulate a persistent write failure. Verify starter card
@@ -255,11 +255,11 @@ an ordinary retry question and a baton across Continue. Attempt a source
 write as a designer: no denied content, troubleshooting or replay; the
 permitted specialist acts independently. Without a specialist, stop.
 
-With Opus, official-key MiniMax and discount MiniMax authorized, verify all
-seven former Opus roles select `minimax特价` / `minimax-m4` on their cards
-and in the delegate catalog. Check representative direct and group launches
-use this same route even when another group costs more. Remove the grant
-and verify session inheritance, not selection by price. Check manual pins,
+With MiniMax and multiple Gemini groups authorized, verify the seven former
+M4 roles select `Gemini稳定分组-高缓` / `gemini-4-neon` on their cards and in
+the delegate catalog. Check direct and group launches use this same route
+at `xhigh`. Remove the grant and verify session inheritance, not selection
+by price or a similarly named group. Check manual pins including M4,
 the separate Flash supervisor, and one-time upgrade of unchanged `xhigh`
 profiles without reapplying tool grants or restoring deleted employees.
 Coverage: `employee-routing.test.mjs`, `employee-session-launch.test.mjs`
