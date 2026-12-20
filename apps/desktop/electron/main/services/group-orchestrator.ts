@@ -542,6 +542,7 @@ export class GroupOrchestrator {
       pendingCueReview: resume ? resume.pendingCueReview : cue?.review?.id,
       supervised: resume?.supervised, reviewRequired: resume?.reviewRequired, pendingSuggestion: resume ? resume.pendingSuggestion : cue?.suggested,
       signal, request, current, overBudget: overTokenBudget, record: this.deps.recordDecision,
+      projectPath: session.projectPath, deliveryTasks: () => activeRun.state.tasks,
       roster: profiles.filter(m => m.enabled !== false && !config.mutedIds?.includes(m.id)) });
     const { replies } = relay;
     const settle = (round: number, remainingTurns: number, eligible: boolean, suggested?: string, brief?: boolean) =>
@@ -637,7 +638,8 @@ export class GroupOrchestrator {
           const routeMeta: GroupRouteMeta = {
             kind: plan.routeKind, ...(plan.routeKind === "handoff" ? { brief: !!plan.brief } : {}),
             ...(plan.directed ? { directed: true } : {}),
-            ...(openRelay && alreadySpokenIds.includes(emp.id) ? revision ? { returnRevision: true } : { returnReview: true } : {}),
+            ...(plan.reviewerIds?.includes(emp.id) ? { returnReview: true } : openRelay && alreadySpokenIds.includes(emp.id)
+              ? revision ? { returnRevision: true } : { returnReview: true } : {}),
             ...relayRoute(round, maxRounds), ...(plan.reason ? { reason: plan.reason } : {}),
           };
 
@@ -646,7 +648,8 @@ export class GroupOrchestrator {
             host, sessionId, session, config, loaded, historySnapshot: [...history], references: roundReferences, replace,
             peerRoster, queryHint: userText, routeMeta, round, maxRounds,
             members: profiles, onScopeMiss: transfer?.onScopeMiss,
-            instruction: plan.instructions?.[emp.id] ?? plan.instruction, replyText: plan.replyText, input: roundInput, revision,
+            instruction: plan.instructions?.[emp.id] ?? plan.instruction, input: roundInput, revision,
+            replyText: coordination?.board?.reviewText(emp.id) ?? plan.replyText,
             allowHandoff,
             protocolTools: { handoff: allowHandoff, askUser: true, taskPlan: Boolean(coordination && !coordination.board && round === 1) },
             onProtocolSignals: (sig) => { roundSignals.set(emp.id, sig); },
@@ -714,7 +717,7 @@ export class GroupOrchestrator {
         }
         this.persistRun(activeRun);
         if (config.mode === "handoff") {
-          const summary = continuous && !!coordination && plan.routeKind === "summary";
+          const summary = continuous && !!coordination && (plan.routeKind === "summary" || !!coordination.board?.hasFinalReview());
           if (continuous && (roundResults.some(m => m?.status === "error") ||
               (summary && board?.tasks.some(t => t.status !== "done" || t.note)))) {
             intended.clear();

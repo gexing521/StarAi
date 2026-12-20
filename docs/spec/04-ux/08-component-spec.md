@@ -133,7 +133,7 @@ When the coordinator's brief ends with one fenced `group-tasks` JSON array,
 the main process runs that plan instead of the fixed roster schedule. Each
 task has an id, title, owner from the roster, dependencies and declared
 outputs (at most 12 tasks, 8 outputs each). The plan is accepted as a whole or
-not at all: coordinator self-assignment, clear coding or screenwriting mismatches,
+not at all: coordinator production assignments, clear coding or screenwriting mismatches,
 unknown owners or dependencies, duplicates, cycles and oversize
 plans fall back to the fixed schedule. The block is replaced in the stored
 reply by a readable list. Each batch runs up to three ready tasks with
@@ -144,6 +144,12 @@ outside the project are reported as unverified, never probed. A failed reply
 or missing output fails the task, and a member asking the user blocks it;
 either way its dependents are blocked. The coordinator reviews the board once
 unless the Handoff supervisor can already close it on verified completion.
+Dependent `review` tasks may be assigned to the lead. Their tool access is
+read-only; review feedback cannot declare a file, approve payment or grant
+publication. A request for changes requires a scheduled correction rather
+than an unconditional downstream export. A terminal approved lead review
+covering the entire board replaces the summary. A sample alone cannot
+fulfill an explicit final file request.
 The composer bar shows a task board with progress, status, owner,
 dependencies, outputs and the reason a task failed or is blocked. Continue
 after a stop or budget cut resumes only unfinished tasks, unless an owner has
@@ -200,6 +206,9 @@ Typing `continue` after a completed modern handoff starts a new pass with
 the eligible preceding goal as context, not a new permission or a replay of
 earlier stages. Clicking **Continue** on a pending review instead checks
 the same delivery before assigning anyone.
+When a review remains pending, distinguish a plan error, an unverified
+deliverable, an unavailable supervisor and an invalid decision. Older
+snapshots without a reason retain the generic review notice.
 
 In ordinary Handoff, only a structured supervisor decision can invite an earlier contributor
 back once to review new peer evidence. That return is read-only, including

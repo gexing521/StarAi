@@ -57,12 +57,15 @@ export function requestGroupDecision(
         }
         const context = routerContext(launch.provider, config, input.system, input.transcript, input.query);
         if (!context) return null;
+        const jsonObject = config.mode === "handoff" && pin?.modelId === "deepseek-v4.1-flash" &&
+          isStarAiProviderId(pin.providerId) && launch.provider.id === pin.providerId && launch.provider.modelId === pin.modelId;
         const timeoutMs = i === 0 ? PRIMARY_DECISION_TIMEOUT_MS : FALLBACK_DECISION_TIMEOUT_MS;
         const deadline = pin ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : signal;
         try {
           const result = await meteredGroupCompletion(spend, onUsage => deps.completeTurn(launch.provider, context, "off", {
             signal: deadline,
             maxOutputTokens: input.maxOutputTokens,
+            ...(jsonObject ? { jsonObject: true } : {}),
             maxTransientRetries: 1,
             maxRateLimitRetries: 1,
             sessionId: groupAffinitySessionId(session.id, "__router__"),

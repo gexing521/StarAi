@@ -58,6 +58,8 @@ export type OneShotCompleteOptions = {
   stream?: OneShotCompleteStream;
   /** Optional hard cap for callers whose response schema has a small bound. */
   maxOutputTokens?: number;
+  /** Opt into JSON object output for tool-free OpenAI Chat Completions only. */
+  jsonObject?: boolean;
   emptyErrorCode?: string;
   emptyErrorMessage?: string;
   /** Conversation id forwarded to OpenCode as `x-opencode-session`. */
@@ -107,6 +109,19 @@ function completeError(
     errorCode: code,
     data: { ...(details ?? {}), errorCode: code, retriable },
   });
+}
+
+function withJsonObject(options: SimpleStreamOptions): SimpleStreamOptions {
+  return {
+    ...options,
+    onPayload: async (payload, model) => {
+      const replacement = await options.onPayload?.(payload, model);
+      const body = replacement === undefined ? payload : replacement;
+      if (!body || typeof body !== "object" || Array.isArray(body)) return replacement;
+      if ("tools" in body && Array.isArray(body.tools) && body.tools.length) return replacement;
+      return { ...body, response_format: { type: "json_object" } };
+    },
+  };
 }
 
 /** Single provider exchange. Only the bounded employee loop may dispatch its calls. */
@@ -185,7 +200,8 @@ export async function requestCompletion(
   const stream = createProviderRetryStream(
     model,
     context,
-    sessionOptions,
+    options.jsonObject && model.api === "openai-completions" && !context.tools?.length
+      ? withJsonObject(sessionOptions) : sessionOptions,
     // A connection the provider never closes must not hang the caller: a
     // silent attempt ends as a retriable stream failure, as in a session turn.
     (retryOptions) => {

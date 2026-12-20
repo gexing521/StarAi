@@ -672,3 +672,49 @@ test("continuous handoff allows a fresh scoped Edit only after Read, without rep
   assertReadOnly(f.seen.at(-1));
   assert.equal(await readFile(join(projectPath, path), "utf8"), "fixture corrected");
 });
+
+test("Host restores a board review without granting writes or replaying its upstream task", options, async t => {
+  const f = await continuousFixture(t, [text("Opening brief"), tools(write("draft", "draft.txt")), text("Draft ready"),
+    tools(write("forbidden", "forbidden.txt")), text("Correct the heading.\nREVIEW: changes_requested"),
+    tools(write("final", "final.txt")), text("Final delivered"), text("Final checked")]);
+  const { sessionId, host, makeRun, ledger, projectPath } = f;
+  const tasks = [
+    { id: "draft", title: "Draft", assignee: presets[1].id, outputs: ["draft.txt"] },
+    { id: "gate", title: "Inspect the draft", kind: "review", assignee: presets[0].id, dependsOn: ["draft"] },
+    { id: "final", title: "Correct the heading", assignee: presets[1].id, dependsOn: ["gate"], outputs: ["final.txt"] },
+  ];
+  let decisions = 0;
+  const decide = async () => {
+    decisions++;
+    if (decisions === 3) throw Error("offline");
+    return { text: JSON.stringify(decisions === 1 ? { action: "plan", tasks } : { action: decisions === 6 ? "done" : "continue" }) };
+  };
+  await makeRun(decide).sendAndWait({ sessionId, text: "Draft, review and correct the report." });
+  const paused = await ledger();
+  assert.equal(paused.status, "paused");
+  assert.equal(paused.state.reviewIssue, "unavailable");
+  assert.equal(paused.resume.tasks[1].reviewOutcome, "changes_requested");
+  assertReadOnly(f.seen[3]);
+  assert.equal(existsSync(join(projectPath, "forbidden.txt")), false);
+  const next = makeRun(decide);
+  await next.hydrateFromHost();
+  await next.continue({ sessionId });
+  await t.waitFor(() => assert.ok(!next.isRunning(sessionId)));
+  assert.equal((await ledger()).status, "completed");
+  assert.deepEqual(f.executed.map(e => e.args.path), ["draft.txt", "final.txt"]);
+  const messages = (await host.call("session.get", { id: sessionId })).session.messages;
+  assert.equal(messages[3].routeMeta.returnReview, true);
+  assert.equal(messages[5].routeMeta.kind, "summary");
+});
+
+test("Host accepts only newly verified foreground outputs as group receipts", options, async t => {
+  const file = "new-report.txt";
+  const command = `node -e "require('fs').writeFileSync('${file}', 'report')"`;
+  const f = await fixture(t, [tools(tool("report", "Bash", { command, outputFiles: [file, "missing.txt", "../outside.txt"] })), text("Report delivered.")]);
+  await f.send("@苏禾 create the report");
+  assert.equal(await readFile(join(f.projectPath, file), "utf8"), "report");
+  assert.equal(f.executed.length, 1);
+  assert.equal(f.executed[0].args.outputFiles, undefined);
+  const result = f.events.map(e => e.event).find(e => e.type === "tool_end");
+  assert.deepEqual(result.result.paths, [join(f.projectPath, file)]);
+});

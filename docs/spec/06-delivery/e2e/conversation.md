@@ -296,6 +296,18 @@ automatic replay of writes, commands or media after a lost reply.
 Coverage: `employee-routing.test.mjs`, `group-orchestrator.test.mjs`,
 `group-tools.test.mjs`, `group-employee.test.ts`, `group-chat.test.ts`.
 
+Present a preview-only plan and a plan with an intermediate director review
+that incorrectly declares an output. Verify distinct, non-sensitive correction
+codes, preserve the intermediate dependency, deny writes on the review and
+require a verified final export. Pause supervision after the review and
+hydrate a new orchestrator on the same Host. Continue must reuse the settled
+review and upstream receipts exactly once. Reject cyclic tasks, unauthorized
+owners and ambiguous outcomes. A bounded choice retry accepts one listed id
+only, never an arbitrary target, and must respect Stop and budget limits.
+Verify localized review reasons and the legacy generic notice. Coverage:
+`group-decision-contract.test.mjs`, `group-orchestrator.test.mjs`,
+`group-tools.test.mjs`, `group-chat-ui.test.mjs`.
+
 Mix video, office, archive and PDF references with pasted Markdown, CSV,
 JSON, subtitles, SVG and code. Only text consumes excerpt slots. Verify a
 seventh text retains its path and a limit warning; a follow-up must not reopen

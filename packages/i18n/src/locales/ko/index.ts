@@ -3418,6 +3418,19 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
     },
   },
   ...employeesEn,
+  // The group chat slice is still English in this locale; localize only the review pause reasons.
+  groupChat: {
+    ...employeesEn.groupChat,
+    participation: {
+      ...employeesEn.groupChat.participation,
+      reviewIssues: {
+        plan: "인계 일시 중지: 작업 배정 또는 의존성이 올바르지 않습니다. 계속하면 마지막 결과물을 다시 검토합니다.",
+        delivery: "인계 일시 중지: 최종 결과가 아직 확인되지 않았습니다. 계속하면 마지막 결과물을 다시 검토합니다.",
+        unavailable: "인계 일시 중지: 결과물 검토를 일시적으로 사용할 수 없습니다. 계속하면 마지막 결과물을 다시 검토합니다.",
+        decision: "인계 일시 중지: 검토에서 올바르지 않은 응답이 반환되었습니다. 계속하면 마지막 결과물을 다시 검토합니다.",
+      },
+    },
+  },
 } satisfies EnglishCatalog;
 
 export default ko;

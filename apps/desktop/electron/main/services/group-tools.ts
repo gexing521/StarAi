@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import type { Context } from "@earendil-works/pi-ai";
 import {
-  completeGroupEmployee, groupEmployeeTools, groupProtocolTools,
+  completeGroupEmployee, groupEmployeeTools, groupProtocolTools, shellOutputReceipt,
   type EmployeeToolReply, type GroupProtocolSignals, type OneShotCompleteOptions, type OneShotCompleteStream,
 } from "@pi-desktop/agent-runtime";
 import type { AgentSidecar, LocalToolResult } from "@pi-desktop/host-runtime";
@@ -251,18 +251,30 @@ export class GroupToolRun {
     let paths: string[] = [];
     try {
       signal.throwIfAborted();
-      const result = await deps.executeTool!({ sessionId, turnId, toolCallId, toolName, mode: session.mode, args,
+      const started = Date.now();
+      const commandArgs = { ...args };
+      if (toolName === "Bash") delete commandArgs.outputFiles;
+      const result = await deps.executeTool!({ sessionId, turnId, toolCallId, toolName, mode: session.mode, args: commandArgs,
         ...(toolName === "Bash" && launch.commandShell ? { expectedCommandShellId: launch.commandShell.id,
           expectedCommandShellDialect: launch.commandShell.dialect, timeoutMs: Number(args.timeout ?? 60) * 1000 } : {}),
       }, signal);
       signal.throwIfAborted();
+      const verifiedPaths: string[] = [];
+      if (toolName === "Bash" && Array.isArray(args.outputFiles) && result.ok && !result.isError && !session.remoteWorkspace) {
+        const checked = await shellOutputReceipt(result.content, args.outputFiles, started, session.projectPath);
+        signal.throwIfAborted();
+        if (checked !== result.content && checked && typeof checked === "object" && "outputFiles" in checked && Array.isArray(checked.outputFiles)) {
+          for (const p of checked.outputFiles) if (typeof p === "string") verifiedPaths.push(safeGroupText(p));
+          result.content = checked;
+        }
+      }
       reply = receipt(toolName, result, paid);
       if (input.stage === "revision" && toolName === "Read" && args.path === input.revisionPath) {
         const read = result.content as { root?: unknown; path?: unknown; content?: unknown } | null;
         input.revisionText = !reply.isError && read?.root === "workspace" && read.path === input.revisionPath && typeof read.content === "string"
           ? read.content.slice(0, 32000).split("\n").slice(1).map(line => line.replace(/^\d+:/u, "")).join("\n") : undefined;
       }
-      if (!reply.isError) paths = paid ? outputPaths(result.content) : file ? [safeGroupText(file)] : [];
+      if (!reply.isError) paths = paid ? outputPaths(result.content) : file ? [safeGroupText(file)] : verifiedPaths;
     } catch (error) {
       signal.throwIfAborted();
       console.warn(`Group tool ${toolName} failed:`, error instanceof Error ? error.message : String(error));

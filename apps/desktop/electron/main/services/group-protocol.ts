@@ -1,7 +1,7 @@
-import { isAbsolute } from "node:path";
 import type { GroupProtocolSignals } from "@pi-desktop/agent-runtime";
 import type { EmployeeProfile, GroupChatConfig, GroupHandoff, GroupTask } from "@pi-desktop/shared";
-import { GroupTaskBoard, validateGroupTasks } from "./group-task-board.ts";
+import { GroupTaskBoard } from "./group-task-board.ts";
+import { validatePlan } from "./group-plan-validation.ts";
 
 /** Resolve a validated protocol target ID (never ambiguous names or broadcasts). */
 function exactMember(
@@ -66,17 +66,8 @@ export function resolveProtocolTaskBoard(
   roster: readonly EmployeeProfile[],
 ): { board: GroupTaskBoard; tasks: GroupTask[] } | null {
   if (!signal?.taskPlan?.length) return null;
-  const validated = validateGroupTasks(signal.taskPlan, roster);
-  if (!validated || validated.some(task => task.assigneeId === lead.id)) return null;
-  const outputs = new Set<string>();
-  for (const task of validated) {
-    for (const path of task.outputs) {
-      if (isAbsolute(path) || /[:`\u0000-\u001f]/u.test(path) || path.split(/[/\\]/u).includes("..") || outputs.has(path)) {
-        return null;
-      }
-      outputs.add(path);
-    }
-  }
+  const { tasks: validated } = validatePlan(signal.taskPlan, roster, lead.id);
+  if (!validated) return null;
   return { board: new GroupTaskBoard(validated, lead, roster), tasks: validated };
 }
 

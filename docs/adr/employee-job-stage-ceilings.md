@@ -146,6 +146,27 @@ turn before each exact replacement. No general writes, shell, media or
 expanded role. Do not persist the live assignment as authority. Rewrites
 fall back to review; keep effect fingerprints across explicit recovery.
 
+## Review nodes are not production grants
+
+A lead can inspect upstream work before an explicitly scheduled correction.
+Rejecting the whole graph for a lead review lost legitimate dependencies;
+deleting the node either orphaned its dependents or bypassed a checkpoint.
+Keep `kind: review` in the board and carry the existing read-only route marker
+per reviewer, including regeneration. Internal approval never answers a user
+question. Feedback is a message, not a file. Missing or blocked decisions do
+not unlock dependent production. An approved terminal lead review covering
+the entire graph replaces the redundant summary. Persist optional fields in
+the existing v36 snapshot; missing kinds in old snapshots remain work.
+
+Build both suggested actions and admission checks from the same phase. A
+JSON object is only syntax. On rejection, give the supervisor a local code
+and field position, never an echoed response. Two structural plan failures
+in a fresh continuous brief may allow one metered choice among fresh peers
+or blocking. Never simplify an existing board, a rejected wait, a permission
+question, an interruption or a revision. Stop and token limits take priority.
+For explicit file delivery, probe only project-contained task outputs and
+verified tool receipts; never use prose as an authorization to inspect files.
+
 ## Consequences
 
 A group may pause when no eligible specialist can perform the next step.

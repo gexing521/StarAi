@@ -3378,6 +3378,19 @@ sklm: {
     }
   },
   ...employeesEn,
+  // The group chat slice is still English in this locale; localize only the review pause reasons.
+  groupChat: {
+    ...employeesEn.groupChat,
+    participation: {
+      ...employeesEn.groupChat.participation,
+      reviewIssues: {
+        plan: "Übergabe pausiert: Die Aufgabenzuweisung oder eine Abhängigkeit ist ungültig. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
+        delivery: "Übergabe pausiert: Das Endergebnis ist noch nicht bestätigt. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
+        unavailable: "Übergabe pausiert: Die Lieferprüfung ist vorübergehend nicht verfügbar. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
+        decision: "Übergabe pausiert: Die Prüfung hat eine ungültige Antwort geliefert. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
+      },
+    },
+  },
 } satisfies EnglishCatalog;
 
 export default de;
