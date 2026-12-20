@@ -187,6 +187,14 @@ after switching back. Repeat with a stalled cycle, Stop, unavailable
 supervision, an explicit question and a stale tail. Complete a task board
 and resume its final review without replaying the plan.
 
+Request a CSV export in continuous Handoff. Have one worker analyze the
+inputs and the lead review them. Reject a second read-only bounce; accept
+a remaining-work board assigning the export to that same worker. Confirm
+one real export, no replay of analysis and no production by the lead.
+Repeat with an unchanged pre-existing file or absent output: do not report
+success or unlock downstream work. Block the free relay and verify that
+Continue rechecks the checkpoint without repeating a speaker.
+
 Using an isolated Host and simulated decisions, exceed sixty deliveries,
 hydrate a fresh orchestrator and verify the original goal and last delivery
 are available before the next worker starts. Check that only a concrete

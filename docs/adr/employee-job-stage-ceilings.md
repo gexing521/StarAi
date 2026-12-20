@@ -167,6 +167,22 @@ question, an interruption or a revision. Stop and token limits take priority.
 For explicit file delivery, probe only project-contained task outputs and
 verified tool receipts; never use prose as an authorization to inspect files.
 
+## Remaining production is a new board, not an upgraded review
+
+Continuous production can outlive the first pass through the roster. A
+free-form return remains read-only and cannot feed another free-form
+review without intervening work. For a live production request the
+supervisor may instead schedule the outstanding files on one validated
+dependency board, keeping the original brief owner as lead. This is not
+available for historical cues, pending questions, interrupted attempts,
+fixed schedules or an existing board. A blocked production relay keeps
+its delivery checkpoint instead of discarding it as a failed send.
+
+For continuous boards, compare declared file versions before and after
+each batch. Unchanged files, directories and empty outputs cannot unlock
+dependent work. The check is evidence of change, not a content audit.
+Keep the same role, payment, tool and dependency checks as an opening plan.
+
 ## Consequences
 
 A group may pause when no eligible specialist can perform the next step.

@@ -35,7 +35,7 @@ import {
   RUN_SETTLE_TIMEOUT_MS, groupBusyError, invalidArgument, loadGroupMembers, loadGroupSession, loadRelaySession, settleWithin, truncateGroupRevision,
 } from "./group-session.ts";
 import { groupRoundOutcome } from "./group-round-outcome.ts";
-import { settleTaskBoard } from "./group-task-board.ts";
+import { productionOutputCheck, settleTaskBoard } from "./group-task-board.ts";
 import {
   groupAffinitySessionId, runEmployeeTurn, type EmployeeTurnParams, type LoadedEmployee,
 } from "./group-employee-turn.ts";
@@ -619,6 +619,7 @@ export class GroupOrchestrator {
         const roundInput = input ??= await prepareGroupInput(host, this.deps.dataDir, session, history,
           params.userMessage, params.prepared, userText, signal);
         const roundReferences = references ??= await groupReferences(host, sessionId, config, userText);
+        const check = continuous && coordination?.board ? await productionOutputCheck(session.projectPath, coordination.board.snapshot()) : undefined;
         if (signal.aborted) break;
         const cueStart = !!cue && round === 1 && plan.routeKind === "mention" && admitted.length === 1 && admitted[0].id === cue.owner;
         const pipeline = cueStart || (!coordination && config.mode === "handoff" && plan.routeKind === "handoff");
@@ -671,7 +672,6 @@ export class GroupOrchestrator {
           return msg;
         };
 
-        // Keep one history snapshot for the entire round, including later batches.
         const roundResults: Array<UiMessage | null> = [];
         const width = plan.parallel ? MAX_GROUP_PARALLEL_SPEAKERS : 1;
         let budgetCut = false;
@@ -702,7 +702,7 @@ export class GroupOrchestrator {
         if (proto.boardCreated && !continuous) this.updateRunState(activeRun, { tasks: proto.boardCreated.tasks, maxRounds: (maxRounds = proto.boardCreated.maxRounds) });
         outcome.awaiting = proto.awaiting;
         const board = coordination?.board && await settleTaskBoard(coordination.board, { results: roundResults,
-          awaiting: outcome.awaiting, projectPath: session.projectPath, intended });
+          awaiting: outcome.awaiting, projectPath: session.projectPath, intended, check });
         if (board) this.updateRunState(activeRun, { tasks: board.tasks, ...(!continuous ? { maxRounds: (maxRounds = board.maxRounds) } : {}) });
         if (pipeline && !roundResults.some(m => m?.status === "complete") && (signal.aborted || budgetCut)) break;
         const baton = proto.baton ?? (allowHandoff ? employeeHandoff(roundResults, profiles, config, blockedIds, !!cue || openRelay) : undefined);

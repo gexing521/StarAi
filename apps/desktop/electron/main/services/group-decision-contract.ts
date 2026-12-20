@@ -18,6 +18,9 @@ export type Review = {
   audit?: boolean;
   continuous?: boolean;
   fixed?: boolean;
+  /** Only a live, unfinished production relay may open a board after its brief. */
+  productionLead?: string;
+  revisionOnly?: string[];
   revisionGoal?: string;
   interrupted?: { owner: string; failure: string };
 };
@@ -32,7 +35,7 @@ type Option = { action: Decision["action"]; next?: string; owner?: string; task?
 export function decisionContract(input: Review, roster: EmployeeProfile[], members: readonly EmployeeProfile[],
   candidates: string[], waitOwners: string[], canFinish: boolean, goal: string) {
   const last = input.replies.at(-1);
-  const lead = last?.senderEmployeeId;
+  const lead = input.productionLead ?? last?.senderEmployeeId;
   const { tasks, interrupted, fixed } = input;
   const allowed: Option[] = [];
   if (interrupted) allowed.push({ action: "recover", next: interrupted.owner });
@@ -43,13 +46,13 @@ export function decisionContract(input: Review, roster: EmployeeProfile[], membe
     }
   } else {
     for (const next of candidates) allowed.push({ action: "continue", next }, { action: "recover", next });
-    if (input.phase === "brief" && lead && roster.some(m => m.id === lead)) allowed.push({ action: "plan" });
+    if ((input.phase === "brief" || input.productionLead) && lead && roster.some(m => m.id === lead)) allowed.push({ action: "plan" });
   }
   for (const owner of new Set(waitOwners)) allowed.push({ action: "wait", owner });
   allowed.push({ action: "blocked" });
   if (canFinish) allowed.push({ action: "done" });
   const canPlan = allowed.some(d => d.action === "plan");
-  const choices = canPlan && input.continuous && !waitOwners.length && !last?.routeMeta?.directed &&
+  const choices = input.phase === "brief" && canPlan && input.continuous && !waitOwners.length && !last?.routeMeta?.directed &&
     !input.replies.some(r => r.status !== "complete") ? allowed.filter(d => d.action === "continue" || d.action === "blocked")
       .map((d, i) => ({ choice: String(i + 1), ...d })) : [];
   const parse = (raw: string, restricted: boolean): Parsed => {
@@ -75,9 +78,17 @@ export function decisionContract(input: Review, roster: EmployeeProfile[], membe
       return fail("invalid_field_type", "nextSpeakers");
     }
     const options = allowed.filter(d => d.action === action);
+    // An exact correction is a distinct grant, never an ordinary return or recovery.
+    if (action === "continue" && only("next", "revision") && Object.hasOwn(row, "revision") && !tasks && !fixed && !interrupted) {
+      const member = roster.find(m => m.id === row.next);
+      const revision = member && input.continuous && input.audit && input.revisionGoal &&
+        (options.some(d => d.next === member.id) || input.revisionOnly?.includes(member.id)) &&
+        validateRevision(row.revision, member, input.revisionGoal, input.replies);
+      return revision && member ? { decision: { action, next: member.id, revision } } : fail("invalid_revision", "revision");
+    }
     if (action === "wait") {
       const matches = row.owner === undefined ? [] : rosterMatches(row.owner, members);
-      const owner = row.owner === undefined ? lead : matches.length === 1 ? matches[0].id : undefined;
+      const owner = row.owner === undefined ? last?.senderEmployeeId : matches.length === 1 ? matches[0].id : undefined;
       return only("owner") && owner && options.some(d => d.owner === owner) ? { decision: { action, owner } } : fail("unsubstantiated_wait", "owner");
     }
     if (action === "done" && !canFinish) return fail("premature_completion", "action");
@@ -87,7 +98,9 @@ export function decisionContract(input: Review, roster: EmployeeProfile[], membe
       if (!only("tasks")) return fail("extra_field", "decision");
       const checked = validatePlan(row.tasks, roster, lead);
       if (checked.error) return { error: checked.error };
-      if (!coversDelivery(checked.tasks, goal)) return fail("missing_delivery_step", "tasks");
+      const outputs = checked.tasks.filter(t => t.kind !== "review" && t.outputs.length);
+      if (input.productionLead && !outputs.length) return fail("missing_delivery_step", "tasks");
+      if (!coversDelivery(input.productionLead ? outputs : checked.tasks, goal)) return fail("missing_delivery_step", "tasks");
       return { decision: { action, tasks: checked.tasks, lead } };
     }
     if (action !== "continue" && action !== "recover") return fail("unknown_action", "action");
@@ -101,12 +114,6 @@ export function decisionContract(input: Review, roster: EmployeeProfile[], membe
       if (!only("next", "task")) return fail("extra_field", "decision");
       if (typeof row.task !== "string" || !options.some(d => d.task === row.task && d.next === next)) return fail("invalid_task_owner", "task");
       return { decision: { action, next, task: row.task } };
-    }
-    if (action === "continue" && only("next", "revision") && Object.hasOwn(row, "revision")) {
-      const member = roster.find(m => m.id === next);
-      const revision = input.continuous && input.audit && next === row.next && input.replies.some(m => m.senderEmployeeId === next) &&
-        member && input.revisionGoal && validateRevision(row.revision, member, input.revisionGoal, input.replies);
-      return revision ? { decision: { action, next, revision } } : fail("invalid_revision", "revision");
     }
     return only("next") ? { decision: { action, next } } : fail("extra_field", "decision");
   };

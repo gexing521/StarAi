@@ -2993,3 +2993,60 @@ test("a bare continuation cannot close a historical movie goal on a text-only re
   assert.equal(h.decisions.at(-1).validationCode, "premature_completion");
   assert.equal(h.states.at(-1).resumable, true);
 });
+
+test("continuous production switches from one review to a real board with the original worker", async t => {
+  const projectPath = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "relay-production-"));
+  t.after(() => rmSync(projectPath, { recursive: true, force: true }));
+  const turns = [];
+  const h = supervisedHandoff({ preferences: continuous, projectPath,
+    respond: async ctx => {
+      const task = /You own task (\w+)/u.exec(ctx.systemPrompt)?.[1];
+      turns.push(task ?? "relay");
+      if (task === "export") writeFileSync(join(projectPath, "result.csv"), "id\n1\n");
+      return { text: ["Scope", "Analysis ready", "Analysis approved; export next", "Exported", "Delivered"][turns.length - 1] ?? "No progress" };
+    },
+    decide: n => [{ action: "continue", next: "member-2" }, { action: "continue", next: "member-0" },
+      { action: "continue", next: "member-2" },
+      { action: "plan", tasks: [{ id: "export", title: "Export CSV", assignee: "member-2", outputs: ["result.csv"] }] },
+      { action: "continue" }, { action: "done" }][n - 1] ?? { action: "blocked" } });
+  await h.send("分析数据并导出 CSV 文件");
+  assert.deepEqual(turns, ["relay", "relay", "relay", "export", "relay"]);
+  assert.equal(h.persisted[3].routeMeta.returnReview, true);
+  assert.ok(!h.persisted[4].routeMeta.returnReview);
+  assert.equal(h.states.at(-1).tasks[0].status, "done");
+  assert.equal(h.states.at(-1).notice, undefined);
+});
+
+test("pre-existing files cannot satisfy a new production task without a change", async t => {
+  const projectPath = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "stale-board-"));
+  t.after(() => rmSync(projectPath, { recursive: true, force: true }));
+  writeFileSync(join(projectPath, "old.csv"), "old data");
+  const h = supervisedHandoff({ preferences: continuous, projectPath, respond: async () => ({ text: "Done" }),
+    decide: n => n === 1 ? { action: "plan", tasks: [{ id: "export", assignee: "member-2", title: "Export CSV", outputs: ["old.csv"] }] }
+      : n === 2 ? { action: "continue" } : { action: "done" } });
+  await h.send("Export a CSV file");
+  assert.notEqual(h.states.at(-1).notice, undefined);
+  assert.notEqual(h.states.at(-1).tasks[0].status, "done");
+});
+
+test("Continue after a blocked export schedules only missing production without replaying analysis", async t => {
+  const projectPath = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "relay-resume-"));
+  t.after(() => rmSync(projectPath, { recursive: true, force: true }));
+  const turns = [];
+  const h = supervisedHandoff({ projectPath, preferences: continuous, respond: async ctx => {
+    const task = /You own task (\w+)/u.exec(ctx.systemPrompt)?.[1];
+    turns.push(task ?? "relay");
+    if (task === "save") writeFileSync(join(projectPath, "report.csv"), "new data");
+    return { text: `Stage ${turns.length}` };
+  }, decide: n => [{ action: "continue", next: "member-2" }, { action: "blocked" },
+    { action: "plan", tasks: [{ id: "save", assignee: "member-2", title: "Export CSV", outputs: ["report.csv"] }] },
+    { action: "continue" }, { action: "done" }][n - 1] ?? { action: "blocked" } });
+  await h.send("Export a CSV report");
+  assert.equal(h.states.at(-1).resumable, true);
+  assert.equal(h.states.at(-1).reviewIssue, "delivery");
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(turns, ["relay", "relay", "save", "relay"]);
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.equal(h.states.at(-1).tasks[0].status, "done");
+});
