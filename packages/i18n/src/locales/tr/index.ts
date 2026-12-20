@@ -3411,6 +3411,19 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     },
   },
   ...employeesEn,
+  // The group chat slice is still English in this locale; localize only the review pause reasons.
+  groupChat: {
+    ...employeesEn.groupChat,
+    participation: {
+      ...employeesEn.groupChat.participation,
+      reviewIssues: {
+        plan: "Devir duraklatıldı: görev ataması veya bir bağımlılık geçersiz. Devam edildiğinde son teslimat yeniden incelenir.",
+        delivery: "Devir duraklatıldı: nihai sonuç henüz doğrulanmadı. Devam edildiğinde son teslimat yeniden incelenir.",
+        unavailable: "Devir duraklatıldı: teslimat incelemesi geçici olarak kullanılamıyor. Devam edildiğinde son teslimat yeniden incelenir.",
+        decision: "Devir duraklatıldı: inceleme geçersiz bir yanıt döndürdü. Devam edildiğinde son teslimat yeniden incelenir.",
+      },
+    },
+  },
 } satisfies EnglishCatalog;
 
 export default tr;

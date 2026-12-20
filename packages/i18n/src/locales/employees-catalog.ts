@@ -256,6 +256,12 @@ export const employeesEn = {
         continueUnavailable: "This discussion can no longer continue because the conversation or group settings changed. Send a new message instead.",
         busy: "The group is still replying. Wait for it to finish or press Stop.",
       },
+      reviewIssues: {
+        plan: "Handoff paused: the task assignment or a dependency is invalid. Continue rechecks the last delivery.",
+        delivery: "Handoff paused: the final outcome is not verified yet. Continue rechecks the last delivery.",
+        unavailable: "Handoff paused: the delivery review is temporarily unavailable. Continue rechecks the last delivery.",
+        decision: "Handoff paused: the review returned an invalid response. Continue rechecks the last delivery.",
+      },
     },
     routeKinds: {
       broadcast: "Group reply",
@@ -609,6 +615,12 @@ export const employeesZhCN: EmployeesCatalog = {
         continueUnavailable: "对话或群设置已变化，无法继续这次讨论，请发送新消息。",
         busy: "群聊仍在回复中，请等待完成或点击停止。",
       },
+      reviewIssues: {
+        plan: "接力暂停：任务分配或依赖关系无效。点击「继续」重新审核上次交付。",
+        delivery: "接力暂停：最终结果尚未核实。点击「继续」重新审核上次交付。",
+        unavailable: "接力暂停：交付审核暂时不可用。点击「继续」重新审核上次交付。",
+        decision: "接力暂停：审核返回了无效结果。点击「继续」重新审核上次交付。",
+      },
     },
     routeKinds: {
       broadcast: "全员回应",
@@ -874,6 +886,12 @@ export const employeesZhTW: EmployeesCatalog = {
         regenerateUnavailable: "這則回覆已無法重新產生，可能已被刪除或成員已移出群組。",
         continueUnavailable: "對話或群組設定已變更，無法繼續這次討論，請傳送新訊息。",
         busy: "群組仍在回覆中，請等待完成或點擊停止。",
+      },
+      reviewIssues: {
+        plan: "接力暫停：任務分配或依賴關係無效。按「繼續」重新審核上次交付。",
+        delivery: "接力暫停：最終結果尚未核實。按「繼續」重新審核上次交付。",
+        unavailable: "接力暫停：交付審核暫時無法使用。按「繼續」重新審核上次交付。",
+        decision: "接力暫停：審核回傳了無效結果。按「繼續」重新審核上次交付。",
       },
     },
     modes: {

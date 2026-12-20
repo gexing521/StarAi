@@ -3376,6 +3376,19 @@ sklm: {
     }
   },
   ...employeesEn,
+  // The group chat slice is still English in this locale; localize only the review pause reasons.
+  groupChat: {
+    ...employeesEn.groupChat,
+    participation: {
+      ...employeesEn.groupChat.participation,
+      reviewIssues: {
+        plan: "Relais suspendu : l'attribution des tâches ou une dépendance est invalide. En continuant, la dernière livraison est vérifiée à nouveau.",
+        delivery: "Relais suspendu : le résultat final n'est pas encore vérifié. En continuant, la dernière livraison est vérifiée à nouveau.",
+        unavailable: "Relais suspendu : la vérification de la livraison est temporairement indisponible. En continuant, la dernière livraison est vérifiée à nouveau.",
+        decision: "Relais suspendu : la vérification a renvoyé une réponse invalide. En continuant, la dernière livraison est vérifiée à nouveau.",
+      },
+    },
+  },
 } satisfies EnglishCatalog;
 
 export default fr;

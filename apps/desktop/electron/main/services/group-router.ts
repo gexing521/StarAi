@@ -31,6 +31,8 @@ export type GroupRoundPlan = {
   intendedIds?: string[];
   /** Per-speaker instructions that replace `instruction`, such as each owner's board task. */
   instructions?: Record<string, string>;
+  /** Board reviews are per-speaker: a parallel peer may still own production work. */
+  reviewerIds?: string[];
   /** Rewrite a speaker's visible reply; `settled` is true once for the stored text. */
   replyText?: (text: string, settled: boolean) => string;
 };

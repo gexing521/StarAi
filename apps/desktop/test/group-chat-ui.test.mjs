@@ -224,3 +224,66 @@ test("group history renders the question without its internal handle", async (t)
   assert.equal(parallel.match(/class="turn-process open active"/g)?.length, 2);
   assert.doesNotMatch(parallel, /group-msg-thinking/);
 });
+
+test("a review pause names its reason in every locale and keeps the generic notice otherwise", async (t) => {
+  const { createServer } = await import("vite");
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createInstance } = await import("i18next");
+  const { I18nextProvider } = await import("react-i18next");
+  const { flattenCatalog } = await import("../../../packages/i18n/src/locale-info.ts");
+  const issues = ["plan", "delivery", "unavailable", "decision"];
+  const catalogs = {};
+  for (const id of ["en", "zh-CN", "zh-TW", "de", "es", "fr", "ko", "pt-BR", "tr"]) {
+    const catalog = (await import(`../../../packages/i18n/src/locales/${id}/index.ts`)).default;
+    const participation = catalog.groupChat.participation;
+    assert.deepEqual(Object.keys(participation.reviewIssues).sort(), [...issues].sort(), id);
+    for (const issue of issues) assert.ok(participation.reviewIssues[issue]?.trim(), `${id} ${issue}`);
+    // The generic notice stays a string so the existing fallback keeps working.
+    assert.equal(typeof participation.notices.reviewPending, "string", id);
+    catalogs[id] = catalog;
+  }
+
+  const vite = await createServer({
+    root: join(here, ".."), configFile: false, appType: "custom",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" }, optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  t.after(() => vite.close());
+  const { GroupComposerBar } = await vite.ssrLoadModule("/src/features/chat/group/GroupComposerBar.tsx");
+  const { useEmployeesStore } = await vite.ssrLoadModule("/src/stores/employees-store.ts");
+  // Server rendering reads the store's initial state, so the fixture mutates that object.
+  const store = useEmployeesStore.getInitialState();
+  store.employees = [{ id: "lead", displayName: "Lead" }, { id: "writer", displayName: "Writer" }];
+  const session = { id: "group", sessionKind: "group", groupConfig: { memberIds: ["lead", "writer"], mode: "handoff" } };
+  const paused = (state) => ({
+    sessionId: "group", running: false, activeSpeakerIds: [], queuedSpeakerIds: [], round: 1, maxRounds: 4, resumable: true, ...state,
+  });
+  const instance = async (lng) => {
+    const i18n = createInstance();
+    await i18n.init({ lng, resources: { [lng]: { translation: flattenCatalog(catalogs[lng]) } } });
+    return i18n;
+  };
+  const en = await instance("en");
+  const zh = await instance("zh-CN");
+  const render = (runState, i18n = en) => {
+    store.groupRunStates = { group: runState };
+    return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(GroupComposerBar, { session })));
+  };
+  const enText = catalogs.en.groupChat.participation;
+  for (const issue of issues) {
+    const html = render(paused({ notice: "reviewPending", reviewIssue: issue }));
+    assert.ok(html.includes(enText.reviewIssues[issue]), issue);
+    assert.ok(!html.includes(enText.notices.reviewPending), issue);
+    assert.ok(html.includes('data-testid="group-continue"'), issue);
+  }
+  for (const state of [{ notice: "reviewPending" }, { notice: "reviewPending", reviewIssue: "future" }]) {
+    assert.ok(render(paused(state)).includes(enText.notices.reviewPending));
+  }
+  // Another notice is never replaced by a review reason.
+  const stalled = render(paused({ notice: "handoffStalled", reviewIssue: "plan" }));
+  assert.ok(stalled.includes(enText.notices.handoffStalled));
+  assert.ok(!stalled.includes(enText.reviewIssues.plan));
+  const zhText = catalogs["zh-CN"].groupChat.participation;
+  assert.ok(render(paused({ notice: "reviewPending", reviewIssue: "unavailable" }), zh).includes(zhText.reviewIssues.unavailable));
+});

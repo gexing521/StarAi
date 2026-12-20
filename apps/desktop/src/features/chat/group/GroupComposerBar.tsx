@@ -16,6 +16,13 @@ import { insertGroupMention } from "./GroupChatHeader";
 import { continueGroupRun } from "./group-continue";
 import { GroupTaskBoard } from "./GroupTaskBoard";
 
+const REVIEW_ISSUES = new Set(["plan", "delivery", "unavailable", "decision"]);
+
+/** Only a pause reason this build can explain replaces the generic review notice. */
+function reviewIssueKey(value: unknown): string | undefined {
+  return typeof value === "string" && REVIEW_ISSUES.has(value) ? value : undefined;
+}
+
 export function GroupComposerBar({ session }: { session: SessionSummary }) {
   const { t, i18n } = useTranslation();
   const employees = useEmployeesStore((s) => s.employees);
@@ -35,8 +42,13 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
   const names = (ids?: string[]) => (ids ?? []).map((id) => byId.get(id)?.displayName ?? id).join(", ");
   const skipped = runState?.skippedSpeakerIds?.length
     ? t("groupChat.skipped", { names: names(runState.skippedSpeakerIds) }) : undefined;
+  // The reason rides on the settled state; a missing or unknown one keeps the generic notice.
+  const pausedReason = runState && runState.notice === "reviewPending" ? reviewIssueKey(runState.reviewIssue) : undefined;
   const notice = runState?.notice
-    ? t(`groupChat.participation.notices.${runState.notice}`, { names: names(runState.awaitingSpeakerIds) }) : undefined;
+    ? pausedReason
+      ? t(`groupChat.participation.reviewIssues.${pausedReason}`)
+      : t(`groupChat.participation.notices.${runState.notice}`, { names: names(runState.awaitingSpeakerIds) })
+    : undefined;
   const retry = runState?.running && runState.retrying;
   const tokenLimit = runState?.notice === "tokenLimit" && runState.maxRunTokens;
   const compact = tokenLimit ? new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1 }) : null;

@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.25",
+    highlights: [
+      "Önceden MiniMax M4 kullanan yedi hazır çalışan artık kararlı, yüksek önbellekli grupta Gemini 4 Neon kullanıyor. Elle seçtiğiniz modeller değişmedi.",
+      "StarAI, grup içi görev devirlerinde geçersiz atamaları düzeltmeye çalışır ve duraklamaların nedenini açıklar. Son teslimi yeniden incelemek için “Devam”ı seçin.",
+      "Ekip lideri, düzeltmelerden önce çalışmayı salt okunur modda inceleyebilir. Tamamlanmış bir video istediğinizde StarAI, önizlemeyi son sürüm olarak kabul etmemek için çıktı dosyasını kontrol eder.",
+    ],
+  },
+  {
     version: "0.0.24",
     highlights: [
       "Bir mesaja, seçili metne veya görsele sağ tıklayıp alıntı yaparak soru sorun. Taslağı kaybetmeden alıntıları tek tek kaldırabilirsiniz.",

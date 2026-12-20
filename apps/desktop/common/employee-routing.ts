@@ -17,7 +17,6 @@ type EmployeeProvider = {
 function priority(model: string, group: StarAiGroupInfo): number | undefined {
   const name = group.id.replace(/\s/g, "").toLowerCase();
   if (model.startsWith("gpt-")) return /^gpt顶级(?:渠道|分组)(?:\[推荐\])?$/.test(name) ? 1 : undefined;
-  if (model === "minimax-m4") return name === "minimax特价" ? 1 : undefined;
   if (model.startsWith("gemini-")) return /^gemini稳定分组(?:-高缓)?$/.test(name) ? 1 : undefined;
   if (!/^(?:deepseek|kimi|glm|minimax|qwen|doubao|baichuan|ernie|hunyuan)-/.test(model)) return;
   if (name === "auto" || typeof group.ratio !== "number" || !Number.isFinite(group.ratio) || group.ratio < 0) return;
@@ -87,13 +86,14 @@ export function groupDecisionRoutes(
 
 /** Resolve only verified chat grants in this account's live directory. Never persist a route. */
 export function employeeRoute(id: string | undefined, providers: readonly EmployeeProvider[]): SubagentModelPin | undefined {
-  const modelId = id && findEmployeeStarterPreset(id)?.recommendedModelHint;
-  if (!modelId) return;
+  const preset = id ? findEmployeeStarterPreset(id) : undefined;
+  if (!preset?.recommendedModelHint) return;
+  const modelId = preset.recommendedModelHint;
   let chosen: EmployeeProvider | undefined;
   let best = -1;
   for (const provider of providers) {
     const group = provider.starAiGroup;
-    if (!group || !grantsChat(provider, modelId)) continue;
+    if (!group || (preset.recommendedGroupHint && group.id !== preset.recommendedGroupHint) || !grantsChat(provider, modelId)) continue;
     const score = priority(modelId, group);
     if (score === undefined || score < best || (score === best && chosen && chosen.id <= provider.id)) continue;
     chosen = provider;

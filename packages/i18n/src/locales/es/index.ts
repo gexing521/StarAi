@@ -3376,6 +3376,19 @@ sklm: {
     }
   },
   ...employeesEn,
+  // The group chat slice is still English in this locale; localize only the review pause reasons.
+  groupChat: {
+    ...employeesEn.groupChat,
+    participation: {
+      ...employeesEn.groupChat.participation,
+      reviewIssues: {
+        plan: "Relevo pausado: la asignación de tareas o una dependencia no es válida. Al continuar, se vuelve a revisar la última entrega.",
+        delivery: "Relevo pausado: el resultado final aún no está verificado. Al continuar, se vuelve a revisar la última entrega.",
+        unavailable: "Relevo pausado: la revisión de la entrega no está disponible temporalmente. Al continuar, se vuelve a revisar la última entrega.",
+        decision: "Relevo pausado: la revisión devolvió una respuesta no válida. Al continuar, se vuelve a revisar la última entrega.",
+      },
+    },
+  },
 } satisfies EnglishCatalog;
 
 export default es;

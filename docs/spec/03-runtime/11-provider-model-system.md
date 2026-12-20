@@ -949,9 +949,10 @@ Malformed results, timeouts and unavailable candidates use local fallback.
 
 Resolve the starter's model hint against enabled, live StarAI bindings with
 an explicit matching `starAiGroup.chatModels` grant, never a display preview.
-GPT uses the top group and Gemini uses stable. The former Opus roles use
-only the `minimax特价` grant for `minimax-m4`, not the official-key group
-or a similarly named or higher-priced route. For other domestic models
+GPT uses the top group and Gemini uses stable. The seven former M4 roles
+require the exact `Gemini稳定分组-高缓` grant for `gemini-4-neon` (currently
+`xhigh` at maximum effort). The other three Neon roles retain their stable
+group policy. For domestic models
 compare finite nonnegative effective multipliers for that exact model only,
 excluding automatic selection; tie-break by provider ID.
 Do not persist automatic provider IDs in employee documents or sessions.

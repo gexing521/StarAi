@@ -1983,7 +1983,9 @@ test("Flash supervises a bare Handoff mention after an in-place retry of the fai
   const events = h.events.slice(before).map(e => e.event);
   assert.equal(events.filter(e => e.type === "agent_start").length, 1);
   assert.deepEqual(events.filter(e => e.type === "agent_end").map(e => e.messageIds), [h.persisted.slice(3).map(m => m.id)]);
-  assert.equal(h.states.at(-1).notice, undefined);
+  // The retry preserved the original production goal; a bare "Verified" is not an export receipt.
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  assert.equal(h.states.at(-1).reviewIssue, "delivery");
   assert.equal(h.states.at(-1).turnsStarted, 2);
 });
 
@@ -2004,7 +2006,8 @@ test("a Handoff cue submits the worker's suggestion for review, including droppe
 });
 
 function missingArt(h) {
-  h.persisted.push({ id: "goal", role: "user", status: "complete", content: "Produce the final video and verify it." },
+  // These routing fixtures deliver text, not a rendered movie. Test actual video evidence separately.
+  h.persisted.push({ id: "goal", role: "user", status: "complete", content: "Produce the final video script and verify it." },
     { id: "art-cue", role: "user", status: "complete", content: "@唐粒" },
     { id: "art", role: "assistant", status: "complete", senderEmployeeId: "member-2", content: "Palette agreed.\n@陈默 接棒" });
 }
@@ -2892,4 +2895,101 @@ test("continuous handoff never falls through to the roster after a failed brief 
     decide: () => ({ action: "done" }) });
   assert.deepEqual(await cue.send("@唐粒"), ["member-2"]);
   assert.equal(cue.reviews.length, 0);
+});
+
+test("a supervised team resumes a read-only lead review and delivers the final export exactly once", async t => {
+  const projectPath = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "review-export-"));
+  t.after(() => rmSync(projectPath, { recursive: true, force: true }));
+  const tasks = [
+    { id: "draft", assignee: "member-2", title: "Produce preview", outputs: ["sample.mp4"] },
+    { id: "gate", assignee: "member-0", kind: "review", title: "Inspect sample", dependsOn: ["draft"], outputs: [] },
+    { id: "export", assignee: "member-2", title: "Correct contrast and export final video", dependsOn: ["gate"], outputs: ["final.mp4"] },
+  ];
+  let paused = false;
+  const turns = [];
+  const h = supervisedHandoff({ preferences: continuous, projectPath,
+    respond: async ctx => {
+      const id = /You own task (\w+)/u.exec(ctx.systemPrompt)?.[1] ?? (turns.length ? "summary" : "brief");
+      turns.push(id);
+      if (id === "draft" || id === "export") writeFileSync(join(projectPath, id === "draft" ? "sample.mp4" : "final.mp4"), "fixture");
+      if (id === "gate") {
+        assert.match(ctx.systemPrompt, /Read-only stage/);
+        return { text: "Increase contrast.\nREVIEW: changes_requested" };
+      }
+      if (id === "export") assert.match(ctx.systemPrompt, /Address the review findings/);
+      return { text: `Completed ${id}` };
+    },
+    decide: (_n, ctx) => {
+      const s = supervisorState({ ctx });
+      if (s.phase === "brief") return { action: "plan", tasks };
+      if (!paused && s.progress?.[1].reviewOutcome === "changes_requested") { paused = true; throw Error("offline"); }
+      if (s.phase === "board") {
+        assert.equal(s.allowedDecisions.some(d => d.action === "done"), false);
+        return { action: "continue" };
+      }
+      return { action: "done" };
+    } });
+  await h.send("制作并交付最终 MP4 文件");
+  assert.deepEqual(turns, ["brief", "draft", "gate"]);
+  assert.equal(h.states.at(-1).reviewIssue, "unavailable");
+  assert.equal(h.persisted.at(-1).routeMeta.returnReview, true);
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(turns, ["brief", "draft", "gate", "export", "summary"]);
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.deepEqual(h.states.at(-1).tasks.map(x => x.status), ["done", "done", "done"]);
+});
+
+test("an approved final lead review replaces the summary, retains its decision and hides its protocol footer", async () => {
+  const tasks = [
+    { id: "proposal", title: "Compare options", assignee: "member-2" },
+    { id: "accept", title: "Review the comparison", assignee: "member-0", kind: "review", dependsOn: ["proposal"] },
+  ];
+  const h = supervisedHandoff({ preferences: continuous,
+    respond: async ctx => ({ text: /You own task accept/u.test(ctx.systemPrompt) ? "Comparison accepted.\nREVIEW: approved" : "Comparison" }),
+    decide: n => n === 1 ? { action: "plan", tasks } : { action: n === 2 ? "continue" : "done" } });
+  assert.deepEqual(await h.send("Compare the options and review the result"), ["member-0", "member-2", "member-0"]);
+  assert.equal(h.persisted.at(-1).content, "Comparison accepted.");
+  assert.equal(h.states.at(-1).tasks[1].reviewOutcome, "approved");
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.equal(h.reviews.length, 3);
+});
+
+test("a terminal review cannot substitute for a missing final movie or repeat the reviewer on Continue", async t => {
+  const projectPath = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "final-review-"));
+  t.after(() => rmSync(projectPath, { recursive: true, force: true }));
+  const file = join(projectPath, "movie.mp4");
+  const tasks = [
+    { id: "movie", title: "Export final video", assignee: "member-2", outputs: ["movie.mp4"] },
+    { id: "accept", title: "Inspect the movie", assignee: "member-0", kind: "review", dependsOn: ["movie"] },
+  ];
+  const h = supervisedHandoff({ preferences: continuous, projectPath,
+    respond: async ctx => {
+      if (/You own task movie/u.test(ctx.systemPrompt)) writeFileSync(file, "fixture");
+      if (/You own task accept/u.test(ctx.systemPrompt)) {
+        rmSync(file);
+        return { text: "Reviewed the export.\nREVIEW: approved" };
+      }
+      return { text: "Movie ready for review." };
+    },
+    decide: n => n === 1 ? { action: "plan", tasks } : { action: n === 2 ? "continue" : "done" } });
+  assert.deepEqual(await h.send("制作最终短片"), ["member-0", "member-2", "member-0"]);
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  assert.equal(h.states.at(-1).reviewIssue, "delivery");
+  const count = h.persisted.length;
+  writeFileSync(file, "restored fixture");
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.equal(h.persisted.length, count);
+  assert.equal(h.states.at(-1).notice, undefined);
+});
+
+test("a bare continuation cannot close a historical movie goal on a text-only review", async () => {
+  const h = fullRelay({ finish: n => n === 4 ? { action: "continue", next: "member-0" } : { action: "done" } });
+  h.persisted[0].content = "Produce the final video and verify it.";
+  assert.deepEqual(await h.send("继续"), [...relayOrder, "member-0"]);
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  assert.equal(h.states.at(-1).reviewIssue, "delivery");
+  assert.equal(h.decisions.at(-1).validationCode, "premature_completion");
+  assert.equal(h.states.at(-1).resumable, true);
 });

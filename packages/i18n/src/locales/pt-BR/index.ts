@@ -3346,6 +3346,19 @@ export const ptBR = {
     }
   },
   ...employeesEn,
+  // The group chat slice is still English in this locale; localize only the review pause reasons.
+  groupChat: {
+    ...employeesEn.groupChat,
+    participation: {
+      ...employeesEn.groupChat.participation,
+      reviewIssues: {
+        plan: "Repasse pausado: a atribuição de tarefas ou uma dependência é inválida. Ao continuar, a última entrega é verificada novamente.",
+        delivery: "Repasse pausado: o resultado final ainda não foi verificado. Ao continuar, a última entrega é verificada novamente.",
+        unavailable: "Repasse pausado: a verificação da entrega está temporariamente indisponível. Ao continuar, a última entrega é verificada novamente.",
+        decision: "Repasse pausado: a verificação retornou uma resposta inválida. Ao continuar, a última entrega é verificada novamente.",
+      },
+    },
+  },
 } satisfies EnglishCatalog;
 
 export default ptBR;

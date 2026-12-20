@@ -27,7 +27,9 @@ const catalog: Tool[] = [
   { name: "Edit", description: "Replace an exact, unique string in an existing text file.",
     parameters: Type.Object({ path, old_string: Type.String({ minLength: 1 }), new_string: Type.String() }) },
   { name: "Bash", description: "Run a foreground command with the session shell in the workspace. Timeout in seconds. Check exit status.",
-    parameters: Type.Object({ command: Type.String({ minLength: 1 }), timeout: Type.Optional(Type.Integer({ minimum: 1, maximum: 600 })) }) },
+    parameters: Type.Object({ command: Type.String({ minLength: 1 }), timeout: Type.Optional(Type.Integer({ minimum: 1, maximum: 600 })),
+      outputFiles: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 512 }), { maxItems: 16,
+        description: "Declare exact project-relative deliverable filenames created by this command. Never repeat work just to obtain receipts." })) }) },
   { name: "BrowserPreview", description: "Open an existing local page in the project or session scratch area for the user.", parameters: Type.Object({ path }) },
   { name: "GenerateImages", description: "Generate or edit requested images. Paid, up to ten outputs. Use returned local paths. Never retry automatically.",
     parameters: Type.Object(imageGenerationParameters) },
@@ -58,6 +60,7 @@ const protocolCatalog: Tool[] = [
     description: "Submit a structured dependency-ordered task board for this group run (coordinator brief stage only).",
     parameters: Type.Object({
       tasks: Type.Array(Type.Object({
+        kind: Type.Optional(Type.Union([Type.Literal("work"), Type.Literal("review")])),
         id: Type.String({ minLength: 1, maxLength: 32 }),
         title: Type.String({ minLength: 1, maxLength: 160 }),
         assignee: Type.String({ minLength: 1, maxLength: 128 }),
@@ -69,6 +72,7 @@ const protocolCatalog: Tool[] = [
 ];
 
 export type GroupProtocolTaskInput = {
+  kind?: "work" | "review";
   id: string;
   title: string;
   assignee: string;
@@ -416,6 +420,7 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
             .filter((t: unknown): t is Record<string, unknown> => Boolean(t && typeof t === "object"))
             .map((t: Record<string, unknown>) => ({
               id: String(t.id ?? "").trim(),
+              ...(t.kind === "review" || t.kind === "work" ? { kind: t.kind } : {}),
               title: String(t.title ?? "").trim(),
               assignee: String(t.assignee ?? "").trim(),
               dependsOn: Array.isArray(t.dependsOn) ? t.dependsOn.map(String) : [],

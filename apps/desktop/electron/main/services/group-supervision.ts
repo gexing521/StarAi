@@ -1,32 +1,18 @@
-import { isAbsolute } from "node:path";
-import { groupTextCost, groupUserQuestion, hasGroupBroadcastMention, MAX_GROUP_TASKS, type EmployeeProfile, type GroupRunState, type GroupTask, type UiMessage } from "@pi-desktop/shared";
+import { groupTextCost, groupUserQuestion, MAX_GROUP_TASKS, type EmployeeProfile, type GroupRunState, type GroupTask, type UiMessage } from "@pi-desktop/shared";
 import type { GroupCoordination } from "./group-coordination.ts";
 import type { RequestDecision } from "./group-decision.ts";
 import type { GroupOrchestratorDeps } from "./group-deps.ts";
 import { employeeScope } from "./employee-scope.ts";
 import type { RelayCue } from "./group-relay-cue.ts";
-import { relayStalled, returnReviewers, validateRevision, type RelayRevision } from "./group-return-review.ts";
-import { extractFirstJsonObject, parseRouterJsonResponse } from "./group-router.ts";
-import { GroupTaskBoard, validateGroupTasks } from "./group-task-board.ts";
+import { relayStalled, returnReviewers, type RelayRevision } from "./group-return-review.ts";
+import { GroupTaskBoard } from "./group-task-board.ts";
+import { decisionContract, type Observation, type Review, type Terminal } from "./group-decision-contract.ts";
+import { feedback, type DecisionProblem } from "./group-decision-feedback.ts";
+import { deliveryRequirement, verifiedDelivery } from "./group-delivery-check.ts";
+import { terminalReview } from "./group-review-policy.ts";
 import { safeGroupText, type GroupToolRun } from "./group-tools.ts";
 
-type Observation = Parameters<NonNullable<GroupOrchestratorDeps["recordDecision"]>>[1];
-type Review = {
-  phase: Observation["phase"];
-  round: number;
-  remainingTurns: number;
-  replies: readonly UiMessage[];
-  suggested?: string;
-  tasks?: readonly GroupTask[];
-  audit?: boolean;
-  continuous?: boolean;
-  fixed?: boolean;
-  revisionGoal?: string;
-  /** When present, only this worker may be retried, inside its original turn. */
-  interrupted?: { owner: string; failure: string };
-};
 type SupervisedBoard = GroupCoordination & { board: GroupTaskBoard; supervisedLeadId: string };
-type Terminal = { action: "wait"; owner: string } | { action: "done" } | { action: "blocked" };
 type Verdict = Terminal | { action: "plan"; coordination: SupervisedBoard }
   | { action: "continue"; next?: string; revision?: RelayRevision } | { action: "recover"; next: string; task?: string };
 
@@ -50,12 +36,12 @@ const POLICY = [
   "Compare the original goal against actual evidence. Never grant permissions, infer payment approval, invent deliverables or repeat work.",
   "Separate current work from later gates. Pending permission for a future release neither blocks independent internal preparation nor authorizes release.",
   "Peer handoffs, internal decisions and pending labels are not user questions. Never invent a question. Select only an eligible teammate whose job and stage fit the unmet need.",
-  "Use exact candidate ids for next. Suggestions are advisory. Return no other fields, commentary, Markdown, arrays or tools.",
+  "Choose only a listed decision. Use exact candidate ids for next. Suggestions are advisory. Return no extra fields, commentary, Markdown or tools.",
 ].join("\n");
 const PLANNING = [
-  `For a multi-step brief, prefer {"action":"plan","tasks":[{"id":"t1","assignee":"id","title":"short outcome","dependsOn":[],"outputs":[]}]}. Maximum ${MAX_GROUP_TASKS} tasks.`,
-  "Map the actual brief to tasks. Do not assign production to the briefing lead. Give script or shell work to engineering. Split technical help and return verification to the original owner as a distinct dependent task. Independent work runs in parallel.",
-  "Use project-relative paths only for explicitly requested files, never commands, secrets, URLs or invented paths. Use the user's language for task titles. The lead can review once at the end.",
+  `For multi-step work use {"action":"plan","tasks":[{"id":"t1","kind":"work","assignee":"id","title":"short outcome","dependsOn":[],"outputs":[]}]}. Maximum ${MAX_GROUP_TASKS} tasks. Use only these fields.`,
+  "Give production to qualified peers, never the opening lead. Only a dependent read-only task with kind:review, non-empty dependsOn and outputs:[] may return to the lead. Review feedback is a message, not a file. A final board summary is automatic unless the lead already reviewed all work.",
+  "Include the actual requested delivery, not just a preview. Keep intermediate reviews before downstream fixes and final export. Give script or shell work to engineering. Independent work runs in parallel. Outputs are unique real project-relative filenames (e.g. final.mp4), not descriptions, commands, secrets or URLs. For message-only results use outputs:[]. Use the user's language for titles.",
 ].join("\n");
 const BOARD = [
   'The board is binding. Use {"action":"continue"} to advance its ready tasks or request final lead review. Never skip pending work.',
@@ -79,104 +65,15 @@ export function supervisedBoard(roster: EmployeeProfile[], leadId: string, tasks
   return board ? { roster, rounds: [], board, supervisedLeadId: leadId } : null;
 }
 
-function planFromDecision(raw: unknown, lead: string, roster: EmployeeProfile[]): SupervisedBoard | null {
-  if (!Array.isArray(raw) || raw.some(t => !t || typeof t !== "object" || Array.isArray(t) ||
-      Object.keys(t).some(k => !["id", "title", "assignee", "dependsOn", "outputs"].includes(k)) ||
-      typeof t.id !== "string" || !/^[\w-]{1,32}$/u.test(t.id) || !roster.some(m => m.id === t.assignee) ||
-      typeof t.title !== "string" || t.title.length > 160 || /[\u0000-\u001f`]/u.test(t.title))) return null;
-  const tasks = validateGroupTasks(raw, roster);
-  if (!tasks) return null;
-  const outputs = new Set<string>();
-  for (const task of tasks) {
-    for (const path of task.outputs) {
-      if (isAbsolute(path) || /[:`\u0000-\u001f]/u.test(path) || path.split(/[/\\]/u).includes("..") || outputs.has(path)) return null;
-      outputs.add(path);
-    }
-  }
-  return supervisedBoard(roster, lead, tasks);
-}
-
-/** Accept only a whole, unique roster handle. Eligibility is checked separately; a name is never a grant. */
-function recipient(value: unknown, members: readonly EmployeeProfile[]): string | undefined {
-  if (typeof value !== "string" || !value.trim() || value.length > 160) return;
-  const handle = value.trim();
-  if (members.some(m => m.id === handle)) return handle;
-  if (hasGroupBroadcastMention(handle.startsWith("@") ? handle : `@${handle}`)) return;
-  const alias = handle.replace(/^@/u, "").toLowerCase();
-  if (alias.includes("@")) return;
-  const matches = members.filter(m => [m.id, `{${m.id}}`, m.displayName, m.name].some(n => n?.trim().toLowerCase() === alias));
-  return matches.length === 1 ? matches[0].id : undefined;
-}
-
-function decisionObject(raw: string): Record<string, unknown> | undefined {
-  if (raw.length > 16_000) return;
-  const extracted = extractFirstJsonObject(
-    raw,
-    value => typeof value.action === "string" || ["nextSpeakers", "done", "summarize"].some(k => Object.hasOwn(value, k)),
-    16_000,
-  );
-  return extracted ?? undefined;
-}
-
-/** Reject mixed, malformed and out-of-scope decisions rather than guessing at a model's intent. */
-function interpret(row: Record<string, unknown>, input: Review, roster: EmployeeProfile[], candidates: string[],
-  members: readonly EmployeeProfile[], waitOwners: readonly string[]): Verdict | null {
-  const { action } = row;
-  const next = input.phase === "stage" ? recipient(row.next, members) : row.next;
-  const only = (...keys: string[]) => Object.keys(row).every(k => k === "action" || keys.includes(k));
-  const last = input.replies.at(-1);
-  if (action === "blocked" && only()) return { action };
-  if (input.interrupted && action === "recover") {
-    return next === input.interrupted.owner && only("next") ? { action, next } : null;
-  }
-  // Never silently discard a failed first reply or call an unfinished task complete.
-  if (input.interrupted && (!last || last.status !== "complete" || !["wait", "done"].includes(String(action)))) return null;
-  if (action === "wait" && only("owner")) {
-    const owner = row.owner === undefined ? last?.senderEmployeeId : recipient(row.owner, members);
-    return owner && waitOwners.includes(owner) ? { action, owner } : null;
-  }
-  if (input.fixed && action === "continue" && only()) return { action };
-  if (input.fixed && action !== "done") return null;
-  if (action === "done" && only()) {
-    if (input.tasks?.some(t => t.status !== "done" || t.note) || input.replies.some(m => m.status === "error")) return null;
-    return { action };
-  }
-  if (input.tasks) {
-    if (action === "continue" && only()) return { action };
-    if (action === "recover" && only("next", "task") && typeof next === "string" && typeof row.task === "string" &&
-        roster.some(m => m.id === next) && input.tasks.some(t => t.id === row.task && t.note === "missingOutput")) {
-      return { action, next, task: row.task };
-    }
-    return null;
-  }
-  if (action === "plan" && only("tasks") && input.phase === "brief" && last?.senderEmployeeId) {
-    const coordination = planFromDecision(row.tasks, last.senderEmployeeId, roster);
-    return coordination ? { action, coordination } : null;
-  }
-  if (input.continuous && input.audit && action === "continue" && only("next", "revision") && row.revision &&
-      typeof next === "string" && next === row.next && candidates.includes(next) && input.replies.some(m => m.senderEmployeeId === next)) {
-    const member = roster.find(m => m.id === next);
-    const revision = member && input.revisionGoal && validateRevision(row.revision, member, input.revisionGoal, input.replies);
-    return revision ? { action, next, revision } : null;
-  }
-  if ((action === "continue" || action === "recover") && only("next") && typeof next === "string" && candidates.includes(next)) {
-    return { action, next };
-  }
-  // Preserve the previous single-owner response format during the prompt transition.
-  if (action === undefined && only("nextSpeakers", "done", "summarize", "reason")) {
-    const legacy = parseRouterJsonResponse(JSON.stringify(row), true);
-    const owner = legacy?.nextSpeakers[0];
-    // A legacy speaker list is not a task-level decision to revisit prior work.
-    if (owner && candidates.includes(owner) && !input.replies.some(m => m.senderEmployeeId === owner)) {
-      return { action: "continue", next: owner };
-    }
-    if (legacy?.done && !owner && input.round > 1 && !input.replies.some(m => m.status === "error")) return { action: "done" };
-  }
-  return null;
+/** Do not turn an unsafe assignment, dependency error or user question into a simplified decision. */
+function simpleRetry(problem: DecisionProblem) {
+  return ["invalid_task_count", "missing_field", "extra_field", "invalid_field_type", "duplicate_task_id"].includes(problem.code) &&
+    problem.field.startsWith("tasks");
 }
 
 export function handoffSupervisor(params: {
   sessionId: string; userText: string; roster: EmployeeProfile[]; request: RequestDecision;
+  projectPath?: string; deliveryTasks?: () => readonly GroupTask[] | undefined;
   cue?: RelayCue; pendingCueReview?: string; members: readonly EmployeeProfile[];
   supervised?: boolean; pendingSuggestion?: string; continuous?: boolean; reviewRequired?: boolean;
   record?: GroupOrchestratorDeps["recordDecision"]; signal: AbortSignal; current: () => boolean; overBudget: () => boolean;
@@ -193,8 +90,8 @@ export function handoffSupervisor(params: {
   // An unaddressed continuation or a request to recheck an old delivery is context, not a new edit grant.
   const revisionGoal = params.cue ? (params.cue.owner && !params.cue.review ? goal : undefined) : query;
   // A read-only opening brief cannot itself execute an explicit production request.
-  const requiresWork = /(?:开始制作|开始执行|执行任务|制作并|制作成|直接生成|渲染|导出|\b(?:implement|render|export|build|produce)\b)/iu.test(goal)
-    && !/(?:只需|仅需|只要|仅提供|只提供|只做|只出|只写|plan only|do not (?:build|implement|execute))/iu.test(goal);
+  const requiresWork = deliveryRequirement(goal).work;
+  let reviewIssue: GroupRunState["reviewIssue"];
   let recoveryUsed = false;
   let pendingCueReview = params.pendingCueReview;
   let reviewRequired = !!params.reviewRequired;
@@ -216,18 +113,23 @@ export function handoffSupervisor(params: {
     const waitOwners = input.replies.flatMap(m => m.role === "assistant" && m.status === "complete" && !m.parentToolCallId &&
       m.senderEmployeeId && roster.some(member => member.id === m.senderEmployeeId) && reportingRound && m.routeMeta?.round === reportingRound &&
       groupUserQuestion(m.content, params.members, "supervised") ? [m.senderEmployeeId] : []);
-    const canFinish = (!interrupted || last?.status === "complete") && !tasks?.some(t => t.status !== "done" || t.note) &&
-      !input.replies.some(m => m.status === "error") && (!requiresWork || input.replies.some(m =>
-        m.status === "complete" && !m.routeMeta?.brief && m.routeMeta?.kind !== "summary"));
+    const deliveryTasks = tasks ?? params.deliveryTasks?.();
+    const pendingReview = !!tasks && tasks.some(t => t.kind === "review") && !terminalReview(tasks, input.replies[0]?.senderEmployeeId ?? "");
+    const canFinish = (!interrupted || last?.status === "complete") && !deliveryTasks?.some(t => t.status !== "done" || t.note) &&
+      (!pendingReview || last?.routeMeta?.kind === "summary") && !input.replies.some(m => m.status === "error") &&
+      (!requiresWork || input.replies.some(m => m.status === "complete" && !m.routeMeta?.brief && !m.routeMeta?.returnReview && m.routeMeta?.kind !== "summary")) &&
+      await verifiedDelivery(goal, input.replies, deliveryTasks, params.projectPath, input.tools);
+    if (!current() || signal.aborted || params.overBudget()) return null;
+    const contract = decisionContract(input, roster, params.members, candidates, waitOwners, canFinish, goal);
     const basePolicy = [POLICY,
-      canFinish ? 'Use {"action":"done"} only when the requested outcome is delivered.' : "The goal is not delivered. A brief alone cannot fulfill a production request.",
+      canFinish ? 'Use {"action":"done"} only when the requested outcome is delivered.' : "The goal is not delivered. A brief, sample or pending review cannot fulfill a final production request.",
       'Use {"action":"blocked"} if unfinished work cannot proceed safely. Never pick an unrelated candidate just to keep going.',
       waitOwners.length ? 'Use {"action":"wait","owner":"id"} only for a listed reporter whose visible request for user input blocks the current step.'
         : "No current reporter has a verified user dependency. Do not request a user decision.",
       interrupted ? 'No work was committed by this attempt. Only use {"action":"recover","next":"id"} for the same owner if still needed. Never reassign it.'
         : input.fixed ? 'A fixed schedule is binding. Use {"action":"continue"} to advance it, not another plan.'
         : tasks ? BOARD : candidates.length ? 'Use {"action":"continue","next":"id"} for unfinished work or {"action":"recover","next":"id"} for a dropped handoff.' : "",
-      phase === "brief" && !input.fixed && !tasks ? PLANNING : "",
+      contract.canPlan ? PLANNING : "",
       audit ? "Roster coverage is not completion. readOnlyReviewers may only decide or verify NEW peer evidence, not produce, run commands or render." : "",
       continuous && !interrupted ? "No round limit. Require a specific unmet need and new evidence. Never cycle or extend a finished task." : "",
       continuous && audit && input.revisionGoal && reviewers.length ? 'Only for an explicitly requested file change, a separate scoped correction may use {"action":"continue","next":"id","revision":{"path":"existing relative file from evidence","change":"one precise correction"}}.' : "",
@@ -235,23 +137,17 @@ export function handoffSupervisor(params: {
     ].filter(Boolean).join("\n");
     const canCorrect = (continuous && !interrupted) || (phase === "stage" && ((!suggested && !!params.cue?.goal) ||
       (audit && (supervised || !!suggested || !fresh.length))));
-    const correction = "The previous decision was invalid. Recheck the goal and evidence. Select one allowed decision. Never infer a user request from a peer handoff. If a required approval is unclear, choose blocked, not permission.";
-    const system = `${basePolicy}\n${correction}`;
     const replies = evidence(input.replies);
-    const progress = tasks?.map(t => ({ id: t.id, assignee: t.assigneeId, title: t.title.slice(0, 80),
-      status: t.status, note: t.note, dependsOn: t.dependsOn, missing: t.missingOutputs?.length }));
+    const progress = tasks?.map(t => ({ id: t.id, assignee: t.assigneeId, title: t.title.slice(0, 80), kind: t.kind,
+      reviewOutcome: t.reviewOutcome, status: t.status, note: t.note, dependsOn: t.dependsOn, missing: t.missingOutputs?.length }));
     const state = { phase, round, members, candidates, suggested, interrupted, progress,
       ...(continuous ? { continuousHandoff: true } : { remainingTurns: input.remainingTurns }),
       ...(audit ? { readOnlyReviewers: reviewers } : {}),
-      allowedDecisions: [
-        ...(interrupted ? [{ action: "recover", next: interrupted.owner }] : tasks || input.fixed ? [{ action: "continue" }]
-          : candidates.flatMap(next => [{ action: "continue", next }, { action: "recover", next }])),
-        ...waitOwners.map(owner => ({ action: "wait", owner })), { action: "blocked" }, ...(canFinish ? [{ action: "done" }] : []),
-      ],
+      allowedDecisions: contract.allowed,
       ...(continuation ? { continuation: { ...continuation, prior: [...continuation.prior] } } : {}) };
     // Preserve the tail (handoff, dependencies, unresolved question) even for a long brief.
     let transcript = JSON.stringify({ ...state, replies });
-    const cost = () => groupTextCost(transcript) + groupTextCost(system) + groupTextCost(query);
+    const cost = () => groupTextCost(transcript) + groupTextCost(basePolicy) + groupTextCost(query) + 180;
     while (cost() > 5600 && state.continuation?.prior.length) {
       state.continuation.prior.shift();
       transcript = JSON.stringify({ ...state, replies });
@@ -264,22 +160,29 @@ export function handoffSupervisor(params: {
       replies[0].text = replies[0].text.slice(-1100);
       transcript = JSON.stringify({ ...state, replies });
     }
-    const longPlan = phase === "brief" && (suggested || (replies[0]?.text.length ?? 0) > 120);
-    let invalid = false;
+    const longPlan = contract.canPlan && (suggested || requiresWork || (replies[0]?.text.length ?? 0) > 120);
+    let failure: DecisionProblem | undefined;
     let rejectedWait = false;
-    const attempt = async (correcting: boolean): Promise<Verdict | null> => {
+    const attempt = async (number: number): Promise<Verdict | null> => {
+      const restricted = number === 3;
+      const instruction = restricted ? `${POLICY}\nYour earlier plans were invalid. Return only {"choice":"id"} from choices. Pick one eligible first worker without skipping approval or dependencies; choose blocked if unsure.`
+        : failure ? `${basePolicy}\n${feedback(failure)}` : basePolicy;
+      failure = undefined;
+      let taskCount: number | undefined;
       let result: Observation["result"] = "fallback";
       let issue: Observation["issue"];
       let returnAssignment = false;
       try {
-        const raw = await request({ system: correcting ? system : basePolicy, transcript, query, maxOutputTokens: longPlan ? 1400 : 220 });
+        const raw = await request({ system: instruction, transcript: restricted ? JSON.stringify({ ...state,
+          allowedDecisions: undefined, choices: contract.choices, replies }) : transcript, query,
+          maxOutputTokens: restricted ? 48 : longPlan || (contract.canPlan && number === 2) ? 1400 : 220 });
         if (signal.aborted || !current()) { result = "cancelled"; return null; }
-        if (raw === null) { result = "unavailable"; return null; }
+        if (raw === null) { result = "unavailable"; reviewIssue = "unavailable"; return null; }
         decisionAttempted = true;
-        const row = decisionObject(raw);
-        const decision = row && interpret(row, input, roster, candidates, params.members, waitOwners);
-        if (!decision) {
-          if (row?.action === "wait") {
+        const parsed = contract.parse(raw, restricted);
+        if (parsed.error) {
+          failure = parsed.error;
+          if (failure.code === "unsubstantiated_wait") {
             issue = "unsubstantiatedWait";
             rejectedWait = true;
             // Even ordinary stages must not fall through to a local baton on a rejected wait.
@@ -288,37 +191,47 @@ export function handoffSupervisor(params: {
               pendingCueReview = input.replies.at(-1)?.id;
               pendingSuggestion = suggested;
             }
-          } else {
-            issue = !row ? "format" : (row.action === "continue" || row.action === "recover") &&
-              !candidates.includes(recipient(row.next, params.members) ?? "") ? "recipient" : "schema";
-          }
-          invalid = true;
+          } else if (failure.code === "premature_completion") issue = "incomplete";
+          else issue = failure.code === "invalid_json" ? "format" : ["invalid_recipient", "ambiguous_recipient"].includes(failure.code) ? "recipient" : "schema";
+          reviewIssue = failure.code === "premature_completion" || failure.code === "missing_delivery_step" ? "delivery"
+            : failure.field.startsWith("tasks") ? "plan" : "decision";
           return null;
         }
-        if (decision.action === "done" && !canFinish) { issue = "incomplete"; return null; }
+        const decision = parsed.decision;
+        if (decision.action === "plan") taskCount = decision.tasks.length;
         if (decision.action === "recover" && (interrupted || tasks)) {
           if (recoveryUsed || params.overBudget()) return null;
           recoveryUsed = true;
         }
         result = decision.action;
         returnAssignment = audit && "next" in decision && !!decision.next && reviewers.includes(decision.next);
-        return decision;
+        if (decision.action !== "plan") return decision;
+        const coordination = supervisedBoard(roster, decision.lead, decision.tasks);
+        return coordination ? { action: "plan", coordination } : null;
       } catch (error) {
         if (signal.aborted || !current()) result = "cancelled";
         else {
           decisionAttempted = true;
           issue = error instanceof Error && error.name === "TimeoutError" ? "timeout" : "provider";
+          reviewIssue = "unavailable";
         }
         return null;
       } finally {
-        record?.(sessionId, { phase, round, result, ...(issue ? { issue } : {}), ...(correcting ? { correction: true } : {}),
+        record?.(sessionId, { phase, round, result, attempt: number, ...(issue ? { issue } : {}), ...(number > 1 ? { correction: true } : {}),
+          ...(failure ? { validationCode: failure.code, field: failure.field } : {}),
+          ...(taskCount !== undefined ? { taskCount } : {}),
           hasPriorGoal: !!continuation?.goal, candidateCount: candidates.length, reviewerCount: reviewers.length, waitEligible: !!waitOwners.length,
           ...(returnAssignment ? { returnAssignment: true } : {}) });
       }
     };
-    let decision = await attempt(false);
-    if (!decision && invalid && (canCorrect || rejectedWait) && !interrupted && current() && !params.overBudget()) {
-      decision = await attempt(true);
+    let decision = await attempt(1);
+    if (!decision && failure && (canCorrect || rejectedWait) && !interrupted && current() && !signal.aborted && !params.overBudget()) {
+      const first = failure;
+      decision = await attempt(2);
+      if (!decision && failure && !rejectedWait && contract.choices.length > 1 && !params.cue &&
+          simpleRetry(first) && simpleRetry(failure) && current() && !signal.aborted && !params.overBudget()) {
+        decision = await attempt(3);
+      }
     }
     return decision;
   };
@@ -351,7 +264,7 @@ export function handoffSupervisor(params: {
     }
     const result = interruptedEnd ?? await review({ phase: board ? "board" : brief ? "brief" : "stage",
       round, replies, remainingTurns, suggested, tasks: board?.snapshot(), audit,
-      fixed: continuous && !!coordination && !board, continuous, revisionGoal });
+      fixed: continuous && !!coordination && !board, continuous, revisionGoal, tools: stage.tools });
     if (!current()) return local;
     if ((continuous || reviewRequired) && params.overBudget() && !["wait", "done", "blocked"].includes(result?.action ?? "")) {
       stage.publish({ notice: "tokenLimit", queuedSpeakerIds: [] });
@@ -364,7 +277,7 @@ export function handoffSupervisor(params: {
     if (!result && required) {
       // A decision route may first become available on the final delivery.
       pendingCueReview ??= replies.at(-1)?.id;
-      stage.publish({ notice: params.overBudget() ? "tokenLimit" : "reviewPending", queuedSpeakerIds: [] });
+      stage.publish({ notice: params.overBudget() ? "tokenLimit" : "reviewPending", reviewIssue, queuedSpeakerIds: [] });
       return { kind: "pause" };
     }
     pendingCueReview = undefined;

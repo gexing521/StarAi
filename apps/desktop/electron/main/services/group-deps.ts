@@ -20,6 +20,7 @@ export type GroupCompletionFn = (
   options?: {
     signal?: AbortSignal;
     maxOutputTokens?: number;
+    jsonObject?: boolean;
     maxTransientRetries?: number;
     maxRateLimitRetries?: number;
     sessionId?: string;
@@ -53,6 +54,10 @@ export type GroupOrchestratorDeps = GroupToolDeps & {
     result: "done" | "wait" | "continue" | "recover" | "plan" | "blocked" | "fallback" | "unavailable" | "cancelled";
     issue?: "format" | "recipient" | "schema" | "incomplete" | "unsubstantiatedWait" | "provider" | "timeout";
     correction?: boolean;
+    attempt?: number;
+    validationCode?: string;
+    field?: string;
+    taskCount?: number;
     returnAssignment?: boolean;
     /** Decision context only. Never log names, message text or raw provider output. */
     hasPriorGoal: boolean;

@@ -126,7 +126,7 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
     await host.call("settings.get"), overrides)).sidecarParams;
   const general = { id: "general", providerId: groups[0].providerId, modelId: gpt, thinkingLevel: "low" };
   const parent = await launch(general);
-  const expected = new Map([[gpt, 1], [m4, 8], [neon, 3], [flash, 5]]);
+  const expected = new Map([[gpt, 1], [neon, 3], [flash, 5]]);
   for (const preset of presets) {
     const role = parent.subagents.find(r => r.name === preset.id);
     const modelId = preset.recommendedModelHint;
@@ -137,7 +137,8 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
     assert.equal(parent.subagentProviders[`${providerId}/${modelId}`]?.id, providerId);
   }
   const sessions = [];
-  for (const [employeeId, i] of [["chenmo-engineer", 1], ["linche-designer", 8], ["wenxi-copywriter", 3], ["zhouyan-researcher", 5], ["luoyin-mv", 8]]) {
+  for (const [employeeId, i] of [["chenmo-engineer", 1], ["linche-designer", 3], ["wenxi-copywriter", 3], ["zhouyan-researcher", 5],
+    ["luoyin-mv", 3], ["tangli-pixel", 3], ["suhe-pm", 3], ["shenyan-director", 3], ["moran-art", 3], ["guchuan-board", 3]]) {
     const { session } = await host.call("session.create", { mode: "agent", sessionKind: "employee", employeeId });
     assert.equal(session.thinkingLevel, "off");
     sessions.push(session);
@@ -151,7 +152,8 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
       const effort = highestSupportedThinkingLevel(levels);
       assert.equal(result.thinkingLevel, effort, employeeId);
       assert.notEqual(effort, "off", employeeId);
-      if (i === 5 || i === 8) assert.equal(effort, "max");
+      if (i === 5) assert.equal(effort, "max");
+      if (i === 3) assert.equal(effort, "xhigh", employeeId);
     }
     t.diagnostic(`${employeeId}: ${groups[i].id} / ${direct.thinkingLevel}`);
   }
@@ -163,9 +165,13 @@ test("real Host: direct sessions, group speakers and delegated roles bind the sa
   assert.equal(pinned.provider.id, groups[2].providerId);
   assert.equal(pinned.thinkingLevel, "off");
   await host.call("agents.update", { id: "chenmo-engineer", subagent: { thinkingLevel: "max", model: "" } });
+  await host.call("agents.update", { id: "linche-designer", subagent: { model: `${groups[8].providerId}/${m4}` } });
+  assert.equal((await launch(sessions[1])).provider.modelId, m4);
+  await host.call("agents.update", { id: "linche-designer", subagent: { model: "" } });
+  assert.equal((await launch(sessions[1])).provider.id, groups[3].providerId);
   const next = directory("43");
   next[4].ratio = 1.5;
-  await publish("43", next.filter((_, i) => i !== 1 && i !== 8));
+  await publish("43", next.filter((_, i) => i !== 1 && i !== 3));
   assert.equal((await launch(sessions[1])).provider.id, next[0].providerId);
   assert.equal((await launch(sessions[3])).provider.id, next[4].providerId);
   assert.equal((await launch(sessions[0])).provider.id, next[0].providerId);

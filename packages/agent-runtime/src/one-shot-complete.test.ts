@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Type } from "typebox";
 import {
   createAssistantMessageEventStream, createFauxCore, fauxAssistantMessage, normalizeContext, type TextContent,
 } from "@earendil-works/pi-ai";
-import { completeOneShot } from "./one-shot-complete.js";
+import { completeOneShot, requestCompletion } from "./one-shot-complete.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 
 const provider: RuntimeProviderConfig = {
@@ -22,6 +23,70 @@ function completeWithText(...content: TextContent[]) {
     stream: (model, context, options) => faux.streamSimple(model, normalizeContext(context), options),
   });
 }
+
+describe("one-shot JSON transport", () => {
+  const flash = { ...provider, id: "starai-managed-flash", modelId: "deepseek-v4.1-flash", apiStyle: "chat_completions" };
+  const ask = { messages: [{ role: "user" as const, content: "Return JSON", timestamp: 1 }] };
+
+  it("adds response_format to the actual chat body only on opt-in and keeps session affinity", async () => {
+    const bodies: unknown[] = [];
+    const chunk = { id: "reply", model: flash.modelId, choices: [{ index: 0, delta: { role: "assistant", content: "{}" }, finish_reason: "stop" }] };
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push(await new Request(input, init).json());
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+    });
+    try {
+      const options = { sessionId: "group-router", maxTransientRetries: 0, maxRateLimitRetries: 0 };
+      const result = await completeOneShot(flash, ask, "off", { ...options, jsonObject: true });
+      expect(result.text).toBe("{}");
+      await completeOneShot(flash, ask, "off", options);
+      expect(bodies).toHaveLength(2);
+      expect(bodies[0]).toMatchObject({ model: flash.modelId, prompt_cache_key: "group-router", response_format: { type: "json_object" } });
+      expect(bodies[0]).not.toHaveProperty("tools");
+      expect(bodies[1]).not.toHaveProperty("response_format");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the caller's bounded pre-stream retry policy and JSON mode on retry", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push(await new Request(input, init).json());
+      return new Response(JSON.stringify({ error: { message: "503 Service Unavailable" } }), {
+        status: 503, headers: { "content-type": "application/json" },
+      });
+    });
+    try {
+      await expect(completeOneShot(flash, ask, "off", {
+        jsonObject: true, maxTransientRetries: 1, retrySleep: async () => undefined,
+      })).rejects.toThrow();
+      expect(bodies).toHaveLength(2);
+      for (const body of bodies) expect(body).toMatchObject({ response_format: { type: "json_object" } });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not add chat JSON mode to Responses or tool-bearing employee requests", async () => {
+    const tool = { name: "Lookup", description: "Look up an item", parameters: Type.Object({}) };
+    for (const api of ["openai-responses", "openai-completions"] as const) {
+      const faux = createFauxCore({ api, provider: flash.id });
+      faux.setResponses([fauxAssistantMessage([{ type: "text", text: "ok" }])]);
+      let payload: unknown;
+      const chat = api === "openai-completions";
+      await requestCompletion(chat ? flash : { ...flash, apiStyle: "responses" },
+        chat ? { ...ask, tools: [tool] } : ask, "off", {
+          jsonObject: true,
+          stream: (model, context, options) => {
+            payload = options?.onPayload?.({ model: model.id }, model);
+            return faux.streamSimple(model, normalizeContext(context), options);
+          },
+        });
+      expect((await payload) ?? {}).not.toHaveProperty("response_format");
+    }
+  });
+});
 
 describe("completeOneShot Responses answers", () => {
   it("does not trust generic compatible reasoning fields, even for a Claude-named model", async () => {

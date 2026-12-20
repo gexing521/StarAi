@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.25",
+    highlights: [
+      "Seven preset employees now use Gemini 4 Neon in the stable high-cache group instead of MiniMax M4. Models you selected manually stay the same.",
+      "Group handoffs now try to correct invalid assignments and explain pauses. Select Continue to review the last delivery again.",
+      "Team leads can review work in read-only mode before revisions. When you request a finished video, StarAI checks the output file to avoid accepting a preview instead.",
+    ],
+  },
+  {
     version: "0.0.24",
     highlights: [
       "Right-click a message, selected text or image to quote it in a follow-up. Remove individual quotes above the input without losing your draft.",

@@ -176,6 +176,8 @@ export type GroupRunState = {
   /** Provider-reported tokens spent by this run; present only when a ceiling is set. */
   tokensUsed?: number;
   maxRunTokens?: number;
+  /** Safe, non-identifying reason for a pending supervision checkpoint. */
+  reviewIssue?: "plan" | "delivery" | "unavailable" | "decision";
   notice?: "noTargets" | "mentionRequired" | "turnLimit" | "tokenLimit" | "allSpoken" | "stopped" | "skippedTargets"
     | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser" | "reviewPending" | "handoffStalled" | "interrupted";
   /** Members whose latest reply asked the user something; set with the `awaitingUser` notice. */
@@ -209,6 +211,9 @@ export type GroupTaskStatus = "pending" | "running" | "done" | "failed" | "block
 export type GroupTaskNote = "failed" | "missingOutput" | "upstream" | "awaitingUser" | "unverified";
 
 export type GroupTask = {
+  /** Absent on earlier boards. A review never authorizes production tools. */
+  kind?: "work" | "review";
+  reviewOutcome?: "approved" | "changes_requested" | "blocked";
   id: string;
   title: string;
   assigneeId: string;

@@ -1,0 +1,64 @@
+import { realpath, stat } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import type { GroupTask, UiMessage } from "@pi-desktop/shared";
+import { validOutput } from "./group-plan-validation.ts";
+import type { GroupToolRun } from "./group-tools.ts";
+
+const preview = /(?:样片|樣片|样段|预览|預覽|草稿|试片|試片|preview|draft|sample|rough.cut)/iu;
+const final = /(?:最终|最終|成片|正式版|交付版|完整版|final|master)/iu;
+const video = /(?:视频|影片|短片|成片|短剧|漫剧|動畫|动画|\b(?:mv|video|movie)\b)(?!\s*(?:的)?(?:脚本|文案|分镜|方案|计划|提示词|大纲|剪辑教程|script\b|storyboard\b|plan\b|prompt\b))/iu;
+const fileType = /(?:^|[^a-z0-9])(mp4|mov|webm|pdf|docx|xlsx|pptx|csv|zip|png|jpg|jpeg|wav|mp3)(?![a-z0-9])/iu;
+
+/** A narrow delivery gate, not a new permission. Analysis, plans and preview-only requests remain distinct. */
+export function deliveryRequirement(goal: string) {
+  const onlyAdvice = /(?:仅|只)(?:需|要|做|提供|写|出|想让你)?(?:分析|方案|建议|计划|规划|检查|评审|审核)|不要(?:实际)?(?:制作|渲染|生成|导出)|\b(?:plan only|review only|do not (?:build|implement|execute|render|export))\b/iu.test(goal);
+  const work = !onlyAdvice && /(?:制作|製作|开始执行|执行任务|直接生成|生成(?:一段|一个)?(?:视频|影片|短片|动画|MV)|直到完成|渲染|导出|導出|交付(?:一个|一份|最终|成片|\s*[a-z0-9]+文件)|\b(?:implement|render|export|build|produce|deliver)\b)/iu.test(goal);
+  // A placement instruction such as "save next to the MP3" describes an input, not an output format.
+  const target = goal.replace(/(?:放在|保存到|存到|存放于|next to|alongside)[^，。;；\n]{0,64}/giu, "");
+  const type = !onlyAdvice ? /(?:交付|导出|導出|生成|制作|製作|直到完成|deliver|export|render|produce)[^，。;；\n]{0,24}?(mp4|mov|webm|pdf|docx|xlsx|pptx|csv|zip|png|jpg|jpeg|wav|mp3)(?![a-z0-9]|\s*(?:的)?(?:同级|所在))/iu.exec(target)?.[1]?.toLowerCase() : undefined;
+  const finalVideo = (work || !!type) && (video.test(goal) || !!type?.match(/^(?:mp4|mov|webm)$/u)) && (!preview.test(goal) || final.test(goal));
+  return { work: work || !!type, type, finalVideo };
+}
+
+export function coversDelivery(tasks: readonly GroupTask[], goal: string) {
+  const { type, finalVideo } = deliveryRequirement(goal);
+  if (!type && !finalVideo) return true;
+  return tasks.some(t => {
+    if (t.kind === "review") return false;
+    if (finalVideo && preview.test(t.title) && !final.test(t.title)) return false;
+    if (t.outputs.some(p => (!finalVideo || !preview.test(p)) && (type ? p.toLowerCase().endsWith(`.${type}`) : /\.(mp4|mov|webm|mkv)$/iu.test(p)))) return true;
+    if (t.outputs.length) return false;
+    return /(?:交付|导出|導出|制作|製作|生成|渲染|\b(?:deliver|produce|export|render)\b)/iu.test(t.title) &&
+      (finalVideo ? video.test(t.title) || final.test(t.title) || /mp4/iu.test(t.title) : fileType.exec(t.title)?.[1].toLowerCase() === type);
+  });
+}
+
+/** Never probe a path copied from prose. Check a declared workspace file or a successful local tool receipt. */
+export async function verifiedDelivery(goal: string, replies: readonly UiMessage[], tasks: readonly GroupTask[] | undefined,
+  project: string | undefined, tools?: GroupToolRun) {
+  const { type, finalVideo } = deliveryRequirement(goal);
+  if (!type && !finalVideo) return true;
+  const claims = replies.filter(r => r.status === "complete" && !r.routeMeta?.brief && !r.routeMeta?.returnReview && r.routeMeta?.kind !== "summary");
+  const paths = new Set((tasks ?? []).flatMap(t => t.status === "done" && !t.note && t.kind !== "review" ? t.outputs : []));
+  for (const receipt of tools?.snapshot?.().receipts ?? []) {
+    try {
+      const item = JSON.parse(receipt);
+      if (item?.ok === true && Array.isArray(item.paths) && claims.some(r => r.senderEmployeeId === item.employee)) {
+        for (const p of item.paths) if (typeof p === "string" && p.length <= 1024) paths.add(p);
+      }
+    } catch { /* Older receipts without structured evidence do not prove delivery. */ }
+  }
+  for (const path of paths) {
+    if (type ? !path.toLowerCase().endsWith(`.${type}`) : !/\.(mp4|mov|webm|mkv)$/iu.test(path)) continue;
+    if (finalVideo && preview.test(path.split(/[/\\]/u).at(-1) ?? "")) continue;
+    if (!project || !validOutput(isAbsolute(path) ? relative(project, path) : path)) continue;
+    try {
+      const [root, target] = await Promise.all([realpath(project), realpath(resolve(project, path))]);
+      const local = relative(root, target);
+      if (local === ".." || local.startsWith(`..${sep}`) || isAbsolute(local)) continue;
+      const file = await stat(target);
+      if (file.isFile() && file.size > 0) return true;
+    } catch { /* Deleted, missing or inaccessible is not verified. */ }
+  }
+  return false;
+}

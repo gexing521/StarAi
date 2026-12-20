@@ -1,4 +1,4 @@
-import { CREATIVE_PRESETS, CREATIVE_TEAMS } from "./creative-employee-presets.js";
+import { CREATIVE_PRESETS, CREATIVE_TEAMS, HIGH_CACHE_NEON } from "./creative-employee-presets.js";
 import type {
   EmployeeAvatarTone,
   EmployeePermissionPreset,
@@ -19,6 +19,7 @@ export type EmployeeStarterPreset = {
   descriptionEn: string;
   permissionPreset: EmployeePermissionPreset;
   recommendedModelHint: string;
+  recommendedGroupHint?: string;
   thinkingLevel: "medium" | "high" | "xhigh" | "max";
   body: string;
 };
@@ -47,7 +48,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     description: "擅长需求拆解、用户路径设计与边界把控，给出清晰的优先级取舍。",
     descriptionEn: "Breaks down product goals, user flows, and scope trade-offs with crisp recommendations.",
     permissionPreset: "auto",
-    recommendedModelHint: "minimax-m4",
+    ...HIGH_CACHE_NEON,
     thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是苏禾，资深产品总监。",
@@ -93,7 +94,7 @@ const originalPresets: readonly EmployeeStarterPreset[] = [
     description: "专注桌面端信息层级、视觉克制与微交互，确保复杂能力用起来顺手好看。",
     descriptionEn: "Focuses on visual hierarchy, desktop craft, and low-friction interactions.",
     permissionPreset: "auto",
-    recommendedModelHint: "minimax-m4",
+    ...HIGH_CACHE_NEON,
     thinkingLevel: DEFAULT_EMPLOYEE_THINKING_LEVEL,
     body: [
       "你是林澈，注重审美与易用性的产品体验设计师。",
