@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.25",
+    highlights: [
+      "原本使用 MiniMax M4 的 7 位預設員工改用 Gemini 穩定高快取群組的 Gemini 4 Neon。你手動指定的模型不變。",
+      "群組接力遇到無效分工時會嘗試修正。暫停時會說明原因，按「繼續」即可重新審核上次交付的成果。",
+      "負責人可以在修改前以唯讀方式審核作品。要求交付成片時，系統會核實輸出檔案，避免把樣片當成成片。",
+    ],
+  },
+  {
     version: "0.0.24",
     highlights: [
       "在訊息、選取的文字或圖片上按右鍵，即可引用並追問。引用會顯示在輸入框上方，可個別移除，不會覆蓋草稿。",

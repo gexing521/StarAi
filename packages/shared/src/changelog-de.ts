@@ -2,6 +2,14 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.25",
+    highlights: [
+      "Sieben voreingestellte Mitarbeiter nutzen jetzt Gemini 4 Neon in der stabilen Gruppe mit hoher Cache-Nutzung statt MiniMax M4. Manuell ausgewählte Modelle bleiben unverändert.",
+      "Bei Gruppenübergaben versucht StarAI, ungültige Zuweisungen zu korrigieren, und erklärt Pausen. Mit „Fortsetzen“ lässt sich das letzte Ergebnis erneut prüfen.",
+      "Die Teamleitung kann Ergebnisse vor einer Überarbeitung im Lesemodus prüfen. Wenn ein fertiges Video angefordert ist, prüft StarAI die Ausgabedatei, damit eine Vorschau nicht als Endfassung zählt.",
+    ],
+  },
+  {
     version: "0.0.24",
     highlights: [
       "Zitiere eine Nachricht, markierten Text oder ein Bild per Rechtsklick für eine Rückfrage. Entferne einzelne Zitate über dem Eingabefeld, ohne deinen Entwurf zu verlieren.",
