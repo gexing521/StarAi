@@ -22,6 +22,9 @@ export type TurnEndedPayload = {
   reason: TurnEndReason;
 };
 
+/** Public identity only. Do not retain launch parameters or credentials. */
+type TurnModel = Readonly<{ providerId: string; modelId: string }>;
+
 export type TranscriptRewriteLease = {
   commit: () => void;
   rollback: () => AgentEventEnvelope[];
@@ -62,6 +65,7 @@ export function createSessionCoordination({
    * into a newer turn.
    */
   const activeTurnToolCounts = new Map<string, number>();
+  const turnModels = new Map<string, TurnModel>();
   /**
    * (sessionId, turnId) -> the in-flight finalization for that turn. Keyed by
    * the composite turn key, not by the session, so a late terminal event for an
@@ -85,7 +89,7 @@ export function createSessionCoordination({
     { turnIds: Set<string>; events: AgentEventEnvelope[]; forgotten: boolean }
   >();
 
-  function recordTurnStart(sessionId: string, turnId: string): void {
+  function recordTurnStart(sessionId: string, turnId: string, model?: TurnModel): void {
     const id = sessionId.trim();
     const turn = turnId.trim();
     if (!id || !turn) return;
@@ -93,6 +97,9 @@ export function createSessionCoordination({
     if (turns.has(turn)) return;
     turns.add(turn);
     startedTurnsBySession.set(id, turns);
+    if (model?.providerId && model.modelId) {
+      turnModels.set(planSubmissionTurnKey(id, turn), { providerId: model.providerId, modelId: model.modelId });
+    }
     try {
       onTurnStarted?.(id, turn);
     } catch {
@@ -305,14 +312,14 @@ export function createSessionCoordination({
     pendingAbortReasons.delete(planSubmissionTurnKey(id, turn));
   }
   /**
-   * Drop a turn's records when it can no longer finalize itself: its settlement
-   * waiters and its cancellation lock. Only that turn's key is touched, so a
-   * newer turn on the same session keeps its own records. Idempotent.
+   * Drop a settled or superseded turn's model, tool count, cancellation lock
+   * and settlement waiters. Never touch a newer turn on the same session.
    */
   function releaseTurnClaims(sessionId: string, turnId: string): void {
     const key = planSubmissionTurnKey(sessionId.trim(), turnId.trim());
     pendingAbortReasons.delete(key);
     activeTurnToolCounts.delete(key);
+    turnModels.delete(key);
     const waiters = turnSettlements.get(key);
     if (!waiters) return;
     turnSettlements.delete(key);
@@ -332,6 +339,14 @@ export function createSessionCoordination({
     if (!isActiveTurn(sessionId, turnId)) return false;
     const key = planSubmissionTurnKey(sessionId.trim(), String(turnId).trim());
     return !pendingAbortReasons.has(key) && !turnFinalizations.has(key);
+  }
+
+  /** The same snapshot for the lifetime of one dispatchable turn, including automatic routing. */
+  function activeTurnModel(sessionId: string): TurnModel | undefined {
+    const id = sessionId.trim();
+    const turnId = activeTurns.get(id);
+    if (!turnId || !isTurnDispatchable(id, turnId)) return undefined;
+    return turnModels.get(planSubmissionTurnKey(id, turnId));
   }
 
   /**
@@ -397,6 +412,7 @@ export function createSessionCoordination({
     pendingAbortReasons,
     acquireSessionOperation,
     recordTurnStart,
+    activeTurnModel,
     beginTranscriptRewrite,
     deferTranscriptEvent,
     isStaleTranscriptEvent,

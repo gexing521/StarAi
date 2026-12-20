@@ -289,6 +289,7 @@ test("service user path enriches sparse windows via computer.ocr and clicks an O
       id: "p1",
       name: "P",
       modelId: "m1",
+      supportsVision: true,
       apiKey: "",
       supportsReasoning: false,
       supportedThinkingLevels: ["off"],
@@ -305,6 +306,7 @@ test("service user path enriches sparse windows via computer.ocr and clicks an O
       if (decisionIdx === 1) {
         return { text: '{"kind":"action","action":{"kind":"click","mark":1},"note":"click OCR Send button"}' };
       }
+      if (decisionIdx === 3) return { text: '{"verdict":"complete"}' };
       return { text: '{"kind":"done","summary":"clicked Send"}' };
     },
   });

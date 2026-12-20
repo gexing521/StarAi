@@ -35,7 +35,7 @@ export type AgentIpcDependencies = {
   dataDir: string;
   activeTurns: Map<string, string>;
   completionNoticeTurns: Set<string>;
-  recordTurnStart: (sessionId: string, turnId: string) => void;
+  recordTurnStart: import("../runtime/session-coordination").SessionCoordination["recordTurnStart"];
   observePersistedUserMessage?: (input: PluginSessionUserMessagePersisted) => void;
   scheduledRunsBySession?: ReadonlyMap<string, string>;
   /** Whether the named turn can still start or steer host work. */
@@ -384,10 +384,10 @@ export function registerAgentIpc({
     sidecar.setProjectInstructionRoot(req.sessionId, launch.workspaceRoot ?? launch.projectPath);
 
     // Open a durable turn row, then persist the user message under it.
+    const turnModel = { providerId: launch.providerId, modelId: launch.modelId };
     const turn = await host.call<{ turnId?: string }>("session.beginTurn", {
       sessionId: req.sessionId,
-      providerId: launch.providerId,
-      modelId: launch.modelId,
+      ...turnModel,
       ...(sessionMessage ? { sessionMessageId: sessionMessage.origin.messageId } : {}),
     });
     const durableTurnId = String(turn?.turnId ?? "").trim();
@@ -395,7 +395,7 @@ export function registerAgentIpc({
       throw new Error("session.beginTurn returned no turn");
     }
     activeTurns.set(req.sessionId, durableTurnId);
-    recordTurnStart(req.sessionId, durableTurnId);
+    recordTurnStart(req.sessionId, durableTurnId, turnModel);
     activeTurnUsages.delete(req.sessionId);
 
     // A staged mode claims its run for this durable turn before anything runs;

@@ -2625,6 +2625,22 @@ indicator, Stop aborting the turn, the drawn cursor, and the loop against a real
 model — is still `NOT RUN`, and so is anything needing Screen Recording. The
 permission-request UI below has isolated fixture automation.
 
+## E2E-COMPUTER-USE-visual-review
+
+- **Platforms**: macOS and Windows. Use a disposable window and injected model
+  responses; do not capture a personal desktop or contact a hosted provider.
+- **Steps**: Enable computer use with screenshots. Confirm that no separate
+  model is required. Have the conversation model propose completion before a save
+  is confirmed. Return `incomplete`, then show a receipt and return `complete`.
+  Repeat with a delayed transition, a duplicate click via a different selector,
+  an unknown verdict, Stop during review and accessibility-only capture.
+- **Expected**: One local settling read for a delayed click, no duplicate input
+  on an unchanged frame, at most one replan. The same model receives a fresh
+  unmarked image and goal in a separate request. No second provider. Text-only
+  and accessibility-only cases skip visual review. Unknown asks; Stop ends the run.
+- **Automation**: `packages/computer-use/src/visual-feedback.test.ts` and the
+  desktop `computer-use-service` and `computer-use-permission-user-path` tests.
+
 ## E2E-COMPUTER-USE-text-targets
 
 - **Platforms**: macOS (Apple Vision) and Windows (Windows.Media.Ocr), including
@@ -2643,8 +2659,8 @@ permission-request UI below has isolated fixture automation.
 
 - **Layout regression**: Open Settings → Behavior. Computer use is the final card,
   after Permissions and Defaults, without card/row explanations or a static
-  scope note. Its switch, platform/permission status, enabled model/capture
-  controls, missing-model hint, and permission error/retry path remain present.
+  scope note. Its switch, platform/permission status, capture menu, screenshot
+  notice and retry path remain present. No model picker or setup hint appears.
   `apps/desktop/test/computer-use-settings-surface.test.mjs` covers order and
   compact rendering with the feature both disabled and enabled.
 
@@ -2677,8 +2693,8 @@ permission-request UI below has isolated fixture automation.
 
 ## E2E-COMPUTER-USE-desktop-grant-is-automatic-and-stoppable
 
-- **Preconditions**: Isolated desktop profile, computer use enabled with a model
-  bound, OS permissions granted on the platform under test, two fixture target
+- **Preconditions**: Isolated desktop profile, computer use enabled, a fixture
+  chat model, OS permissions granted on the platform under test, two fixture target
   applications, one PI-Desktop window in front, no provider account needed.
 - **Steps**: Ask the agent to operate an application with no grant in existence.
   Watch the indicator, run `inspect` and one `act`. Press Stop mid-task and have

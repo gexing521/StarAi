@@ -113,7 +113,7 @@ test("createComputerConsentBroker sends request, settles response, aborts cleanl
   assert.equal(sent[2].payload.requestId, req2.requestId);
 });
 
-test("createComputerUseTool prompts to enable, approves in-flight, and falls back to conversation model", async (t) => {
+test("createComputerUseTool prompts to enable, approves in-flight and follows the conversation model", async (t) => {
   const { createComputerUseTool } = await loadConsentAndService(t);
   const settings = { computerUse: { enabled: false } };
   let currentGrant = null;
@@ -162,7 +162,7 @@ test("createComputerUseTool prompts to enable, approves in-flight, and falls bac
     },
   };
 
-  let fallbackCalls = 0;
+  let sessionResolutions = 0;
   const tool = createComputerUseTool({
     getHost: () => host,
     overlay: { apply: () => {} },
@@ -179,9 +179,8 @@ test("createComputerUseTool prompts to enable, approves in-flight, and falls bac
       settings.computerUse.enabled = true;
       return "approved";
     },
-    resolveProvider: async () => null,
-    resolveFallbackProvider: async (sessionId) => {
-      fallbackCalls += 1;
+    resolveProvider: async (sessionId) => {
+      sessionResolutions += 1;
       assert.equal(sessionId, "session-1");
       return {
         id: "conv-provider",
@@ -206,7 +205,7 @@ test("createComputerUseTool prompts to enable, approves in-flight, and falls bac
   assert.equal(result.ok, true);
   assert.equal(promptCalls.length, 1);
   assert.equal(promptCalls[0].reason, "enable-and-os-permission");
-  assert.equal(fallbackCalls, 1);
+  assert.equal(sessionResolutions, 1);
 });
 
 test("createComputerUseTool returns COMPUTER_DISABLED or COMPUTER_OS_PERMISSION_MISSING when consent denied", async (t) => {
@@ -233,7 +232,6 @@ test("createComputerUseTool returns COMPUTER_DISABLED or COMPUTER_OS_PERMISSION_
       }),
       requestConsent: async () => "denied",
       resolveProvider: async () => null,
-      resolveFallbackProvider: async () => null,
     });
 
   const r1 = await makeTool(false, "granted")({
@@ -282,7 +280,6 @@ test("createComputerUseTool gates on authoritative backend accessibility rather 
       return "denied";
     },
     resolveProvider: async () => null,
-    resolveFallbackProvider: async () => null,
   });
 
   const deniedResult = await needsBackend({
@@ -354,8 +351,7 @@ test("createComputerUseTool gates on authoritative backend accessibility rather 
       promptCalled = true;
       return "denied";
     },
-    resolveProvider: async () => null,
-    resolveFallbackProvider: async () => ({
+    resolveProvider: async () => ({
       id: "conv-provider",
       name: "Conversation",
       modelId: "gpt-6.2-sol",

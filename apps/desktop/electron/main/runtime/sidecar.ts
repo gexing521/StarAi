@@ -55,6 +55,7 @@ export type SidecarRuntimeDependencies = {
   sendToRenderer: (channel: string, payload: unknown) => void;
   persistAgentEvent: (envelope: AgentEventEnvelope) => UiMessage | undefined;
   activeTurns: Map<string, string>;
+  activeTurnModel: import("./session-coordination").SessionCoordination["activeTurnModel"];
   readPluginModelContext?: (params: Record<string, unknown>) => Promise<unknown>;
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
@@ -117,6 +118,7 @@ export function createSidecarRuntime({
   sendToRenderer,
   persistAgentEvent,
   activeTurns,
+  activeTurnModel,
   readPluginModelContext,
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
@@ -696,32 +698,12 @@ export function createSidecarRuntime({
       return { ...applicationAccessibility(capabilities), capture: capturePermissionState() };
     },
     ...(requestComputerConsent ? { requestConsent: requestComputerConsent } : {}),
-    resolveProvider: async (binding) => {
-      if (!runtimeState.host) return null;
+    resolveProvider: async (sessionId) => {
+      if (!runtimeState.host || runtimeState.sidecar !== s) return null;
       return resolveComputerUseProvider({
-        host: runtimeState.host,
-        binding,
-        resolveAuth: providerId => vendorOAuth.resolveAuth(providerId),
-      });
-    },
-    resolveFallbackProvider: async (sessionId) => {
-      if (!runtimeState.host) return null;
-      const [sessionRes, settings] = await Promise.all([
-        runtimeState.host.call<{
-          session: { providerId?: string; modelId?: string } | null;
-        }>("session.get", { id: sessionId, messageLimit: 1 }).catch(() => ({ session: null })),
-        runtimeState.host.call<{
-          defaultProviderId?: string;
-          defaultModelId?: string;
-        }>("settings.get").catch(() => ({ defaultProviderId: undefined, defaultModelId: undefined })),
-      ]);
-      const providerId = sessionRes.session?.providerId || settings.defaultProviderId;
-      const modelId = sessionRes.session?.modelId || settings.defaultModelId;
-      if (!providerId || !modelId) return null;
-      return resolveComputerUseProvider({
-        host: runtimeState.host,
-        binding: { providerId, modelId },
-        resolveAuth: providerId => vendorOAuth.resolveAuth(providerId),
+        host: runtimeState.host, sessionId, activeTurnModel,
+        listProviders: () => listRuntimeProviders(false),
+        catalog: modelsDevCatalog, vendorOAuth,
       });
     },
     onGrant: grant => publishComputerGrant(grant),

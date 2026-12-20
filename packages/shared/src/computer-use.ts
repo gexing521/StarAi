@@ -33,7 +33,7 @@ export type ComputerModelBinding = { providerId: string; modelId: string };
 
 export type ComputerUseSettings = {
   enabled: boolean;
-  /** Absent means unconfigured; the tool refuses rather than falling back. */
+  /** Legacy setting retained for round trips; the active session now supplies the model. */
   model?: ComputerModelBinding | null;
   defaultInputPolicy?: ComputerInputPolicy;
   defaultCapture?: ComputerCaptureMode;

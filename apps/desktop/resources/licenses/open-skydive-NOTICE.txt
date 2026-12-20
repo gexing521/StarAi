@@ -1,6 +1,11 @@
 Open Skydive — Valen Team
 https://github.com/Valen-Team/open-skydive/blob/752c021c1925e1715545ac5c176bc69e6d76a9f5/desktop/ocr.mjs
 
+https://github.com/Valen-Team/open-skydive/blob/752c021c1925e1715545ac5c176bc69e6d76a9f5/desktop/goal-check.mjs
+
+The visual goal check adapts the three-way verdict and evidence criteria to
+a read-only check with the conversation model and a bounded retry policy.
+
 StarAI adapts the matchingLabels, resolveLabel and verifyOcrClick logic for
 TypeScript, accessibility names, OS-native OCR and window-scoped validation.
 The upstream application, Tesseract runner and network services are not bundled.

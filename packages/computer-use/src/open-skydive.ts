@@ -22,9 +22,10 @@ function sameBounds(a: ComputerRect, b: ComputerRect): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
-function matchesFrame(frame: Observation, original: Observation): boolean {
+export function matchesFrame(frame: Observation, original: Observation): boolean {
   const { grant, inspection } = frame;
-  return grant.state === "active" && grant.capture === "a11y-and-pixels" && !!frame.capture
+  return grant.state === "active" && grant.capture === "a11y-and-pixels" && !!frame.capture?.base64
+    && !!grant.grantId && !!grant.targetId
     && grant.grantId === original.grant.grantId && grant.sessionId === original.grant.sessionId
     && grant.targetId === original.grant.targetId && grant.revision === original.inspection.revision
     && inspection.grantId === grant.grantId && inspection.revision === grant.revision

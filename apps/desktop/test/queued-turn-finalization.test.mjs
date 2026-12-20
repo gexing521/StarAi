@@ -192,6 +192,21 @@ function fixture({ onTurnEnded } = {}) {
 }
 
 for (const status of ["completed", "error", "aborted"]) {
+  test(`turn finalization releases the conversation model on ${status}`, async () => {
+    const f = fixture();
+    const model = { providerId: "chat", modelId: "current" };
+    f.coordination.recordTurnStart(SESSION, FIRST_TURN, model);
+    assert.deepEqual(f.coordination.activeTurnModel(SESSION), model);
+    const pending = f.finish(status);
+    await setImmediate();
+    assert.equal(f.coordination.activeTurnModel(SESSION), undefined, "no new work during settlement");
+    f.writes[0].resolve({ ok: true });
+    await pending;
+    // Even a late reference to the old turn must not resurrect its route.
+    f.activeTurns.set(SESSION, FIRST_TURN);
+    assert.equal(f.coordination.activeTurnModel(SESSION), undefined);
+  });
+
   test(`queued prompts resume once, in FIFO order, after ${status} turn finalization`, async () => {
     const f = fixture();
     await f.bridge.queue.push({ sessionId: SESSION, content: "first follow-up" });

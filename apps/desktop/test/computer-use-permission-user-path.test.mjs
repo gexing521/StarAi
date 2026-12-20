@@ -148,6 +148,27 @@ window.computerPermissionProbe = async () => {
   await until(() => document.body.textContent.includes("Accessibility unsupported"), "unsupported status missing");
   check(!button(), "unsupported platform offers an OS request");
 
+  // Use the real Settings menu, never a live provider or desktop capture.
+  let current = { enabled: true, model: { providerId: "p", modelId: "planner" } };
+  const reviewSettings = () => flushSync(() => rootNode.render(React.createElement(ComputerUseSettings, {
+    t: i18n.t.bind(i18n), settings: { computerUse: current },
+    async saveSettings(patch) { current = patch.computerUse; },
+  })));
+  const capturePicker = () => document.querySelector('button[aria-label="' + i18n.t("computerUse.capture") + '"]');
+  const option = (label) => [...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes(label));
+  reviewSettings();
+  check(!!capturePicker(), "capture mode is missing");
+  check(document.querySelectorAll('button[aria-haspopup="listbox"]').length === 1, "only capture should need selection");
+  check(document.body.textContent.includes(i18n.t("computerUse.reviewSharing")), "missing screenshot notice");
+  capturePicker().click();
+  await until(() => !!option(i18n.t("computerUse.captureA11yOnly")), "capture menu did not open");
+  option(i18n.t("computerUse.captureA11yOnly")).click();
+  await until(() => current.defaultCapture === "a11y-only", "capture change not saved");
+  reviewSettings();
+  check(!document.body.textContent.includes(i18n.t("computerUse.reviewSharing")), "screenshot notice in accessibility-only mode");
+  check(current.model?.modelId === "planner", "capture change rewrote legacy settings");
+  render();
+
   // Unmount removes refresh listeners and discards pending request results.
   capabilities = { ...initial };
   window.dispatchEvent(new Event("focus"));

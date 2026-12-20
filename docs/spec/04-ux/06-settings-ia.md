@@ -475,9 +475,11 @@ Card order is **Session defaults → Execution → Computer use**.
   edits at the Host. Existing task enable states, schedules, and history remain
   unchanged; active runs can finish. Re-enabling restores access and resumes
   normal due-time admission without replaying missed occurrences.
-- **Computer use** card: last on the page. It omits card/row explanatory copy
-  and the static scope note; controls, platform and permission status, errors,
-  and the missing-model hint remain unchanged.
+- **Computer use** card: last on the page. Keep the switch, platform and
+  permission status, errors and capture mode. There is no provider picker,
+  separate review model or missing-model hint. Screenshot mode discloses
+  that a vision-capable conversation model also checks the result, which can
+  incur extra charges. Accessibility-only mode does not request visual review.
 - The **Command shell** row in Session defaults uses the host-discovered catalog of native
   PowerShell 5.1, PowerShell 7, cmd, Git Bash, and Bash with IDs
   `windows-powershell`, `windows-pwsh`, `cmd`, `git-bash`, and

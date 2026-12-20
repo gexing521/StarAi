@@ -49,6 +49,13 @@ it("computerUse settings keep an explicit model binding", () => {
   expect(value.actionBudget).toBe(500);
 });
 
+it("does not allow a tool call to redirect planning or review to another provider", () => {
+  const model = { providerId: "other", modelId: "vision" };
+  expect(() => validateComputerToolArgs({ instruction: "save", model })).toThrow();
+  expect(() => validateComputerToolArgs({ instruction: "save", verificationModel: model })).toThrow();
+  expect(() => validateComputerUseSettings({ enabled: true, verificationModel: model })).toThrow(/invalid/);
+});
+
 it("computerUse settings distinguish an absent binding from a cleared one", () => {
   expect(validateComputerUseSettings({ enabled: true }).model).toBe(undefined);
   expect(validateComputerUseSettings({ enabled: true, model: null }).model).toBe(null);
