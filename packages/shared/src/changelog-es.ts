@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.26",
+    highlights: [
+      "Convierte un chat individual en uno de grupo sin perder el historial. Responde a las preguntas en tarjetas y consulta los archivos y la actividad del grupo.",
+      "Programa tareas recurrentes en un grupo. Esperan a que termine el turno actual y se pausan automáticamente tras varios fallos consecutivos.",
+      "Usa comandos con barra para ejecutar habilidades en un grupo. Revisa los cambios propuestos antes de guardar un flujo de trabajo como habilidad.",
+      "El control del equipo usa el modelo del chat. Puedes tomar el control en cualquier momento. Al reanudar, el asistente vuelve a comprobar la pantalla.",
+      "Actualizar la lista de modelos ya no interrumpe un chat que usa herramientas si el modelo sigue disponible.",
+      "Si un archivo del proyecto se ha movido, el enlace anterior te permite elegir entre archivos con el mismo nombre.",
+    ],
+  },
+  {
     version: "0.0.25",
     highlights: [
       "Siete empleados predefinidos ahora usan Gemini 4 Neon en el grupo estable de alta caché en lugar de MiniMax M4. Se conservan los modelos que elegiste manualmente.",

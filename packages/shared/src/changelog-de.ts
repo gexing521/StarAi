@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.26",
+    highlights: [
+      "Einzelchats lassen sich mit ihrem Verlauf in Gruppenchats umwandeln. Fragen können Sie direkt auf Karten beantworten, Dateien und Aktivitäten in der Gruppenansicht prüfen.",
+      "Wiederkehrende Aufgaben lassen sich in Gruppen planen. Sie warten das Ende der laufenden Runde ab und pausieren nach mehreren Fehlern in Folge automatisch.",
+      "Rufen Sie Skills im Gruppenchat per Schrägstrichbefehl auf. Prüfen Sie vorgeschlagene Änderungen, bevor Sie einen Ablauf als Skill speichern.",
+      "Die Computersteuerung verwendet das Chatmodell. Sie können jederzeit übernehmen. Beim Fortsetzen prüft der Assistent den Bildschirm erneut.",
+      "Das Aktualisieren der Modellliste unterbricht Chats mit Werkzeugaufrufen nicht mehr, solange das verwendete Modell verfügbar bleibt.",
+      "Wenn eine Projektdatei verschoben wurde, können Sie über den alten Link eine gleichnamige Datei am neuen Ort auswählen.",
+    ],
+  },
+  {
     version: "0.0.25",
     highlights: [
       "Sieben voreingestellte Mitarbeiter nutzen jetzt Gemini 4 Neon in der stabilen Gruppe mit hoher Cache-Nutzung statt MiniMax M4. Manuell ausgewählte Modelle bleiben unverändert.",

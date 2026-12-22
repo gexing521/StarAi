@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.26",
+    highlights: [
+      "Transforme uma conversa individual em grupo sem perder o histórico. Responda às perguntas nos cartões e consulte os arquivos e as atividades no painel do grupo.",
+      "Agende tarefas recorrentes em um grupo. Elas aguardam o fim do turno atual e são pausadas automaticamente após várias falhas seguidas.",
+      "Use comandos com barra para executar habilidades no grupo. Revise as alterações sugeridas antes de salvar um fluxo de trabalho como habilidade.",
+      "O controle do computador usa o modelo da conversa. Assuma o controle quando quiser. Ao retomar, o assistente verifica a tela novamente.",
+      "Atualizar a lista de modelos não interrompe mais uma conversa que usa ferramentas se o modelo continuar disponível.",
+      "Se um arquivo do projeto mudou de lugar, o link antigo pode mostrar arquivos com o mesmo nome para você escolher.",
+    ],
+  },
+  {
     version: "0.0.25",
     highlights: [
       "Sete funcionários predefinidos agora usam o Gemini 4 Neon no grupo estável com alto uso de cache em vez do MiniMax M4. Os modelos escolhidos manualmente foram mantidos.",
