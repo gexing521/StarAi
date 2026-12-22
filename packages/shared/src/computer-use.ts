@@ -281,6 +281,8 @@ export type ComputerGrantView = {
   createdAt: string;
   expiresAt: string;
   state: "active" | "revoked" | "expired";
+  /** True while the user has paused agent input to operate the window manually ("Take the wheel"). */
+  paused?: boolean;
 };
 
 export type ComputerNode = {

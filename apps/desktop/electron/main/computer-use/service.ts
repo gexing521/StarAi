@@ -31,6 +31,7 @@ import type { HostProcess } from "../host-process";
 import { captureGrantedWindow, diagnoseCaptureUnavailable } from "./capture";
 import { createGoalReviewer } from "./goal-reviewer";
 import type { ComputerCursorOverlay } from "./cursor-overlay";
+import { defaultComputerTakeover, type ComputerTakeoverController } from "./takeover";
 import { mergeOcrNodes, shouldRunOcrFallback } from "./vision";
 
 /**
@@ -184,8 +185,10 @@ export function createComputerUseTool(options: {
   /** Injected in tests so the loop runs without a provider. */
   complete?: typeof completeOneShot;
   capture?: typeof captureGrantedWindow;
+  takeover?: ComputerTakeoverController;
   log?: (message: string, data?: Record<string, unknown>) => void;
 }): LocalToolHandler {
+  const takeover = options.takeover ?? defaultComputerTakeover;
   return async ({ sessionId, args, signal }) => {
     let input: ReturnType<typeof validateComputerToolArgs>;
     try {
@@ -334,6 +337,7 @@ export function createComputerUseTool(options: {
       targetId?: string,
       observeOptions?: ObserveOptions,
     ): Promise<Observation> => {
+      await takeover.waitIfPaused(signal);
       signal.throwIfAborted();
       try {
         if (!activeGrant) {
@@ -494,6 +498,7 @@ export function createComputerUseTool(options: {
     };
 
     const act = async (action: Parameters<typeof host.call>[1], expectedRevision: number) => {
+      await takeover.waitIfPaused(signal);
       signal.throwIfAborted();
       if (!activeGrant) {
         throw Object.assign(new Error("no active grant"), { code: "COMPUTER_NO_GRANT" });
@@ -511,6 +516,7 @@ export function createComputerUseTool(options: {
     };
 
     const openApp = async (app: string): Promise<ComputerOpenAppResult> => {
+      await takeover.waitIfPaused(signal);
       signal.throwIfAborted();
       try {
         return await host.call<ComputerOpenAppResult>("computer.openApp", {
@@ -523,6 +529,7 @@ export function createComputerUseTool(options: {
     };
 
     const openUrl = async (url: string): Promise<ComputerOpenAppResult> => {
+      await takeover.waitIfPaused(signal);
       signal.throwIfAborted();
       try {
         return await host.call<ComputerOpenAppResult>("computer.openUrl", {
@@ -579,6 +586,7 @@ export function createComputerUseTool(options: {
             }`,
       );
     } finally {
+      takeover.reset();
       if (activeGrant) {
         options.overlay.apply({ kind: "hide", grantId: activeGrant.grantId });
         await host.call("computer.grantRevoke", { reason: "completed" }).catch(() => undefined);

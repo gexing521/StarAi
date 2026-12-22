@@ -974,3 +974,53 @@
 .group-create-member small { color: var(--ds-text-muted); }
 .group-create-member strong { margin-left: auto; font-weight: var(--font-weight-medium); font-size: var(--text-xs); white-space: nowrap; }
 .sidebar-primary-nav .btn.sidebar-primary-item { justify-content: flex-start; width: 100%; }
+
+.group-ask-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-secondary);
+}
+.group-ask-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.group-ask-card-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.group-ask-card-title {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+}
+.group-ask-card-question {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--ds-text-primary);
+  white-space: pre-wrap;
+}
+.group-ask-card-options,
+.group-ask-card-handoff {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.group-ask-card-custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.group-ask-card-custom > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}

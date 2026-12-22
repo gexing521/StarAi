@@ -3228,6 +3228,9 @@ sklm: {
     captureWithPixels: "無障礙資訊與螢幕擷圖",
     reviewSharing: "目前的對話模型支援圖片時，會使用視窗截圖複核操作結果，可能產生額外費用。",
     operating: "正在操作",
+    takeoverActive: "已人工接管（暫停自動操作）",
+    takeover: "人工接管",
+    resumeControl: "交還繼續",
     stepsLeft: "還剩 {{count}} 步",
     stop: "停止",
     consent: {

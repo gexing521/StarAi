@@ -1,5 +1,5 @@
 import type { GroupProtocolSignals } from "@pi-desktop/agent-runtime";
-import type { EmployeeProfile, GroupChatConfig, GroupHandoff, GroupTask } from "@pi-desktop/shared";
+import type { EmployeeProfile, GroupChatConfig, GroupHandoff, GroupPendingAsk, GroupTask, UiMessage } from "@pi-desktop/shared";
 import { GroupTaskBoard } from "./group-task-board.ts";
 import { validatePlan } from "./group-plan-validation.ts";
 
@@ -71,12 +71,81 @@ export function resolveProtocolTaskBoard(
   return { board: new GroupTaskBoard(validated, lead, roster), tasks: validated };
 }
 
+function extractNaturalOptions(text: string): string[] {
+  const options: string[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const match = /^\s*(?:[-*•]|\d+[.)、])\s+(.{1,160})$/.exec(rawLine.trim());
+    if (!match) continue;
+    const item = match[1].trim().replace(/\*\*/g, "");
+    if (!item || item.startsWith("@用户") || item.startsWith("@user")) continue;
+    if (!options.includes(item)) options.push(item);
+    if (options.length >= 6) break;
+  }
+  return options;
+}
+
+function extractNaturalQuestion(text: string): string {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]!;
+    const stripped = line.replace(/^@(?:用户|用戶|user)\s*[:：,，]?\s*/iu, "").trim();
+    if (stripped && (line !== stripped || /[?？]$/.test(stripped))) return stripped.slice(0, 400);
+  }
+  return (lines.at(-1) ?? "").slice(0, 400);
+}
+
+/** Build a structured interactive prompt card payload when an employee awaits user input. */
+export function resolveGroupPendingAsk(params: {
+  awaiting: readonly string[];
+  roundSignals: ReadonlyMap<string, GroupProtocolSignals>;
+  roundResults?: ReadonlyArray<UiMessage | null>;
+  profiles: readonly EmployeeProfile[];
+  config: GroupChatConfig;
+}): GroupPendingAsk | undefined {
+  const { awaiting, roundSignals, roundResults = [], profiles, config } = params;
+  for (const senderId of awaiting) {
+    const sender = profiles.find(m => m.id === senderId);
+    const employeeName = sender?.displayName ?? senderId;
+    const signal = roundSignals.get(senderId)?.askUser;
+    if (signal?.question?.trim()) {
+      const target = signal.proposedTargetId ? exactMember(signal.proposedTargetId, profiles, config) : undefined;
+      const validTarget = target && target.id !== senderId ? target : undefined;
+      return {
+        employeeId: senderId,
+        employeeName,
+        question: signal.question.trim().slice(0, 600),
+        ...(signal.options?.length ? { options: signal.options.slice(0, 8) } : {}),
+        ...(validTarget ? { proposedTargetId: validTarget.id, proposedTargetName: validTarget.displayName } : {}),
+      };
+    }
+    const msg = roundResults.find(m => m && m.senderEmployeeId === senderId && m.status === "complete");
+    if (msg?.content?.trim()) {
+      const question = extractNaturalQuestion(msg.content);
+      const options = extractNaturalOptions(msg.content);
+      const targetId = msg.routeMeta?.proposedHandoff?.targetId;
+      const target = targetId ? exactMember(targetId, profiles, config) : undefined;
+      const validTarget = target && target.id !== senderId ? target : undefined;
+      if (question) {
+        return {
+          employeeId: senderId,
+          employeeName,
+          question,
+          ...(options.length >= 2 ? { options } : {}),
+          ...(validTarget ? { proposedTargetId: validTarget.id, proposedTargetName: validTarget.displayName } : {}),
+        };
+      }
+    }
+  }
+  return undefined;
+}
+
 /**
  * Reconcile explicit protocol tool signals emitted during a round before
  * falling back to natural-language tail parsing.
  */
 export function applyRoundProtocol(params: {
   roundSignals: ReadonlyMap<string, GroupProtocolSignals>;
+  roundResults?: ReadonlyArray<UiMessage | null>;
   coordination: { roster: EmployeeProfile[]; board?: GroupTaskBoard | null } | null;
   round: number;
   profiles: readonly EmployeeProfile[];
@@ -88,9 +157,10 @@ export function applyRoundProtocol(params: {
 }): {
   boardCreated?: { tasks: GroupTask[]; maxRounds: number };
   awaiting: string[];
+  pendingAsk?: GroupPendingAsk;
   baton?: string[];
 } {
-  const { roundSignals, coordination, round, profiles, config, attemptedIds, admittedIds, allowHandoff } = params;
+  const { roundSignals, roundResults, coordination, round, profiles, config, attemptedIds, admittedIds, allowHandoff } = params;
   let boardCreated: { tasks: GroupTask[]; maxRounds: number } | undefined;
   if (coordination && !coordination.board && round === 1) {
     const leadId = coordination.roster[0]?.id;
@@ -106,8 +176,11 @@ export function applyRoundProtocol(params: {
   const awaiting = ask.awaiting.length
     ? [...new Set([...params.outcomeAwaiting, ...ask.awaiting])]
     : params.outcomeAwaiting;
+  const pendingAsk = awaiting.length
+    ? resolveGroupPendingAsk({ awaiting, roundSignals, roundResults, profiles, config })
+    : undefined;
   const baton = allowHandoff
     ? resolveProtocolHandoffs(roundSignals, profiles, config, [...attemptedIds, ...admittedIds])
     : undefined;
-  return { boardCreated, awaiting, baton };
+  return { boardCreated, awaiting, ...(pendingAsk ? { pendingAsk } : {}), baton };
 }

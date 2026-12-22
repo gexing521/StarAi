@@ -3230,6 +3230,9 @@ sklm: {
     captureWithPixels: "无障碍信息与截图",
     reviewSharing: "当前对话模型支持图片时，会用窗口截图复核操作结果，可能产生额外费用。",
     operating: "正在操作",
+    takeoverActive: "已人工接管（暂停自动操作）",
+    takeover: "人工接管",
+    resumeControl: "交还继续",
     stepsLeft: "还剩 {{count}} 步",
     stop: "停止",
     consent: {

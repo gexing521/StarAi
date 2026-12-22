@@ -157,6 +157,15 @@ export type GroupRouteMeta = {
   citations?: GroupKnowledgeCitation[];
 };
 
+export type GroupPendingAsk = {
+  employeeId: string;
+  employeeName: string;
+  question: string;
+  options?: string[];
+  proposedTargetId?: string;
+  proposedTargetName?: string;
+};
+
 export type GroupRunState = {
   sessionId: string;
   /** Fencing token identifying the active/latest run; used to drop stale events and writes. */
@@ -182,6 +191,8 @@ export type GroupRunState = {
     | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser" | "reviewPending" | "handoffStalled" | "interrupted";
   /** Members whose latest reply asked the user something; set with the `awaitingUser` notice. */
   awaitingSpeakerIds?: string[];
+  /** Structured question/options/handoff confirmation surfaced as an interactive card above the composer. */
+  pendingAsk?: GroupPendingAsk;
   /** Current retry progress for an in-flight speaker, cleared on stream resume or settlement. */
   retrying?: GroupRetryState;
   routeKind?: GroupRouteKind;

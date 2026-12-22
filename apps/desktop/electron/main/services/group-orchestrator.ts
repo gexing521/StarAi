@@ -697,7 +697,7 @@ export class GroupOrchestrator {
         }
 
         const proto = applyRoundProtocol({
-          roundSignals, coordination, round, profiles, config, attemptedIds: blockedIds,
+          roundSignals, roundResults, coordination, round, profiles, config, attemptedIds: blockedIds,
           admittedIds: admitted.map(m => m.id), allowHandoff, outcomeAwaiting: outcome.awaiting,
         });
         if (proto.boardCreated && !continuous) this.updateRunState(activeRun, { tasks: proto.boardCreated.tasks, maxRounds: (maxRounds = proto.boardCreated.maxRounds) });
@@ -712,7 +712,7 @@ export class GroupOrchestrator {
         handoffIds = transferResult?.ids ?? local ?? [];
         if (signal.aborted) break;
         if (outcome.awaiting.length) {
-          this.updateRunState(activeRun, { notice: "awaitingUser", awaitingSpeakerIds: outcome.awaiting });
+          this.updateRunState(activeRun, { notice: "awaitingUser", awaitingSpeakerIds: outcome.awaiting, ...(proto.pendingAsk ? { pendingAsk: proto.pendingAsk } : {}) });
           cursor.exhausted = true;
           break;
         }

@@ -3282,6 +3282,9 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     captureWithPixels: "Accessibility and screenshots",
     reviewSharing: "If the current chat model supports images, it also checks the result using a window screenshot. Extra charges may apply.",
     operating: "Operating",
+    takeoverActive: "Paused (You have control)",
+    takeover: "Take over",
+    resumeControl: "Hand back",
     stepsLeft: "{{count}} steps left",
     stop: "Stop",
     consent: {

@@ -36,6 +36,8 @@ export const computerUseApi = {
   requestBackendPermission: () =>
     invoke<ComputerCapabilities>(IPC.invoke.computerRequestBackendPermission),
   grant: () => invoke<{ grant: ComputerGrantView | null }>(IPC.invoke.computerGrantDescribe),
+  setTakeoverPaused: (paused: boolean) =>
+    invoke<{ paused: boolean }>(IPC.invoke.computerTakeoverSet, { paused }),
   revokeGrant: (reason: string) =>
     invoke<{ revoked: boolean }>(IPC.invoke.computerGrantRevoke, { reason }),
   onGrantChanged: (handler: (grant: ComputerGrantView | null) => void): (() => void) => {

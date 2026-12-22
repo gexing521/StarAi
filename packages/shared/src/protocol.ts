@@ -146,6 +146,7 @@ export const IPC = {
     computerRequestBackendPermission: "pi-desktop/computer/permission/requestBackend",
     computerGrantRevoke: "pi-desktop/computer/grant/revoke",
     computerGrantDescribe: "pi-desktop/computer/grant/describe",
+    computerTakeoverSet: "pi-desktop/computer/takeover/set",
     computerConsentRespond: "pi-desktop/computer/consent/respond",
     /** Windows only: explicitly relaunch StarAI with Administrator (UAC) elevation on user click. */
     computerRelaunchElevated: "pi-desktop/computer/relaunchElevated",

@@ -65,9 +65,26 @@
   font-weight: var(--font-weight-medium);
 }
 
-.computer-use-indicator-stop {
+.computer-use-indicator-stop,
+.computer-use-indicator-takeover {
   flex: 0 0 auto;
   white-space: nowrap;
+}
+
+.computer-use-indicator-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.computer-use-indicator-dot.is-paused {
+  background: var(--ds-warning);
+  animation: none;
+}
+
+.computer-use-indicator.is-takeover {
+  background: color-mix(in oklab, var(--ds-warning) 10%, var(--ds-bg-composer));
 }
 
 @keyframes computer-use-pulse {
