@@ -87,6 +87,9 @@ async function scenario(kind) {
     });
     const definition = builtinModeDefinition("goal");
     assert.ok(definition);
+    // A blocked Goal with budget left schedules a bounded rethink. Exercise
+    // the terminal blocker on its last turn, including duplicate settlement.
+    if (kind === "blocked") definition.budget.maxTurns = 1;
     if (kind === "snapshot") definition.stages[0].prompt = "Legacy snapshot: complete only when all work is verified.";
     if (kind === "gate") {
       definition.id = "completion-gate";
@@ -94,7 +97,7 @@ async function scenario(kind) {
       definition.stages[0].exit.push({ kind: "run", command: "echo completion-gate-ok", timeoutMinutes: 1, onFail: { retries: 0 } });
     }
     await host.call("session.configure", { id: sessionId, mode: definition.id, modeSnapshot: definition, permissionMode: "auto" });
-    const resumedSnapshot = kind === "snapshot" || kind === "gate";
+    const resumedSnapshot = kind === "snapshot" || kind === "gate" || kind === "blocked";
     if (resumedSnapshot) {
       const seedTurn = await beginTurn(host, sessionId);
       const seed = await host.call("modes.start", { sessionId, turnId: seedTurn, input: "Verify the completion fixture" });
@@ -194,6 +197,8 @@ async function scenario(kind) {
     assert.equal(await runs.canContinue(sessionId), false);
     assert.equal(continuations, 0, "Main must not schedule another autonomous round");
     if (kind === "blocked") {
+      assert.equal(settled.run.maxTurns, 1);
+      assert.equal(settled.run.roundsCompleted, settled.run.maxTurns);
       assert.equal(settled.run.state, "waiting");
       assert.equal(settled.run.waitReason, "blocked");
       assert.deepEqual(settled.run.completionReport, report);
