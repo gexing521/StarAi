@@ -580,6 +580,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       event: "group.handoff.decision", sessionId, data,
     }),
     completeTurn: completeOneShot,
+    registerGroupToolTurn: dependencies.registerGroupToolTurn,
     executeTool: async (params, signal) => {
       const sidecar = getSidecar();
       if (!sidecar) throw new Error("Group tools unavailable");
@@ -618,6 +619,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
         modelId: launch.modelId,
         thinkingLevel: launch.sidecarParams.thinkingLevel ?? "off",
         commandShell: launch.sidecarParams.commandShell,
+        pluginTools: launch.sidecarParams.pluginTools,
+        pluginSkills: launch.sidecarParams.pluginSkills,
+        computerUseEnabled: launch.sidecarParams.computerUseEnabled,
       };
     },
   });

@@ -56,6 +56,7 @@ export async function buildEmployeeSystemContext(params: {
   body: string;
   sharedKnowledgePaths?: readonly string[];
   queryHint?: string;
+  availableSkills?: ReadonlyArray<{ id: string; name: string; description?: string }>;
   groupContext?: {
     groupTitle?: string;
     topic?: string;
@@ -70,7 +71,7 @@ export async function buildEmployeeSystemContext(params: {
   host?: KnowledgeHostClient | null;
   memoryBaseDir?: string;
 }): Promise<BuiltEmployeeContext> {
-  const { employee, body, sharedKnowledgePaths = [], queryHint, groupContext, host, memoryBaseDir } = params;
+  const { employee, body, sharedKnowledgePaths = [], queryHint, availableSkills = [], groupContext, host, memoryBaseDir } = params;
   const citations: GroupKnowledgeCitation[] = [];
 
   const mergedSources: EmployeeKnowledgeSource[] = [
@@ -130,6 +131,14 @@ export async function buildEmployeeSystemContext(params: {
         sections.push(`# 与当前议题相关的本地知识检索摘录\n${excerpts.slice(0, 8).join("\n")}`);
       }
     }
+  }
+
+  // Bound or explicitly invoked skills catalog (loaded on demand via Skill tool)
+  if (availableSkills.length > 0) {
+    const skillLines = availableSkills
+      .slice(0, 32)
+      .map((skill) => `- \`${skill.id}\`${skill.name && skill.name !== skill.id ? ` (${skill.name})` : ""}${skill.description ? `: ${skill.description}` : ""}`);
+    sections.push(`# 可用技能 (Skill)\n调用 \`Skill\` 工具并传入精确 id 读取完整技能说明后执行：\n${skillLines.join("\n")}`);
   }
 
   // Per-employee isolated Markdown memory + zero-extra-call auto-iteration protocol

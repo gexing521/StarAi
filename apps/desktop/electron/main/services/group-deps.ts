@@ -1,9 +1,10 @@
 import type { Context } from "@earendil-works/pi-ai";
-import type { GroupProtocolSignals, RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
+import type { GroupDynamicToolSpec, GroupProtocolSignals, RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import type {
   AgentEventEnvelope, CommandShellOption, EmployeeProfile, GroupRunState, SessionDetail, ThinkingLevel, UiMessage,
 } from "@pi-desktop/shared";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
+import type { GroupSkillCatalogEntry } from "./group-tool-bridge.ts";
 import type { GroupToolDeps } from "./group-tools.ts";
 
 export type GroupCompletionRetryInfo = {
@@ -38,6 +39,9 @@ export type ResolvedGroupLaunch = {
   modelId: string;
   thinkingLevel: ThinkingLevel;
   commandShell?: Pick<CommandShellOption, "id" | "dialect">;
+  pluginTools?: GroupDynamicToolSpec[];
+  pluginSkills?: GroupSkillCatalogEntry[];
+  computerUseEnabled?: boolean;
 };
 
 export type GroupDecisionPin = { providerId: string; modelId: string };

@@ -229,6 +229,7 @@ export async function runEmployeeTurn(
       body,
       sharedKnowledgePaths: config.sharedKnowledgePaths,
       queryHint: params.queryHint,
+      availableSkills: worker?.availableSkills,
       groupContext: {
         groupTitle: session.title,
         topic: config.topic,

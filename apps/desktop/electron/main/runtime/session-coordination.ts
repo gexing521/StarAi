@@ -67,6 +67,13 @@ export function createSessionCoordination({
   const activeTurnToolCounts = new Map<string, number>();
   const turnModels = new Map<string, TurnModel>();
   /**
+   * Serialized in-flight group tool dispatches keyed by sessionId so host-side
+   * plugin gates (`isTurnDispatchable`) and Computer Use (`activeTurnModel`)
+   * recognize the active group employee turn without interfering with direct
+   * single-agent turn ownership.
+   */
+  const groupToolTurns = new Map<string, { turnId: string; model: TurnModel }>();
+  /**
    * (sessionId, turnId) -> the in-flight finalization for that turn. Keyed by
    * the composite turn key, not by the session, so a late terminal event for an
    * older turn can never claim or release a newer turn's record.
@@ -332,12 +339,37 @@ export function createSessionCoordination({
    * must not start one. Callers must not await between this check and the
    * dispatch.
    */
+  function registerGroupToolTurn(
+    sessionId: string,
+    turnId: string,
+    model: TurnModel,
+  ): () => void {
+    const id = sessionId.trim();
+    const turn = turnId.trim();
+    if (!id || !turn || !model.providerId || !model.modelId) return () => {};
+    const entry = {
+      turnId: turn,
+      model: { providerId: model.providerId, modelId: model.modelId },
+    };
+    groupToolTurns.set(id, entry);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (groupToolTurns.get(id) === entry) groupToolTurns.delete(id);
+    };
+  }
+
   function isTurnDispatchable(
     sessionId: string,
     turnId: string | null | undefined,
   ): boolean {
-    if (!isActiveTurn(sessionId, turnId)) return false;
-    const key = planSubmissionTurnKey(sessionId.trim(), String(turnId).trim());
+    const id = sessionId.trim();
+    const turn = typeof turnId === "string" ? turnId.trim() : "";
+    if (!isActiveTurn(sessionId, turnId)) {
+      return Boolean(id && turn && groupToolTurns.get(id)?.turnId === turn);
+    }
+    const key = planSubmissionTurnKey(id, turn);
     return !pendingAbortReasons.has(key) && !turnFinalizations.has(key);
   }
 
@@ -345,8 +377,10 @@ export function createSessionCoordination({
   function activeTurnModel(sessionId: string): TurnModel | undefined {
     const id = sessionId.trim();
     const turnId = activeTurns.get(id);
-    if (!turnId || !isTurnDispatchable(id, turnId)) return undefined;
-    return turnModels.get(planSubmissionTurnKey(id, turnId));
+    if (turnId && isTurnDispatchable(id, turnId)) {
+      return turnModels.get(planSubmissionTurnKey(id, turnId));
+    }
+    return groupToolTurns.get(id)?.model;
   }
 
   /**
@@ -412,6 +446,7 @@ export function createSessionCoordination({
     pendingAbortReasons,
     acquireSessionOperation,
     recordTurnStart,
+    registerGroupToolTurn,
     activeTurnModel,
     beginTranscriptRewrite,
     deferTranscriptEvent,

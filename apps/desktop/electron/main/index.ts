@@ -1073,6 +1073,7 @@ function registerIpc() {
     beginTranscriptRewrite: eventPersistence.beginTranscriptRewrite,
     forgetTranscriptRewriteHistory: sessionCoordination.forgetTranscriptRewriteHistory,
     recordTurnStart: sessionCoordination.recordTurnStart,
+    registerGroupToolTurn: sessionCoordination.registerGroupToolTurn,
     observePersistedUserMessage,
     stripWinLongPrefix,
     normalizeSettings,
