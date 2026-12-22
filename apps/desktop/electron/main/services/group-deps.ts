@@ -53,6 +53,7 @@ export type GroupOrchestratorDeps = GroupToolDeps & {
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   emitGroupState: (state: GroupRunState) => void;
   emitSessionsChanged?: (payload: { sessionId: string; reason: string }) => void;
+  onRunFinished?: (sessionId: string, outcome: { status: "completed" | "aborted" | "error"; errorCode?: string }) => void;
   recordDecision?: (sessionId: string, data: {
     round: number; phase: "brief" | "stage" | "board" | "interruption";
     result: "done" | "wait" | "continue" | "recover" | "plan" | "blocked" | "fallback" | "unavailable" | "cancelled";

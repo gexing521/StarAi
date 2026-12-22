@@ -53,6 +53,24 @@ pub fn validate_execution_input(input: &Value) -> Result<()> {
             bail!("sessionMode must be perRun, reuse, or null");
         }
     }
+    if let Some(value) = input.get("targetSessionId") {
+        if !value.is_null()
+            && !value
+                .as_str()
+                .is_some_and(|id| !id.trim().is_empty() && id.chars().count() <= 128)
+        {
+            bail!("targetSessionId must be a nonempty string (<= 128 chars) or null");
+        }
+    }
+    if let Some(value) = input.get("maxConsecutiveFailures") {
+        if !value.is_null()
+            && !value
+                .as_u64()
+                .is_some_and(|n| (1..=50).contains(&n))
+        {
+            bail!("maxConsecutiveFailures must be an integer between 1 and 50, or null");
+        }
+    }
     Ok(())
 }
 
@@ -89,6 +107,24 @@ pub(crate) fn configure_execution(config: &mut Value, input: &Value) {
         } else if let Some(mode) = value.as_str() {
             object.insert("sessionMode".into(), json!(mode));
         }
+    }
+    if let Some(value) = input.get("targetSessionId") {
+        if value.is_null() {
+            object.remove("targetSessionId");
+        } else if let Some(id) = value.as_str() {
+            object.insert("targetSessionId".into(), json!(id.trim()));
+        }
+    }
+    if let Some(value) = input.get("maxConsecutiveFailures") {
+        if value.is_null() {
+            object.remove("maxConsecutiveFailures");
+        } else if let Some(n) = value.as_u64() {
+            object.insert("maxConsecutiveFailures".into(), json!(n));
+        }
+    }
+    if input.get("enabled").and_then(Value::as_bool) == Some(true) {
+        object.insert("consecutiveFailures".into(), json!(0));
+        object.remove("autoPausedReason");
     }
 }
 
@@ -198,6 +234,72 @@ pub fn recover(db: &Database) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub struct ResolvedRunSession {
+    pub session_id: String,
+    pub session_kind: String,
+    pub starting_fresh: bool,
+}
+
+/// Resolve which session a scheduled run should target: a bound session (such
+/// as a group chat), a reused automation session, or a freshly created one.
+pub fn resolve_run_session(
+    db: &Database,
+    task: &super::ScheduledTask,
+    automatic: bool,
+    options: crate::sessions::SessionCreateOptions,
+) -> std::result::Result<ResolvedRunSession, (&'static str, String)> {
+    if let Some(ref target_id) = task.target_session_id {
+        let target = crate::sessions::session_summary(db, target_id)
+            .map_err(|e| ("INTERNAL", e.to_string()))?
+            .ok_or_else(|| {
+                (
+                    "SCHEDULE_TARGET_SESSION_NOT_FOUND",
+                    "target session no longer exists".to_string(),
+                )
+            })?;
+        return Ok(ResolvedRunSession {
+            session_id: target.id,
+            session_kind: target.session_kind.unwrap_or_else(|| "direct".into()),
+            starting_fresh: false,
+        });
+    }
+    let uses_task_execution_settings = task.permission_mode.is_some()
+        || task.thinking_level.is_some()
+        || (task.provider_id.is_some() && task.model_id.is_some());
+    let target_project = options.project_path.clone();
+    let reused = if task.session_mode == "reuse" {
+        super::reusable_session(db, &task.id, target_project.as_deref())
+            .map_err(|e| ("INTERNAL", e.to_string()))?
+    } else {
+        None
+    };
+    let starting_fresh = reused.is_none();
+    let session_id = match reused {
+        Some(session_id) => session_id,
+        None => {
+            let session = if automatic || uses_task_execution_settings {
+                crate::sessions::create_session_with_options(db, options)
+            } else {
+                crate::sessions::create_session(
+                    db,
+                    options.title,
+                    options.mode,
+                    options.provider_id,
+                    options.model_id,
+                    options.project_path,
+                )
+            }
+            .map_err(|e| ("INTERNAL", e.to_string()))?;
+            session.id
+        }
+    };
+    Ok(ResolvedRunSession {
+        session_id,
+        session_kind: "direct".into(),
+        starting_fresh,
+    })
 }
 
 #[cfg(test)]

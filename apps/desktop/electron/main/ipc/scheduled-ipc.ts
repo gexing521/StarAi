@@ -46,7 +46,10 @@ export function registerScheduledIpc({
     return executeScheduledTask({
       host, id, automatic, runs: scheduledRunsBySession,
       isCurrent: () => !isQuitting() && getHost() === host,
-      prompt: (sessionId, content) => invoke(IPC.invoke.agentPrompt, [{ sessionId, content }]),
+      prompt: (sessionId, content, sessionKind) =>
+        sessionKind === "group"
+          ? invoke(IPC.invoke.groupSend, [{ sessionId, text: content }])
+          : invoke(IPC.invoke.agentPrompt, [{ sessionId, content }]),
     });
   });
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {

@@ -43,6 +43,18 @@ pub struct ScheduledTask {
     /// Whether each run continues one conversation or opens its own.
     #[serde(default = "default_session_mode")]
     pub session_mode: String,
+    /// Optional existing session (e.g. a group chat) that this routine posts into directly.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_session_id: Option<String>,
+    /// Count of consecutive failed runs since last completion or manual re-enable.
+    #[serde(default)]
+    pub consecutive_failures: u32,
+    /// Auto-pause threshold for consecutive failures (defaults to 5 when unset).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_consecutive_failures: Option<u32>,
+    /// Non-empty when the circuit breaker paused this task automatically.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_paused_reason: Option<String>,
     /// Presence distinguishes a saved project (including null) from legacy tasks.
     #[serde(skip)]
     pub(crate) workspace_bound: bool,
@@ -240,6 +252,27 @@ fn task_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduledTask> {
             .filter(|mode| automation::TASK_SESSION_MODES.contains(mode))
             .unwrap_or("perRun")
             .to_string(),
+        target_session_id: config
+            .get("targetSessionId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string),
+        consecutive_failures: config
+            .get("consecutiveFailures")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .min(u32::MAX as u64) as u32,
+        max_consecutive_failures: config
+            .get("maxConsecutiveFailures")
+            .and_then(Value::as_u64)
+            .filter(|n| (1..=50).contains(n))
+            .map(|n| n as u32),
+        auto_paused_reason: config
+            .get("autoPausedReason")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string),
     })
 }
 
@@ -474,6 +507,8 @@ pub fn reusable_session(
     Ok(found)
 }
 
+const DEFAULT_MAX_CONSECUTIVE_FAILURES: u32 = 5;
+
 pub fn finish_run(
     db: &Database,
     run_id: &str,
@@ -484,14 +519,79 @@ pub fn finish_run(
         "completed" | "aborted" | "error" => status,
         _ => "completed",
     };
+    let now = now_ms();
     let n = db
         .conn()
         .prepare_cached(
             "UPDATE task_runs SET status = ?1, error_code = ?2, ended_at = ?3
              WHERE id = ?4 AND status = 'running'",
         )?
-        .execute(params![status, error_code, now_ms(), run_id])?;
-    Ok(n > 0)
+        .execute(params![status, error_code, now, run_id])?;
+    if n == 0 {
+        return Ok(false);
+    }
+    if matches!(status, "completed" | "error") {
+        let task_row: Option<(String, String)> = db
+            .conn()
+            .prepare_cached(
+                "SELECT t.id, t.config_json
+                 FROM task_runs r
+                 JOIN scheduled_tasks t ON t.id = r.task_id
+                 WHERE r.id = ?1",
+            )?
+            .query_row(params![run_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        if let Some((task_id, raw_config)) = task_row {
+            let mut config = config_json_value(&raw_config);
+            let Some(obj) = config.as_object_mut() else {
+                return Ok(true);
+            };
+            let mut auto_pause = false;
+            if status == "completed" {
+                let prev = obj
+                    .get("consecutiveFailures")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                let had_pause = obj.contains_key("autoPausedReason");
+                if prev == 0 && !had_pause {
+                    return Ok(true);
+                }
+                obj.insert("consecutiveFailures".into(), json!(0));
+                obj.remove("autoPausedReason");
+            } else {
+                let prev = obj
+                    .get("consecutiveFailures")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u32;
+                let next = prev.saturating_add(1);
+                let limit = obj
+                    .get("maxConsecutiveFailures")
+                    .and_then(Value::as_u64)
+                    .filter(|v| (1..=50).contains(v))
+                    .map(|v| v as u32)
+                    .unwrap_or(DEFAULT_MAX_CONSECUTIVE_FAILURES);
+                obj.insert("consecutiveFailures".into(), json!(next));
+                if next >= limit {
+                    obj.insert("autoPausedReason".into(), json!("consecutive_failures"));
+                    auto_pause = true;
+                }
+            }
+            if auto_pause {
+                db.conn()
+                    .prepare_cached(
+                        "UPDATE scheduled_tasks SET config_json = ?1, enabled = 0, updated_at = ?2 WHERE id = ?3",
+                    )?
+                    .execute(params![config.to_string(), now, task_id])?;
+            } else {
+                db.conn()
+                    .prepare_cached(
+                        "UPDATE scheduled_tasks SET config_json = ?1, updated_at = ?2 WHERE id = ?3",
+                    )?
+                    .execute(params![config.to_string(), now, task_id])?;
+            }
+        }
+    }
+    Ok(true)
 }
 
 fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRun> {

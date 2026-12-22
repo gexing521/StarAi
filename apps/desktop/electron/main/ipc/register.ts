@@ -576,6 +576,23 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     },
     emitGroupState: (state) => sendToRenderer(IPC.event.groupStateChanged, state),
     emitSessionsChanged: (payload) => sendToRenderer(IPC.event.sessionsChanged, payload),
+    onRunFinished: (sessionId, outcome) => {
+      const runId = scheduledRunsBySession.get(sessionId);
+      if (!runId) return;
+      scheduledRunsBySession.delete(sessionId);
+      const host = getHost();
+      if (!host) return;
+      void host.call("scheduled.finishRun", {
+        runId,
+        status: outcome.status,
+        ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
+      }).catch((error) => {
+        logger.app("runtime", "warn", "Failed to finish scheduled group run", {
+          sessionId,
+          data: { runId, error: describeError(error) },
+        });
+      });
+    },
     recordDecision: (sessionId, data) => logger.app("session", "info", "Group handoff supervision", {
       event: "group.handoff.decision", sessionId, data,
     }),

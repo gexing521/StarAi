@@ -34,6 +34,7 @@ import { useTranslation } from "react-i18next";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
 import { GroupArtifactsActivityPanel } from "./GroupArtifactsActivityPanel";
 import { GroupMemoryPanel } from "./GroupMemoryPanel";
+import { GroupRoutinesPanel } from "./GroupRoutinesPanel";
 import { SegmentedControl, Select, cx } from "../../../components/ui";
 import { employeesApi } from "../../../lib/employees-api";
 import { useAppStore } from "../../../stores/app-store";
@@ -86,7 +87,7 @@ export function GroupInspectorDrawer({
   const showToast = useAppStore((s) => s.showToast);
 
   const config = session.groupConfig;
-  const [drawerTab, setDrawerTab] = useState<"settings" | "artifacts" | "activity">("settings");
+  const [drawerTab, setDrawerTab] = useState<"settings" | "artifacts" | "activity" | "routines">("settings");
   const [topicDraft, setTopicDraft] = useState(config?.topic ?? "");
   const [addSearch, setAddSearch] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -254,12 +255,15 @@ export function GroupInspectorDrawer({
             { value: "settings", label: t("groupChat.inspector.tabs.settings") },
             { value: "artifacts", label: t("groupChat.inspector.tabs.artifacts") },
             { value: "activity", label: t("groupChat.inspector.tabs.activity") },
+            { value: "routines", label: t("groupChat.inspector.tabs.routines") },
           ]}
         />
       </div>
 
       <div className="group-inspector-body">
-        {drawerTab !== "settings" ? (
+        {drawerTab === "routines" ? (
+          <GroupRoutinesPanel session={session} />
+        ) : drawerTab !== "settings" ? (
           <GroupArtifactsActivityPanel sessionId={session.id} view={drawerTab} byId={byId} />
         ) : (
         <>

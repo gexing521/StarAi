@@ -1,5 +1,10 @@
 type Host = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
-export type ScheduledLaunch = { sessionId: string; prompt: string; runId: string };
+export type ScheduledLaunch = {
+  sessionId: string;
+  sessionKind?: "direct" | "employee" | "group";
+  prompt: string;
+  runId: string;
+};
 
 /** Runs through the same prompt entry point as an interactive desktop turn. */
 export async function executeScheduledTask(options: {
@@ -8,14 +13,14 @@ export async function executeScheduledTask(options: {
   id: string;
   automatic: boolean;
   runs: Map<string, string>;
-  prompt: (sessionId: string, content: string) => Promise<unknown>;
+  prompt: (sessionId: string, content: string, sessionKind?: ScheduledLaunch["sessionKind"]) => Promise<unknown>;
 }): Promise<ScheduledLaunch> {
   const { host, id, automatic, runs, prompt, isCurrent } = options;
   const launch = await host.call<ScheduledLaunch>("scheduled.run", { id, automatic });
   try {
     if (!isCurrent()) throw new Error("scheduled runtime stopped");
     runs.set(launch.sessionId, launch.runId);
-    await prompt(launch.sessionId, launch.prompt);
+    await prompt(launch.sessionId, launch.prompt, launch.sessionKind);
     return launch;
   } catch (error) {
     if (runs.get(launch.sessionId) === launch.runId) runs.delete(launch.sessionId);

@@ -1212,13 +1212,17 @@ export const api = {
     thinkingLevel?: ScheduledTask["thinkingLevel"] | null;
     providerId?: string | null;
     modelId?: string | null;
+    targetSessionId?: string | null;
+    maxConsecutiveFailures?: number | null;
   }) => invoke<{ task: ScheduledTask }>(IPC.invoke.scheduledCreate, input),
   updateScheduled: (
-    input: Omit<Partial<ScheduledTask>, "providerId" | "modelId" | "thinkingLevel"> & {
+    input: Omit<Partial<ScheduledTask>, "providerId" | "modelId" | "thinkingLevel" | "targetSessionId" | "maxConsecutiveFailures"> & {
       id: string;
       thinkingLevel?: ScheduledTask["thinkingLevel"] | null;
       providerId?: string | null;
       modelId?: string | null;
+      targetSessionId?: string | null;
+      maxConsecutiveFailures?: number | null;
     },
   ) =>
     invoke<{ task: ScheduledTask }>(IPC.invoke.scheduledUpdate, input),

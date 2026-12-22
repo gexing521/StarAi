@@ -1455,7 +1455,12 @@ fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
 const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.updated_at, s.created_at,
-            EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run,
+            (s.session_kind = 'direct' AND EXISTS (
+              SELECT 1 FROM task_runs r
+              JOIN scheduled_tasks t ON t.id = r.task_id
+              WHERE r.session_id = s.id
+                AND COALESCE(json_extract(t.config_json, '$.targetSessionId'), '') != s.id
+            )) AS scheduled_run,
             s.fast_mode, s.session_kind, s.employee_id, s.group_config_json
      FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";

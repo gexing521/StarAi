@@ -295,6 +295,8 @@ export class GroupOrchestrator {
     this.deps.emitGroupState(terminal);
     this.emit(sessionId, activeRun.runId, { type: "agent_end", messageIds: [...producedMessageIds] });
     this.deps.emitSessionsChanged?.({ sessionId, reason });
+    const status = activeRun.controller.signal.aborted ? "aborted" : (terminal.notice === "runFailed" || terminal.notice === "regenerateFailed") ? "error" : "completed";
+    this.deps.onRunFinished?.(sessionId, { status, ...(status === "error" ? { errorCode: "GROUP_RUN_FAILED" } : {}) });
   }
 
   private updateRunState(activeRun: ActiveGroupRun, patch: Partial<GroupRunState>): void {
