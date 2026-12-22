@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
-    version: "0.0.26",
+    version: "0.0.27",
     highlights: [
       "一對一對話可直接轉成群組對話，保留原有紀錄。你可以在卡片上回答成員的問題，在群組資訊中查看交付檔案和操作紀錄。",
       "排程任務可傳送到指定群組。任務會等本輪對話結束後再執行，連續失敗後自動暫停。",

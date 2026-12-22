@@ -169,7 +169,7 @@ test("Bash execution remains bounded while permission transport has no deadline"
   );
 });
 
-test("turn ownership and execution queue wake only after durable turn settlement", () => {
+test("turn finalization keeps ownership until the durable end request settles", () => {
   const finishStart = plansSource.indexOf("function finishTurn(");
   const finishEnd = plansSource.indexOf("async function finishApprovedExecution(", finishStart);
   const finishSource = plansSource.slice(finishStart, finishEnd);
@@ -186,7 +186,7 @@ test("turn ownership and execution queue wake only after durable turn settlement
       finishSource.lastIndexOf("activeTurns.delete"),
     "local session ownership must remain until session.endTurn settles",
   );
-  assert.match(finishSource, /for \(const resolve of waiters\) resolve\(\)/);
+  assert.match(finishSource, /\.finally\(releaseFinalization\)/);
 });
 
 test("late tool metadata cleanup is scoped to the turn that started the call", () => {

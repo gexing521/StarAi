@@ -25,3 +25,10 @@
 - Fixed two out-of-site verification links blocking VitePress and the new managed-chat ADR title blocking the docs catalog. Full workspace build/typecheck, lint, docs check (563 pages), docs build and diff checks passed.
 - macOS: 4,125 tests in five affected packages, 105 selected Host tests (Rust 1.95.0 locked/offline) and 589 desktop tests passed; one Windows drive-path case skipped. Isolated `e2e-group-chat.mjs`, `e2e-scheduled-dispatch.mjs` and `e2e-scheduled-workspace.mjs` passed on the resulting executable changes. Simulated model calls only; no device input or release.
 - Architecture still flags three Rust computer files unchanged since `v0.0.25`; no oversized-file growth against `f9beb398a`. Stable rustfmt produced no new formatting differences on the changed Rust files relative to that base.
+
+## StarAI v0.0.27 release preparation
+
+- The Chinese account display now labels the balance as 余额. Goal acceptance exercises blocked turns at the retry limit instead of treating the first recoverable blocker as terminal.
+- The v0.0.26 verification job stopped before packaging. Keep that tag intact and move the unpublished notes to v0.0.27 in all nine locales, directly after the last public release v0.0.25. Refreshed the shipped catalog (330 providers, 10,735 models).
+- Replaced stale assumptions about topbar state reads, inline settlement callbacks and a separate Computer Use picker. Rendered controls and real turn waiters now cover active vs. unrelated turns, successful turns, failures and cancellation. No runtime workaround or release checks disabled.
+- Node 24: build, desktop typecheck, lint, release preflight, 1,550 shared tests, 8 release script tests, 3 origin tests and two overlapping desktop selections (104 and 175 tests) passed. All six local failures from the old tag were covered by passing reruns. The pi-host suite passed 69 tests with one platform skip using official Node 24 instead of a relocated Homebrew executable.

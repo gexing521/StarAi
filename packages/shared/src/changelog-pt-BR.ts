@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
-    version: "0.0.26",
+    version: "0.0.27",
     highlights: [
       "Transforme uma conversa individual em grupo sem perder o histórico. Responda às perguntas nos cartões e consulte os arquivos e as atividades no painel do grupo.",
       "Agende tarefas recorrentes em um grupo. Elas aguardam o fim do turno atual e são pausadas automaticamente após várias falhas seguidas.",

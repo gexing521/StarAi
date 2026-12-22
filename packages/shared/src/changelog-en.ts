@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
-    version: "0.0.26",
+    version: "0.0.27",
     highlights: [
       "Turn a direct chat into a group without losing its history. Answer questions on cards and review files and activity in the group panel.",
       "Schedule recurring tasks in a group. They wait for the current turn to finish and pause automatically after repeated failures.",

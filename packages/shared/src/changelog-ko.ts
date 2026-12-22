@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
-    version: "0.0.26",
+    version: "0.0.27",
     highlights: [
       "기존 대화 기록을 유지하면서 일대일 채팅을 그룹 채팅으로 전환할 수 있습니다. 카드에서 질문에 답하고 그룹 패널에서 파일과 활동 내역을 확인하세요.",
       "그룹에 반복 작업을 예약할 수 있습니다. 현재 대화 차례가 끝나면 실행되며 연속으로 실패하면 자동으로 일시 중지됩니다.",

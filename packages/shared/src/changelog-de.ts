@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
-    version: "0.0.26",
+    version: "0.0.27",
     highlights: [
       "Einzelchats lassen sich mit ihrem Verlauf in Gruppenchats umwandeln. Fragen können Sie direkt auf Karten beantworten, Dateien und Aktivitäten in der Gruppenansicht prüfen.",
       "Wiederkehrende Aufgaben lassen sich in Gruppen planen. Sie warten das Ende der laufenden Runde ab und pausieren nach mehreren Fehlern in Folge automatisch.",
