@@ -166,6 +166,38 @@ export type GroupPendingAsk = {
   proposedTargetName?: string;
 };
 
+export type GroupArtifactKind = "file" | "image" | "video" | "audio";
+
+export type GroupArtifactEntry = {
+  path: string;
+  kind: GroupArtifactKind;
+  employeeId: string;
+  employeeName: string;
+  toolName: string;
+  round: number;
+  updatedAt: number;
+};
+
+export type GroupActivityEntry = {
+  id: string;
+  timestamp: number;
+  round: number;
+  employeeId: string;
+  employeeName: string;
+  toolName: string;
+  summary?: string;
+  status: "ok" | "denied" | "failed";
+  durationMs?: number;
+  paths?: string[];
+  errorCode?: string;
+};
+
+export type GroupActivitySnapshot = {
+  sessionId: string;
+  artifacts: GroupArtifactEntry[];
+  activity: GroupActivityEntry[];
+};
+
 export type GroupRunState = {
   sessionId: string;
   /** Fencing token identifying the active/latest run; used to drop stale events and writes. */

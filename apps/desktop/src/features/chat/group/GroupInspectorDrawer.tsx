@@ -32,8 +32,9 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
+import { GroupArtifactsActivityPanel } from "./GroupArtifactsActivityPanel";
 import { GroupMemoryPanel } from "./GroupMemoryPanel";
-import { Select, cx } from "../../../components/ui";
+import { SegmentedControl, Select, cx } from "../../../components/ui";
 import { employeesApi } from "../../../lib/employees-api";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
@@ -85,6 +86,7 @@ export function GroupInspectorDrawer({
   const showToast = useAppStore((s) => s.showToast);
 
   const config = session.groupConfig;
+  const [drawerTab, setDrawerTab] = useState<"settings" | "artifacts" | "activity">("settings");
   const [topicDraft, setTopicDraft] = useState(config?.topic ?? "");
   const [addSearch, setAddSearch] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -243,7 +245,24 @@ export function GroupInspectorDrawer({
         </button>
       </div>
 
+      <div className="group-inspector-tabs">
+        <SegmentedControl
+          label={t("groupChat.inspector.title")}
+          value={drawerTab}
+          onChange={setDrawerTab}
+          options={[
+            { value: "settings", label: t("groupChat.inspector.tabs.settings") },
+            { value: "artifacts", label: t("groupChat.inspector.tabs.artifacts") },
+            { value: "activity", label: t("groupChat.inspector.tabs.activity") },
+          ]}
+        />
+      </div>
+
       <div className="group-inspector-body">
+        {drawerTab !== "settings" ? (
+          <GroupArtifactsActivityPanel sessionId={session.id} view={drawerTab} byId={byId} />
+        ) : (
+        <>
         <GroupRunStats sessionId={session.id} />
         {/* Saved titles have no provenance flag. Keep member lists out of image prompts even after roster changes. */}
         <GroupAvatarPicker key={session.id} title={session.title} image={config.avatarImage}
@@ -543,6 +562,8 @@ export function GroupInspectorDrawer({
             <span>{t("groupChat.inspector.exportTeam")}</span>
           </button>
         </section>
+        </>
+        )}
       </div>
     </aside>
   );

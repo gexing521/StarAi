@@ -282,6 +282,11 @@ export const employeesEn = {
     inspector: {
       title: "Group Inspector",
       toggle: "Group settings",
+      tabs: {
+        settings: "Settings",
+        artifacts: "Artifacts",
+        activity: "Activity",
+      },
       members: "Members",
       addMember: "Add employee…",
       removeMember: "Remove",
@@ -330,6 +335,17 @@ export const employeesEn = {
       holdHandoffMessage: "Hold off on handing this over for now.",
       customPlaceholder: "Or type a custom answer…",
       send: "Reply",
+    },
+    artifacts: {
+      count: "{{count}} deliverables",
+      empty: "No deliverables recorded yet. Files, images, videos, and audio produced by employees appear here.",
+    },
+    activity: {
+      count: "{{count}} tool events",
+      empty: "No tool activity recorded yet.",
+      refresh: "Refresh",
+      filterEmployee: "Filter by employee",
+      allEmployees: "All members",
     },
     composer: {
       placeholder: "Message the group, or type @ to call specific employees…",
@@ -658,6 +674,11 @@ export const employeesZhCN: EmployeesCatalog = {
     inspector: {
       title: "群聊设置与成员",
       toggle: "群信息",
+      tabs: {
+        settings: "设置",
+        artifacts: "成果物",
+        activity: "轨迹",
+      },
       members: "群成员",
       addMember: "拉人进群",
       removeMember: "移出",
@@ -706,6 +727,17 @@ export const employeesZhCN: EmployeesCatalog = {
       holdHandoffMessage: "先暂缓交接，听我进一步指示。",
       customPlaceholder: "或直接输入你的答复…",
       send: "回复",
+    },
+    artifacts: {
+      count: "共 {{count}} 项成果物",
+      empty: "暂无产出成果物。员工写入或生成的文件、图片、视频与音频会自动汇总在此。",
+    },
+    activity: {
+      count: "共 {{count}} 条执行记录",
+      empty: "暂无工具执行记录。",
+      refresh: "刷新",
+      filterEmployee: "按员工筛选",
+      allEmployees: "全部成员",
     },
     composer: {
       placeholder: "在群里发消息，输入 @ 可点名一位或多位员工…",
@@ -939,6 +971,11 @@ export const employeesZhTW: EmployeesCatalog = {
       maxRounds: "最多討論輪數",
       title: "群聊設定與成員",
       toggle: "群資訊",
+      tabs: {
+        settings: "設定",
+        artifacts: "成果物",
+        activity: "軌跡",
+      },
       members: "群成員",
       addMember: "拉人進群",
       minMembersHint: "群聊至少需保留 1 位成員，可先拉入新成員後再移出。",
@@ -967,6 +1004,17 @@ export const employeesZhTW: EmployeesCatalog = {
       holdHandoffMessage: "先暫緩交接，等我進一步指示。",
       customPlaceholder: "或直接輸入你的答覆…",
       send: "回覆",
+    },
+    artifacts: {
+      count: "共 {{count}} 項成果物",
+      empty: "暫無產出成果物。員工寫入或產生的檔案、圖片、影片與音訊會自動彙整於此。",
+    },
+    activity: {
+      count: "共 {{count}} 筆執行紀錄",
+      empty: "暫無工具執行紀錄。",
+      refresh: "重新整理",
+      filterEmployee: "依員工篩選",
+      allEmployees: "全部成員",
     },
     composer: {
       ...employeesZhCN.groupChat.composer,

@@ -1,4 +1,5 @@
 import { groupDecisions } from "../services/group-memory.ts";
+import { collectGroupActivity } from "../services/group-activity.ts";
 import { basename } from "node:path";
 import { dialog, nativeImage, type BrowserWindow } from "electron";
 import type { ImageApi, ImageModel } from "@earendil-works/pi-ai";
@@ -312,6 +313,15 @@ export function registerEmployeesIpc({
       throw Object.assign(new Error("Invalid group id"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     }
     return groupDecisions(requireHost(getHost), id);
+  });
+
+  handle(IPC.invoke.groupActivity, async (payload: { sessionId?: string } = {}) => {
+    const id = payload.sessionId;
+    if (typeof id !== "string" || !id.trim() || id.length > 128) {
+      throw Object.assign(new Error("Invalid group id"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    const live = groupOrchestrator?.liveRunSnapshot(id);
+    return collectGroupActivity(getHost(), id, live?.toolState, live?.state);
   });
 
   handle(IPC.invoke.groupRegenerate, async (payload: { sessionId?: string; messageId?: string } = {}) => {

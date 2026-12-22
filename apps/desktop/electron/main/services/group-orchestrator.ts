@@ -81,18 +81,10 @@ export class GroupOrchestrator {
   private get waiting() { return this.ledger.waiting; }
   constructor(deps: GroupOrchestratorDeps) { this.deps = deps; }
   /** Restore paused/waiting runs from the SQLite run ledger after restart. */
-  async hydrateFromHost(): Promise<GroupRunState[]> {
-    await this.ledger.hydrateAll(this.deps.getHost(), id => this.isRunning(id));
-    return this.runStates();
-  }
-  private persistRun(activeRun: ActiveGroupRun, allowReplace = false): void {
-    this.ledger.persist(this.deps.getHost(), activeRun, allowReplace);
-  }
-  private stampState(activeRun: ActiveGroupRun, state: GroupRunState): GroupRunState {
-    activeRun.seq += 1;
-    return { ...state, runId: activeRun.runId, seq: activeRun.seq, updatedAt: Date.now() };
-  }
-
+  async hydrateFromHost(): Promise<GroupRunState[]> { await this.ledger.hydrateAll(this.deps.getHost(), id => this.isRunning(id)); return this.runStates(); }
+  private persistRun(activeRun: ActiveGroupRun, allowReplace = false): void { this.ledger.persist(this.deps.getHost(), activeRun, allowReplace); }
+  private stampState(activeRun: ActiveGroupRun, state: GroupRunState): GroupRunState { activeRun.seq += 1; return { ...state, runId: activeRun.runId, seq: activeRun.seq, updatedAt: Date.now() }; }
+  liveRunSnapshot(sessionId: string) { const run = this.activeRuns.get(sessionId); return run ? { state: run.state, toolState: run.tools.snapshot() } : undefined; }
   stopAll() {
     for (const id of new Set([...this.preparing.keys(), ...this.activeRuns.keys()])) this.stop(id);
     this.waiting.clear();
