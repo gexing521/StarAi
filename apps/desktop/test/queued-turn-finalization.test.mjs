@@ -214,6 +214,10 @@ for (const status of ["completed", "error", "aborted"]) {
     f.activeTurns.set("s2", "other-session");
     await f.bridge.queue.push({ sessionId: "s2", content: "unrelated follow-up" });
 
+    let settled = false;
+    void f.coordination.waitForTurnSettlement(SESSION, FIRST_TURN).then(() => {
+      settled = true;
+    });
     const pending = f.finish(status);
     assert.equal(
       f.finish(status),
@@ -222,6 +226,7 @@ for (const status of ["completed", "error", "aborted"]) {
     );
     await setImmediate();
     assert.equal(f.writes.length, 1);
+    assert.equal(settled, false, "waiters must not wake while the durable write is pending");
     assert.equal(
       f.prompts.length,
       0,
@@ -232,6 +237,7 @@ for (const status of ["completed", "error", "aborted"]) {
     f.writes[0].resolve({ ok: true });
     await pending;
     await setImmediate();
+    assert.equal(settled, true, "the finalized turn must release its waiters");
     assert.deepEqual(
       f.prompts.map((p) => p.content),
       ["first follow-up"],

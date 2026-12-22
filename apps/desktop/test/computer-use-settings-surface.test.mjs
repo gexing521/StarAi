@@ -45,6 +45,7 @@ test("computer use keeps controls and required status without explanatory copy",
     }
     assert.ok(!html.includes("computerUse.model"));
     assert.ok(!html.includes("computerUse.chooseModel"));
+    assert.doesNotMatch(html, /settings-model-select/, "computer use follows the conversation model");
     assert.equal(html.includes("computerUse.reviewSharing"), enabled);
     assert.equal(html.includes("computerUse.captureWithPixels"), enabled);
     assert.match(html, /role="switch"/);
