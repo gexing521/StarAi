@@ -208,6 +208,10 @@ synthesis and refuses a stale one. Therefore:
 
 ## The bound model and the loop
 
+Discard a pending review image if takeover occurs during capture or the
+final Host check. An interrupted review request still counts against the
+two-request limit; if the last verdict is stale, ask the user instead.
+
 Human takeover invalidates every decision based on the previous observation,
 even when the user resumes before inference returns. No remaining batch input,
 launch or stale completion verdict is replayed. Resume requires a fresh full

@@ -571,7 +571,9 @@ export function createComputerUseTool(options: {
           wait: (ms) => abortableWait(ms, signal),
           decide,
           ...(captureMode === "a11y-and-pixels" && (!activeGrant || activeGrant.capture === "a11y-and-pixels") ? {
-            verifyGoal: createGoalReviewer({ provider, host, sessionId, signal, complete, log: options.log }),
+            verifyGoal: createGoalReviewer({
+              provider, host, sessionId, signal, complete, log: options.log, takeoverGeneration: takeover.generation,
+            }),
           } : {}),
           onStep: (step) => options.onStep?.({ ...step, sessionId }),
           onCursor: (event: ComputerCursorEvent) => options.overlay.apply(event),

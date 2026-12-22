@@ -78,6 +78,35 @@ describe("visual completion review", () => {
     expect(h.act).not.toHaveBeenCalled();
   });
 
+  it("counts interrupted review requests against the two-call limit", async () => {
+    let generation = 0;
+    const verifyGoal = vi.fn(async () => {
+      if (generation < 2) generation += 1;
+      return verified;
+    });
+    const result = await runComputerLoop({ instruction: "Save" }, {
+      observe: async () => frame(), decide: async () => done, act: vi.fn(),
+      takeoverGeneration: () => generation, verifyGoal,
+    });
+    expect(verifyGoal).toHaveBeenCalledTimes(2);
+    expect(result.outcome).toBe("needs-user");
+  });
+
+  it("discards the review capture if the user took over while it was being read", async () => {
+    let generation = 0;
+    const verifyGoal = vi.fn(async () => verified);
+    const result = await runComputerLoop({ instruction: "Save" }, {
+      observe: async (_target, options) => {
+        if (options?.forReview) generation += 1;
+        return frame();
+      },
+      decide: async () => generation === 0 ? done : ask, act: vi.fn(),
+      takeoverGeneration: () => generation, verifyGoal,
+    });
+    expect(result.outcome).toBe("needs-user");
+    expect(verifyGoal).not.toHaveBeenCalled();
+  });
+
   it("charges a replan against maxSteps", async () => {
     const h = run([done, click], [], [incomplete], 1);
     expect((await h.result).outcome).toBe("step-limit");

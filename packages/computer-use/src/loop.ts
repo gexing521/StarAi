@@ -205,7 +205,8 @@ export async function runComputerLoop(
   let feedback = new VisualFeedback();
   let generation = deps.takeoverGeneration?.();
   const interrupted = () => generation !== deps.takeoverGeneration?.();
-  let replanned = false;
+  // One initial review and one retry, including calls interrupted by takeover.
+  let reviewsRemaining = 2;
 
   const record = (step: ComputerStepRecord) => {
     steps.push(step);
@@ -394,16 +395,21 @@ export async function runComputerLoop(
       answer = parsed.answer;
 
       if (answer.kind === "done") {
-        if (!deps.verifyGoal) return { outcome: "done", summary: summarize("done", steps, answer.summary), steps };
-        const verdict = await reviewCompletion(input.instruction, observation,
-          () => deps.observe(undefined, { forReview: true }), deps.verifyGoal);
-        if (interrupted()) continue;
+        const verify = deps.verifyGoal;
+        if (!verify) return { outcome: "done", summary: summarize("done", steps, answer.summary), steps };
+        const reviewed = await reviewCompletion(input.instruction, observation,
+          () => deps.observe(undefined, { forReview: true }), async (request) => {
+            if (interrupted()) return '{"verdict":"unknown"}';
+            reviewsRemaining -= 1;
+            return verify(request);
+          });
+        if (interrupted() && reviewsRemaining > 0) continue;
+        const verdict = interrupted() ? "unknown" : reviewed;
         record({ index, action: "observe", ok: true, target: `Visual review: ${verdict}` });
         if (verdict === "complete") {
           return { outcome: "done", summary: `${summarize("done", steps, answer.summary)} Visual review confirmed the goal.`, steps };
         }
-        if (verdict === "incomplete" && !replanned) {
-          replanned = true;
+        if (verdict === "incomplete" && reviewsRemaining > 0) {
           index += 1;
           if (index >= maxSteps) break;
           activeZoomRect = undefined;

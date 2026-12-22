@@ -2704,6 +2704,9 @@ permission-request UI below has isolated fixture automation.
 
 - **Scenario**: Pause and resume while a model answer is in flight, and again
   after the first action of a batch. Use an isolated Host and a simulated model.
+- **Visual review**: Interrupt the clean capture, the last Host check and two
+  successive in-flight reviews. The first two cases must not send a stale image.
+  After two interrupted review requests, ask the user without a third request.
 - **Expected**: Never dispatch old input after resume. Inspect a fresh full
   frame before making a new decision; retain the grant and remaining budget.
 - **Automation**: `apps/desktop/test/computer-use-service.test.mjs`.

@@ -17,11 +17,13 @@ export function createGoalReviewer(options: {
   host: Pick<HostProcess, "call">;
   complete: typeof completeOneShot;
   signal: AbortSignal;
+  takeoverGeneration: () => number;
   log?: (message: string, data?: Record<string, unknown>) => void;
 }): GoalReviewer {
   const { provider, sessionId, host, signal } = options;
   return async (request) => {
     signal.throwIfAborted();
+    const generation = options.takeoverGeneration();
     try {
       // Sharing or the window grant can change while capturing or awaiting review.
       const authorized = async () => {
@@ -35,7 +37,7 @@ export function createGoalReviewer(options: {
           && grant?.state === "active" && grant.sessionId === sessionId && grant.capture === "a11y-and-pixels"
           && grant.grantId === request.grantId && grant.targetId === request.targetId && grant.revision === request.revision;
       };
-      if (!await authorized()) return UNKNOWN;
+      if (!await authorized() || options.takeoverGeneration() !== generation) return UNKNOWN;
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(REVIEW_TIMEOUT_MS)]);
       const result = await options.complete(provider, {
         systemPrompt: request.system,

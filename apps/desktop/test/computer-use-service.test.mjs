@@ -234,6 +234,41 @@ test("visual review follows the current model, never the legacy binding, with on
   }
 });
 
+test("takeover during the final Host check cancels the pending visual review", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  const { createComputerTakeoverController } = await import("../electron/main/computer-use/takeover.ts");
+  const takeover = createComputerTakeoverController();
+  const h = harness({ grant: grantFixture({ capture: "a11y-and-pixels" }) });
+  const hostCall = h.host.call;
+  let cleanFrame = false;
+  let reviews = 0;
+  h.host.call = async (method, params) => {
+    if (method === "settings.get" && cleanFrame && !takeover.generation()) {
+      takeover.setPaused(true);
+      takeover.setPaused(false);
+    }
+    return hostCall(method, params);
+  };
+  const tool = createComputerUseTool(deps(h, {
+    takeover,
+    capture: async ({ nodes }) => {
+      cleanFrame = !nodes;
+      return { mimeType: "image/png", base64: "frame" };
+    },
+    complete: async (_provider, _context, _thinking, options) => {
+      if (options.jsonObject) {
+        reviews += 1;
+        return { text: '{"verdict":"complete"}' };
+      }
+      return { text: takeover.generation() ? '{"kind":"ask","question":"Continue?"}' : '{"kind":"done","summary":"Ready"}' };
+    },
+  }));
+  const result = await tool(input());
+  assert.equal(takeover.generation(), 1);
+  assert.equal(result.content.outcome, "needs-user");
+  assert.equal(reviews, 0);
+});
+
 test("Computer rechecks text with local OCR before dispatching the original point", async (t) => {
   const { createComputerUseTool } = await loadService(t);
   for (const scenario of ["stable", "moved", "unavailable", "stopped"]) {
