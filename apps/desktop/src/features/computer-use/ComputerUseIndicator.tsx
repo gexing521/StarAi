@@ -88,7 +88,7 @@ export function ComputerUseIndicator({
         <span className={`computer-use-indicator-dot${paused ? " is-paused" : ""}`} aria-hidden="true" />
         <IconMonitor size={14} className="computer-use-indicator-icon" aria-hidden="true" />
         <span className="computer-use-indicator-label">
-          {t(paused ? "computerUse.takeoverActive" : "computerUse.operating")}
+          {paused ? t("computerUse.takeoverActive") : t("computerUse.operating")}
         </span>
         {targetLabel ? (
           <>
