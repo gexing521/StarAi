@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
-    version: "0.0.26",
+    version: "0.0.27",
     highlights: [
       "Convierte un chat individual en uno de grupo sin perder el historial. Responde a las preguntas en tarjetas y consulta los archivos y la actividad del grupo.",
       "Programa tareas recurrentes en un grupo. Esperan a que termine el turno actual y se pausan automáticamente tras varios fallos consecutivos.",

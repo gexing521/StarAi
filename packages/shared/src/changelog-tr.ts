@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
-    version: "0.0.26",
+    version: "0.0.27",
     highlights: [
       "Bire bir sohbeti geçmişini koruyarak grup sohbetine dönüştürün. Soruları kartlardan yanıtlayın, grup panelinde dosyaları ve etkinlikleri inceleyin.",
       "Gruplarda yinelenen görevler planlayın. Görevler mevcut turun bitmesini bekler ve art arda başarısız olursa otomatik olarak duraklatılır.",

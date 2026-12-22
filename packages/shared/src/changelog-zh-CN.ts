@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhCNEntries: ChangelogEntry[] = [
   {
-    version: "0.0.26",
+    version: "0.0.27",
     highlights: [
       "单聊可直接升级为群聊，保留原有记录。你可以在卡片上回答成员的问题，在群信息中查看交付文件和操作记录。",
       "定时任务可以发到指定群聊。任务会等当前对话结束再执行，连续失败后自动暂停。",

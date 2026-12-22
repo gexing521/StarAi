@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
-    version: "0.0.26",
+    version: "0.0.27",
     highlights: [
       "Transformez une conversation privée en discussion de groupe sans perdre l’historique. Répondez aux questions sur les cartes et consultez les fichiers et l’activité du groupe.",
       "Planifiez des tâches récurrentes dans un groupe. Elles attendent la fin du tour en cours et se mettent en pause après plusieurs échecs consécutifs.",
