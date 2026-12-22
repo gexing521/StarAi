@@ -232,6 +232,9 @@ async function observeChatResponse(
 
 export class StarAiSession {
   private current: AccountSession | null = null;
+  // A verified login can outlive an access token. Never attach a listener's
+  // lifetime to `current`, which is briefly null during an expiry renewal.
+  private login?: { accountId: number; sid: string; revoked: AbortController };
   private pending: Promise<AccountSession | null> | null = null;
   private currencyCache: { config: StarAiCurrencyConfig; expiresAt: number } | null = null;
   private revision = 0;
@@ -257,6 +260,18 @@ export class StarAiSession {
     this.current = null;
     this.pending = null;
     this.currencyCache = null;
+    this.endLogin();
+  }
+
+  private endLogin() {
+    const login = this.login;
+    this.login = undefined;
+    login?.revoked.abort();
+  }
+
+  loginSignal(session: AccountSession) {
+    if (!this.login || this.login.accountId !== session.account.id || this.login.sid !== session.sid) throw required();
+    return this.login.revoked.signal;
   }
 
   private request(path: string, init: RequestInit = {}, token?: string) {
@@ -297,6 +312,10 @@ export class StarAiSession {
       const epoch = this.revision;
       this.pending = this.refresh(epoch).then((session) => {
         if (epoch !== this.revision) throw required();
+        if (!session || this.login?.accountId !== session.account.id || this.login.sid !== session.sid) {
+          this.endLogin();
+          if (session) this.login = { accountId: session.account.id, sid: session.sid, revoked: new AbortController() };
+        }
         return this.current = session;
       }).finally(() => { if (epoch === this.revision) this.pending = null; });
     }
@@ -552,10 +571,12 @@ export class StarAiSession {
     };
   }
 
-  async submitChat(route: StarAiChatRoute, body: RecordValue, signal: AbortSignal) {
+  async submitChat(route: StarAiChatRoute, body: RecordValue, signal: AbortSignal, expectedSid?: string) {
     const epoch = this.revision;
     const session = await this.session();
-    if (!session || session.account.id !== route.accountId) throw required();
+    if (!session || session.account.id !== route.accountId || (expectedSid !== undefined && expectedSid !== session.sid)) {
+      throw required();
+    }
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (body.stream === true) headers.Accept = "text/event-stream";
     const requestBody = { ...body, model: route.model, group: route.group };

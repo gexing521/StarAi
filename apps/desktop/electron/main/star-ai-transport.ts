@@ -7,13 +7,19 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 type Selection = { accountId: number; group: string; models: readonly string[] };
 type ChatBody = Record<string, unknown>;
 export type StarAiChatRoute = { accountId: number; group: string; model: string; sessionId?: string };
+export type StarAiTransportEvent = {
+  bindingId: number;
+  action: "bound" | "restricted" | "extended" | "retired" | "drained" | "closed";
+  inFlight: number;
+  added?: number;
+  removed?: number;
+};
 export type StarAiTransportError = {
+  bindingId: number;
   phase: "submit" | "pipeline";
-  route: StarAiChatRoute;
   status?: number;
   requestId?: string;
-  code?: string;
-  message: string;
+  code: string;
 };
 type SubmitChat = (
   route: StarAiChatRoute,
@@ -22,15 +28,29 @@ type SubmitChat = (
 ) => Promise<Response>;
 type TransportOptions = {
   onError?: (error: StarAiTransportError) => void;
+  onEvent?: (event: StarAiTransportEvent) => void;
   onDrained?: () => void;
 };
 const host = "127.0.0.1";
 const maxBodyBytes = 32 * 1024 * 1024;
+let nextBindingId = 0;
+
+// Errors from fetch and streams can contain URLs, payloads or credentials.
+const diagnosticCodes = new Set([
+  "ABORT_ERR", "ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT", "EAI_AGAIN", "ENOTFOUND",
+  "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT",
+  "ERR_STREAM_PREMATURE_CLOSE", "STARAI_UNAVAILABLE", "STARAI_INVALID_RESPONSE",
+]);
+function diagnosticCode(error: unknown): string {
+  const e = error as { errorCode?: unknown; code?: unknown; cause?: { code?: unknown } } | null;
+  const code = e?.errorCode ?? e?.code ?? e?.cause?.code;
+  return typeof code === "string" && diagnosticCodes.has(code) ? code : "UNKNOWN";
+}
 
 type Scope = {
   accountId: number;
   group: string;
-  models: Set<string>;
+  models: Map<string, AbortController>;
   authorization: Buffer;
   revoked: AbortController;
 };
@@ -118,6 +138,7 @@ async function handleChat(
   scope: Scope | undefined,
   submit: SubmitChat,
   lifecycle: {
+    bindingId: number;
     retired: () => boolean;
     enter: () => void;
     leave: () => void;
@@ -145,14 +166,17 @@ async function handleChat(
   }
   const disconnected = new AbortController();
   response.once("close", () => disconnected.abort());
-  const signal = AbortSignal.any([disconnected.signal, scope.revoked.signal]);
   lifecycle.enter();
   try {
     const body = await receiveBody(request, response);
     if (!body) return;
-    if (signal.aborted || lifecycle.retired()) return fail(response, 401, "The local StarAI connection has changed.");
+    if (disconnected.signal.aborted || scope.revoked.signal.aborted || lifecycle.retired()) {
+      return fail(response, 401, "The local StarAI connection has changed.");
+    }
     const model = body.model;
-    if (typeof model !== "string" || !scope.models.has(model)) return fail(response, 403, "Model unavailable in the selected group.");
+    const grant = typeof model === "string" ? scope.models.get(model) : undefined;
+    if (typeof model !== "string" || !grant) return fail(response, 403, "Model unavailable in the selected group.");
+    const signal = AbortSignal.any([disconnected.signal, scope.revoked.signal, grant.signal]);
     const route: StarAiChatRoute = { accountId: scope.accountId, group: scope.group, model };
     const sessionId = request.headers["x-session-affinity"];
     if (typeof sessionId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
@@ -162,23 +186,16 @@ async function handleChat(
     try {
       upstream = await submit(route, { ...body, group: route.group }, signal);
     } catch (error) {
+      if (signal.aborted) return fail(response, 401, "The local StarAI connection has changed.");
       const code = (error as { errorCode?: unknown } | null)?.errorCode;
-      if (typeof code !== "string" || code !== "STARAI_LOGIN_REQUIRED") {
-        const msg = error instanceof Error ? error.message : String(error);
-        lifecycle.onError?.({
-          phase: "submit",
-          route,
-          ...(typeof code === "string" ? { code } : {}),
-          message: msg.slice(0, 240),
-        });
-      }
       if (code === "STARAI_LOGIN_REQUIRED") {
         return fail(response, 401, "Sign in to StarAI.");
       }
+      lifecycle.onError?.({ bindingId: lifecycle.bindingId, phase: "submit", code: diagnosticCode(error) });
       if (code === "STARAI_UNAVAILABLE") {
         return fail(response, 503, "StarAI service unavailable (HTTP 503).");
       }
-      // The request never reached the relay (offline, DNS, proxy, or socket error).
+      // An unanswered fetch does not prove whether the relay received the request.
       // Close the loopback socket without a synthetic HTTP status so agent-runtime
       // classifies it as a real NETWORK_ERROR instead of a relay HTTP 502.
       if (!response.destroyed) response.destroy();
@@ -221,25 +238,24 @@ async function handleChat(
     response.flushHeaders();
     const upstreamStream = Readable.fromWeb(upstream.body as NodeReadableStream<Uint8Array>);
     let streamError: unknown;
+    let cancelledBeforeError = false;
     upstreamStream.once("error", (err) => {
+      cancelledBeforeError = signal.aborted;
       streamError = err;
     });
     try {
       await pipeline(upstreamStream, response, { signal });
     } catch (error) {
       const cause = streamError ?? error;
-      const isExpectedAbort = (cause instanceof Error && cause.name === "AbortError")
-        && (disconnected.signal.aborted || scope.revoked.signal.aborted);
-      if (streamError !== undefined || !isExpectedAbort) {
-        const msg = cause instanceof Error ? cause.message : String(cause);
-        const code = (cause as { code?: unknown } | null)?.code;
+      // A pipeline fault can itself close the response. Only suppress an abort
+      // that followed cancellation, not an upstream error that caused closure.
+      const cancelled = streamError === undefined ? signal.aborted : cancelledBeforeError;
+      const code = diagnosticCode(cause);
+      const aborted = (cause instanceof Error && cause.name === "AbortError") || code === "ABORT_ERR";
+      if (!cancelled || !aborted) {
         lifecycle.onError?.({
-          phase: "pipeline",
-          route,
-          status: upstream.status,
+          bindingId: lifecycle.bindingId, phase: "pipeline", status: upstream.status, code,
           ...(requestId ? { requestId } : {}),
-          ...(typeof code === "string" ? { code } : {}),
-          message: msg.slice(0, 240),
         });
       }
       if (!response.destroyed) response.destroy();
@@ -256,6 +272,10 @@ export function createStarAiTransport(submit: SubmitChat, options?: TransportOpt
   let listener: ReturnType<typeof start> | undefined;
   let retired = false;
   let inFlight = 0;
+  const bindingId = ++nextBindingId;
+  function report(action: StarAiTransportEvent["action"], counts?: { added?: number; removed?: number }) {
+    options?.onEvent?.({ bindingId, action, inFlight, ...counts });
+  }
 
   function stopListener(current: ReturnType<typeof start> | undefined, force: boolean) {
     if (!current) return;
@@ -270,6 +290,7 @@ export function createStarAiTransport(submit: SubmitChat, options?: TransportOpt
   function start() {
     const server = createServer((request, response) => {
       void handleChat(request, response, active, submit, {
+        bindingId,
         retired: () => retired,
         enter: () => { inFlight += 1; },
         leave: () => {
@@ -279,6 +300,7 @@ export function createStarAiTransport(submit: SubmitChat, options?: TransportOpt
             listener = undefined;
             active = undefined;
             stopListener(current, false);
+            report("drained");
             options?.onDrained?.();
           }
         },
@@ -315,7 +337,8 @@ export function createStarAiTransport(submit: SubmitChat, options?: TransportOpt
       }
       const secretValue = randomBytes(32).toString("base64url");
       const scope: Scope = {
-        accountId, group, models: new Set(models), authorization: Buffer.from(`Bearer ${secretValue}`), revoked: new AbortController(),
+        accountId, group, models: new Map(models.map(id => [id, new AbortController()])),
+        authorization: Buffer.from(`Bearer ${secretValue}`), revoked: new AbortController(),
       };
       let prepared = true;
       return {
@@ -326,20 +349,46 @@ export function createStarAiTransport(submit: SubmitChat, options?: TransportOpt
           prepared = false;
           active?.revoked.abort();
           active = scope;
+          report("bound", { added: scope.models.size });
         },
         rollback() { prepared = false; },
       };
+    },
+    // Revoke immediately, even while publication is pending or a retired
+    // stream is draining. Kept models retain their original abort signal.
+    restrictModels(models: readonly string[]) {
+      if (!active) return;
+      const allowed = new Set(models);
+      let removed = 0;
+      for (const [model, grant] of active.models) {
+        if (allowed.has(model)) continue;
+        active.models.delete(model);
+        grant.abort();
+        removed++;
+      }
+      if (removed) report("restricted", { removed });
+    },
+    // Called only for the same scope after the Host commits the directory.
+    extendModels(models: readonly string[]) {
+      if (!active || retired) throw new Error("StarAI selection has changed.");
+      const before = active.models.size;
+      for (const model of models) {
+        if (!active.models.has(model)) active.models.set(model, new AbortController());
+      }
+      if (active.models.size > before) report("extended", { added: active.models.size - before });
     },
     /** Stop accepting new requests while allowing already-accepted streams to finish draining. */
     retire() {
       if (retired) return;
       retired = true;
       ++generation;
+      report("retired");
       if (inFlight === 0) {
         const current = listener;
         listener = undefined;
         active = undefined;
         stopListener(current, false);
+        report("drained");
         options?.onDrained?.();
       }
     },
@@ -351,6 +400,7 @@ export function createStarAiTransport(submit: SubmitChat, options?: TransportOpt
       active?.revoked.abort();
       active = undefined;
       stopListener(current, true);
+      if (current) report("closed");
     },
   };
 }

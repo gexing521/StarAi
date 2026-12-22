@@ -913,6 +913,29 @@ After confirming identity, Main requests `GET /api/user/desktop/bootstrap` with 
 
 Host suspension still removes providers and secrets. Main keeps at most 200 unique model names from the prior directory in memory for one same-account preview after authentication. `starAiDirectoryStatus` carries connecting, syncing (names only), ready, failed or signedOut. Preview rows have no provider IDs or selection handlers. Publish live providers after successful configuration independently of history and onboarding. Clear stale managed entries on sign-out, failure or account changes. Retry uses the existing login flow, which first checks for a valid session. Timing diagnostics record phases and durations only; `providers.publish` is a renderer performance measure.
 
+### Managed chat binding lifetime
+
+Main keeps a loopback URL and local bearer for each live login, account,
+provider ID and exact billing group. An access-token renewal for that login,
+recommendation reorder or change to other chat grants must not replace it.
+The picker still receives the new ordering. A running agent can send the
+next tool result on its original binding even after all HTTP streams finish.
+
+- Apply removals from an authenticated directory immediately. Cancel only the
+  withdrawn model's requests and reject later calls locally with HTTP 403.
+  Close the entire binding on group withdrawal, login replacement or logout.
+- Activate additions and new listeners only after Host publication succeeds.
+  If publication fails, report failure and keep only the intersection of the
+  old grants and the confirmed snapshot. A late completion cannot undo logout
+  or shutdown. Discovery failure still suspends new requests; accepted streams
+  may finish unless a later revocation cancels them.
+- A socket reset alone never authorizes a replay. The explicit pre-dispatch
+  expiry rule above is unchanged. Transport logs use a process-local binding
+  number, events, counts, phases, allowlisted codes, status and validated
+  relay request IDs only. Do not log credentials, payloads or raw errors.
+
+See [Managed chat binding lifetime](../../adr/starai-chat-binding-lifetime.md).
+
 ## StarAI Studio video directory
 
 `/api/user/self/groups` can return an independent `studio_video_models` array. Each entry supplies an exact model ID, description, USD prices by resolution, billing mode, default and range of seconds, ordered resolutions and ratios (default first), image bounds and audio/video maxima. Zero minimum images permits text-only generation. Never advertise Studio models as chat models on this basis. An absent array enables the four legacy tools' models; an empty array enables none. Refreshing the account replaces the catalog.
