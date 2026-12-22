@@ -21,7 +21,7 @@ import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import { employeeHandoff, planGroupRound } from "./group-router.ts";
 import { groupParticipationHistory, type GroupParticipationHistory } from "./group-discussion.ts";
 import { scopeTransfer, settleHandoff } from "./group-handoff.ts";
-import { relayCue, requestsRelayReview, retryRelayCue } from "./group-relay-cue.ts";
+import { isNamedHandoffTask, relayCue, requestsRelayReview, retryRelayCue } from "./group-relay-cue.ts";
 import { relayHistory, relayRoute, splitRelayTargets } from "./group-return-review.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 import { isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
@@ -308,6 +308,7 @@ export class GroupOrchestrator {
   private updateRunState(activeRun: ActiveGroupRun, patch: Partial<GroupRunState>): void {
     if (activeRun.controller.signal.aborted || this.activeRuns.get(activeRun.state.sessionId) !== activeRun) return;
     activeRun.state = this.stampState(activeRun, { ...activeRun.state, ...patch });
+    if (patch.turnsStarted !== undefined) this.persistRun(activeRun);
     this.deps.emitGroupState(activeRun.state);
   }
 
@@ -521,6 +522,8 @@ export class GroupOrchestrator {
     const maxTurns = continuous ? Infinity : config.maxTurns ?? DEFAULT_GROUP_MAX_TURNS;
     const peerRoster = rosterLine(coordination ? coordination.roster.slice(0, maxTurns) : profiles);
     const cue = !coordination ? relayCue(config, profiles, params.userMessage, mentionedEmployeeIds, participation, history) : undefined;
+    const namedTask = !coordination && !cue && isNamedHandoffTask(config, profiles, userText, mentionedEmployeeIds, participation);
+    const awaiting = !namedTask && !!participation.awaiting?.length;
     const relay = relayHistory(cue, history, params.userMessage);
     const alreadySpokenIds: string[] = [...(resume?.alreadySpokenIds ?? relay.priorOwners)];
     const intended = new Set([...(coordination?.roster.map(m => m.id) ?? []), ...(resume?.intended ?? [])]);
@@ -610,9 +613,7 @@ export class GroupOrchestrator {
         const limited = admitted.length < speakers.length ||
           (admitted.length === remainingTurns && !plan.doneAfterRound && round < maxRounds);
         this.updateRunState(activeRun, {
-          round,
-          routeKind: plan.routeKind,
-          queuedSpeakerIds: admitted.map((s) => s.id),
+          round, routeKind: plan.routeKind, queuedSpeakerIds: admitted.map((s) => s.id),
           notice: limited ? "turnLimit" : plan.notice,
         });
 
@@ -622,10 +623,10 @@ export class GroupOrchestrator {
         const check = continuous && coordination?.board ? await productionOutputCheck(session.projectPath, coordination.board.snapshot()) : undefined;
         if (signal.aborted) break;
         const cueStart = !!cue && round === 1 && plan.routeKind === "mention" && admitted.length === 1 && admitted[0].id === cue.owner;
+        const namedStart = namedTask && round === 1 && plan.routeKind === "mention" && admitted.length === 1;
         const pipeline = cueStart || (!coordination && config.mode === "handoff" && plan.routeKind === "handoff");
-        const openRelay = pipeline && (!plan.directed || handoffIds.length > 0) &&
-          (!continuous || (!participation.awaiting?.length && (!cueStart || !!cue.goal)));
-        const allowHandoff = openRelay || Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
+        const openRelay = pipeline && (!plan.directed || handoffIds.length > 0) && (!continuous || (!awaiting && (!cueStart || !!cue.goal)));
+        const allowHandoff = namedStart || openRelay || Boolean(plan.allowHandoff && !limited && round < maxRounds && admitted.length < remainingTurns);
         const blockedIds = [...(openRelay ? [] : attemptedIds), ...admitted.map(m => m.id)];
         const transfer = pipeline && (!continuous || openRelay) ? scopeTransfer(profiles, config, [...attemptedIds, ...admitted.map(m => m.id)],
           userText, round < maxRounds) : undefined;
@@ -705,9 +706,9 @@ export class GroupOrchestrator {
           awaiting: outcome.awaiting, projectPath: session.projectPath, intended, check });
         if (board) this.updateRunState(activeRun, { tasks: board.tasks, ...(!continuous ? { maxRounds: (maxRounds = board.maxRounds) } : {}) });
         if (pipeline && !roundResults.some(m => m?.status === "complete") && (signal.aborted || budgetCut)) break;
-        const baton = proto.baton ?? (allowHandoff ? employeeHandoff(roundResults, profiles, config, blockedIds, !!cue || openRelay) : undefined);
+        const baton = proto.baton ?? (allowHandoff ? employeeHandoff(roundResults, profiles, config, blockedIds, config.mode === "handoff") : undefined);
         const { suggested, local } = splitRelayTargets(baton, attemptedIds);
-        const transferResult = pipeline ? settleHandoff(intended, transfer?.request, local) : undefined;
+        const transferResult = pipeline || namedStart ? settleHandoff(intended, transfer?.request, local) : undefined;
         handoffIds = transferResult?.ids ?? local ?? [];
         if (signal.aborted) break;
         if (outcome.awaiting.length) {
@@ -725,9 +726,9 @@ export class GroupOrchestrator {
             break;
           }
           if (summary) { postPlan = true; coordination = null; }
-          const reviewable = Boolean((openRelay || summary || coordination?.board || (coordination && (plan.brief || continuous))) &&
+          const reviewable = Boolean((openRelay || (namedStart && suggested) || summary || coordination?.board || (coordination && (plan.brief || continuous))) &&
             (summary || plan.routeKind !== "summary") && (continuous || !cue?.owner || (baton === undefined ? !!cue.goal : baton.length > 0) || supervisor.supervised) &&
-            (continuous || !transfer?.request) && !participation.awaiting?.length && !budgetCut && roundResults.some(m => m?.status === "complete"));
+            (continuous || !transfer?.request) && !awaiting && !budgetCut && roundResults.some(m => m?.status === "complete"));
           const step = await settle(round, remainingTurns - admitted.length, reviewable, transfer?.request?.targetId ?? suggested, plan.brief);
           if (!current() || step.kind === "pause") break;
           if (step.kind === "end") { cursor.exhausted = true; break; }
@@ -744,7 +745,7 @@ export class GroupOrchestrator {
           cursor.exhausted = true;
           break;
         }
-        if (pipeline && handoffIds.length && admitted.length === remainingTurns) {
+        if (transferResult && handoffIds.length && admitted.length === remainingTurns) {
           this.updateRunState(activeRun, { notice: "turnLimit" });
           break;
         }

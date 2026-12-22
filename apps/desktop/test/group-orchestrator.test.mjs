@@ -2160,11 +2160,11 @@ test("a Handoff cue falls back to a fresh baton across a budget cut without invi
   assert.ok(!h.states.at(-1).resumable);
 });
 
-test("a Handoff cue cannot reopen a historical reply, overrule a question or override a targeted task", async () => {
+test("a Handoff cue cannot reopen a historical reply, overrule a question or override a restricted audience", async () => {
   const baton = "Art ready.\n@陈默 接棒";
   for (const [text, reply, notice] of [["@唐粒", "Done."], ["@唐粒", "@陈默"], ["@唐粒", "> @陈默 接棒"],
     ["@唐粒", "@用户 现在继续吗？", "awaitingUser"], ["@唐粒", "@不存在 接棒", "noTargets"],
-    ["@唐粒 只要你回答", baton], ["@唐粒 核对色板", baton]]) {
+    ["@唐粒 只要你回答", baton], ["@唐粒 核对色板，不要转交", baton]]) {
     const h = discussion({ mode: "handoff", names: ["唐粒", "陈默"], completeTurn: async () => ({ text: reply }) });
     assert.deepEqual(await h.send(text), ["member-0"], text);
     assert.equal(h.states.at(-1).notice, notice);
@@ -2301,6 +2301,85 @@ test("restricted audiences and pending choices cannot expand a Handoff mention",
   }
 });
 
+test("a named Handoff task starts with its addressee and reviews both text and protocol transfers", async () => {
+  const responses = [
+    { text: "Art specs ready.\n\n@沈言 接棒" },
+    { text: "Frame timings ready.", protocolSignals: { handoff: { targetId: "member-0", summary: "Implement" } } },
+    { text: "Changes verified." },
+  ];
+  const h = supervisedHandoff({ names: ["陈默", "沈言", "唐粒"], preferences: { continuousHandoff: true },
+    respond: async () => responses.shift(),
+    decide: n => [{ action: "continue", next: "member-1" }, { action: "continue", next: "member-0" }, { action: "done" }][n - 1] });
+  h.persisted.push({ id: "prior", role: "user", content: "Earlier goal" },
+    { id: "ask", role: "assistant", status: "complete", senderEmployeeId: "member-1",
+      content: "@用户 请确认格式和时间，并告知是否现在请 @唐粒 接手补充开场规格？" });
+  const text = "蓝色标题 + 简短的开场音效。 @唐粒";
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text, mentionedEmployeeIds: ["member-2"] });
+  assert.deepEqual(h.persisted.slice(3).map(m => [m.senderEmployeeId, m.routeMeta.round]),
+    [["member-2", 1], ["member-1", 2], ["member-0", 3]]);
+  assert.deepEqual(h.reviews.map(r => supervisorState(r).suggested), ["member-1", "member-0", undefined]);
+  assert.match(JSON.stringify(h.reviews[0].ctx.messages), /蓝色标题/);
+  assert.doesNotMatch(JSON.stringify(h.reviews[0].ctx.messages), /Earlier goal/);
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.equal(h.states.at(-1).turnsStarted, 3);
+});
+
+test("a named Handoff task requires a deliberate transfer, an eligible peer and no audience restriction", async () => {
+  for (const [text, reply, notice] of [
+    ["@唐粒 核对色板", "Verified."], ["@唐粒 核对色板", "> @陈默 接棒"], ["@唐粒 核对色板", "@陈默"],
+    ["@唐粒 核对色板", "@缺席 接棒", "noTargets"], ["@唐粒 核对色板", "@用户 请选择色板？", "awaitingUser"],
+    ["只让 @唐粒 回复", "@陈默 接棒"], ["@唐粒 仅限唐粒处理", "@陈默 接棒"],
+    ["@唐粒 不要接力", "@陈默 接棒"], ["@唐粒 請勿轉交", "@陈默 接棒"],
+    ["@唐粒 review alone, do not delegate", "@陈默 接棒"], ["@唐粒 review, no handoff", "@陈默 接棒"],
+    ["@唐粒 你一个人完成", "@陈默 接棒"], ["@唐粒 handle this alone", "@陈默 接棒"],
+    ["@唐粒 独立完成，不要交给其他人", "@陈默 接棒"], ["@唐粒 仅限本人处理", "@陈默 接棒"],
+    ["@唐粒 @不存在 核对", "@陈默 接棒", "skippedTargets"],
+  ]) {
+    const h = supervisedHandoff({ preferences: { continuousHandoff: true }, respond: async () => ({ text: reply }),
+      decide: () => ({ action: "continue", next: "member-3" }) });
+    assert.deepEqual(await h.send(text), ["member-2"], `${text} → ${reply}`);
+    assert.equal(h.states.at(-1).notice, notice, text);
+    assert.equal(h.reviews.length, 0, text);
+  }
+});
+
+test("a named Handoff task respects the speaker budget and a pending transfer decision", async () => {
+  const replies = ["Ready.\n@陈默 接棒", "Reviewed."];
+  const h = discussion({ mode: "handoff", names: ["唐粒", "陈默"], preferences: { maxTurns: 1 },
+    completeTurn: async () => ({ text: replies.shift() }) });
+  assert.deepEqual(await h.send("@唐粒 核对色板"), ["member-0"]);
+  assert.equal(h.states.at(-1).notice, "turnLimit");
+  assert.equal(h.states.at(-1).resumable, true);
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.persisted.slice(1).map(m => m.senderEmployeeId), ["member-0", "member-1"]);
+  const pending = supervisedHandoff({ respond: async () => ({ text: "Ready.\n@陈默 接棒" }),
+    decide: () => ({ action: "continue", next: "member-3" }) });
+  pending.persisted.push({ id: "ask", role: "assistant", senderEmployeeId: "member-1", status: "complete",
+    content: "@用户 是否现在请 @陈默 开始实现？" });
+  assert.deepEqual(await pending.send("@唐粒 先核对色板"), ["member-2"]);
+  assert.equal(pending.reviews.length, 0);
+});
+
+test("a named Handoff task pauses on unavailable supervision and Continue reviews without replay", async () => {
+  let ready = false;
+  const h = supervisedHandoff({ preferences: { continuousHandoff: true },
+    respond: async () => ({ text: ready ? "Reviewed." : "Ready.\n@陈默 接棒" }),
+    decide: n => {
+      if (!ready) throw Error("offline");
+      return n === 2 ? { action: "continue", next: "member-3" } : { action: "done" };
+    } });
+  assert.deepEqual(await h.send("@唐粒 核对色板"), ["member-2"]);
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  assert.equal(h.states.at(-1).reviewIssue, "unavailable");
+  assert.equal(h.states.at(-1).resumable, true);
+  ready = true;
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.persisted.slice(1).map(m => m.senderEmployeeId), ["member-2", "member-3"]);
+  assert.equal(h.states.at(-1).notice, undefined);
+});
+
 test("a baton recipient can pass to a fresh specialist, including across a turn limit", async () => {
   for (const maxTurns of [12, 2]) {
     const replies = ["Brief ready.\n@江律 接棒", "Timing sheet ready.\n@陈默 接棒", "Analysis complete."];
@@ -2319,7 +2398,7 @@ test("a baton recipient can pass to a fresh specialist, including across a turn 
   }
 });
 
-test("a relay cannot loop back or extend a user mention", async () => {
+test("a relay cannot loop back but a new named task can hand off to a fresh specialist", async () => {
   const replies = ["@江律 接棒", "@洛音 接棒", "@陈默 接棒"];
   const h = discussion({ mode: "handoff", names: ["洛音", "江律", "陈默"],
     completeTurn: async () => ({ text: replies.shift() }) });
@@ -2329,7 +2408,8 @@ test("a relay cannot loop back or extend a user mention", async () => {
   await h.orchestrator.continue({ sessionId: groupId });
   await settled(h.orchestrator);
   assert.equal(h.persisted.length, 3); // No supervisor grant: no loop, including on Continue.
-  assert.deepEqual(await h.send("@江律 核对结果"), ["member-1"]);
+  replies.push("Verified.");
+  assert.deepEqual(await h.send("@江律 核对结果"), ["member-1", "member-2"]);
 });
 
 test("a handoff pipeline paused by a question resumes at the asking stage", async () => {

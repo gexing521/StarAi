@@ -130,6 +130,15 @@ single speaker; only the other target should be named as skipped.
 Switch back to Smart selection. With a simulated supervisor verify the second
 speaker sees the first reply and the host can end early or request a summary.
 
+In Handoff, send a new concrete task ending in a single member mention after
+a prior format question. Have that member pass to a second by final line and
+the second to a third via `GroupHandoff`. Verify review of the current goal,
+one start per assigned worker and the live ledger's round and active speaker
+before each reply. Repeat with a leading mention, an explicit solo request,
+a pending transfer approval, an invalid recipient and a quoted baton. Never
+expand restricted audiences or redirect a denied tool call. With continuous
+supervision unavailable, verify the pause reason and Continue without replay.
+
 In Handoff, select one worker with just a mention, interrupt the response,
 and retry the failed tail. Check one in-place replacement and one supervisor
 review of the new result with the preceding goal and relevant peer evidence.
@@ -204,7 +213,7 @@ Regeneration is read-only. Coverage: `group-participation-user-path.test.mjs`,
 `group-orchestrator.test.mjs` and `group-tools.test.mjs`.
 
 Verify a final explicit handoff can invite a fresh peer but cannot override
-user targeting or loop. In Handoff, have A pass to B and B to D. Verify D
+an exclusive audience or loop. In Handoff, have A pass to B and B to D. Verify D
 answers once without C starting. Repeat with a two-turn budget and confirm
 Continue starts only D. Run six members through each structured mode, repeat
 with a short budget and verify rotation. Check a two-person debate ends with

@@ -1,12 +1,12 @@
 import {
   hasGroupBroadcastMention, resolveGroupMentions, type EmployeeProfile, type GroupChatConfig, type SessionDetail, type UiMessage,
 } from "@pi-desktop/shared";
+import { restrictsDispatch } from "./group-coordination.ts";
 import { groupParticipationHistory, type GroupParticipationHistory } from "./group-discussion.ts";
 import { groupRoutingText } from "./group-prompt.ts";
 import { employeeHandoff } from "./group-router.ts";
 
-/** A cue names the first worker, not an exclusive audience. A concrete task,
- * broadcast, unresolved name or outstanding decision must remain targeted. */
+/** Only a bare cue can borrow a prior goal or reopen a failed continuation. */
 function cueOwner(text: string, members: readonly EmployeeProfile[]) {
   const value = text.trim();
   if (!value.startsWith("@") || hasGroupBroadcastMention(value)) return;
@@ -20,6 +20,23 @@ function cueOwner(text: string, members: readonly EmployeeProfile[]) {
     const rest = value.slice(alias.length + 1);
     if (!rest || (/^[\s,，:：]/u.test(rest) && cue.test(rest.replace(/^[\s,，:：]+/u, "")))) return owner.id;
   }
+}
+
+/** A new named task owns its own goal. Permit an explicit handoff, not a
+ * roster pass, an implicit approval or a replay of an older request. */
+export function isNamedHandoffTask(config: GroupChatConfig, members: readonly EmployeeProfile[], text: string,
+  mentioned: readonly string[], participation: GroupParticipationHistory): boolean {
+  if (config.mode !== "handoff" || config.replyPolicy === "mentions" || participation.pending?.handoff ||
+      !text.includes("@") || hasGroupBroadcastMention(text) || restrictsDispatch(text)) return false;
+  const { ids, unresolved } = resolveGroupMentions(text, members);
+  if (unresolved || ids.length !== 1 || mentioned.some(id => id !== ids[0]) || config.mutedIds?.includes(ids[0])) return false;
+  const owner = members.find(m => m.id === ids[0] && m.enabled !== false);
+  if (!owner) return false;
+  // Resolve the audience above, then disregard repeated handles when testing for task text.
+  const aliases = [owner.displayName, owner.name, owner.id, `{${owner.id}}`].filter(Boolean).sort((a, b) => b.length - a.length);
+  const task = aliases.reduce((body, alias) => body.replaceAll(`@${alias.toLowerCase()}`, " "), text.toLowerCase())
+    .replace(/^[\s,，:：]+|[\s。.!！,，]+$/gu, "");
+  return /[\p{L}\p{N}]/u.test(task) && !/^(?:请|請|好[的啊]?|可以|[确確][认認]|[继繼][续續]吧?|接手|接棒|接力|ok(?:ay)?|yes|continue|take over)$/u.test(task);
 }
 
 export type RelayCue = {

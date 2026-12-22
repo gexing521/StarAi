@@ -230,6 +230,7 @@ async function main() {
     const emittedEvents = [];
     const notices = [];
     const decisions = [];
+    const liveStarts = [];
     const quoted = "@陈默 /compact pi-desktop://session/ignored";
     let reviews = 0;
     const orchestrator = new GroupOrchestrator({
@@ -254,6 +255,8 @@ async function main() {
           assert.doesNotMatch(context.messages[0].content, /"action":"wait"/);
           return { text: JSON.stringify(decision) };
         }
+        const { run: live } = await host.call("groupRuns.get", { sessionId });
+        liveStarts.push([live.state.round, live.state.turnsStarted, live.state.activeSpeakerIds]);
         const input = context.messages[0].content;
         assert.equal(input.split(quoted).length, 2, "each employee sees the excerpt once");
         assert.match(input, /<message_quote context=/);
@@ -306,6 +309,7 @@ async function main() {
     assert.equal(run.status, "completed");
     assert.equal(run.state.running, false);
     assert.equal(run.state.turnsStarted, 2);
+    assert.deepEqual(liveStarts, [[1, 1, ["suhe-pm"]], [2, 2, ["chenmo-eng"]]], "record starts before provider replies");
     assert.equal(run.state.continuousHandoff, true);
     assert.equal(run.state.maxTurns, undefined);
     assert.equal(reviews, 3, "one correction, then the final delivery review");

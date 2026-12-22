@@ -32,8 +32,16 @@ tail as a single rewrite both bypassed stage supervision. A bare single mention
 or a short continuation cue selects the first worker. Give the tool-free
 supervisor bounded evidence from the preceding goal and its manual follow-ups;
 this evidence is neither a grant nor an instruction to replay past work.
-Without a usable decision, require an explicit final baton to a fresh worker.
-Keep concrete directed tasks, questions and multi-target mentions isolated.
+Without a usable decision, only Standard mode may follow an explicit final
+baton to a fresh worker; continuous supervision must pause for review.
+
+A single mention on a concrete Handoff task sets the first worker, not
+an exclusive audience. Unlike a bare cue, the current task is the goal:
+only a deliberate handoff can expand it. Do not turn a denied tool request
+into a transfer, reopen old work, infer approval or weaken job boundaries.
+Keep explicit audience restrictions, pending transfer decisions, new user
+questions and multiple or unresolved recipients local. Checkpoint speaker
+starts as well as settlements so a long-running successor does not look idle.
 
 Only an explicit retry of the latest failed cue reply can rejoin the normal
 loop. Replace that first row in place; do not append a second user message,
