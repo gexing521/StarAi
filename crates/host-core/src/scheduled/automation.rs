@@ -53,6 +53,24 @@ pub fn validate_execution_input(input: &Value) -> Result<()> {
             bail!("sessionMode must be perRun, reuse, or null");
         }
     }
+    if let Some(value) = input.get("targetSessionId") {
+        if !value.is_null()
+            && !value
+                .as_str()
+                .is_some_and(|id| !id.trim().is_empty() && id.chars().count() <= 128)
+        {
+            bail!("targetSessionId must be a nonempty string (<= 128 chars) or null");
+        }
+    }
+    if let Some(value) = input.get("maxConsecutiveFailures") {
+        if !value.is_null()
+            && !value
+                .as_u64()
+                .is_some_and(|n| (1..=50).contains(&n))
+        {
+            bail!("maxConsecutiveFailures must be an integer between 1 and 50, or null");
+        }
+    }
     Ok(())
 }
 
@@ -89,6 +107,24 @@ pub(crate) fn configure_execution(config: &mut Value, input: &Value) {
         } else if let Some(mode) = value.as_str() {
             object.insert("sessionMode".into(), json!(mode));
         }
+    }
+    if let Some(value) = input.get("targetSessionId") {
+        if value.is_null() {
+            object.remove("targetSessionId");
+        } else if let Some(id) = value.as_str() {
+            object.insert("targetSessionId".into(), json!(id.trim()));
+        }
+    }
+    if let Some(value) = input.get("maxConsecutiveFailures") {
+        if value.is_null() {
+            object.remove("maxConsecutiveFailures");
+        } else if let Some(n) = value.as_u64() {
+            object.insert("maxConsecutiveFailures".into(), json!(n));
+        }
+    }
+    if input.get("enabled").and_then(Value::as_bool) == Some(true) {
+        object.insert("consecutiveFailures".into(), json!(0));
+        object.remove("autoPausedReason");
     }
 }
 
@@ -170,6 +206,44 @@ pub fn running(db: &Database, id: &str) -> Result<bool> {
     )?)
 }
 
+/// Keep the binding and run history. Never turn a deleted target into a fresh chat.
+pub fn pause_missing_targets(conn: &rusqlite::Connection, target: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE scheduled_tasks
+         SET enabled = 0, updated_at = ?1,
+             config_json = json_set(config_json, '$.autoPausedReason', 'target_missing')
+         WHERE json_valid(config_json)
+           AND json_type(config_json, '$.targetSessionId') = 'text'
+           AND (?2 IS NULL OR json_extract(config_json, '$.targetSessionId') = ?2)
+           AND (enabled != 0 OR json_extract(config_json, '$.autoPausedReason') IS NOT 'target_missing')
+           AND NOT EXISTS (SELECT 1 FROM sessions
+                           WHERE id = json_extract(scheduled_tasks.config_json, '$.targetSessionId')
+                             AND deleted_at IS NULL)",
+        params![now_ms(), target],
+    )?;
+    Ok(())
+}
+
+/// Validate the effective binding after merging both legacy config and top-level fields.
+pub(super) fn validate_target(db: &Database, config: &mut Value) -> Result<()> {
+    if let Some(id) = config.get("targetSessionId").and_then(Value::as_str) {
+        let exists: bool = db.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1 AND deleted_at IS NULL)",
+            [id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            bail!("target session no longer exists");
+        }
+    }
+    if config.get("autoPausedReason").and_then(Value::as_str) == Some("target_missing") {
+        if let Some(object) = config.as_object_mut() {
+            object.remove("autoPausedReason");
+        }
+    }
+    Ok(())
+}
+
 /// Polling never replays missed occurrences or overlaps an unfinished run.
 pub fn due(db: &Database, now: i64) -> Result<Vec<String>> {
     let mut result = Vec::new();
@@ -190,6 +264,7 @@ pub fn due(db: &Database, now: i64) -> Result<Vec<String>> {
 }
 
 pub fn recover(db: &Database) -> Result<()> {
+    pause_missing_targets(db.conn(), None)?;
     // Database boot maintenance owns interruption of orphaned task_runs.
     // Restart starts from future occurrences; downtime never creates a burst.
     for task in super::list_tasks(db)? {
@@ -198,6 +273,74 @@ pub fn recover(db: &Database) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub struct ResolvedRunSession {
+    pub session_id: String,
+    pub session_kind: String,
+    pub starting_fresh: bool,
+}
+
+/// Resolve which session a scheduled run should target: a bound session (such
+/// as a group chat), a reused automation session, or a freshly created one.
+pub fn resolve_run_session(
+    db: &Database,
+    task: &super::ScheduledTask,
+    automatic: bool,
+    options: crate::sessions::SessionCreateOptions,
+) -> std::result::Result<ResolvedRunSession, (&'static str, String)> {
+    if let Some(ref target_id) = task.target_session_id {
+        let Some(target) = crate::sessions::session_summary(db, target_id)
+            .map_err(|e| ("INTERNAL", e.to_string()))?
+        else {
+            pause_missing_targets(db.conn(), Some(target_id))
+                .map_err(|e| ("INTERNAL", e.to_string()))?;
+            return Err((
+                "SCHEDULE_TARGET_SESSION_NOT_FOUND",
+                "target session no longer exists".to_string(),
+            ));
+        };
+        return Ok(ResolvedRunSession {
+            session_id: target.id,
+            session_kind: target.session_kind.unwrap_or_else(|| "direct".into()),
+            starting_fresh: false,
+        });
+    }
+    let uses_task_execution_settings = task.permission_mode.is_some()
+        || task.thinking_level.is_some()
+        || (task.provider_id.is_some() && task.model_id.is_some());
+    let target_project = options.project_path.clone();
+    let reused = if task.session_mode == "reuse" {
+        super::reusable_session(db, &task.id, target_project.as_deref())
+            .map_err(|e| ("INTERNAL", e.to_string()))?
+    } else {
+        None
+    };
+    let starting_fresh = reused.is_none();
+    let session_id = match reused {
+        Some(session_id) => session_id,
+        None => {
+            let session = if automatic || uses_task_execution_settings {
+                crate::sessions::create_session_with_options(db, options)
+            } else {
+                crate::sessions::create_session(
+                    db,
+                    options.title,
+                    options.mode,
+                    options.provider_id,
+                    options.model_id,
+                    options.project_path,
+                )
+            }
+            .map_err(|e| ("INTERNAL", e.to_string()))?;
+            session.id
+        }
+    };
+    Ok(ResolvedRunSession {
+        session_id,
+        session_kind: "direct".into(),
+        starting_fresh,
+    })
 }
 
 #[cfg(test)]

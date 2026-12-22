@@ -8,6 +8,7 @@ import { useAppStore } from "../../src/stores/app-store";
 import { useOpenChatFileRef } from "../../src/hooks/use-preview-target";
 import { FilesTab } from "../../src/components/workpanel/FilesTab";
 import { Markdown } from "../../src/components/Markdown";
+import { ChatFileChoiceDialog } from "../../src/components/ChatFileChoiceDialog";
 import { api } from "../../src/lib/api";
 import { SlotSessionProvider } from "../../src/plugins/renderer-slots/use-slots";
 import "../../src/styles/globals.css";
@@ -26,6 +27,7 @@ function Probe({ source = answer, owner = "", streaming = false }) {
       <div id="answer"><Markdown source={source} streaming={streaming} /></div>
     </SlotSessionProvider>
     {panel && <FilesTab />}
+    <ChatFileChoiceDialog />
   </>;
 }
 const root = document.getElementById("root");
@@ -189,10 +191,13 @@ window.probe = async ({ scratch, external, project }) => {
     await until(() => checked.length >= 32, "message filename budget");
     if (checked.length !== 32) throw Error("Filename budget reset between blocks");
     api.fsResolveRef = resolve;
-    render(answer);
+    render("[Earlier export](exports/project.docx)");
     select("project", project);
-    open("project.docx");
-    await until(() => body().includes("Project contents"), "project file");
+    node("#answer a").click();
+    await until(() => node(".chat-file-choices button"), "missing project link through main IPC");
+    if (useAppStore.getState().workPanelFileRequest) throw Error("Alternative opened without confirmation");
+    node(".chat-file-choices button").click();
+    await until(() => body().includes("Project contents"), "confirmed project file");
     return node(".file-viewer-path").textContent;
   };
 };

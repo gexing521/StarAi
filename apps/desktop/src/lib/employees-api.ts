@@ -195,8 +195,32 @@ export const employeesApi = {
       { sessionId, groupConfig },
     ),
 
+  upgradeSessionToGroup: (sessionId: string, groupConfig: GroupChatConfig, title?: string) =>
+    invokeResult<{ ok: boolean; session?: import("@pi-desktop/shared").SessionSummary; groupConfig: GroupChatConfig }>(
+      IPC.invoke.sessionUpgradeToGroup,
+      { sessionId, groupConfig, ...(title ? { title } : {}) },
+    ),
+
   groupDecisions: (sessionId: string) =>
     invokeResult<import("@pi-desktop/shared").GroupDecision[]>(IPC.invoke.groupDecisions, { sessionId }),
+
+  groupActivity: (sessionId: string) =>
+    invokeResult<import("@pi-desktop/shared").GroupActivitySnapshot>(IPC.invoke.groupActivity, { sessionId }),
+
+  proposeGroupLearning: (sessionId: string) =>
+    invokeResult<import("@pi-desktop/shared").GroupLearningProposeResult>(
+      IPC.invoke.groupProposeLearning,
+      { sessionId },
+    ),
+
+  applyGroupLearning: (
+    sessionId: string,
+    proposal: import("@pi-desktop/shared").GroupLearningProposal,
+  ) =>
+    invokeResult<import("@pi-desktop/shared").GroupLearningApplyResult>(
+      IPC.invoke.groupApplyLearning,
+      { sessionId, proposal },
+    ),
 
   sendGroupMessage: (payload: {
     sessionId: string;

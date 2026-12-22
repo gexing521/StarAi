@@ -62,27 +62,43 @@ export function renderTaskPlan(text: string, tasks: readonly GroupTask[], roster
 
 export type OutputCheck = (path: string) => Promise<"present" | "missing" | "unverified">;
 
-/**
- * Check a declared output inside the project only: a non-empty file or a
- * directory is present. A path outside the project, or a request without one,
- * is reported unverified rather than probed.
- */
-export function projectOutputCheck(projectPath: string | undefined): OutputCheck {
-  return async (path) => {
-    if (!projectPath) return "unverified";
-    const root = resolve(projectPath);
-    const target = resolve(root, path);
-    const rel = relative(root, target);
-    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "unverified";
-    try {
-      const [base, file] = await Promise.all([realpath(root), realpath(target)]);
-      const resolved = relative(base, file);
-      if (resolved === ".." || resolved.startsWith(`..${sep}`) || isAbsolute(resolved)) return "unverified";
-      const info = await stat(file);
-      return info.isDirectory() || (info.isFile() && info.size > 0) ? "present" : "missing";
-    } catch {
-      return "missing";
-    }
+/** Keep metadata local to the batch. Never inspect the target of an escaping symlink. */
+async function outputState(project: string | undefined, path: string) {
+  if (!project) return "unverified";
+  const root = resolve(project);
+  const target = resolve(root, path);
+  const outside = (rel: string) => rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+  if (outside(relative(root, target))) return "unverified";
+  try {
+    const [base, file] = await Promise.all([realpath(root), realpath(target)]);
+    if (outside(relative(base, file))) return "unverified";
+    const info = await stat(file, { bigint: true });
+    if (info.isDirectory()) return "directory";
+    if (!info.isFile() || !info.size) return "missing";
+    return { version: `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}` };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unverified";
+  }
+}
+
+export function projectOutputCheck(project: string | undefined): OutputCheck {
+  return async path => {
+    const state = await outputState(project, path);
+    return state === "missing" || state === "unverified" ? state : "present";
+  };
+}
+
+/** An existing file is not proof of this batch's production. Snapshot before dispatch. */
+export async function productionOutputCheck(project: string | undefined, tasks: readonly GroupTask[]): Promise<OutputCheck> {
+  const paths = tasks.flatMap(t => t.status === "running" && t.kind !== "review" ? t.outputs : []);
+  const prior = new Map(await Promise.all(paths.map(async path => [path, await outputState(project, path)] as const)));
+  return async path => {
+    const before = prior.get(path);
+    if (!before || before === "unverified") return "unverified";
+    const after = await outputState(project, path);
+    if (after === "unverified") return "unverified";
+    if (typeof after !== "object") return "missing";
+    return typeof before === "object" && before.version === after.version ? "missing" : "present";
   };
 }
 

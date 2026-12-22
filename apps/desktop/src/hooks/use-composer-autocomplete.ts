@@ -421,16 +421,12 @@ export function useComposerAutocomplete({
   const frozenRef = useRef<ComposerTrigger | null>(null);
 
   const liveTrigger = useMemo(
-    () => {
-      const next = enabled ? detectTrigger(value, cursor) : null;
-      return isGroupSession && next?.mode === "slash" ? null : next;
-    },
-    [enabled, value, cursor, isGroupSession],
+    () => (enabled ? detectTrigger(value, cursor) : null),
+    [enabled, value, cursor],
   );
   // During IME composition the menu freezes: no opening, closing, or
   // re-filtering until compositionend re-evaluates (D125).
-  const candidate = enabled && composing ? frozenRef.current : liveTrigger;
-  const trigger = isGroupSession && candidate?.mode === "slash" ? null : candidate;
+  const trigger = enabled && composing ? frozenRef.current : liveTrigger;
   useEffect(() => {
     if (!composing) frozenRef.current = liveTrigger;
   }, [composing, liveTrigger]);
@@ -618,9 +614,9 @@ export function useComposerAutocomplete({
   // the pre-warm off the pre-hydration empty workspace key, which would spend a
   // full host assembly and then be discarded.
   useEffect(() => {
-    if (!enabled || !ready || isGroupSession) return;
+    if (!enabled || !ready) return;
     return prewarmComposerCommands(workspaceKey, agentMode);
-  }, [enabled, ready, workspaceKey, agentMode, isGroupSession]);
+  }, [enabled, ready, workspaceKey, agentMode]);
 
   const items = useMemo<AutocompleteItem[]>(() => {
     if (!trigger || dismissed) return [];
@@ -629,7 +625,7 @@ export function useComposerAutocomplete({
         ? filterCommands(
             commandsForSession(commands, { remote: remoteSession }),
             trigger.query,
-            trigger.tokenStart > 0,
+            isGroupSession || trigger.tokenStart > 0,
           )
         : [];
     }
@@ -670,7 +666,11 @@ export function useComposerAutocomplete({
   const sourceReady =
     !!trigger &&
     (trigger.mode === "slash" ? commands !== null : isGroupSession || files !== null);
-  const open = !!trigger && !dismissed && sourceReady;
+  const open =
+    !!trigger &&
+    !dismissed &&
+    sourceReady &&
+    !(isGroupSession && trigger.mode === "slash" && items.length === 0);
 
   const close = useCallback(() => {
     if (triggerKey) setDismissedKey(triggerKey);

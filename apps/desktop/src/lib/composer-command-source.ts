@@ -78,12 +78,13 @@ export function fetchComposerCommands(key: string, mode = ""): Promise<ComposerC
   const tracked = api
     .composerCommands(mode ? { mode } : undefined)
     .then((res) => {
+      const list = Array.isArray(res?.commands) ? res.commands : [];
       // A read that started later owns the cache: a late answer for a previous
       // workspace or mode must not re-cold the current one.
       if (!cache || cacheWriteSeq === seq) {
-        cache = { key, mode, at: Date.now(), commands: res.commands };
+        cache = { key, mode, at: Date.now(), commands: list };
       }
-      return res.commands;
+      return list;
     })
     .finally(() => {
       // Identity, not key: an older read for the same key must not clear the

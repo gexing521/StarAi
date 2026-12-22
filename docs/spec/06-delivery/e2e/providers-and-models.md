@@ -40,6 +40,28 @@ Repeat with an unclassified 401 or another expiry on replay. Verify the turn
 stops, the error offers login guidance without API key settings, and a custom
 provider's 401 still offers its original settings action.
 
+## E2E-StarAI-tool-turn-directory-refresh
+
+1. Start a managed chat through the system SOCKS relay with a local fixture.
+   Hold the first SSE response open, add a second chat grant and refresh.
+   Finish the stream, run the simulated tool once, remove an unrelated grant
+   and refresh again. Submit the tool result on the **original** binding.
+   Expect two upstream calls, one tool execution and one final answer.
+2. Change recommendations. Verify the picker order changes, not the current
+   selection, URL or local bearer. Repeat a grant change against a temporary
+   Host database and read back the runtime binding. No real model is called.
+3. Delay and reject publication. A removed model must stop immediately, a
+   retained stream must finish and additions must stay inaccessible until a
+   later successful publication. Repeat with queued refreshes, expiry renewal,
+   group withdrawal, login change, logout, shutdown and a suspended stream.
+4. Cancel a stream and separately inject a real upstream abort, reset and
+   unanswered fetch. Expect no general replay. Only real faults are warnings;
+   diagnostics contain no raw exception text, payload, login or bearer.
+
+Coverage: `apps/desktop/test/star-ai-transport-refresh.test.mjs`. Build
+`host-core` in debug mode for the isolated Host case and build the agent
+runtime before running the desktop tests.
+
 ## E2E-StarAI-first-chat-directory-recovery
 
 Select `gpt-6.3-astra` in a managed group. Simulate a catalog outage that

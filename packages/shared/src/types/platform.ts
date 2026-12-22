@@ -143,6 +143,14 @@ export type ScheduledTask = {
    * continues the conversation its previous run used (`reuse`).
    */
   sessionMode?: ScheduledSessionMode;
+  /** Optional existing session (e.g. a group chat) that scheduled runs post into directly. */
+  targetSessionId?: string;
+  /** Consecutive failed runs since the last completion or explicit re-enable. */
+  consecutiveFailures?: number;
+  /** Threshold of consecutive failures after which the task auto-pauses (1..50, default 5). */
+  maxConsecutiveFailures?: number;
+  /** Non-empty when the runtime auto-paused this task (e.g. `"consecutive_failures"`). */
+  autoPausedReason?: string;
   providerId?: string;
   modelId?: string;
 };

@@ -6,6 +6,7 @@ import { assistantContent } from "./agent-messages.js";
 import { imageGenerationParameters } from "./image-generation/tool.js";
 import { videoGenerationParameters, videoGenerationDescription } from "./video-generation/tool.js";
 import { audioGenerationParameters, audioGenerationDescription } from "./audio-generation/tool.js";
+import { computerUseDescription, computerUseParameters } from "./computer-use/tool.js";
 import { requestCompletion, type OneShotCompleteOptions } from "./one-shot-complete.js";
 import type { RuntimeProviderConfig } from "./provider-binding.js";
 import { joinSummaries } from "./public-summary.js";
@@ -35,7 +36,19 @@ const catalog: Tool[] = [
     parameters: Type.Object(imageGenerationParameters) },
   { name: "GenerateVideo", description: videoGenerationDescription, parameters: Type.Object(videoGenerationParameters) },
   { name: "GenerateAudio", description: audioGenerationDescription, parameters: Type.Object(audioGenerationParameters) },
+  { name: "Computer", description: computerUseDescription, parameters: Type.Object(computerUseParameters) },
+  { name: "Skill", description: "Load the full instructions for an enabled skill by id before following it.",
+    parameters: Type.Object({ id: Type.String({ minLength: 1, maxLength: 256, description: "Skill id from the available skills list." }) }) },
 ];
+
+export type GroupDynamicToolSpec = {
+  name: string;
+  description: string;
+  parameters?: Record<string, unknown>;
+  mcpServerId?: string;
+  risk?: "low" | "medium" | "high";
+  planSafeActions?: string[];
+};
 
 const protocolCatalog: Tool[] = [
   {
@@ -86,8 +99,23 @@ export type GroupProtocolSignals = {
   taskPlan?: GroupProtocolTaskInput[];
 };
 
-export function groupEmployeeTools(names: readonly string[]): Tool[] {
-  return catalog.filter(t => names.includes(t.name));
+export function groupEmployeeTools(
+  names: readonly string[],
+  extraTools?: readonly GroupDynamicToolSpec[],
+): Tool[] {
+  const result = catalog.filter(t => names.includes(t.name));
+  if (!extraTools?.length) return result;
+  const seen = new Set(result.map(t => t.name));
+  for (const spec of extraTools) {
+    if (!names.includes(spec.name) || seen.has(spec.name)) continue;
+    seen.add(spec.name);
+    result.push({
+      name: spec.name,
+      description: spec.description || spec.name,
+      parameters: (spec.parameters ?? { type: "object", properties: {} }) as Tool["parameters"],
+    });
+  }
+  return result;
 }
 
 export function groupProtocolTools(options: { handoff?: boolean; askUser?: boolean; taskPlan?: boolean } = {}): Tool[] {
@@ -164,10 +192,12 @@ type GroupOptions = OneShotCompleteOptions & {
 
 function checkedArgs(tool: Tool, call: ToolCall) {
   const args = call.arguments;
-  if (!args || typeof args !== "object" || Array.isArray(args) ||
-      !("properties" in tool.parameters) || !tool.parameters.properties) return;
-  const fields = tool.parameters.properties;
-  if (Object.keys(args).some(key => !Object.hasOwn(fields, key))) return;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return;
+  const isDynamic = tool.name.startsWith("mcp_") || tool.name.startsWith("plugin_");
+  const hasProperties = Boolean(tool.parameters && typeof tool.parameters === "object" && "properties" in tool.parameters && tool.parameters.properties);
+  if (!hasProperties) return isDynamic ? (args as Record<string, unknown>) : undefined;
+  const fields = (tool.parameters as { properties: Record<string, unknown> }).properties;
+  if (!isDynamic && Object.keys(args).some(key => !Object.hasOwn(fields, key))) return;
   try { return validateToolArguments(tool, call); } catch { return; }
 }
 
@@ -231,7 +261,14 @@ export async function completeGroupEmployee(provider: RuntimeProviderConfig, bas
   let pendingNote = "";
   const protocolSignals: GroupProtocolSignals = {};
   const protocolNames = new Set((options.protocolTools ?? []).map(t => t.name));
-  const execTools = groupEmployeeTools(base.tools?.map(t => t.name) ?? []);
+  const dynamicTools: GroupDynamicToolSpec[] = (base.tools ?? [])
+    .filter(t => t.name.startsWith("mcp_") || t.name.startsWith("plugin_"))
+    .map(t => ({
+      name: t.name,
+      description: t.description,
+      parameters: t.parameters as unknown as Record<string, unknown>,
+    }));
+  const execTools = groupEmployeeTools(base.tools?.map(t => t.name) ?? [], dynamicTools);
   const protocolTools = (options.protocolTools ?? []).filter(t => protocolCatalog.some(c => c.name === t.name));
   const tools = [...execTools, ...protocolTools];
 

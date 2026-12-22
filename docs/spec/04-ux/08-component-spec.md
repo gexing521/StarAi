@@ -80,7 +80,7 @@ control must remain reachable. The adjacent work-panel header follows D686.
 
 **Group participation.** In free discussion, Smart selection handles collective
 greetings, introductions and polls locally: each available member replies once.
-An ordinary mention targets only those named, even if all are muted. Unknown
+An ordinary mention selects only those named for the first response, even if all are muted. Unknown
 or ambiguous names never fall back to automatic selection. Choosing a member
 in the UI uses their ID when necessary. A standalone `@all`, `@everyone` or
 Chinese equivalent overrides individual targets and addresses all unmuted
@@ -253,8 +253,15 @@ In Handoff, a single bare member name with `@` or a short continuation cue
 selects the first worker. Review a valid handoff or an unfinished preceding
 task with the same supervisor. In ordinary mode, when unavailable, only a deliberate final
 transfer line can start a fresh peer. A bare name in an employee reply is not
-such a transfer. A concrete directed task, pending question, restricted
-audience or broadcast cannot turn into an open relay. An explicit retry of
+such a transfer. A concrete Handoff task naming a single available member
+also selects the first worker, whether the mention precedes or follows the
+task. Only an explicit final transfer or valid `GroupHandoff` from that worker
+opens the relay. Review the current request, not an earlier goal. A denied
+tool call alone never redirects a named task. A new task can follow a prior
+question, but a pending transfer proposal, a new user question, an explicit
+solo instruction, restricted audience or broadcast cannot open this path.
+Record each speaker start in the run ledger before waiting for their reply.
+An explicit retry of
 the latest failed cue can replace it in place and continue the same request;
 rewriting history or a completed reply never starts additional workers.
 If a budget pauses a review, Continue must first review the same settled

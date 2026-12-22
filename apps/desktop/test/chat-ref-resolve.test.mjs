@@ -227,6 +227,63 @@ test("a partial path never degrades to a matching basename", async () => {
   assert.equal(await resolve("acp-server/src/main.rs", { workspace }), null);
 });
 
+test("interactive misses offer contained same-name files without weakening path resolution", async () => {
+  const workspace = tempTree("relocated", ["archive/报告 one.pdf", "other/报告 one.pdf", "final/demo 2.mp4", "draft.txt", "new/sub/item.ts"]);
+  const sibling = tempTree("sibling", ["other/demo 2.mp4"]);
+  const scratch = tempTree("own", ["other/demo 2.mp4"]);
+  const roots = { project: [folder(workspace), folder(sibling, false)], scratch };
+  const click = { literalPath: true, suggestMoved: true };
+  for (const ref of ["old/报告 one.pdf", join(workspace, "old/报告 one.pdf")]) {
+    assert.deepEqual(await resolveChatFileRefResult(ref, roots), { match: null });
+    const result = await resolveChatFileRefResult(ref, roots, click);
+    assert.equal(result.match, null);
+    assert.deepEqual(result.alternatives?.map(m => m.relativePath).sort(), ["archive/报告 one.pdf", "other/报告 one.pdf"]);
+  }
+  const one = await resolveChatFileRefResult(join(workspace, "old/demo 2.mp4"), roots, click);
+  assert.equal(one.match, null);
+  assert.deepEqual(one.alternatives?.map(m => m.absolutePath), [join(workspace, "final/demo 2.mp4")]);
+  const fromSibling = await resolveChatFileRefResult(join(sibling, "old/demo 2.mp4"), roots, click);
+  assert.deepEqual(fromSibling.alternatives?.map(m => m.absolutePath), [join(sibling, "other/demo 2.mp4")]);
+  assert.deepEqual(await resolveChatFileRefResult("old/demo 2.mp4", roots, { ...click, search: "snapshot" }), { match: null });
+  assert.deepEqual(await resolveChatFileRefResult(join(scratch, "old/demo 2.mp4"), roots, click), { match: null });
+  assert.deepEqual((await resolveChatFileRefResult("old/gone.csv", roots, click)).alternatives, []);
+  for (const ref of ["draft.txt", "sub/item.ts", join(workspace, "final/demo 2.mp4")]) {
+    const result = await resolveChatFileRefResult(ref, roots, click);
+    assert.ok(result.match);
+    assert.equal(result.alternatives, undefined);
+  }
+});
+
+test("a user retry can find a file moved after the cached listing was built", async () => {
+  const workspace = tempTree("fresh-search", ["draft/outline.md", "archive/anchor.txt"]);
+  const ref = join(workspace, "original/outline.md");
+  const click = { literalPath: true, suggestMoved: true };
+  const before = await resolveChatFileRefResult(ref, roots({ workspace }), click);
+  assert.equal(before.alternatives?.[0]?.relativePath, "draft/outline.md");
+  renameSync(join(workspace, "draft/outline.md"), join(workspace, "archive/outline.md"));
+  const retry = await resolveChatFileRefResult(ref, roots({ workspace }), { ...click, search: "extended" });
+  assert.equal(retry.match, null);
+  assert.deepEqual(retry.alternatives?.map(file => file.relativePath), ["archive/outline.md"]);
+  mkdirSync(dirname(ref));
+  writeFileSync(ref, "original restored");
+  const restored = await resolveChatFileRefResult(ref, roots({ workspace }), { ...click, search: "extended" });
+  assert.equal(restored.match?.absolutePath, ref);
+  assert.equal(restored.alternatives, undefined);
+});
+
+test("relocation suggestions cannot turn external, restricted, stale-link or malformed refs into project searches", async () => {
+  const workspace = tempTree("local", ["other/value.csv"]);
+  const outside = tempTree("external", []);
+  symlinkSync(outside, join(workspace, "link"), process.platform === "win32" ? "junction" : "dir");
+  const click = { literalPath: true, suggestMoved: true };
+  for (const path of [join(outside, "value.csv"), "../value.csv", "old/../missing/value.csv", "link/value.csv",
+    join(workspace, "link/value.csv"), "attachments/value.csv", ".git/value.csv", "~/dir/value.csv", "old/not-a-file/"]) {
+    const result = await resolveChatFileRefResult(path, roots({ workspace }), click);
+    assert.equal(result.match, null, path);
+    assert.equal(result.alternatives, undefined, path);
+  }
+});
+
 test("an ambiguous project match does not fall through to a different root", async () => {
   const workspace = tempTree("ambiguous-priority", ["a/page.md", "b/page.md"]);
   const scratch = tempTree("unique-scratch", ["page.md"]);

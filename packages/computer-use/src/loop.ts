@@ -22,8 +22,10 @@ import {
   type ComputerStepRecord,
 } from "@pi-desktop/shared";
 
-import { parseLoopAnswer, validateAnswerAction, type LoopAnswer } from "./answer.js";
-import { computeFrameDiff, FRAME_DIFF_STALE_THRESHOLD } from "./diff.js";
+import { parseLoopAnswer, validateAnswerAction, type LoopAnswer, type ModelAction } from "./answer.js";
+import { isOcrNode, verifyOcrTarget } from "./open-skydive.js";
+import { reviewCompletion, type GoalReviewer } from "./goal-review.js";
+import { VisualFeedback } from "./visual-feedback.js";
 import {
   buildDecisionRequest,
   windowLabel,
@@ -34,6 +36,8 @@ import {
 export type ObserveOptions = {
   /** Request a high-resolution crop of this normalized 0..1000 sub-region. */
   zoomRect?: ComputerNormRect;
+  /** A clean, unannotated window capture for the read-only reviewer. */
+  forReview?: boolean;
 };
 
 export type ComputerLoopDeps = {
@@ -43,6 +47,8 @@ export type ComputerLoopDeps = {
    * (and restore/focus) that window first; the host re-applies every refusal.
    */
   observe: (targetId?: string, options?: ObserveOptions) => Promise<Observation>;
+  /** Increments on human takeover, including pauses entirely inside inference. */
+  takeoverGeneration?: () => number;
   /** One host action. It throws a coded error when the host refuses. */
   act: (action: ComputerAction, expectedRevision: number) => Promise<ComputerActResult>;
   /** Launch or focus a desktop shortcut / installed application by name. */
@@ -55,6 +61,8 @@ export type ComputerLoopDeps = {
   batchStepDelayMs?: number;
   /** One request to the bound model. Returns raw text; the loop parses it. */
   decide: (request: DecisionRequest) => Promise<string>;
+  /** Only supplied for a vision-capable session with screenshot permission. */
+  verifyGoal?: GoalReviewer;
   onStep?: (step: ComputerStepRecord) => void;
   onCursor?: (event: ComputerCursorEvent) => void;
 };
@@ -124,6 +132,8 @@ function summarize(
   const ran = steps.filter(
     (step) =>
       step.action !== "observe"
+      && step.action !== "done"
+      && step.action !== "ask"
       && step.action !== "switch"
       && step.action !== "wait"
       && step.action !== "zoom",
@@ -192,51 +202,27 @@ export async function runComputerLoop(
   let repeatedRefusals = 0;
   let index = 0;
   let activeZoomRect: ComputerNormRect | undefined;
-  let lastFullTargetId: string | undefined;
-  let lastFullSignature: Uint8Array | undefined;
-  let staleStreak = 0;
+  let feedback = new VisualFeedback();
+  let generation = deps.takeoverGeneration?.();
+  const interrupted = () => generation !== deps.takeoverGeneration?.();
+  // One initial review and one retry, including calls interrupted by takeover.
+  let reviewsRemaining = 2;
 
   const record = (step: ComputerStepRecord) => {
     steps.push(step);
     deps.onStep?.(step);
   };
 
-  const trackFullObservation = (
-    next: Observation,
-    afterInputStep?: ComputerStepRecord,
-  ): Observation => {
-    if (next.zoomRect) {
-      return next;
-    }
-    const targetId = next.grant.targetId || undefined;
-    const signature = next.frameSignature;
-    let enriched = next;
-    if (afterInputStep && signature && lastFullSignature && targetId && targetId === lastFullTargetId) {
-      const ratio = computeFrameDiff(lastFullSignature, signature);
-      if (ratio !== undefined) {
-        afterInputStep.visualChange = ratio;
-        staleStreak = ratio < FRAME_DIFF_STALE_THRESHOLD ? staleStreak + 1 : 0;
-        enriched = { ...next, visualDiff: { changedRatio: ratio, staleStreak } };
-      }
-    } else if (targetId !== lastFullTargetId || !afterInputStep) {
-      if (targetId !== lastFullTargetId) {
-        staleStreak = 0;
-      }
-    }
-    if (signature && targetId) {
-      lastFullTargetId = targetId;
-      lastFullSignature = signature;
-    }
-    return enriched;
-  };
+  const trackFullObservation = (next: Observation) => feedback.track(next);
 
   type DispatchOutcome =
     | { kind: "ok"; actResult: ComputerActResult; step: ComputerStepRecord }
     | { kind: "invalid"; reason: string }
+    | { kind: "interrupted" }
     | { kind: "refused"; code: string; terminal?: ComputerRunOutcome };
 
   const dispatchSingleAction = async (
-    rawAction: ComputerAction,
+    rawAction: ModelAction,
     note?: string,
   ): Promise<DispatchOutcome> => {
     const validated = validateAnswerAction(rawAction, observation.inspection, activeZoomRect);
@@ -263,6 +249,12 @@ export async function runComputerLoop(
           }
         : undefined;
 
+    if (feedback.isRepeat(observation, validated.action, point)) {
+      const reason = "Blocked repeat click on an unchanged screen. Inspect the result or ask the user.";
+      record({ index, action: rawAction.kind, ok: false, errorCode: "COMPUTER_ACTION_REJECTED", target: reason });
+      return { kind: "invalid", reason };
+    }
+
     if (point) {
       deps.onCursor?.({
         kind: "move",
@@ -274,7 +266,18 @@ export async function runComputerLoop(
     }
 
     try {
+      if (validated.node && isOcrNode(validated.node) && validated.action.point) {
+        const verified = await verifyOcrTarget(validated.node, observation, deps.observe);
+        if (interrupted()) return { kind: "interrupted" };
+        if (!verified) {
+          const reason = "OCR target changed, ambiguous or unavailable; inspect again before acting";
+          record({ index, action: rawAction.kind, ok: false, errorCode: "COMPUTER_ACTION_REJECTED", target: reason });
+          return { kind: "invalid", reason };
+        }
+      }
+      if (interrupted()) return { kind: "interrupted" };
       const actResult = await deps.act(validated.action, observation.inspection.revision);
+      feedback.dispatched(observation, validated.action, point);
       if (point && validated.action.kind !== "hover") {
         deps.onCursor?.(
           validated.action.kind === "set_value"
@@ -352,9 +355,21 @@ export async function runComputerLoop(
 
   try {
     while (index < maxSteps) {
+      if (interrupted()) {
+        // Resume from a new full frame. Never reuse a crop, a decision or
+        // the remainder of a batch from before the user took control.
+        generation = deps.takeoverGeneration?.();
+        activeZoomRect = undefined;
+        feedback = new VisualFeedback();
+        invalidAnswers = repeatedRefusals = 0;
+        lastRefusal = undefined;
+        observation = trackFullObservation(await deps.observe());
+        continue;
+      }
       const request = buildDecisionRequest(input.instruction, observation, steps);
       let answer: LoopAnswer;
       const raw = await deps.decide(request);
+      if (interrupted()) continue;
       const parsed = parseLoopAnswer(raw);
       if (!parsed.ok) {
         invalidAnswers += 1;
@@ -380,7 +395,31 @@ export async function runComputerLoop(
       answer = parsed.answer;
 
       if (answer.kind === "done") {
-        return { outcome: "done", summary: summarize("done", steps, answer.summary), steps };
+        const verify = deps.verifyGoal;
+        if (!verify) return { outcome: "done", summary: summarize("done", steps, answer.summary), steps };
+        const reviewed = await reviewCompletion(input.instruction, observation,
+          () => deps.observe(undefined, { forReview: true }), async (request) => {
+            if (interrupted()) return '{"verdict":"unknown"}';
+            reviewsRemaining -= 1;
+            return verify(request);
+          });
+        if (interrupted() && reviewsRemaining > 0) continue;
+        const verdict = interrupted() ? "unknown" : reviewed;
+        record({ index, action: "observe", ok: true, target: `Visual review: ${verdict}` });
+        if (verdict === "complete") {
+          return { outcome: "done", summary: `${summarize("done", steps, answer.summary)} Visual review confirmed the goal.`, steps };
+        }
+        if (verdict === "incomplete" && reviewsRemaining > 0) {
+          index += 1;
+          if (index >= maxSteps) break;
+          activeZoomRect = undefined;
+          observation = trackFullObservation(await deps.observe());
+          continue;
+        }
+        return {
+          outcome: "needs-user", summary: summarize("needs-user", steps), steps,
+          question: "The visual review could not confirm the requested result. Can you check the current state before I continue?",
+        };
       }
       if (answer.kind === "ask") {
         record({ index, action: "ask", ok: true, target: answer.question });
@@ -456,6 +495,7 @@ export async function runComputerLoop(
       if (answer.kind === "wait") {
         const waitFn = deps.wait ?? defaultWait;
         await waitFn(answer.ms);
+        if (interrupted()) continue;
         record({
           index,
           action: "wait",
@@ -480,7 +520,6 @@ export async function runComputerLoop(
 
       if (answer.kind === "open_app" || answer.kind === "open_url") {
         activeZoomRect = undefined;
-        staleStreak = 0;
         const targetText = answer.kind === "open_app" ? answer.app : answer.url;
         const launcher = answer.kind === "open_app" ? deps.openApp : deps.openUrl;
         if (!launcher) {
@@ -515,6 +554,7 @@ export async function runComputerLoop(
             target: answer.kind === "open_url" ? targetText : (opened.appName || targetText),
             ...(answer.note ? { note: answer.note } : {}),
           });
+          if (interrupted()) { index += 1; continue; }
           observation = trackFullObservation(await deps.observe(opened.targetId));
           if (observation.grant.targetId) {
             deps.onCursor?.({
@@ -561,7 +601,6 @@ export async function runComputerLoop(
 
       if (answer.kind === "switch") {
         activeZoomRect = undefined;
-        staleStreak = 0;
         const label = windowLabel(observation, answer.window) ?? `window ${answer.window}`;
         try {
           observation = trackFullObservation(await deps.observe(answer.window));
@@ -644,113 +683,37 @@ export async function runComputerLoop(
         continue;
       }
 
-      if (answer.kind === "batch") {
-        const expectedRevision = observation.inspection.revision;
-        const batchDelay = deps.batchStepDelayMs ?? DEFAULT_BATCH_STEP_DELAY_MS;
-        const waitFn = deps.wait ?? defaultWait;
-        let lastSucceededStep: ComputerStepRecord | undefined;
-
-        for (let b = 0; b < answer.actions.length && index < maxSteps; b += 1) {
-          const batchNote = b === 0 ? answer.note : undefined;
-          const outcome = await dispatchSingleAction(answer.actions[b], batchNote);
-          index += 1;
-
-          if (outcome.kind === "invalid") {
-            repeatedRefusals = outcome.reason === lastRefusal ? repeatedRefusals + 1 : 1;
-            lastRefusal = outcome.reason;
-            if (repeatedRefusals >= MAX_REPEATED_REFUSALS) {
-              return {
-                outcome: "failed",
-                summary: summarize("failed", steps, undefined, "COMPUTER_ACTION_REJECTED"),
-                steps,
-                errorCode: "COMPUTER_ACTION_REJECTED",
-              };
-            }
-            break;
-          }
-          if (outcome.kind === "refused") {
-            if (outcome.terminal) {
-              return {
-                outcome: outcome.terminal,
-                summary: summarize(outcome.terminal, steps, undefined, outcome.code),
-                steps,
-                errorCode: outcome.code,
-              };
-            }
-            repeatedRefusals = outcome.code === lastRefusal ? repeatedRefusals + 1 : 1;
-            lastRefusal = outcome.code;
-            if (repeatedRefusals >= MAX_REPEATED_REFUSALS) {
-              return {
-                outcome: "failed",
-                summary: summarize("failed", steps, undefined, outcome.code),
-                steps,
-                errorCode: outcome.code,
-              };
-            }
-            break;
-          }
-
-          lastSucceededStep = outcome.step;
-          // Stop batching immediately if the window moved/resized/rebound.
-          if (outcome.actResult.revision !== expectedRevision) {
-            break;
-          }
-          if (b + 1 < answer.actions.length && index < maxSteps && batchDelay > 0) {
-            await waitFn(batchDelay);
-          }
-        }
-
-        activeZoomRect = undefined;
-        if (index >= maxSteps) break;
-        observation = trackFullObservation(await deps.observe(), lastSucceededStep);
-        continue;
-      }
-
-      const outcome = await dispatchSingleAction(answer.action, answer.note);
-      if (outcome.kind === "invalid") {
-        repeatedRefusals = outcome.reason === lastRefusal ? repeatedRefusals + 1 : 1;
-        lastRefusal = outcome.reason;
-        if (repeatedRefusals >= MAX_REPEATED_REFUSALS) {
-          return {
-            outcome: "failed",
-            summary: summarize("failed", steps, undefined, "COMPUTER_ACTION_REJECTED"),
-            steps,
-            errorCode: "COMPUTER_ACTION_REJECTED",
-          };
-        }
+      // A single action and a batch share the same refusal, settling and retry guards.
+      const actions = answer.kind === "batch" ? answer.actions : [answer.action];
+      const expectedRevision = observation.inspection.revision;
+      const batchDelay = deps.batchStepDelayMs ?? DEFAULT_BATCH_STEP_DELAY_MS;
+      const wait = deps.wait ?? defaultWait;
+      let lastSucceededStep: ComputerStepRecord | undefined;
+      for (let b = 0; b < actions.length && index < maxSteps; b += 1) {
+        if (interrupted()) break;
+        const outcome = await dispatchSingleAction(actions[b], b === 0 ? answer.note : undefined);
+        if (outcome.kind === "interrupted") break;
         index += 1;
-        activeZoomRect = undefined;
-        observation = trackFullObservation(await deps.observe());
-        continue;
-      }
-      if (outcome.kind === "refused") {
-        if (outcome.terminal) {
-          return {
-            outcome: outcome.terminal,
-            summary: summarize(outcome.terminal, steps, undefined, outcome.code),
-            steps,
-            errorCode: outcome.code,
-          };
+        if (outcome.kind !== "ok") {
+          const reason = outcome.kind === "invalid" ? outcome.reason : outcome.code;
+          const code = outcome.kind === "invalid" ? "COMPUTER_ACTION_REJECTED" : outcome.code;
+          const terminal = outcome.kind === "refused" ? outcome.terminal : undefined;
+          repeatedRefusals = reason === lastRefusal ? repeatedRefusals + 1 : 1;
+          lastRefusal = reason;
+          if (terminal || repeatedRefusals >= MAX_REPEATED_REFUSALS) {
+            const result = terminal ?? "failed";
+            return { outcome: result, summary: summarize(result, steps, undefined, code), steps, errorCode: code };
+          }
+          break;
         }
-        repeatedRefusals = outcome.code === lastRefusal ? repeatedRefusals + 1 : 1;
-        lastRefusal = outcome.code;
-        if (repeatedRefusals >= MAX_REPEATED_REFUSALS) {
-          return {
-            outcome: "failed",
-            summary: summarize("failed", steps, undefined, outcome.code),
-            steps,
-            errorCode: outcome.code,
-          };
-        }
+        lastSucceededStep = outcome.step;
+        if (outcome.actResult.revision !== expectedRevision) break;
+        if (b + 1 < actions.length && index < maxSteps && batchDelay > 0) await wait(batchDelay);
       }
-
-      index += 1;
       activeZoomRect = undefined;
       if (index >= maxSteps) break;
-      observation = trackFullObservation(
-        await deps.observe(),
-        outcome.kind === "ok" ? outcome.step : undefined,
-      );
+      if (interrupted()) continue;
+      observation = await feedback.afterInput(deps.observe, wait, lastSucceededStep);
     }
 
     return { outcome: "step-limit", summary: summarize("step-limit", steps), steps };

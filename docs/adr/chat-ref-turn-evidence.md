@@ -25,6 +25,13 @@ A bounded or ambiguous result can feed a local chooser but cannot prove a
 miss or authorize an automatic action. A selection requires fresh resolution.
 The nullable lookup API stays available to non-interactive callers.
 
+When a file moves, a strict miss should not be a dead end. Keep the original
+lookup contract: after a miss, a direct local open may separately request
+same-name alternatives within the source project folder. Even one candidate
+requires a deliberate selection and a new exact lookup. Never infer identity
+from a shared filename, search outside the project or rewrite history. A
+user may draft a read-only search instead of recreating a costly output.
+
 ## Consequences
 
 No history rewrite or database migration is needed. Existing tool events are

@@ -24,7 +24,7 @@ tool set — which stops at the workspace and the embedded browser.
 
 "Computer Use browser takeover" was item 9 of the MVP non-goals, which froze only
 what the MVP would not ship. The request now is a bounded, revocable, auditable way
-to operate the machine, driven by a model the user picks, without taking the mouse
+to operate the machine using the conversation model, without taking the mouse
 out of the user's hand. Nothing supports it today — there is no capture, synthetic
 input, window enumeration, or accessibility client, and `enigo`, `robotjs`, and
 `nut-js` are absent by design. The dangerous part is not capture: synthetic input
@@ -89,13 +89,16 @@ application's own permission cards.
    Voice would reach `Computer` as an ordinary work request and gain no authority of
    its own, but nothing wires it yet, and grant creation plus every approval card stay
    desktop-UI decisions (ADR 0315).
-9. **The agent's own model need not drive the machine.** Computer use carries its own
-   `{ providerId, modelId }` binding after the `imageGeneration` precedent, and a
-   bounded perceive-decide-act loop turns one instruction into validated steps. The
-   loop is a pure module in `packages/computer-use` that receives an observation,
-   asks for one action against a strict schema, and refuses anything else; the main
-   agent sees a bounded summary. With no binding the tool reports a configuration
-   error instead of falling back to the conversation model.
+9. **Use the conversation model, not a separate desktop provider.** StarAI
+   follows the session's configured account and model, or the application
+   default for an unpinned session. The legacy computer model is ignored and
+   retained for compatibility. A single provider is resolved per call. This
+   removes duplicate setup and avoids sharing data with a second provider.
+   For vision-capable models with screenshot access, an independent tool-free
+   request checks a fresh window image against the goal at proposed completion.
+   This costs an extra inference, but avoids treating the planner's claim as
+   evidence. Only the validated loop may act; the review cannot issue input.
+   Text-only models use accessibility data without sending images.
 10. **The agent's pointer is drawn, not stolen.** Actions dispatch through an
     accessibility action or a window-targeted event, so the real cursor never warps
     and the user keeps their mouse and keyboard. A frameless, transparent,

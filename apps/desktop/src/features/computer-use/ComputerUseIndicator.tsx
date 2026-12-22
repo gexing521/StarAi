@@ -51,6 +51,19 @@ export function ComputerUseIndicator({
     };
   }, [enabled]);
 
+  const toggleTakeover = useCallback(async () => {
+    if (!grant) return;
+    setBusy(true);
+    try {
+      const res = await computerUseApi.setTakeoverPaused(!grant.paused);
+      setGrant((prev) => (prev ? { ...prev, paused: res.paused } : prev));
+    } catch {
+      // Non-fatal: indicator stays synced with main-process grant events.
+    } finally {
+      setBusy(false);
+    }
+  }, [grant]);
+
   const stop = useCallback(async () => {
     setBusy(true);
     try {
@@ -67,13 +80,16 @@ export function ComputerUseIndicator({
   if (!enabled || !grant || grant.state !== "active") return null;
 
   const targetLabel = grant.targetLabel.trim();
+  const paused = grant.paused === true;
 
   return (
-    <div className="computer-use-indicator" role="status">
+    <div className={`computer-use-indicator${paused ? " is-takeover" : ""}`} role="status">
       <div className="computer-use-indicator-main">
-        <span className="computer-use-indicator-dot" aria-hidden="true" />
+        <span className={`computer-use-indicator-dot${paused ? " is-paused" : ""}`} aria-hidden="true" />
         <IconMonitor size={14} className="computer-use-indicator-icon" aria-hidden="true" />
-        <span className="computer-use-indicator-label">{t("computerUse.operating")}</span>
+        <span className="computer-use-indicator-label">
+          {paused ? t("computerUse.takeoverActive") : t("computerUse.operating")}
+        </span>
         {targetLabel ? (
           <>
             <span className="computer-use-indicator-sep" aria-hidden="true">·</span>
@@ -83,15 +99,27 @@ export function ComputerUseIndicator({
           </>
         ) : null}
       </div>
-      <Button
-        size="sm"
-        variant="primary"
-        className="computer-use-indicator-stop"
-        onClick={() => void stop()}
-        disabled={busy}
-      >
-        {t("computerUse.stop")}
-      </Button>
+      <div className="computer-use-indicator-actions">
+        <Button
+          size="sm"
+          variant={paused ? "primary" : "secondary"}
+          className="computer-use-indicator-takeover"
+          data-testid="computer-use-takeover"
+          onClick={() => void toggleTakeover()}
+          disabled={busy}
+        >
+          {t(paused ? "computerUse.resumeControl" : "computerUse.takeover")}
+        </Button>
+        <Button
+          size="sm"
+          variant={paused ? "ghost" : "primary"}
+          className="computer-use-indicator-stop"
+          onClick={() => void stop()}
+          disabled={busy}
+        >
+          {t("computerUse.stop")}
+        </Button>
+      </div>
     </div>
   );
 }

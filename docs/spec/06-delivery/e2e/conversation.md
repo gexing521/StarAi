@@ -62,6 +62,18 @@ Check cancellation, duplicate suppression, privacy and failed-response replay.
 No live generation. Coverage: `group-tools.test.mjs`, `group-employee.test.ts`,
 `employee-session-launch.test.mjs`, `creative-crew-user-path.test.mjs`.
 
+## E2E-GROUP-turn-ownership
+
+Try upgrading a direct chat mid-turn: the action is disabled, stale requests
+are rejected and Stop still controls the original turn. Upgrade after it
+settles. Ask a member for a choice, reload and restart; only the current
+unanswered question is restored. Answer it and check that even an old ledger
+record cannot revive the question. In the learning panel, use a disabled
+project skill shadowing a global skill. Verify the approval updates only the
+reviewed scope, preserves activation and rejects an intervening edit or a
+same-name creation. Coverage: `group-image-ipc.test.mjs`,
+`group-orchestrator.test.mjs`, `group-learning.test.mjs` and Host tests.
+
 ## E2E-GROUP-workspace
 
 Open New group chat next to AI Employees. Check the member guidance, minimum
@@ -130,6 +142,15 @@ single speaker; only the other target should be named as skipped.
 Switch back to Smart selection. With a simulated supervisor verify the second
 speaker sees the first reply and the host can end early or request a summary.
 
+In Handoff, send a new concrete task ending in a single member mention after
+a prior format question. Have that member pass to a second by final line and
+the second to a third via `GroupHandoff`. Verify review of the current goal,
+one start per assigned worker and the live ledger's round and active speaker
+before each reply. Repeat with a leading mention, an explicit solo request,
+a pending transfer approval, an invalid recipient and a quoted baton. Never
+expand restricted audiences or redirect a denied tool call. With continuous
+supervision unavailable, verify the pause reason and Continue without replay.
+
 In Handoff, select one worker with just a mention, interrupt the response,
 and retry the failed tail. Check one in-place replacement and one supervisor
 review of the new result with the preceding goal and relevant peer evidence.
@@ -187,6 +208,14 @@ after switching back. Repeat with a stalled cycle, Stop, unavailable
 supervision, an explicit question and a stale tail. Complete a task board
 and resume its final review without replaying the plan.
 
+Request a CSV export in continuous Handoff. Have one worker analyze the
+inputs and the lead review them. Reject a second read-only bounce; accept
+a remaining-work board assigning the export to that same worker. Confirm
+one real export, no replay of analysis and no production by the lead.
+Repeat with an unchanged pre-existing file or absent output: do not report
+success or unlock downstream work. Block the free relay and verify that
+Continue rechecks the checkpoint without repeating a speaker.
+
 Using an isolated Host and simulated decisions, exceed sixty deliveries,
 hydrate a fresh orchestrator and verify the original goal and last delivery
 are available before the next worker starts. Check that only a concrete
@@ -196,7 +225,7 @@ Regeneration is read-only. Coverage: `group-participation-user-path.test.mjs`,
 `group-orchestrator.test.mjs` and `group-tools.test.mjs`.
 
 Verify a final explicit handoff can invite a fresh peer but cannot override
-user targeting or loop. In Handoff, have A pass to B and B to D. Verify D
+an exclusive audience or loop. In Handoff, have A pass to B and B to D. Verify D
 answers once without C starting. Repeat with a two-turn budget and confirm
 Continue starts only D. Run six members through each structured mode, repeat
 with a short budget and verify rotation. Check a two-person debate ends with

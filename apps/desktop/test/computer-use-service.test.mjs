@@ -3,8 +3,8 @@
  * real module.
  *
  * Every case here is something the agent could plausibly try, and each one has
- * to fail with its own code rather than silently acting: a disabled feature, a
- * missing model binding, a grant that belongs to another session, and a user
+ * to fail with its own code rather than silently acting: a disabled feature, an
+ * unavailable conversation model, a grant that belongs to another session, and a user
  * Stop the agent tries to walk back (ADR 0344). The overlay is asserted to stay
  * closed in those cases, because a drawn cursor with no authority behind it is
  * a lie to the user.
@@ -84,7 +84,10 @@ function harness(overrides = {}) {
       if (method === "settings.get") return settings;
       if (method === "computer.grantDescribe") return { grant: current };
       if (method === "computer.grantCreate") {
-        if (overrides.grantCreate) return overrides.grantCreate(params);
+        if (overrides.grantCreate) {
+          current = await overrides.grantCreate(params);
+          return current;
+        }
         current = grantFixture({
           grantId: "cug_auto",
           capture: params?.capture ?? "a11y-and-pixels",
@@ -105,6 +108,7 @@ function harness(overrides = {}) {
           ],
         };
       }
+      if (method === "computer.ocr" && overrides.ocr) return overrides.ocr(params);
       if (method === "computer.inspect") {
         return {
           grantId: current?.grantId,
@@ -145,6 +149,7 @@ function deps(h, overrides = {}) {
       id: "p1",
       name: "P",
       modelId: "ui",
+      supportsVision: true,
       apiKey: "",
       supportsReasoning: false,
       supportedThinkingLevels: ["off"],
@@ -162,6 +167,182 @@ const input = (args = { instruction: "open preferences" }) => ({
   signal: new AbortController().signal,
 });
 
+test("visual review follows the current model, never the legacy binding, with only the goal and a fresh frame", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  for (const scenario of ["success", "stopped", "permission", "changed", "error", "late", "text-only", "disabled"]) {
+    const controller = new AbortController();
+    const settings = { computerUse: {
+      enabled: true, model: { providerId: "legacy", modelId: "unused" },
+      defaultCapture: scenario === "permission" ? "a11y-only" : "a11y-and-pixels",
+    } };
+    const h = harness({ settings, grant: grantFixture({ capture: settings.computerUse.defaultCapture }) });
+    const active = { id: "current-provider", modelId: "current-model", supportsVision: scenario !== "text-only" };
+    const resolutions = [];
+    const calls = [];
+    const frames = [];
+    const tool = createComputerUseTool(deps(h, {
+      resolveProvider: async (sessionId) => {
+        resolutions.push(sessionId);
+        return active;
+      },
+      capture: async ({ nodes, enrichNodes, targetId }) => {
+        frames.push({ annotated: !!nodes, scan: !!enrichNodes, targetId });
+        if (!nodes && scenario === "changed") settings.computerUse.defaultCapture = "a11y-only";
+        if (!nodes && scenario === "disabled") settings.computerUse.enabled = false;
+        return { mimeType: "image/png", base64: nodes ? "annotated" : "fresh-clean-image" };
+      },
+      complete: async (provider, context, thinking, options) => {
+        calls.push({ provider, context, thinking, options });
+        if (calls.length === 1) return { text: '{"kind":"done","summary":"planner-claim"}' };
+        if (scenario === "stopped") controller.abort();
+        if (scenario === "late") h.grant.revision += 1;
+        if (scenario === "error") throw new Error("private-provider-response");
+        return { text: '{"verdict":"complete"}' };
+      },
+    }));
+    const result = await tool({ ...input(), signal: controller.signal });
+    if (scenario === "stopped") {
+      assert.equal(result.errorCode, "TURN_ABORTED");
+      assert.ok(calls[1].options.signal.aborted);
+    } else {
+      const accepted = ["success", "text-only", "permission"].includes(scenario);
+      assert.equal(result.content.outcome, accepted ? "done" : "needs-user", scenario);
+      if (!accepted) assert.doesNotMatch(JSON.stringify(result), /private-provider-response|planner-claim/);
+    }
+    assert.deepEqual(resolutions, ["session-1"]);
+    assert.equal(calls[0].provider, active);
+    const skipped = ["permission", "changed", "disabled", "text-only"].includes(scenario);
+    assert.equal(calls.length, skipped ? 1 : 2, scenario);
+    if (scenario === "success") {
+      assert.equal(calls[1].provider, active);
+      assert.notEqual(calls[0].context.systemPrompt, calls[1].context.systemPrompt);
+      assert.deepEqual(calls[1].context.messages[0].content, [
+        { type: "text", text: JSON.stringify({ goal: "open preferences" }) },
+        { type: "image", mimeType: "image/png", data: "fresh-clean-image" },
+      ]);
+      assert.equal(calls[1].context.tools, undefined);
+      assert.equal(calls[1].options.maxTransientRetries, 0);
+      assert.equal(calls[1].options.maxRateLimitRetries, 0);
+      assert.deepEqual(frames.at(-1), { annotated: false, scan: false, targetId: h.grant.targetId });
+    }
+    if (scenario === "permission" || scenario === "text-only") {
+      assert.deepEqual(frames, []);
+      assert.equal(typeof calls[0].context.messages[0].content, "string");
+    }
+    assert.ok(!h.calls.includes("computer.act"));
+    assert.ok(h.calls.includes("computer.grantRevoke"));
+  }
+});
+
+test("takeover during the final Host check cancels the pending visual review", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  const { createComputerTakeoverController } = await import("../electron/main/computer-use/takeover.ts");
+  const takeover = createComputerTakeoverController();
+  const h = harness({ grant: grantFixture({ capture: "a11y-and-pixels" }) });
+  const hostCall = h.host.call;
+  let cleanFrame = false;
+  let reviews = 0;
+  h.host.call = async (method, params) => {
+    if (method === "settings.get" && cleanFrame && !takeover.generation()) {
+      takeover.setPaused(true);
+      takeover.setPaused(false);
+    }
+    return hostCall(method, params);
+  };
+  const tool = createComputerUseTool(deps(h, {
+    takeover,
+    capture: async ({ nodes }) => {
+      cleanFrame = !nodes;
+      return { mimeType: "image/png", base64: "frame" };
+    },
+    complete: async (_provider, _context, _thinking, options) => {
+      if (options.jsonObject) {
+        reviews += 1;
+        return { text: '{"verdict":"complete"}' };
+      }
+      return { text: takeover.generation() ? '{"kind":"ask","question":"Continue?"}' : '{"kind":"done","summary":"Ready"}' };
+    },
+  }));
+  const result = await tool(input());
+  assert.equal(takeover.generation(), 1);
+  assert.equal(result.content.outcome, "needs-user");
+  assert.equal(reviews, 0);
+});
+
+test("Computer rechecks text with local OCR before dispatching the original point", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  for (const scenario of ["stable", "moved", "unavailable", "stopped"]) {
+    const controller = new AbortController();
+    let scans = 0;
+    let decisions = 0;
+    const h = harness({
+      grant: grantFixture({ capture: "a11y-and-pixels", bounds: { x: -800, y: 100, width: 800, height: 600 } }),
+      ocr: () => {
+        scans += 1;
+        if (scans === 2 && scenario === "stopped") controller.abort();
+        if (scans === 2 && scenario === "unavailable") throw new Error("OCR offline");
+        const x = scans === 2 && scenario === "moved" ? 0.7 : 0.5;
+        return { boxes: [{ text: "保存", bounds: { x, y: 0.5, width: 0.1, height: 0.1 } }] };
+      },
+    });
+    const tool = createComputerUseTool(deps(h, {
+      capture: async ({ enrichNodes }) => {
+        await enrichNodes("clean");
+        return { mimeType: "image/png", base64: "annotated" };
+      },
+      complete: async () => ({ text: ++decisions === 1
+        ? '{"kind":"action","action":{"kind":"click","label":"保存"}}'
+        : '{"kind":"done","summary":"finished"}' }),
+    }));
+    await tool({ ...input({ instruction: "click save", maxSteps: 1 }), signal: controller.signal });
+    assert.ok(scans >= 2, scenario);
+    assert.equal(decisions, 1, "the verification frame does not go to a model");
+    const actions = h.log.filter(({ method }) => method === "computer.act");
+    assert.equal(actions.length, scenario === "stable" ? 1 : 0, scenario);
+    if (scenario === "stable") {
+      assert.deepEqual(actions[0].params.action, {
+        kind: "click", point: { x: 440, y: 330 }, basis: { revision: 1, bounds: h.grant.bounds },
+      });
+      assert.equal(h.calls.slice(0, h.calls.indexOf("computer.act")).filter((m) => m === "computer.ocr").length, 2);
+    }
+    assert.equal(h.cursor.at(-1).kind, "hide");
+  }
+});
+
+test("takeover discards pending decisions and the remainder of a batch", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  const { createComputerTakeoverController } = await import("../electron/main/computer-use/takeover.ts");
+  for (const scenario of ["inference", "paused", "batch"]) {
+    const h = harness();
+    const takeover = createComputerTakeoverController();
+    const resume = () => { h.calls.push("resume"); takeover.setPaused(false); };
+    const pause = () => {
+      takeover.setPaused(true);
+      if (scenario === "paused") setImmediate(resume);
+      else resume();
+    };
+    const call = h.host.call;
+    h.host.call = async (method, params) => {
+      const result = await call(method, params);
+      if (scenario === "batch" && method === "computer.act" && !h.calls.includes("resume")) pause();
+      return result;
+    };
+    let decisions = 0;
+    const handler = createComputerUseTool(deps(h, { takeover, complete: async () => {
+      if (decisions++) return { text: '{"kind":"done","summary":"checked again"}' };
+      if (scenario !== "batch") pause();
+      return { text: JSON.stringify({ kind: "batch", actions: [
+        { kind: "click", point: { x: 30, y: 20 } }, { kind: "click", point: { x: 60, y: 60 } },
+      ] }) };
+    } }));
+    await handler(input({ instruction: "click both", maxSteps: 4 }));
+    assert.ok(h.calls.includes("resume"), scenario);
+    assert.equal(h.calls.filter(m => m === "computer.act").length, scenario === "batch" ? 1 : 0, scenario);
+    assert.equal(h.calls[h.calls.indexOf("resume") + 1], "computer.inspect", scenario);
+    assert.equal(decisions, 2, scenario);
+  }
+});
+
 test("a disabled feature refuses before anything is read", async (t) => {
   const { createComputerUseTool } = await loadService(t);
   const h = harness({ settings: { computerUse: { enabled: false } } });
@@ -172,12 +353,22 @@ test("a disabled feature refuses before anything is read", async (t) => {
   assert.deepEqual(h.cursor, [], "nothing is drawn");
 });
 
-test("a missing model binding refuses instead of using the conversation model", async (t) => {
+test("a session without a dedicated model follows the current chat model on each call", async (t) => {
   const { createComputerUseTool } = await loadService(t);
   const h = harness({ settings: { computerUse: { enabled: true } } });
-  const result = await createComputerUseTool(deps(h))(input());
-  assert.equal(result.errorCode, "COMPUTER_NOT_CONFIGURED");
-  assert.match(result.content.message, /Settings/);
+  const seen = [];
+  let modelId = "session-model";
+  const tool = createComputerUseTool(deps(h, {
+    resolveProvider: async (sessionId) => ({ id: sessionId, modelId, supportsVision: false }),
+    complete: async (provider) => {
+      seen.push([provider.id, provider.modelId]);
+      return { text: '{"kind":"done","summary":"ok"}' };
+    },
+  }));
+  assert.equal((await tool(input())).ok, true);
+  modelId = "new-model";
+  assert.equal((await tool(input())).ok, true);
+  assert.deepEqual(seen, [["session-1", "session-model"], ["session-1", "new-model"]]);
 });
 
 test("an absent grant is minted for the session, carrying only the user's settings", async (t) => {
@@ -265,11 +456,14 @@ test("a grant owned by another session is refused", async (t) => {
   assert.equal(result.errorCode, "COMPUTER_GRANT_IN_USE");
 });
 
-test("an unavailable computer-use model reports configuration, not a failure to act", async (t) => {
+test("an unavailable chat model stops before grant creation and never asks for a dedicated model", async (t) => {
   const { createComputerUseTool } = await loadService(t);
-  const h = harness();
+  const h = harness({ grant: null });
   const result = await createComputerUseTool(deps(h, { resolveProvider: async () => null }))(input());
   assert.equal(result.errorCode, "COMPUTER_NOT_CONFIGURED");
+  assert.doesNotMatch(result.content.message, /Settings > Computer use/);
+  assert.ok(!h.calls.includes("computer.grantCreate"));
+  assert.ok(!h.calls.includes("computer.inspect"));
 });
 
 test("invalid arguments are refused by the shared validator", async (t) => {
@@ -354,6 +548,7 @@ test("starts in launch-ready desktop mode when no window is open and opens an ap
       }
       return grantFixture({
         grantId: "cug_opened",
+        capture: params.capture,
         targetId: params?.targetId ?? "99:1",
         targetLabel: "WeChat",
         appKey: "wechat.exe",
@@ -375,15 +570,21 @@ test("starts in launch-ready desktop mode when no window is open and opens an ap
       return baseCall(method, params);
     },
   };
-  const answers = ['{"kind":"open_app","app":"微信"}', '{"kind":"done","summary":"opened WeChat"}'];
+  const answers = [
+    '{"kind":"open_app","app":"微信"}',
+    '{"kind":"done","summary":"opened WeChat"}',
+    '{"verdict":"complete"}',
+  ];
   let idx = 0;
   const result = await createComputerUseTool(
     deps(h, {
       getHost: () => host,
+      capture: async () => ({ mimeType: "image/png", base64: "opened-window" }),
       complete: async () => ({ text: answers[Math.min(idx++, answers.length - 1)] }),
     }),
   )(input({ instruction: "打开桌面的微信" }));
   assert.equal(result.ok, true);
   assert.equal(result.content.outcome, "done");
+  assert.equal(idx, 3, "the newly bound window was reviewed");
   assert.ok(result.content.steps.some((step) => step.action === "open_app" && step.ok));
 });

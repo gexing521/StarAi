@@ -62,18 +62,36 @@ export function groupStage(route: GroupRouteMeta, liveRevision = false) {
   return "work";
 }
 
-const readTools = new Set(["Read", "Glob", "Grep"]);
+const readTools = new Set(["Read", "Glob", "Grep", "Skill"]);
 const documentPath = /\.(?:md|markdown|txt|csv|tsv|srt|vtt|lrc|fountain|fdx)$/i;
 const sourcePath = /\.(?:[cm]?[jt]sx?|py|rb|rs|go|java|kt|swift|c|cpp|cs|php|sh|ps1|html?|vue|sql)$/i;
+const BROWSER_READ_ONLY_ACTIONS = new Set(["navigate", "snapshot", "screenshot", "console"]);
+
+export function isGroupWebSearchTool(name: string): boolean {
+  return name.startsWith("plugin_starai_search_");
+}
+
+export function isGroupBrowserTool(name: string): boolean {
+  return name === "plugin_pi_browser_Browser";
+}
 
 export function outputDiscipline(path: string) {
   if (sourcePath.test(path)) return "code";
   if (/\.(fountain|fdx)$/i.test(path)) return "writing";
 }
 
-export function jobAllowsTool(profile: Job, stage: ReturnType<typeof groupStage>, name: string, args?: Record<string, unknown>) {
-  if (readTools.has(name)) return true;
+export function jobAllowsTool(profile: Job & { tools?: readonly string[]; mcpServers?: readonly string[] }, stage: ReturnType<typeof groupStage>, name: string, args?: Record<string, unknown>) {
+  if (readTools.has(name) || isGroupWebSearchTool(name)) return true;
   const { code, kind, media, shell, documents } = employeeScope(profile);
+  if (isGroupBrowserTool(name)) {
+    const action = typeof args?.action === "string" ? args.action : undefined;
+    if (stage !== "work") return Boolean(action && BROWSER_READ_ONLY_ACTIONS.has(action));
+    return code || kind === "design" || kind === "research" || kind === "product" || shell
+      || profile.tools?.includes(name) === true;
+  }
+  if (name.startsWith("mcp_")) {
+    return stage === "work" && (profile.mcpServers?.length ?? 0) > 0;
+  }
   if ((stage !== "work" && !(stage === "revision" && name === "Edit")) || kind === "direction" || kind === "custom") return false;
   if (name === "Write" || name === "Edit") {
     if (!args) return documents || code;
@@ -82,6 +100,7 @@ export function jobAllowsTool(profile: Job, stage: ReturnType<typeof groupStage>
     return code || (documents && documentPath.test(args.path));
   }
   if (name === "BrowserPreview") return code || kind === "design";
+  if (name === "Computer") return shell || profile.tools?.includes("Computer") === true;
   if (name === "Bash") return shell;
   return media.includes(name);
 }

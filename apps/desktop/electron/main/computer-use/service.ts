@@ -29,7 +29,9 @@ import type { Context } from "@earendil-works/pi-ai";
 import type { LocalToolHandler, LocalToolResult } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { captureGrantedWindow, diagnoseCaptureUnavailable } from "./capture";
+import { createGoalReviewer } from "./goal-reviewer";
 import type { ComputerCursorOverlay } from "./cursor-overlay";
+import { defaultComputerTakeover, type ComputerTakeoverController } from "./takeover";
 import { mergeOcrNodes, shouldRunOcrFallback } from "./vision";
 
 /**
@@ -50,9 +52,8 @@ import { mergeOcrNodes, shouldRunOcrFallback } from "./vision";
  */
 
 export type ComputerUseLaunchResolver = (
-  binding: { providerId: string; modelId: string },
   sessionId: string,
-) => Promise<RuntimeProviderConfig | null>;
+) => Promise<(RuntimeProviderConfig & { supportsVision: boolean }) | null>;
 
 function failure(errorCode: string, message: string): LocalToolResult {
   return {
@@ -167,10 +168,8 @@ function emptyDesktopObservation(
 
 export function createComputerUseTool(options: {
   getHost: () => Pick<HostProcess, "call"> | null;
-  /** Builds a provider config for the user's computer-use binding. */
+  /** Resolve the conversation's effective model once, for planning and review. */
   resolveProvider: ComputerUseLaunchResolver;
-  /** Falls back to the active conversation model when no dedicated binding is configured. */
-  resolveFallbackProvider?: (sessionId: string) => Promise<RuntimeProviderConfig | null>;
   /** Reads platform capabilities including app/OS Accessibility status. */
   readCapabilities?: () => Promise<ComputerCapabilities | null>;
   /** Prompts the user in-app to enable computer use and/or grant OS Accessibility permission. */
@@ -186,8 +185,10 @@ export function createComputerUseTool(options: {
   /** Injected in tests so the loop runs without a provider. */
   complete?: typeof completeOneShot;
   capture?: typeof captureGrantedWindow;
+  takeover?: ComputerTakeoverController;
   log?: (message: string, data?: Record<string, unknown>) => void;
 }): LocalToolHandler {
+  const takeover = options.takeover ?? defaultComputerTakeover;
   return async ({ sessionId, args, signal }) => {
     let input: ReturnType<typeof validateComputerToolArgs>;
     try {
@@ -253,15 +254,17 @@ export function createComputerUseTool(options: {
         "Computer use is off. The user enables it in Settings > Computer use; it cannot be enabled from here.",
       );
     }
-    const binding = computerUse?.model;
-    if ((!binding?.providerId || !binding?.modelId) && !options.resolveFallbackProvider) {
-      return failure(
-        "COMPUTER_NOT_CONFIGURED",
-        "Computer use has no model configured. The user picks one in Settings > Computer use. Do not substitute the conversation model.",
-      );
+    const provider = await options.resolveProvider(sessionId).catch(() => {
+      options.log?.("Could not resolve the current conversation model for computer use");
+      return null;
+    });
+    if (signal.aborted) return failure("TURN_ABORTED", "The computer-use run was stopped.");
+    if (!provider) {
+      return failure("COMPUTER_NOT_CONFIGURED", "The current conversation model is unavailable. Check Settings > Models.");
     }
-
-    const captureMode = computerUse?.defaultCapture ?? COMPUTER_USE_DEFAULTS.capture;
+    const captureMode = provider.supportsVision
+      ? computerUse?.defaultCapture ?? COMPUTER_USE_DEFAULTS.capture
+      : "a11y-only";
     const configuredBudget = typeof computerUse?.actionBudget === "number" ? computerUse.actionBudget : null;
 
     const mintGrant = async (targetId?: string): Promise<ComputerGrantView> => {
@@ -289,11 +292,9 @@ export function createComputerUseTool(options: {
     }
 
     let activeGrant: ComputerGrantView | null = existing;
-    let mintedGrant = false;
     if (!activeGrant) {
       try {
         activeGrant = await mintGrant();
-        mintedGrant = true;
       } catch (error) {
         const refusal = coded(error);
         // When no third-party window is open yet on the desktop, allow entering
@@ -308,26 +309,6 @@ export function createComputerUseTool(options: {
           );
         }
       }
-    }
-
-    const provider =
-      binding?.providerId && binding?.modelId
-        ? await options.resolveProvider(
-            { providerId: binding.providerId, modelId: binding.modelId },
-            sessionId,
-          )
-        : options.resolveFallbackProvider
-          ? await options.resolveFallbackProvider(sessionId)
-          : null;
-    if (!provider) {
-      if (mintedGrant && activeGrant) {
-        await host.call("computer.grantRevoke", { reason: "completed" }).catch(() => undefined);
-        options.onGrant?.(null);
-      }
-      return failure(
-        "COMPUTER_NOT_CONFIGURED",
-        "The configured computer-use model is unavailable. The user updates it in Settings > Computer use.",
-      );
     }
 
     const complete = options.complete ?? completeOneShot;
@@ -356,6 +337,7 @@ export function createComputerUseTool(options: {
       targetId?: string,
       observeOptions?: ObserveOptions,
     ): Promise<Observation> => {
+      while (takeover.isPaused()) await takeover.waitIfPaused(signal);
       signal.throwIfAborted();
       try {
         if (!activeGrant) {
@@ -363,7 +345,6 @@ export function createComputerUseTool(options: {
           // opened a window, or if a window appeared).
           try {
             activeGrant = await mintGrant(targetId);
-            mintedGrant = true;
           } catch (error) {
             const refusal = coded(error);
             if (refusal.code !== "COMPUTER_SCOPE_VIOLATION") {
@@ -399,12 +380,15 @@ export function createComputerUseTool(options: {
             code: "COMPUTER_GRANT_EXPIRED",
           });
         }
+        if (rawInspection.secureInput) {
+          throw Object.assign(new Error("secure input is active"), { errorCode: "COMPUTER_SECURE_INPUT_REFUSED" });
+        }
         activeGrant = live;
         options.onGrant?.(live);
         // A window grant sees only itself; a desktop grant is shown the rest of
         // the screen (minimized and refusals included) plus launchable apps.
         const [windows, apps] =
-          live.scope === "window"
+          live.scope === "window" || observeOptions?.forReview
             ? [undefined, undefined]
             : await Promise.all([
                 host
@@ -437,9 +421,9 @@ export function createComputerUseTool(options: {
           }
         }
 
+        const canCapture = captureMode === "a11y-and-pixels" && live.capture === "a11y-and-pixels";
         const wantOcr =
-          !zoomRect
-          && live.capture === "a11y-and-pixels"
+          canCapture && !zoomRect && !observeOptions?.forReview
           && shouldRunOcrFallback(rawInspection);
         if (!zoomRect && !wantOcr) {
           lastOcrCache = undefined;
@@ -475,21 +459,19 @@ export function createComputerUseTool(options: {
             }
           : undefined;
 
-        const pixels =
-          live.capture === "a11y-and-pixels"
-            ? await capture({
-                targetId: live.targetId,
-                bounds: live.bounds,
-                nodes: inspection.nodes,
-                ...(zoomRect ? { zoomRect } : {}),
-                ...(enrichNodes ? { enrichNodes } : {}),
-                log: options.log,
-              })
-            : undefined;
-        const captureUnavailableReason =
-          live.capture === "a11y-and-pixels" && !pixels
-            ? diagnoseCaptureUnavailable()
-            : undefined;
+        const pixels = canCapture
+          ? await capture({
+              targetId: live.targetId,
+              bounds: live.bounds,
+              ...(observeOptions?.forReview ? {} : { nodes: inspection.nodes }),
+              ...(zoomRect ? { zoomRect } : {}),
+              ...(enrichNodes ? { enrichNodes } : {}),
+              log: options.log,
+            })
+          : undefined;
+        const captureUnavailableReason = canCapture && !pixels
+          ? diagnoseCaptureUnavailable()
+          : undefined;
         return {
           grant: live,
           inspection,
@@ -516,6 +498,9 @@ export function createComputerUseTool(options: {
     };
 
     const act = async (action: Parameters<typeof host.call>[1], expectedRevision: number) => {
+      // The loop checks the generation immediately before dispatch. Do not
+      // yield here: an action must never be queued across human takeover.
+      if (takeover.isPaused()) throw new Error("Computer input is paused");
       signal.throwIfAborted();
       if (!activeGrant) {
         throw Object.assign(new Error("no active grant"), { code: "COMPUTER_NO_GRANT" });
@@ -533,6 +518,7 @@ export function createComputerUseTool(options: {
     };
 
     const openApp = async (app: string): Promise<ComputerOpenAppResult> => {
+      if (takeover.isPaused()) throw new Error("Computer input is paused");
       signal.throwIfAborted();
       try {
         return await host.call<ComputerOpenAppResult>("computer.openApp", {
@@ -545,6 +531,7 @@ export function createComputerUseTool(options: {
     };
 
     const openUrl = async (url: string): Promise<ComputerOpenAppResult> => {
+      if (takeover.isPaused()) throw new Error("Computer input is paused");
       signal.throwIfAborted();
       try {
         return await host.call<ComputerOpenAppResult>("computer.openUrl", {
@@ -576,27 +563,35 @@ export function createComputerUseTool(options: {
         },
         {
           observe,
+          takeoverGeneration: takeover.generation,
           act: (action, expectedRevision) =>
             act(action as Parameters<typeof host.call>[1], expectedRevision),
           openApp,
           openUrl,
           wait: (ms) => abortableWait(ms, signal),
           decide,
+          ...(captureMode === "a11y-and-pixels" && (!activeGrant || activeGrant.capture === "a11y-and-pixels") ? {
+            verifyGoal: createGoalReviewer({
+              provider, host, sessionId, signal, complete, log: options.log, takeoverGeneration: takeover.generation,
+            }),
+          } : {}),
           onStep: (step) => options.onStep?.({ ...step, sessionId }),
           onCursor: (event: ComputerCursorEvent) => options.overlay.apply(event),
         },
       );
+      signal.throwIfAborted();
     } catch (error) {
       const aborted = signal.aborted;
       return failure(
         aborted ? "TURN_ABORTED" : "COMPUTER_ACTION_REJECTED",
         aborted
           ? "The computer-use run was stopped."
-          : `The computer-use model could not be reached: ${
+          : `The conversation model could not be reached: ${
               error instanceof Error ? error.message : String(error)
             }`,
       );
     } finally {
+      takeover.reset();
       if (activeGrant) {
         options.overlay.apply({ kind: "hide", grantId: activeGrant.grantId });
         await host.call("computer.grantRevoke", { reason: "completed" }).catch(() => undefined);

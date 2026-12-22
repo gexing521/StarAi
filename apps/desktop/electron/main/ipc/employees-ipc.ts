@@ -1,4 +1,10 @@
 import { groupDecisions } from "../services/group-memory.ts";
+import { collectGroupActivity } from "../services/group-activity.ts";
+import {
+  applyGroupLearning,
+  proposeGroupLearning,
+  type GroupLearningDeps,
+} from "../services/group-learning.ts";
 import { basename } from "node:path";
 import { dialog, nativeImage, type BrowserWindow } from "electron";
 import type { ImageApi, ImageModel } from "@earendil-works/pi-ai";
@@ -48,6 +54,11 @@ export type RegisterEmployeesIpcDeps = {
   sendToRenderer: (channel: string, payload?: unknown) => void;
   listAvailableModels?: () => Promise<AvailableModelDescriptor[]>;
   groupOrchestrator?: GroupOrchestrator;
+  acquireSessionOperation: (sessionId: string) => Promise<() => void>;
+  isSessionBusy: (sessionId: string) => boolean;
+  completeGroupLearning?: GroupLearningDeps["completeTurn"];
+  resolveGroupDecisionCandidates?: GroupLearningDeps["resolveDecisionCandidates"];
+  resolveGroupLaunch?: GroupLearningDeps["resolveGroupLaunch"];
   starAi?: StarAiAccount;
   resolveAuth?: VendorOAuth["resolveAuth"];
   resolveImageModel?: (
@@ -101,6 +112,11 @@ export function registerEmployeesIpc({
   sendToRenderer,
   listAvailableModels,
   groupOrchestrator,
+  acquireSessionOperation,
+  isSessionBusy,
+  completeGroupLearning,
+  resolveGroupDecisionCandidates,
+  resolveGroupLaunch,
   starAi,
   resolveAuth,
   resolveImageModel,
@@ -260,6 +276,60 @@ export function registerEmployeesIpc({
   );
 
   handle(
+    IPC.invoke.sessionUpgradeToGroup,
+    async (payload: { sessionId?: string; groupConfig?: Record<string, unknown>; title?: string } = {}) => {
+      const sessionId = String(payload.sessionId ?? "").trim();
+      if (!sessionId || !payload.groupConfig || typeof payload.groupConfig !== "object") {
+        throw Object.assign(new Error("Invalid session upgrade request"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const release = await acquireSessionOperation(sessionId);
+      try {
+        if (isSessionBusy(sessionId)) {
+          throw Object.assign(new Error("Cannot upgrade a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
+        }
+        const host = requireHost(getHost);
+        const { session: current } = await host.call<{ session?: import("@pi-desktop/shared").SessionSummary }>(
+          "session.get", { id: sessionId, messageLimit: 1 },
+        );
+        if (!current) {
+          throw Object.assign(new Error("Session not found"), { errorCode: ErrorCodes.NOT_FOUND });
+        }
+        if (current.remoteWorkspace || current.source === "remote" || current.sessionKind === "group") {
+          throw Object.assign(new Error("Only local direct and employee chats can be upgraded"), {
+            errorCode: ErrorCodes.INVALID_ARGUMENT,
+          });
+        }
+        const raw = payload.groupConfig;
+        const memberIds = Array.isArray(raw.memberIds)
+          ? raw.memberIds.map((id) => String(id).trim()).filter(Boolean) : [];
+        if (current.sessionKind === "employee" && current.employeeId && !memberIds.includes(current.employeeId)) {
+          memberIds.unshift(current.employeeId);
+        }
+        const normalized = normalizeGroupChatConfig({
+          ...raw, memberIds,
+          leaderId: typeof raw.leaderId === "string" && raw.leaderId.trim()
+            ? raw.leaderId.trim() : (current.employeeId ?? memberIds[0]),
+        });
+        if (normalized.memberIds.length < 2) {
+          throw Object.assign(new Error("Select at least 2 employees to form a group"), {
+            errorCode: ErrorCodes.INVALID_ARGUMENT,
+          });
+        }
+        const title = typeof payload.title === "string" ? payload.title.trim() : undefined;
+        const res = await host.call<{ session: import("@pi-desktop/shared").SessionSummary }>(
+          "session.updateGroupConfig", { sessionId, groupConfig: normalized, ...(title ? { title } : {}) },
+        );
+        sendToRenderer(IPC.event.sessionsChanged, { sessionId, reason: "session-upgraded-to-group" });
+        return { ok: true, session: res.session, groupConfig: normalized };
+      } finally {
+        release();
+      }
+    },
+  );
+
+  handle(
     IPC.invoke.groupSend,
     async (
       payload: {
@@ -313,6 +383,49 @@ export function registerEmployeesIpc({
     }
     return groupDecisions(requireHost(getHost), id);
   });
+
+  handle(IPC.invoke.groupActivity, async (payload: { sessionId?: string } = {}) => {
+    const id = payload.sessionId;
+    if (typeof id !== "string" || !id.trim() || id.length > 128) {
+      throw Object.assign(new Error("Invalid group id"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    const live = groupOrchestrator?.liveRunSnapshot(id);
+    return collectGroupActivity(getHost(), id, live?.toolState, live?.state);
+  });
+
+  handle(IPC.invoke.groupProposeLearning, async (payload: { sessionId?: string } = {}) => {
+    const id = payload.sessionId;
+    if (typeof id !== "string" || !id.trim() || id.length > 128) {
+      throw Object.assign(new Error("Invalid group id"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    if (!completeGroupLearning || !resolveGroupLaunch) {
+      throw Object.assign(new Error("Skill distillation is unavailable"), { errorCode: ErrorCodes.INTERNAL });
+    }
+    return proposeGroupLearning(
+      {
+        host: requireHost(getHost),
+        sendToRenderer,
+        completeTurn: completeGroupLearning,
+        resolveDecisionCandidates: resolveGroupDecisionCandidates,
+        resolveGroupLaunch,
+      },
+      { sessionId: id.trim() },
+    );
+  });
+
+  handle(
+    IPC.invoke.groupApplyLearning,
+    async (payload: { sessionId?: string; proposal?: import("@pi-desktop/shared").GroupLearningProposal } = {}) => {
+      const id = payload.sessionId;
+      if (typeof id !== "string" || !id.trim() || id.length > 128 || !payload.proposal) {
+        throw Object.assign(new Error("Invalid learning proposal"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+      }
+      return applyGroupLearning(
+        { host: requireHost(getHost), sendToRenderer },
+        { sessionId: id.trim(), proposal: payload.proposal },
+      );
+    },
+  );
 
   handle(IPC.invoke.groupRegenerate, async (payload: { sessionId?: string; messageId?: string } = {}) => {
     if (!groupOrchestrator) {

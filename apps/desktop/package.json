@@ -1,6 +1,6 @@
 {
   "name": "@pi-desktop/desktop",
-  "version": "0.0.25",
+  "version": "0.0.26",
   "desktopName": "pi-desktop.desktop",
   "private": true,
   "description": "StarAI Electron application",
@@ -146,6 +146,10 @@
       {
         "from": "resources/skills",
         "to": "skills"
+      },
+      {
+        "from": "resources/licenses",
+        "to": "licenses"
       },
       {
         "from": "resources/gen-ui",

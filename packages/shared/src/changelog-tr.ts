@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.26",
+    highlights: [
+      "Bire bir sohbeti geçmişini koruyarak grup sohbetine dönüştürün. Soruları kartlardan yanıtlayın, grup panelinde dosyaları ve etkinlikleri inceleyin.",
+      "Gruplarda yinelenen görevler planlayın. Görevler mevcut turun bitmesini bekler ve art arda başarısız olursa otomatik olarak duraklatılır.",
+      "Grup sohbetinde eğik çizgi komutlarıyla becerileri çalıştırın. Bir iş akışını beceri olarak kaydetmeden önce önerilen değişiklikleri inceleyin.",
+      "Bilgisayar denetimi sohbetin modelini kullanır. İstediğiniz zaman denetimi devralabilirsiniz. Devam ettiğinizde asistan ekranı yeniden kontrol eder.",
+      "Kullanılan model erişilebilir kaldığı sürece model listesini yenilemek artık araç kullanan sohbetleri kesintiye uğratmaz.",
+      "Bir proje dosyası taşındıysa eski bağlantıya tıklayıp aynı adlı dosyalar arasından yeni konumu seçebilirsiniz.",
+    ],
+  },
+  {
     version: "0.0.25",
     highlights: [
       "Önceden MiniMax M4 kullanan yedi hazır çalışan artık kararlı, yüksek önbellekli grupta Gemini 4 Neon kullanıyor. Elle seçtiğiniz modeller değişmedi.",

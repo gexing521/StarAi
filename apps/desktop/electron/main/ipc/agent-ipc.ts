@@ -35,7 +35,7 @@ export type AgentIpcDependencies = {
   dataDir: string;
   activeTurns: Map<string, string>;
   completionNoticeTurns: Set<string>;
-  recordTurnStart: (sessionId: string, turnId: string) => void;
+  recordTurnStart: import("../runtime/session-coordination").SessionCoordination["recordTurnStart"];
   observePersistedUserMessage?: (input: PluginSessionUserMessagePersisted) => void;
   scheduledRunsBySession?: ReadonlyMap<string, string>;
   /** Whether the named turn can still start or steer host work. */
@@ -272,15 +272,14 @@ export function registerAgentIpc({
       throw Object.assign(new Error("mode run cannot continue"), { errorCode: "MODE_CONTINUATION_SKIPPED" });
     }
     const settings = await host.call<any>("settings.get");
-    const sessionResult = await host.call<{ session?: any }>("session.get", {
-      id: req.sessionId,
-      messageLimit: 1,
-    });
+    const sessionResult = await host.call<{ session?: any }>("session.get", { id: req.sessionId, messageLimit: 1 });
     let session = sessionResult.session;
     if (!session) {
-      throw Object.assign(new Error("Session not found"), {
-        errorCode: ErrorCodes.NOT_FOUND,
-      });
+      throw Object.assign(new Error("Session not found"), { errorCode: ErrorCodes.NOT_FOUND });
+    }
+    // A direct submission queued behind an upgrade no longer owns this chat.
+    if (session.sessionKind === "group") {
+      throw Object.assign(new Error("Group chats require group dispatch"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     }
     if (background && (session.mode !== "agent" || settings.backgroundJobContinuationEnabled !== true || session.remoteWorkspace)) {
       throw Object.assign(new Error("Background continuation is no longer allowed"), { errorCode: "PERMISSION_DENIED" });
@@ -384,10 +383,10 @@ export function registerAgentIpc({
     sidecar.setProjectInstructionRoot(req.sessionId, launch.workspaceRoot ?? launch.projectPath);
 
     // Open a durable turn row, then persist the user message under it.
+    const turnModel = { providerId: launch.providerId, modelId: launch.modelId };
     const turn = await host.call<{ turnId?: string }>("session.beginTurn", {
       sessionId: req.sessionId,
-      providerId: launch.providerId,
-      modelId: launch.modelId,
+      ...turnModel,
       ...(sessionMessage ? { sessionMessageId: sessionMessage.origin.messageId } : {}),
     });
     const durableTurnId = String(turn?.turnId ?? "").trim();
@@ -395,7 +394,7 @@ export function registerAgentIpc({
       throw new Error("session.beginTurn returned no turn");
     }
     activeTurns.set(req.sessionId, durableTurnId);
-    recordTurnStart(req.sessionId, durableTurnId);
+    recordTurnStart(req.sessionId, durableTurnId, turnModel);
     activeTurnUsages.delete(req.sessionId);
 
     // A staged mode claims its run for this durable turn before anything runs;

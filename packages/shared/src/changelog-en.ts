@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.26",
+    highlights: [
+      "Turn a direct chat into a group without losing its history. Answer questions on cards and review files and activity in the group panel.",
+      "Schedule recurring tasks in a group. They wait for the current turn to finish and pause automatically after repeated failures.",
+      "Use slash commands to run skills in a group. Review suggested changes before saving a workflow as a skill.",
+      "Computer Use follows the chat model. Take over at any time and the assistant will check the screen again when you resume.",
+      "Refreshing the model list no longer interrupts a chat that uses tools when its model remains available.",
+      "If a project file has moved, its old link can offer files with the same name for you to choose from.",
+    ],
+  },
+  {
     version: "0.0.25",
     highlights: [
       "Seven preset employees now use Gemini 4 Neon in the stable high-cache group instead of MiniMax M4. Models you selected manually stay the same.",

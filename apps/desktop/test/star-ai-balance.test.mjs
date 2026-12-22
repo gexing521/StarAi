@@ -200,7 +200,7 @@ test("top-up URL guard, 1-minute polling cadence, and sidebar footer balance wir
     assert.ok(starAiZh[key].length > 0);
     assert.ok(starAiEn[key].length > 0);
   }
-  assert.equal(starAiZh.balancePrefix, "Star");
+  assert.equal(starAiZh.balancePrefix, "余额");
   assert.equal(starAiZh.balanceRecent24h, "近 24 小时消耗");
   assert.equal(starAiZh.balanceHistoryUsage, "历史使用情况");
   assert.equal(starAiZh.balanceRequestCount, "请求计数");

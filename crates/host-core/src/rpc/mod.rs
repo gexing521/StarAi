@@ -2986,7 +2986,7 @@ async fn handle_request(
             let st = state.lock().await;
             let session =
                 sessions::update_session_group_config(&st.db, session_id, group_config, title)
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                    .map_err(session_collaboration_rpc_err)?
                     .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?;
             let session = remote_tools::decorate_session(
                 &st.db,

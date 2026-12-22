@@ -151,17 +151,14 @@ pub fn search(db: &Database, query: &str, offset: i64, limit: i64) -> Result<Sea
            WHERE m.role IN ('user', 'assistant') AND pi_search_contains(m.text, ?1) {fts}
            GROUP BY m.session_id
          )
-         SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
-                s.thinking_level, s.permission_mode, s.updated_at, s.created_at,
-                p.name, COALESCE(matched.count, 0),
+         {summary_select}, p.name AS project_name, COALESCE(matched.count, 0) AS match_count,
                 (pi_search_contains(s.title, ?1) OR pi_search_contains(p.name, ?1)
-                 OR pi_search_contains(p.path, ?1)) AS metadata_match,
-                EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run,
-                s.fast_mode, s.session_kind, s.employee_id, s.group_config_json
+                 OR pi_search_contains(p.path, ?1)) AS metadata_match
          FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
          LEFT JOIN matched ON matched.session_id = s.id
          WHERE s.deleted_at IS NULL AND (matched.count > 0 OR metadata_match)
-         ORDER BY s.updated_at DESC, s.id ASC LIMIT ?4 OFFSET ?3"
+         ORDER BY s.updated_at DESC, s.id ASC LIMIT ?4 OFFSET ?3",
+        summary_select = sessions::SUMMARY_SELECT,
     );
     let mut hits = db
         .conn()
@@ -169,9 +166,9 @@ pub fn search(db: &Database, query: &str, offset: i64, limit: i64) -> Result<Sea
         .query_map(params![query, quoted, offset, limit as i64 + 1], |row| {
             Ok(SessionMatch {
                 session: sessions::summary_from_row(row)?,
-                project_name: row.get(11)?,
-                message_count: row.get(12)?,
-                metadata_match: row.get(13)?,
+                project_name: row.get("project_name")?,
+                message_count: row.get("match_count")?,
+                metadata_match: row.get("metadata_match")?,
                 matches: vec![],
             })
         })?

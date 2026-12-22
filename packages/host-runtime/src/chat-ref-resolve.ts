@@ -442,8 +442,9 @@ async function listRootFiles(root: ChatRefRootEntry, tail: string[], search: Cha
     const listing = await walkRootFiles(root.path, search === "extended" ? 40_000 : MAX_ROOT_WALK_ENTRIES);
     return { files: listing.files.filter(matches), complete: listing.complete };
   }
+  // Even a complete index can predate a move. An explicit retry must read the current tree.
+  if (search === "extended") return extendedWorkspaceMatches(root.path, matches);
   const listing = await workspaceSearchListing(root.path, search === "snapshot");
-  if (!listing.complete && search === "extended") return extendedWorkspaceMatches(root.path, matches);
   const files: string[] = [];
   for (const entry of listing.entries) {
     if (entry.kind === "file" && matches(entry.path)) files.push(entry.path);
@@ -474,7 +475,40 @@ export async function resolveChatFileRefResult(
   ref: string, roots: ChatRefRoots, options: ChatRefResolveOptions = {},
 ): Promise<FsChatRefResolveResult> {
   const value = await resolveInRoots(ref, roots, options);
+  if (value === null && options.suggestMoved === true && options.search !== "snapshot") {
+    const alternatives = await movedProjectFiles(cleanRef(ref, options), roots, options.search);
+    if (alternatives) return { match: null, alternatives };
+  }
   return value && "match" in value ? value : { match: value };
+}
+
+/** A failed open can offer another location, never select it. Search only the
+ * referenced project folder (the primary folder for relative references).
+ * External paths, inaccessible files and broken links are not ordinary misses. */
+async function movedProjectFiles(path: string, roots: ChatRefRoots, search: ChatRefLookup["search"]) {
+  const parsed = parseCleanRef(path);
+  if (!parsed || /[\p{Cc}]/u.test(path) || /[\\/]$/.test(path) || toPosix(path).split("/").includes("..")) return;
+  if (parsed.absolute && !isAbsolute(path)) return;
+  const project = orderedRoots(roots).filter(root => root.kind === "workspace");
+  const root = parsed.absolute ? project.filter(r => relativeInside(r.path, resolve(path)))
+    .sort((a, b) => b.path.length - a.path.length)[0] : project.find(r => r.projectRoot?.primary);
+  if (!root) return;
+  const rel = parsed.absolute ? relativeInside(root.path, resolve(path)) : parsed.segments.join("/");
+  if (!rel || rel.includes(":") || /^attachments\//i.test(rel)) return;
+  const parts = segmentsOf(rel);
+  const name = parts.at(-1);
+  if (!name || !/^[^.].*\.[^./]+$/u.test(name) || parts.some(isIgnoredName)) return;
+  if (!parsed.absolute && parts.length < 2) return; // A bare name was already searched.
+  try {
+    await lstat(join(root.path, rel));
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+  }
+  if (parsed.absolute && await hasInvalidLinkAncestor(root.path, parts)) return;
+  const listing = await listRootFiles(root, [name], search);
+  const paths = listing.files.filter(file => !segmentsOf(file).some(isIgnoredName)).slice(0, 64);
+  return checkedCandidates(root, paths, [name]);
 }
 
 async function resolveInRoots(

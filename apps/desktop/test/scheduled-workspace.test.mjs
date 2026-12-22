@@ -430,6 +430,25 @@ test("an interval task states its own span, never a clock", async () => {
   });
 });
 
+test("a deleted target blocks run and resume but leaves the task editable for re-binding", async () => {
+  await withVite(async server => {
+    const task = { ...TASK_A, enabled: false, targetSessionId: "deleted", autoPausedReason: "target_missing" };
+    const detail = await render(server, "/src/features/scheduled/ScheduledTaskDetail.tsx", "ScheduledTaskDetail", {
+      task, runs: [], selectedRunId: null, running: false, busy: false, now: NOW, locale: "en",
+    });
+    assert.match(detail, /target conversation was deleted/);
+    assert.match(detail, /<button[^>]*disabled[^>]*>Run now<\/button>/i);
+    assert.match(detail, /<button[^>]*disabled[^>]*>Resume<\/button>/i);
+    assert.match(detail, /<button(?![^>]*disabled)[^>]*>Edit task<\/button>/i);
+    const editor = await render(server, "/src/features/scheduled/ScheduledEditor.tsx", "ScheduledEditor", {
+      task, projects: [], currentWorkspacePath: "", busy: false,
+    });
+    assert.match(editor, /Target group/);
+    assert.match(editor, /Create a group first/);
+    assert.match(editor, /<button[^>]*disabled[^>]*>Save task<\/button>/i);
+  });
+});
+
 test("the editor states an interval as a count plus its unit", async () => {
   await withVite(async (server) => {
     const editor = (task) =>

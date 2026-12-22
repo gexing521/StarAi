@@ -43,6 +43,11 @@ type EmployeesStoreState = {
   }) => Promise<string | null>;
   createStarterTeamGroup: (team: StarterEmployeeTeam) => Promise<string | null>;
   updateGroupConfig: (sessionId: string, config: GroupChatConfig) => Promise<GroupChatConfig>;
+  upgradeSessionToGroup: (
+    sessionId: string,
+    config: GroupChatConfig,
+    title?: string,
+  ) => Promise<GroupChatConfig>;
 };
 
 let subscribed = false;
@@ -267,6 +272,28 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
       ),
     }));
     await useAppStore.getState().refreshSessions();
+    return normalized;
+  },
+
+  upgradeSessionToGroup: async (sessionId, config, title) => {
+    const res = await employeesApi.upgradeSessionToGroup(sessionId, config, title);
+    const normalized = res.groupConfig;
+    useAppStore.setState((state) => ({
+      sessions: state.sessions.map((s) =>
+        s.id === sessionId
+          ? {
+              ...s,
+              sessionKind: "group",
+              employeeId: undefined,
+              groupConfig: normalized,
+              ...(title ? { title } : {}),
+            }
+          : s,
+      ),
+    }));
+    const app = useAppStore.getState();
+    await app.refreshSessions();
+    await app.selectSession(sessionId);
     return normalized;
   },
 }));

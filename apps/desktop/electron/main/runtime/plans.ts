@@ -110,13 +110,11 @@ const {
   activeTurns,
   activeTurnUsages,
   turnFinalizations,
-  turnSettlements,
   waitForTurnSettlement,
   planSubmissionTurnKey,
   shouldCreateTaskNotification,
   isActiveTurn,
   peekAbortReason,
-  clearAbortReason,
   releaseTurnClaims,
   takeTurnToolCalls,
 } = coordination;
@@ -301,14 +299,8 @@ function finishTurn(
   const releaseFinalization = (): void => {
     if (!record || turnFinalizations.get(finalizationKey) !== record) return;
     turnFinalizations.delete(finalizationKey);
-    // The turn is over: its cancellation lock must not outlive it, or a later
-    // turn on this session would inherit a stale cancellation.
-    clearAbortReason(id, turnId);
-    const waiters = turnSettlements.get(finalizationKey);
-    if (waiters) {
-      turnSettlements.delete(finalizationKey);
-      for (const resolve of waiters) resolve();
-    }
+    // Release the model snapshot, cancellation lock and waiters for this turn only.
+    releaseTurnClaims(id, turnId);
     // Main is authoritative about the turn's end: the terminal event may have
     // been dropped as stale (`isStaleTerminalEvent`) or never emitted at all, and
     // a turn left active in Agent Host holds that session's queue forever. So the
@@ -465,15 +457,15 @@ async function dispatchApprovedPlan(rawExecution: unknown): Promise<void> {
       settings,
       { mode: "agent" },
     );
+    const turnModel = { providerId: launch.providerId, modelId: launch.modelId };
     const turn = await runtimeState.host.call<{ turnId: string }>("session.beginTurn", {
       sessionId: execution.sessionId,
-      providerId: launch.providerId,
-      modelId: launch.modelId,
+      ...turnModel,
     });
     turnId = String(turn.turnId || "").trim();
     if (!turnId) throw new Error("execution turn was not created");
     activeTurns.set(execution.sessionId, turnId);
-    coordination.recordTurnStart(execution.sessionId, turnId);
+    coordination.recordTurnStart(execution.sessionId, turnId, turnModel);
     activeTurnUsages.delete(execution.sessionId);
     approvedExecutionIdsBySession.set(execution.sessionId, execution.id);
     approvedExecutionTurns.set(execution.id, {

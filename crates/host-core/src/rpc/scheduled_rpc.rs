@@ -10,6 +10,10 @@ mod project_tests;
 #[path = "scheduled_settings_tests.rs"]
 mod settings_tests;
 
+#[cfg(test)]
+#[path = "scheduled_group_tests.rs"]
+mod group_tests;
+
 pub(super) fn handle(st: &AppState, method: &str, params: Value) -> Result<Value, JsonRpcError> {
     handle_with_workspace_policy(
         st,
@@ -206,39 +210,21 @@ fn handle_with_workspace_policy(
                 // Unattended runs keep the default tier (ADR 0334).
                 fast_mode: false,
             };
-            let uses_task_execution_settings = task.permission_mode.is_some()
-                || task.thinking_level.is_some()
-                || (task.provider_id.is_some() && task.model_id.is_some());
-            // A `reuse` task continues its own previous conversation, but only
-            // while that conversation still exists and still belongs to the same
-            // project; a deleted one, or a re-pointed task, opens a fresh one.
-            let target_project = options.project_path.clone();
-            let reused = if task.session_mode == "reuse" {
-                scheduled::reusable_session(&st.db, id, target_project.as_deref())
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
-            } else {
-                None
-            };
-            let starting_fresh = reused.is_none();
-            let session_id = match reused {
-                Some(session_id) => session_id,
-                None => {
-                    let session = if automatic || uses_task_execution_settings {
-                        sessions::create_session_with_options(&st.db, options)
-                    } else {
-                        sessions::create_session(
-                            &st.db,
-                            options.title,
-                            options.mode,
-                            options.provider_id,
-                            options.model_id,
-                            options.project_path,
-                        )
-                    }
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-                    session.id
-                }
-            };
+            let resolved =
+                scheduled::automation::resolve_run_session(&st.db, &task, automatic, options)
+                    .map_err(|(code, message)| {
+                        let status = if code == "SCHEDULE_TARGET_SESSION_NOT_FOUND" {
+                            1007
+                        } else {
+                            1000
+                        };
+                        rpc_err(status, message, code)
+                    })?;
+            let (session_id, session_kind, starting_fresh) = (
+                resolved.session_id,
+                resolved.session_kind,
+                resolved.starting_fresh,
+            );
             let run_id = match scheduled::begin_run(&st.db, id, Some(&session_id)) {
                 Ok(run_id) => run_id,
                 Err(error) => {
@@ -254,6 +240,7 @@ fn handle_with_workspace_policy(
                 .unwrap_or(task);
             Ok(json!({
                 "sessionId": session_id,
+                "sessionKind": session_kind,
                 "prompt": task.prompt,
                 "task": task,
                 "runId": run_id

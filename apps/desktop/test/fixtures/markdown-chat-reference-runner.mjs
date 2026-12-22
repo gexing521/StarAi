@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { realpath } from "node:fs/promises";
+import { realpath, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -42,7 +42,13 @@ async function run() {
       const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.textContent === ${JSON.stringify(label)});
       if (!el) throw Error('Control not found: ' + ${JSON.stringify(label)});
       el.scrollIntoView({ block: 'nearest' });
-      const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      // The bounding box of a wrapped inline path can put its center between lines.
+      for (const r of el.getClientRects()) {
+        const x = (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2;
+        const y = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
+        if (el.contains(document.elementFromPoint(x, y))) return { x, y };
+      }
+      throw Error('No visible click target: ' + el.outerHTML);
     })()`);
     for (const type of ["mousePressed", "mouseReleased"]) {
       await wc.debugger.sendCommand("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1 });
@@ -93,6 +99,32 @@ async function run() {
   await click("button", join(dir, "vendor/cases/report.pdf"));
   await waitFor(() => evaluate('chatResult().file?.path === "vendor/cases/report.pdf"'), "chosen file");
   assert.equal(requests.at(-1).ref, join(dir, "vendor/cases/report.pdf"));
+  await click("a", "moved report");
+  await waitFor(() => evaluate('document.querySelectorAll(".chat-file-choices button").length === 1'), "single moved candidate");
+  assert.equal(await evaluate("chatResult().file.path"), "vendor/cases/report.pdf");
+  const relocated = join(dir, "client/报告 one.pdf");
+  await rename(join(dir, "docs/报告 one.pdf"), relocated);
+  await click("button", "Continue searching");
+  await waitFor(async () => (await evaluate('document.querySelector(".chat-file-choices button")?.textContent')) === relocated, "fresh search");
+  assert.equal(requests.at(-1).search, "extended");
+  assert.equal(await evaluate("chatResult().file.path"), "vendor/cases/report.pdf");
+  await click("button", relocated);
+  await waitFor(() => evaluate('chatResult().file?.path === "client/报告 one.pdf"'), "confirmed relocated file");
+  assert.equal(requests.at(-1).ref, relocated);
+  assert.equal(requests.at(-1).suggestMoved, undefined);
+  const oldPath = `${dir.replaceAll("\\", "/")}/old/archived data.csv`;
+  await click("code", oldPath);
+  await waitFor(() => evaluate('!!document.querySelector(".chat-file-choice")'), "missing absolute path");
+  await click("button", "Cancel");
+  await waitFor(() => evaluate('!document.querySelector(".chat-file-choice")'), "lookup dismissed");
+  assert.equal(await evaluate("chatResult().draft"), null);
+  await click("code", oldPath);
+  await waitFor(() => evaluate('!!document.querySelector(".chat-file-choice")'), "missing file actions");
+  await click("button", "Draft a search request");
+  await waitFor(() => evaluate('chatResult().draft?.text.includes("archived data.csv")'), "unsent recovery request");
+  assert.equal(await evaluate("chatResult().draft.appendMention"), true);
+  assert.ok(!(await evaluate("chatResult().draft.text")).includes(dir));
+  await evaluate("window.clearLookupDraft()");
   await click("a", "missing output");
   await waitFor(() => evaluate('chatResult().toast === "No file matches no-page.html"'), "missing output feedback");
   const before = requests.length;

@@ -32,8 +32,16 @@ tail as a single rewrite both bypassed stage supervision. A bare single mention
 or a short continuation cue selects the first worker. Give the tool-free
 supervisor bounded evidence from the preceding goal and its manual follow-ups;
 this evidence is neither a grant nor an instruction to replay past work.
-Without a usable decision, require an explicit final baton to a fresh worker.
-Keep concrete directed tasks, questions and multi-target mentions isolated.
+Without a usable decision, only Standard mode may follow an explicit final
+baton to a fresh worker; continuous supervision must pause for review.
+
+A single mention on a concrete Handoff task sets the first worker, not
+an exclusive audience. Unlike a bare cue, the current task is the goal:
+only a deliberate handoff can expand it. Do not turn a denied tool request
+into a transfer, reopen old work, infer approval or weaken job boundaries.
+Keep explicit audience restrictions, pending transfer decisions, new user
+questions and multiple or unresolved recipients local. Checkpoint speaker
+starts as well as settlements so a long-running successor does not look idle.
 
 Only an explicit retry of the latest failed cue reply can rejoin the normal
 loop. Replace that first row in place; do not append a second user message,
@@ -166,6 +174,22 @@ or blocking. Never simplify an existing board, a rejected wait, a permission
 question, an interruption or a revision. Stop and token limits take priority.
 For explicit file delivery, probe only project-contained task outputs and
 verified tool receipts; never use prose as an authorization to inspect files.
+
+## Remaining production is a new board, not an upgraded review
+
+Continuous production can outlive the first pass through the roster. A
+free-form return remains read-only and cannot feed another free-form
+review without intervening work. For a live production request the
+supervisor may instead schedule the outstanding files on one validated
+dependency board, keeping the original brief owner as lead. This is not
+available for historical cues, pending questions, interrupted attempts,
+fixed schedules or an existing board. A blocked production relay keeps
+its delivery checkpoint instead of discarding it as a failed send.
+
+For continuous boards, compare declared file versions before and after
+each batch. Unchanged files, directories and empty outputs cannot unlock
+dependent work. The check is evidence of change, not a content audit.
+Keep the same role, payment, tool and dependency checks as an opening plan.
 
 ## Consequences
 

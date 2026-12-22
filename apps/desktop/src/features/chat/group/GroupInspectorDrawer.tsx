@@ -32,8 +32,11 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
+import { GroupArtifactsActivityPanel } from "./GroupArtifactsActivityPanel";
+import { GroupLearningPanel } from "./GroupLearningPanel";
 import { GroupMemoryPanel } from "./GroupMemoryPanel";
-import { Select, cx } from "../../../components/ui";
+import { GroupRoutinesPanel } from "./GroupRoutinesPanel";
+import { SegmentedControl, Select, cx } from "../../../components/ui";
 import { employeesApi } from "../../../lib/employees-api";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
@@ -85,6 +88,7 @@ export function GroupInspectorDrawer({
   const showToast = useAppStore((s) => s.showToast);
 
   const config = session.groupConfig;
+  const [drawerTab, setDrawerTab] = useState<"settings" | "artifacts" | "activity" | "routines">("settings");
   const [topicDraft, setTopicDraft] = useState(config?.topic ?? "");
   const [addSearch, setAddSearch] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -243,7 +247,27 @@ export function GroupInspectorDrawer({
         </button>
       </div>
 
+      <div className="group-inspector-tabs">
+        <SegmentedControl
+          label={t("groupChat.inspector.title")}
+          value={drawerTab}
+          onChange={setDrawerTab}
+          options={[
+            { value: "settings", label: t("groupChat.inspector.tabs.settings") },
+            { value: "artifacts", label: t("groupChat.inspector.tabs.artifacts") },
+            { value: "activity", label: t("groupChat.inspector.tabs.activity") },
+            { value: "routines", label: t("groupChat.inspector.tabs.routines") },
+          ]}
+        />
+      </div>
+
       <div className="group-inspector-body">
+        {drawerTab === "routines" ? (
+          <GroupRoutinesPanel session={session} />
+        ) : drawerTab !== "settings" ? (
+          <GroupArtifactsActivityPanel sessionId={session.id} view={drawerTab} byId={byId} />
+        ) : (
+        <>
         <GroupRunStats sessionId={session.id} />
         {/* Saved titles have no provenance flag. Keep member lists out of image prompts even after roster changes. */}
         <GroupAvatarPicker key={session.id} title={session.title} image={config.avatarImage}
@@ -266,6 +290,7 @@ export function GroupInspectorDrawer({
         </section>
 
         <GroupMemoryPanel key={session.id} sessionId={session.id} config={config} commit={commitConfig} />
+        <GroupLearningPanel key={`learn-${session.id}`} session={session} config={config} byId={byId} />
 
         <section className="group-inspector-section">
           <span className="emp-label">
@@ -543,6 +568,8 @@ export function GroupInspectorDrawer({
             <span>{t("groupChat.inspector.exportTeam")}</span>
           </button>
         </section>
+        </>
+        )}
       </div>
     </aside>
   );

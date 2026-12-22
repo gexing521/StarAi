@@ -603,6 +603,13 @@ being fetched on every subsequent poll.
   scripts/e2e-scheduled-workspace.mjs`, using production Electron dispatch and
   real Rust/stdio/SQLite. Only external inference is replaced with an observer.
 
+## E2E-SCHEDULED-group-ownership
+
+- **Scenario:** Trigger two routines in one group during interactive work. Interrupt one by typing, let all speakers fail in another, then delete the target.
+- **Expected:** Routines wait for active turns and never consume pending questions. Each run ends against its own ID. Failure counts toward auto-pause, cancellation does not. Deletion disables execution and resume, retains history, and offers a new group in Edit. Saving a replacement does not restart the schedule until explicit resume.
+- **Visibility and reuse:** After running a group routine, search for its group title. The same group remains visible in search and the sidebar. Clear the target on a `reuse` task and run again: the new direct prompt must not target that group, and both runs remain in history.
+- **Automation:** `group-orchestrator.test.mjs`, `group-routines.test.mjs`, `scheduled-workspace.test.mjs` and Host `scheduled_rpc::group_tests` with isolated SQLite.
+
 ## E2E-SCHEDULED-dispatch
 
 - **Scenario:** Independent task dispatch.
@@ -784,7 +791,7 @@ not a claim of installed-client or live-provider acceptance.
 - **Status**: Automated at the isolated real-Host/RPC boundary; no live provider
   or running user Desktop is used.
 
-## E2E-GOAL-completion-channel: Completion and blockers stop autonomous rounds
+## E2E-GOAL-completion-channel: Completion and last-turn blockers stop autonomous rounds
 
 - **Environment**: Isolated Host data and `PI_DESKTOP_AGENTS_DIR`, production
   sidecar/proxy, production Main claim/settlement services, deterministic
@@ -794,7 +801,7 @@ not a claim of installed-client or live-provider acceptance.
   `PI_DESKTOP_HOST_BIN`. `PI_DESKTOP_SIDECAR_ENTRY` can select the sidecar
   extracted from the installer for payload validation.
 - **Steps**: Submit a completed report with the Goal artifact, a legacy
-  summary/artifact call, a blocked report with unfinished evidence, and a
+  summary/artifact call, a blocked report on the last allowed turn, and a
   completion-channel failure. Also complete a stage with a real Bash exit gate.
   Repeat settlement and restart the isolated Host for each scenario.
 - **Expected**: Success reaches `finished`; blocked remains non-success
@@ -804,6 +811,9 @@ not a claim of installed-client or live-provider acceptance.
   and schedules no next autonomous round. Gate results traverse the production
   proxy and use Host-recorded execution, not a model verdict. Restart preserves
   terminal/waiting state; duplicate settlement cannot recharge accounting.
+- **With budget remaining**: `apps/desktop/test/mode-runs-main.test.mjs`
+  checks that Main may resume a blocked Goal for up to three consecutive
+  rethink attempts, but never after the turn or token budget is exhausted.
 - **Companion negatives**: Runtime/Host tests cover invalid/oversized reports,
   original exit gates, stale/cross-session claims, paused/stopped runs and input
   edits. The stdio proxy tests retain denies for start/control/update/resolve/

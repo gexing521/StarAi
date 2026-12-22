@@ -43,6 +43,7 @@ import { employeesApi } from "../../lib/employees-api";
 import { ModalLayer } from "../../lib/portal-visibility";
 import { useAppStore } from "../../stores/app-store";
 import { useEmployeesStore } from "../../stores/employees-store";
+import { EmployeeCapabilitiesSection } from "./EmployeeCapabilitiesSection";
 import { cx, Select } from "../ui";
 import { EmployeeAvatar } from "./EmployeeAvatar";
 import { EmployeeModelPicker } from "./EmployeeModelPicker";
@@ -110,6 +111,8 @@ export function EmployeeEditorDrawer({
   const [memoryEnabled, setMemoryEnabled] = useState(employee?.memoryEnabled ?? true);
   const [memoryContent, setMemoryContent] = useState("");
   const [memoryDirty, setMemoryDirty] = useState(false);
+  const [skills, setSkills] = useState<string[]>(employee?.skills ?? []);
+  const [mcpServers, setMcpServers] = useState<string[]>(employee?.mcpServers ?? []);
   const [modelPin, setModelPin] = useState(employee?.model ?? "");
   const [thinkingLevel, setThinkingLevel] = useState<string>(employee ? employee.thinkingLevel ?? "" : DEFAULT_EMPLOYEE_THINKING_LEVEL);
   const [permissionPreset, setPermissionPreset] = useState<EmployeePermissionPreset>(
@@ -269,6 +272,8 @@ export function EmployeeEditorDrawer({
         thinkingLevel: thinkingLevel as UserSubagentInput["thinkingLevel"],
         knowledgeSources,
         memoryEnabled,
+        skills,
+        mcpServers,
       };
 
       const saved = employee
@@ -684,17 +689,10 @@ export function EmployeeEditorDrawer({
                 </label>
                 <span className="emp-hint">{t("employees.editor.memoryHint")}</span>
                 {memoryEnabled && isEditing ? (
-                  <textarea
-                    className="emp-textarea"
-                    value={memoryContent}
-                    onChange={(e) => {
-                      setMemoryContent(e.target.value);
-                      setMemoryDirty(true);
-                    }}
-                    placeholder={t("employees.editor.memoryPlaceholder")}
-                  />
+                  <textarea className="emp-textarea" value={memoryContent} onChange={(e) => { setMemoryContent(e.target.value); setMemoryDirty(true); }} placeholder={t("employees.editor.memoryPlaceholder")} />
                 ) : null}
               </div>
+              <EmployeeCapabilitiesSection skills={skills} mcpServers={mcpServers} onChangeSkills={setSkills} onChangeMcpServers={setMcpServers} />
             </>
           )}
 

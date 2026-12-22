@@ -1115,12 +1115,9 @@ handleWithEvent(
   });
 
   /**
-   * Resolve a file reference from chat to a real file (D320 follow-up).
-   * The renderer knows the workspace but not where a session keeps its scratch
-   * files, and completion needs a filesystem walk, so every root is resolved
-   * here. Root order is the product contract inside `resolveChatFileRefResult`: the
-   * whole project first — its group's folders, primary first — session scratch
-   * second, attachments last.
+   * The renderer cannot see session storage or walk the filesystem. Resolve
+   * chat paths here in host order: project folders (primary first), owning
+   * scratch, then attachments. Only local project misses can offer choices.
    */
   handle(
     IPC.invoke.fsResolveRef,
@@ -1167,7 +1164,10 @@ handleWithEvent(
         // either, so local and remote keep the same file-only contract there.
         return resolveExternalChatRef(ref, options);
       }
-      return resolveChatFileRefResult(ref, roots, { ...options, evidence: input.evidence, search: input.search });
+      return resolveChatFileRefResult(ref, roots, {
+        ...options, evidence: input.evidence, search: input.search,
+        suggestMoved: !remote && input.suggestMoved === true,
+      });
     },
   );
 

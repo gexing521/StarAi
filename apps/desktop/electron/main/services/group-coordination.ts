@@ -11,15 +11,21 @@ const variants: Record<string, string> = {
   團: "团", 隊: "队", 組: "组", 員: "员", 們: "们", 織: "织", 帶: "带", 領: "领", 揮: "挥",
   給: "给", 僅: "仅", 讓: "让", 個: "个", 單: "单", 獨: "独", 無: "无", 別: "别", 參: "参",
   與: "与", 麼: "么", 義: "义", 執: "执", 發: "发", 覆: "复", 說: "说", 這: "这", 計: "计", 畫: "划",
+  轉: "转", 處: "处",
 };
 
-// Be conservative: a mention does not invite the team when the user is
-// asking about wording, restricting the audience, or withholding dispatch.
-function restricted(body: string): boolean {
-  return /[?？]|什么意思|是什么|含义|的意思|怎么理解|怎么翻译|如何理解|\b(?:means?|meaning|definition)\b/iu.test(body)
-    || /(?:只|仅)(?:需要?|要|让|限|由|有)?你|你(?:自己|单独|一个人)|(?:只|仅)(?:给|要|做|出|写).{0,8}(?:计划|方案|建议)/u.test(body)
-    || /(?:不|无需|别|勿).{0,10}(?:其他|别人|团队|大家|同事|员工|分工|调度|安排|接力|参与|执行|叫人|派人|发言|回复|回答)/su.test(body)
-    || /\b(?:only you|you alone|by yourself|(?:do not|don['’]t|never) (?:delegate|involve|ask|invite|dispatch)|no one else)\b/iu.test(body);
+function foldInstruction(text: string) {
+  return text.replace(/\p{Script=Han}/gu, char => variants[char] ?? char);
+}
+
+/** Neither a coordinator request nor a peer suggestion can widen an explicit audience. */
+export function restrictsDispatch(text: string): boolean {
+  const body = foldInstruction(text);
+  return /(?:只|仅)(?:需要?|要|让|限|由|有)?\s*(?:你|@)|你(?:自己|单独|一个人)|(?:只|仅)(?:给|要|做|出|写).{0,8}(?:计划|方案|建议)/u.test(body)
+    || /(?:只|仅)[^，。！？\n]{1,18}(?:处理|参与|回答|回复|发言)|(?:单独|独自|独立)(?:处理|回答|回复|完成)/u.test(body)
+    || /(?:不|无需|别|勿|禁止).{0,10}(?:其他|别人|团队|大家|同事|员工|分工|调度|安排|接力|接棒|转交|转给|交接|委派|参与|执行|叫人|派人|发言|回复|回答)/su.test(body)
+    || /\b(?:only you|alone|by yourself|no one else|no handoffs?|no delegation)\b|\bonly\s+@|@\S+\s+only\b/iu.test(body)
+    || /\b(?:do not|don['’]t|never) (?:delegate|involve|ask|invite|dispatch|hand (?:it |this )?off|pass (?:it |this )?on)\b/iu.test(body);
 }
 
 function requestsCoordination(text: string, lead: EmployeeProfile): boolean {
@@ -28,13 +34,13 @@ function requestsCoordination(text: string, lead: EmployeeProfile): boolean {
     .filter(Boolean).sort((a, b) => b.length - a.length)
     .find(name => first.slice(0, name.length + 1).toLowerCase() === `@${name.toLowerCase()}`);
   if (!handle) return false;
-  const body = first.slice(handle.length + 1).replace(/^[\s,，:：、]+/u, "")
-    .replace(/\p{Script=Han}/gu, char => variants[char] ?? char);
+  const body = foldInstruction(first.slice(handle.length + 1).replace(/^[\s,，:：、]+/u, ""));
   const command = body.replace(/^(?:请|麻烦)?\s*(?:由?你来?\s*)?(?:负责\s*)?/u, "");
   const direct = /^统筹(?:调度|协调|安排|分工)?(?=$|[\s吧下，,。！!：:]|一下|大家|团队|全组|其他|整个|完成|这次)/u.test(command)
     || /^(?:调度|安排|组织|协调|带领|指挥|分配给)(?:一下)?(?:大家|团队|全组|其他人|其他成员|其他员工|各位|全员)/u.test(command)
     || /^(?:please\s+)?(?:coordinate|lead|organize|manage)\s+(?:the |our )?(?:team|crew|group|other members)\b/iu.test(body);
-  return direct && !restricted(body);
+  return direct && !restrictsDispatch(body) &&
+    !/[?？]|什么意思|是什么|含义|的意思|怎么理解|怎么翻译|如何理解|\b(?:means?|meaning|definition)\b/iu.test(body);
 }
 
 type CoordinationInput = {

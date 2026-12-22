@@ -2160,11 +2160,11 @@ test("a Handoff cue falls back to a fresh baton across a budget cut without invi
   assert.ok(!h.states.at(-1).resumable);
 });
 
-test("a Handoff cue cannot reopen a historical reply, overrule a question or override a targeted task", async () => {
+test("a Handoff cue cannot reopen a historical reply, overrule a question or override a restricted audience", async () => {
   const baton = "Art ready.\n@陈默 接棒";
   for (const [text, reply, notice] of [["@唐粒", "Done."], ["@唐粒", "@陈默"], ["@唐粒", "> @陈默 接棒"],
     ["@唐粒", "@用户 现在继续吗？", "awaitingUser"], ["@唐粒", "@不存在 接棒", "noTargets"],
-    ["@唐粒 只要你回答", baton], ["@唐粒 核对色板", baton]]) {
+    ["@唐粒 只要你回答", baton], ["@唐粒 核对色板，不要转交", baton]]) {
     const h = discussion({ mode: "handoff", names: ["唐粒", "陈默"], completeTurn: async () => ({ text: reply }) });
     assert.deepEqual(await h.send(text), ["member-0"], text);
     assert.equal(h.states.at(-1).notice, notice);
@@ -2301,6 +2301,85 @@ test("restricted audiences and pending choices cannot expand a Handoff mention",
   }
 });
 
+test("a named Handoff task starts with its addressee and reviews both text and protocol transfers", async () => {
+  const responses = [
+    { text: "Art specs ready.\n\n@沈言 接棒" },
+    { text: "Frame timings ready.", protocolSignals: { handoff: { targetId: "member-0", summary: "Implement" } } },
+    { text: "Changes verified." },
+  ];
+  const h = supervisedHandoff({ names: ["陈默", "沈言", "唐粒"], preferences: { continuousHandoff: true },
+    respond: async () => responses.shift(),
+    decide: n => [{ action: "continue", next: "member-1" }, { action: "continue", next: "member-0" }, { action: "done" }][n - 1] });
+  h.persisted.push({ id: "prior", role: "user", content: "Earlier goal" },
+    { id: "ask", role: "assistant", status: "complete", senderEmployeeId: "member-1",
+      content: "@用户 请确认格式和时间，并告知是否现在请 @唐粒 接手补充开场规格？" });
+  const text = "蓝色标题 + 简短的开场音效。 @唐粒";
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text, mentionedEmployeeIds: ["member-2"] });
+  assert.deepEqual(h.persisted.slice(3).map(m => [m.senderEmployeeId, m.routeMeta.round]),
+    [["member-2", 1], ["member-1", 2], ["member-0", 3]]);
+  assert.deepEqual(h.reviews.map(r => supervisorState(r).suggested), ["member-1", "member-0", undefined]);
+  assert.match(JSON.stringify(h.reviews[0].ctx.messages), /蓝色标题/);
+  assert.doesNotMatch(JSON.stringify(h.reviews[0].ctx.messages), /Earlier goal/);
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.equal(h.states.at(-1).turnsStarted, 3);
+});
+
+test("a named Handoff task requires a deliberate transfer, an eligible peer and no audience restriction", async () => {
+  for (const [text, reply, notice] of [
+    ["@唐粒 核对色板", "Verified."], ["@唐粒 核对色板", "> @陈默 接棒"], ["@唐粒 核对色板", "@陈默"],
+    ["@唐粒 核对色板", "@缺席 接棒", "noTargets"], ["@唐粒 核对色板", "@用户 请选择色板？", "awaitingUser"],
+    ["只让 @唐粒 回复", "@陈默 接棒"], ["@唐粒 仅限唐粒处理", "@陈默 接棒"],
+    ["@唐粒 不要接力", "@陈默 接棒"], ["@唐粒 請勿轉交", "@陈默 接棒"],
+    ["@唐粒 review alone, do not delegate", "@陈默 接棒"], ["@唐粒 review, no handoff", "@陈默 接棒"],
+    ["@唐粒 你一个人完成", "@陈默 接棒"], ["@唐粒 handle this alone", "@陈默 接棒"],
+    ["@唐粒 独立完成，不要交给其他人", "@陈默 接棒"], ["@唐粒 仅限本人处理", "@陈默 接棒"],
+    ["@唐粒 @不存在 核对", "@陈默 接棒", "skippedTargets"],
+  ]) {
+    const h = supervisedHandoff({ preferences: { continuousHandoff: true }, respond: async () => ({ text: reply }),
+      decide: () => ({ action: "continue", next: "member-3" }) });
+    assert.deepEqual(await h.send(text), ["member-2"], `${text} → ${reply}`);
+    assert.equal(h.states.at(-1).notice, notice, text);
+    assert.equal(h.reviews.length, 0, text);
+  }
+});
+
+test("a named Handoff task respects the speaker budget and a pending transfer decision", async () => {
+  const replies = ["Ready.\n@陈默 接棒", "Reviewed."];
+  const h = discussion({ mode: "handoff", names: ["唐粒", "陈默"], preferences: { maxTurns: 1 },
+    completeTurn: async () => ({ text: replies.shift() }) });
+  assert.deepEqual(await h.send("@唐粒 核对色板"), ["member-0"]);
+  assert.equal(h.states.at(-1).notice, "turnLimit");
+  assert.equal(h.states.at(-1).resumable, true);
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.persisted.slice(1).map(m => m.senderEmployeeId), ["member-0", "member-1"]);
+  const pending = supervisedHandoff({ respond: async () => ({ text: "Ready.\n@陈默 接棒" }),
+    decide: () => ({ action: "continue", next: "member-3" }) });
+  pending.persisted.push({ id: "ask", role: "assistant", senderEmployeeId: "member-1", status: "complete",
+    content: "@用户 是否现在请 @陈默 开始实现？" });
+  assert.deepEqual(await pending.send("@唐粒 先核对色板"), ["member-2"]);
+  assert.equal(pending.reviews.length, 0);
+});
+
+test("a named Handoff task pauses on unavailable supervision and Continue reviews without replay", async () => {
+  let ready = false;
+  const h = supervisedHandoff({ preferences: { continuousHandoff: true },
+    respond: async () => ({ text: ready ? "Reviewed." : "Ready.\n@陈默 接棒" }),
+    decide: n => {
+      if (!ready) throw Error("offline");
+      return n === 2 ? { action: "continue", next: "member-3" } : { action: "done" };
+    } });
+  assert.deepEqual(await h.send("@唐粒 核对色板"), ["member-2"]);
+  assert.equal(h.states.at(-1).notice, "reviewPending");
+  assert.equal(h.states.at(-1).reviewIssue, "unavailable");
+  assert.equal(h.states.at(-1).resumable, true);
+  ready = true;
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(h.persisted.slice(1).map(m => m.senderEmployeeId), ["member-2", "member-3"]);
+  assert.equal(h.states.at(-1).notice, undefined);
+});
+
 test("a baton recipient can pass to a fresh specialist, including across a turn limit", async () => {
   for (const maxTurns of [12, 2]) {
     const replies = ["Brief ready.\n@江律 接棒", "Timing sheet ready.\n@陈默 接棒", "Analysis complete."];
@@ -2319,7 +2398,7 @@ test("a baton recipient can pass to a fresh specialist, including across a turn 
   }
 });
 
-test("a relay cannot loop back or extend a user mention", async () => {
+test("a relay cannot loop back but a new named task can hand off to a fresh specialist", async () => {
   const replies = ["@江律 接棒", "@洛音 接棒", "@陈默 接棒"];
   const h = discussion({ mode: "handoff", names: ["洛音", "江律", "陈默"],
     completeTurn: async () => ({ text: replies.shift() }) });
@@ -2329,7 +2408,8 @@ test("a relay cannot loop back or extend a user mention", async () => {
   await h.orchestrator.continue({ sessionId: groupId });
   await settled(h.orchestrator);
   assert.equal(h.persisted.length, 3); // No supervisor grant: no loop, including on Continue.
-  assert.deepEqual(await h.send("@江律 核对结果"), ["member-1"]);
+  replies.push("Verified.");
+  assert.deepEqual(await h.send("@江律 核对结果"), ["member-1", "member-2"]);
 });
 
 test("a handoff pipeline paused by a question resumes at the asking stage", async () => {
@@ -2728,7 +2808,10 @@ test("full relay respects a token cutoff and a real user question before reviewi
     assert.equal(h.states.at(-1).notice, question ? "awaitingUser" : "tokenLimit");
     if (question) {
       assert.equal(h.reviews.length, 3);
-      assert.deepEqual(h.orchestrator.runStates(), []);
+      const [pending] = h.orchestrator.runStates();
+      assert.equal(pending?.pendingAsk?.question, "是否允许付费？");
+      assert.ok(!pending.resumable);
+      await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), /nothing to continue/i);
     } else {
       await h.orchestrator.continue({ sessionId: groupId });
       await settled(h.orchestrator);
@@ -2992,4 +3075,182 @@ test("a bare continuation cannot close a historical movie goal on a text-only re
   assert.equal(h.states.at(-1).reviewIssue, "delivery");
   assert.equal(h.decisions.at(-1).validationCode, "premature_completion");
   assert.equal(h.states.at(-1).resumable, true);
+});
+
+test("continuous production switches from one review to a real board with the original worker", async t => {
+  const projectPath = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "relay-production-"));
+  t.after(() => rmSync(projectPath, { recursive: true, force: true }));
+  const turns = [];
+  const h = supervisedHandoff({ preferences: continuous, projectPath,
+    respond: async ctx => {
+      const task = /You own task (\w+)/u.exec(ctx.systemPrompt)?.[1];
+      turns.push(task ?? "relay");
+      if (task === "export") writeFileSync(join(projectPath, "result.csv"), "id\n1\n");
+      return { text: ["Scope", "Analysis ready", "Analysis approved; export next", "Exported", "Delivered"][turns.length - 1] ?? "No progress" };
+    },
+    decide: n => [{ action: "continue", next: "member-2" }, { action: "continue", next: "member-0" },
+      { action: "continue", next: "member-2" },
+      { action: "plan", tasks: [{ id: "export", title: "Export CSV", assignee: "member-2", outputs: ["result.csv"] }] },
+      { action: "continue" }, { action: "done" }][n - 1] ?? { action: "blocked" } });
+  await h.send("分析数据并导出 CSV 文件");
+  assert.deepEqual(turns, ["relay", "relay", "relay", "export", "relay"]);
+  assert.equal(h.persisted[3].routeMeta.returnReview, true);
+  assert.ok(!h.persisted[4].routeMeta.returnReview);
+  assert.equal(h.states.at(-1).tasks[0].status, "done");
+  assert.equal(h.states.at(-1).notice, undefined);
+});
+
+test("pre-existing files cannot satisfy a new production task without a change", async t => {
+  const projectPath = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "stale-board-"));
+  t.after(() => rmSync(projectPath, { recursive: true, force: true }));
+  writeFileSync(join(projectPath, "old.csv"), "old data");
+  const h = supervisedHandoff({ preferences: continuous, projectPath, respond: async () => ({ text: "Done" }),
+    decide: n => n === 1 ? { action: "plan", tasks: [{ id: "export", assignee: "member-2", title: "Export CSV", outputs: ["old.csv"] }] }
+      : n === 2 ? { action: "continue" } : { action: "done" } });
+  await h.send("Export a CSV file");
+  assert.notEqual(h.states.at(-1).notice, undefined);
+  assert.notEqual(h.states.at(-1).tasks[0].status, "done");
+});
+
+test("Continue after a blocked export schedules only missing production without replaying analysis", async t => {
+  const projectPath = mkdtempSync(join(process.env.PI_SCRATCH_DIR || tmpdir(), "relay-resume-"));
+  t.after(() => rmSync(projectPath, { recursive: true, force: true }));
+  const turns = [];
+  const h = supervisedHandoff({ projectPath, preferences: continuous, respond: async ctx => {
+    const task = /You own task (\w+)/u.exec(ctx.systemPrompt)?.[1];
+    turns.push(task ?? "relay");
+    if (task === "save") writeFileSync(join(projectPath, "report.csv"), "new data");
+    return { text: `Stage ${turns.length}` };
+  }, decide: n => [{ action: "continue", next: "member-2" }, { action: "blocked" },
+    { action: "plan", tasks: [{ id: "save", assignee: "member-2", title: "Export CSV", outputs: ["report.csv"] }] },
+    { action: "continue" }, { action: "done" }][n - 1] ?? { action: "blocked" } });
+  await h.send("Export a CSV report");
+  assert.equal(h.states.at(-1).resumable, true);
+  assert.equal(h.states.at(-1).reviewIssue, "delivery");
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.deepEqual(turns, ["relay", "relay", "save", "relay"]);
+  assert.equal(h.states.at(-1).notice, undefined);
+  assert.equal(h.states.at(-1).tasks[0].status, "done");
+});
+
+test("a pending question survives reload and restart only until the next answer", async () => {
+  let row;
+  let calls = 0;
+  const h = discussion({ completeTurn: async () => ({ text: ++calls === 1
+    ? "@用户 你想选哪种颜色？\n- 红色\n- 蓝色" : "已选红色。" }) });
+  const deps = h.orchestrator.deps;
+  const original = deps.getHost();
+  const host = { async call(method, params) {
+    if (method === "groupRuns.upsert") { row = structuredClone(params); return { ok: true }; }
+    if (method === "groupRuns.list") return { runs: row ? [row] : [] };
+    if (method === "groupRuns.get") return { run: row };
+    return original.call(method, params);
+  } };
+  deps.getHost = () => host;
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@林澈 帮我选颜色" });
+  const question = row.state.pendingAsk;
+  assert.deepEqual(question?.options, ["红色", "蓝色"]);
+  assert.deepEqual(h.orchestrator.runStates()[0]?.pendingAsk, question);
+  // Rust's JSONL projection does not preserve Electron-only turn IDs.
+  const tail = h.persisted.at(-1);
+  delete tail.turnId;
+  const binding = row.waiting;
+  row.waiting = { ...binding, lastId: "replaced-reply" };
+  assert.deepEqual(await new GroupOrchestrator(deps).hydrateFromHost(), []);
+  row.waiting = null;
+  assert.deepEqual((await new GroupOrchestrator(deps).hydrateFromHost())[0]?.pendingAsk, question);
+  row.waiting = binding;
+  const restored = new GroupOrchestrator(deps);
+  assert.deepEqual((await restored.hydrateFromHost())[0]?.pendingAsk, question);
+  const prior = row;
+  await restored.sendAndWait({ sessionId: groupId, text: "红色" });
+  assert.equal(restored.runStates().some(s => s.pendingAsk), false);
+  row = prior;
+  assert.deepEqual(await new GroupOrchestrator(deps).hydrateFromHost(), [], "stale ledger after the answer");
+});
+
+test("scheduled groups wait for interactive work, serialize launches and settle by run", async () => {
+  const { createGroupRoutineDispatcher } = await import("../electron/main/runtime/scheduled-group.ts");
+  const starts = [], finished = [];
+  const gates = Array.from({ length: 3 }, () => Promise.withResolvers());
+  const entered = gates.map(() => Promise.withResolvers());
+  const h = discussion({ completeTurn: async (_provider, _context, _thinking, opts) => {
+    const index = starts.length;
+    starts.push(opts.signal);
+    entered[index].resolve();
+    await gates[index].promise;
+    if (index === 2) throw Error("fixture model unavailable");
+    return { text: "done" };
+  } });
+  const host = { async call(method, params) {
+    assert.equal(method, "scheduled.finishRun");
+    finished.push([params.runId, params.status]);
+  } };
+  const dispatch = createGroupRoutineDispatcher(() => h.orchestrator, assert.fail);
+  const launch = (runId) => dispatch({ sessionId: groupId, runId, prompt: `@林澈 ${runId}` }, host, () => true);
+  await h.orchestrator.send({ sessionId: groupId, text: "@林澈 interactive" });
+  await entered[0].promise;
+  const a = launch("a"), b = launch("b");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(starts[0].aborted, false);
+  assert.equal(starts.length, 1);
+  gates[0].resolve();
+  await a;
+  await entered[1].promise;
+  assert.deepEqual(finished, []);
+  assert.equal(starts[1].aborted, false);
+  gates[1].resolve();
+  await b;
+  await entered[2].promise;
+  gates[2].resolve();
+  await settled(h.orchestrator);
+  assert.deepEqual(finished, [["a", "completed"], ["b", "error"]]);
+  assert.deepEqual(h.persisted.filter(m => m.role === "user").map(m => m.content), ["@林澈 interactive", "@林澈 a", "@林澈 b"]);
+});
+
+test("a routine cannot consume a pending answer, and an interrupted routine closes only its own row", async () => {
+  const { createGroupRoutineDispatcher } = await import("../electron/main/runtime/scheduled-group.ts");
+  const finished = [];
+  const entered = Promise.withResolvers();
+  let calls = 0;
+  const h = discussion({ completeTurn: async (_provider, _context, _thinking, opts) => {
+    if (++calls === 1) {
+      entered.resolve();
+      await new Promise(resolve => opts.signal.addEventListener("abort", resolve, { once: true }));
+      opts.signal.throwIfAborted();
+    }
+    return { text: "@用户 允许继续吗？" };
+  } });
+  const host = { async call(_method, params) { finished.push([params.runId, params.status]); } };
+  const dispatch = createGroupRoutineDispatcher(() => h.orchestrator, assert.fail);
+  const launch = (runId) => dispatch({ sessionId: groupId, runId, prompt: "@林澈 routine" }, host, () => true);
+  await launch("first");
+  await entered.promise;
+  await h.send("@林澈 user message");
+  assert.deepEqual(finished, [["first", "aborted"]]);
+  await assert.rejects(launch("second"), { errorCode: "AGENT_BUSY" });
+  assert.equal(calls, 2);
+  assert.equal(h.orchestrator.runStates()[0]?.pendingAsk?.question, "允许继续吗？");
+});
+
+test("a queued group routine cannot start after the runtime is replaced", async () => {
+  const { createGroupRoutineDispatcher } = await import("../electron/main/runtime/scheduled-group.ts");
+  const gate = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  const h = discussion({ completeTurn: async () => {
+    entered.resolve();
+    await gate.promise;
+    return { text: "ready" };
+  } });
+  await h.orchestrator.send({ sessionId: groupId, text: "@林澈 interactive" });
+  await entered.promise;
+  let current = true;
+  const dispatch = createGroupRoutineDispatcher(() => h.orchestrator, assert.fail);
+  const pending = dispatch({ sessionId: groupId, runId: "stale", prompt: "@林澈 stale" }, { call: assert.fail }, () => current);
+  await new Promise(resolve => setImmediate(resolve));
+  current = false;
+  gate.resolve();
+  await assert.rejects(pending, /runtime stopped/);
+  assert.deepEqual(h.persisted.filter(m => m.role === "user").map(m => m.content), ["@林澈 interactive"]);
 });

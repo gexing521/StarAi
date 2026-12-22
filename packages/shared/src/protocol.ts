@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 16 as const;
 export const APP_ID = "com.starailink.desktop";
 export const APP_NAME = "StarAI";
-export const APP_VERSION = "0.0.25";
+export const APP_VERSION = "0.0.26";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -146,6 +146,7 @@ export const IPC = {
     computerRequestBackendPermission: "pi-desktop/computer/permission/requestBackend",
     computerGrantRevoke: "pi-desktop/computer/grant/revoke",
     computerGrantDescribe: "pi-desktop/computer/grant/describe",
+    computerTakeoverSet: "pi-desktop/computer/takeover/set",
     computerConsentRespond: "pi-desktop/computer/consent/respond",
     /** Windows only: explicitly relaunch StarAI with Administrator (UAC) elevation on user click. */
     computerRelaunchElevated: "pi-desktop/computer/relaunchElevated",
@@ -193,6 +194,7 @@ export const IPC = {
     sessionDeriveTitle: "pi-desktop/session/deriveTitle",
     sessionConfigure: "pi-desktop/session/configure",
     sessionUpdateGroupConfig: "pi-desktop/session/updateGroupConfig",
+    sessionUpgradeToGroup: "pi-desktop/session/upgradeToGroup",
     sessionImportScan: "pi-desktop/session/importScan",
     sessionImportRun: "pi-desktop/session/importRun",
     modelConfigImportScan: "pi-desktop/modelConfig/importScan",
@@ -469,6 +471,9 @@ export const IPC = {
     employeesPreviewImportBundle: "pi-desktop/employees/bundle/previewImport",
     employeesConfirmImportBundle: "pi-desktop/employees/bundle/confirmImport",
     groupDecisions: "pi-desktop/group/decisions",
+    groupActivity: "pi-desktop/group/activity",
+    groupProposeLearning: "pi-desktop/group/learning/propose",
+    groupApplyLearning: "pi-desktop/group/learning/apply",
     groupSend: "pi-desktop/group/send",
     groupStop: "pi-desktop/group/stop",
     groupRegenerate: "pi-desktop/group/regenerate",

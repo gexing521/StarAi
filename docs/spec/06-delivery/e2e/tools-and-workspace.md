@@ -2198,6 +2198,10 @@ are withdrawn with ADR 0165.
   `orders/unique_order.go`. Render the first basename as inline code, mention
   `missing_order.go` both bare and as an explicit link, click `unique_order.go:2`,
   then switch to a session without the project.
+  11) Move a project PDF with spaces and Unicode in its filename to another
+  folder. Click an older relative Markdown link, cancel, then select the new
+  path. Click an absolute inline path to an absent file in a group reply.
+  Test a fresh search after a move and the optional search draft.
 - **Expected**:
   - Opening the session paints the transcript without throwing.
   - Each chat path opens `apps/desktop/src/App.tsx` in the File Manager
@@ -2218,6 +2222,11 @@ are withdrawn with ADR 0165.
   - The duplicate remains inline code and only the explicit missing link is
     actionable. The unique shorthand opens the nested source at line 2.
     Switching sessions does not retain its link or accept an old lookup.
+  - A same-name file at a different path is never silently opened. A selection
+    is rechecked at its exact absolute path. An ordinary project miss offers
+    a read-only search draft without sending or including the full path.
+    No suggestions appear after denial, on external or remote references, or
+    for a copy, reveal or explicit Open With action.
   - Escaping and dangling exact links do not become file targets or redirect to
     the same-name in-root file. A shorthand requires an unambiguous match
     in the answering root, while an in-root link still opens its target. Scratch links
@@ -2625,12 +2634,42 @@ indicator, Stop aborting the turn, the drawn cursor, and the loop against a real
 model — is still `NOT RUN`, and so is anything needing Screen Recording. The
 permission-request UI below has isolated fixture automation.
 
+## E2E-COMPUTER-USE-visual-review
+
+- **Platforms**: macOS and Windows. Use a disposable window and injected model
+  responses; do not capture a personal desktop or contact a hosted provider.
+- **Steps**: Enable computer use with screenshots. Confirm that no separate
+  model is required. Have the conversation model propose completion before a save
+  is confirmed. Return `incomplete`, then show a receipt and return `complete`.
+  Repeat with a delayed transition, a duplicate click via a different selector,
+  an unknown verdict, Stop during review and accessibility-only capture.
+- **Expected**: One local settling read for a delayed click, no duplicate input
+  on an unchanged frame, at most one replan. The same model receives a fresh
+  unmarked image and goal in a separate request. No second provider. Text-only
+  and accessibility-only cases skip visual review. Unknown asks; Stop ends the run.
+- **Automation**: `packages/computer-use/src/visual-feedback.test.ts` and the
+  desktop `computer-use-service` and `computer-use-permission-user-path` tests.
+
+## E2E-COMPUTER-USE-text-targets
+
+- **Platforms**: macOS (Apple Vision) and Windows (Windows.Media.Ocr), including
+  a scaled display with a nonzero window origin. Use a disposable fixture.
+- **Steps**: Ask Computer to click a uniquely named accessible button without
+  pixels. Then grant pixels and repeat with a canvas-only text target. Between
+  observation and dispatch, move, duplicate or remove the text, or press Stop.
+- **Expected**: Native button uses a UID. Stable OCR uses the original center
+  after a fresh local scan without another model call. Changed or ambiguous
+  targets and Stop dispatch nothing; remaining batch actions do not execute.
+- **Automation**: `pnpm --filter @pi-desktop/computer-use test` and
+  `node --test apps/desktop/test/computer-use-service.test.mjs` exercise
+  simulated observations and host calls; native device checks remain separate.
+
 ## E2E-COMPUTER-USE-request-accessibility-from-settings
 
 - **Layout regression**: Open Settings → Behavior. Computer use is the final card,
   after Permissions and Defaults, without card/row explanations or a static
-  scope note. Its switch, platform/permission status, enabled model/capture
-  controls, missing-model hint, and permission error/retry path remain present.
+  scope note. Its switch, platform/permission status, capture menu, screenshot
+  notice and retry path remain present. No model picker or setup hint appears.
   `apps/desktop/test/computer-use-settings-surface.test.mjs` covers order and
   compact rendering with the feature both disabled and enabled.
 
@@ -2661,10 +2700,21 @@ permission-request UI below has isolated fixture automation.
 - **Status**: Fixture automation PASS; actual macOS TCC prompt/switch NOT RUN.
   Native OS approval remains a manual system decision.
 
+## E2E-COMPUTER-USE-takeover-generation
+
+- **Scenario**: Pause and resume while a model answer is in flight, and again
+  after the first action of a batch. Use an isolated Host and a simulated model.
+- **Visual review**: Interrupt the clean capture, the last Host check and two
+  successive in-flight reviews. The first two cases must not send a stale image.
+  After two interrupted review requests, ask the user without a third request.
+- **Expected**: Never dispatch old input after resume. Inspect a fresh full
+  frame before making a new decision; retain the grant and remaining budget.
+- **Automation**: `apps/desktop/test/computer-use-service.test.mjs`.
+
 ## E2E-COMPUTER-USE-desktop-grant-is-automatic-and-stoppable
 
-- **Preconditions**: Isolated desktop profile, computer use enabled with a model
-  bound, OS permissions granted on the platform under test, two fixture target
+- **Preconditions**: Isolated desktop profile, computer use enabled, a fixture
+  chat model, OS permissions granted on the platform under test, two fixture target
   applications, one PI-Desktop window in front, no provider account needed.
 - **Steps**: Ask the agent to operate an application with no grant in existence.
   Watch the indicator, run `inspect` and one `act`. Press Stop mid-task and have

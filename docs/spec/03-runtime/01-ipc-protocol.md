@@ -2012,7 +2012,13 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   regular-file copy with the corresponding extension in a private directory
   for each explicit handoff. Edits must not replace the attachment or an
   earlier copy. Named files still open at their real path.
-- `fs/resolveRef({ref, sessionId?, allowDirectory?, literalPath?, evidence?, search?})` → `FsChatRefResolveResult`.
+- `fs/resolveRef({ref, sessionId?, allowDirectory?, literalPath?, evidence?, search?, suggestMoved?})` → `FsChatRefResolveResult`.
+  A local transcript open can request `suggestMoved` for a missing project
+  path. Only after a normal miss, return `match: null` and optionally
+  `alternatives`: up to 12 same-name files checked inside the original project
+  folder (primary for a relative path). An empty list permits a recovery prompt,
+  not proof of deletion. A suggestion never replaces a match or counts as one.
+  Never forward this option to remote hosts or use it for snapshot lookups.
   Local `evidence` contains at most 32 same-turn tool paths matching the complete
   clicked suffix. These are untrusted hints, not additional roots. Recheck each
   real file inside the answering project folder or owning scratch directory.
@@ -2029,7 +2035,7 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   checkout is rebased onto the same relative path in the worktree when that
   file exists, so the branch copy opens instead of reporting
   `outside-allowed-roots`)
-  (`{ match: FsChatRefMatch | null, reason?: "outside-allowed-roots" | "ambiguous" | "incomplete", candidates?: FsChatRefMatch[] }`, the match naming the answering `root`
+  (`{ match: FsChatRefMatch | null, reason?: "outside-allowed-roots" | "ambiguous" | "incomplete", candidates?: FsChatRefMatch[], alternatives?: FsChatRefMatch[] }`, the match naming the answering `root`
   (`workspace` / `scratch` / `attachments` / `external`), the `relativePath`
   relative to that root (the file name for `external`), optional `sessionScratch: true` for the current session's own scratch
   (not the wider read-only scratch containment store), the absolute

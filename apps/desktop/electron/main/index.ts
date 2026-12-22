@@ -75,6 +75,7 @@ import { createHostRuntime } from "./runtime/host";
 import { createSidecarRuntime } from "./runtime/sidecar";
 import { createComputerCursorOverlay } from "./computer-use/cursor-overlay";
 import { createComputerConsentBroker } from "./computer-use/consent-broker";
+import { defaultComputerTakeover } from "./computer-use/takeover";
 import { createEventPersistence } from "./runtime/event-persistence";
 import { createPlanRuntime } from "./runtime/plans";
 import { createModeServices } from "./runtime/mode-services";
@@ -682,7 +683,6 @@ const {
   recordTurnToolCall,
   activeToolCallKey,
   planSubmissionTurnKey,
-  recordTurnStart,
   lockAbortReason,
   isTurnDispatchable,
   isSessionBusy,
@@ -830,10 +830,19 @@ const computerConsentBroker = createComputerConsentBroker({
   send: sendToRenderer,
 });
 let lastComputerPermissionRequestAt = 0;
+let lastPublishedComputerGrant: ComputerGrantView | null = null;
 function publishComputerGrant(grant: ComputerGrantView | null): void {
-  sendToRenderer(IPC.event.computerGrantChanged, { grant });
-  if (!grant || grant.state !== "active") computerCursorOverlay.close();
+  lastPublishedComputerGrant = grant;
+  const paused = grant?.state === "active" ? defaultComputerTakeover.isPaused() : false;
+  const decorated = grant ? { ...grant, paused } : null;
+  sendToRenderer(IPC.event.computerGrantChanged, { grant: decorated });
+  if (!grant || grant.state !== "active" || paused) computerCursorOverlay.close();
 }
+defaultComputerTakeover.subscribe(() => {
+  if (lastPublishedComputerGrant?.state === "active") {
+    publishComputerGrant(lastPublishedComputerGrant);
+  }
+});
 
 const sidecarRuntime = createSidecarRuntime({
   observeBackgroundResult: backgroundContinuations.observe,
@@ -844,6 +853,7 @@ const sidecarRuntime = createSidecarRuntime({
   persistAgentEvent,
   readPluginModelContext: pluginServices.readPluginModelContext,
   activeTurns,
+  activeTurnModel: sessionCoordination.activeTurnModel,
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
   inflightCheckpointer,
@@ -998,16 +1008,8 @@ function registerIpc() {
   const account = createStarAiAccount(getHost, getMainWindow, {
     onDirectoryRecovered: publishCatalog, clientVersion: app.getVersion(),
     onDirectoryStatus: status => sendToRenderer(IPC.event.starAiDirectoryStatus, status),
-    onTransportError: (error) => logger.app("provider", "warn", `StarAI transport ${error.phase} failure`, {
-      data: {
-        group: error.route.group,
-        model: error.route.model,
-        ...(error.status !== undefined ? { status: error.status } : {}),
-        ...(error.requestId ? { requestId: error.requestId } : {}),
-        ...(error.code ? { code: error.code } : {}),
-        message: error.message,
-      },
-    }),
+    onTransportEvent: event => logger.app("provider", "info", `StarAI transport ${event.action}`, { data: event }),
+    onTransportError: error => logger.app("provider", "warn", `StarAI transport ${error.phase} failure`, { data: error }),
     timing: (phase, ms) => logger.app("provider", "info", `StarAI directory ${phase}: ${Math.round(ms)} ms`),
     observeRequest: createStarAiRequestCapture(dataDir),
     ensureCatalogLoaded: () => modelsDevCatalog.ensureLoaded(),
@@ -1069,10 +1071,11 @@ function registerIpc() {
     speech,
     sessionCapabilityContext,
     enrichSession,
-    acquireSessionOperation,
+    acquireSessionOperation, isSessionBusy,
     beginTranscriptRewrite: eventPersistence.beginTranscriptRewrite,
     forgetTranscriptRewriteHistory: sessionCoordination.forgetTranscriptRewriteHistory,
-    recordTurnStart,
+    recordTurnStart: sessionCoordination.recordTurnStart,
+    registerGroupToolTurn: sessionCoordination.registerGroupToolTurn,
     observePersistedUserMessage,
     stripWinLongPrefix,
     normalizeSettings,

@@ -1452,12 +1452,17 @@ fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("session not found: {session_id}"))
 }
 
-const SUMMARY_SELECT: &str =
+pub(crate) const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.updated_at, s.created_at,
-            EXISTS (SELECT 1 FROM task_runs r WHERE r.session_id = s.id) AS scheduled_run,
-            s.fast_mode, s.session_kind, s.employee_id, s.group_config_json
-     FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+            (s.session_kind = 'direct' AND EXISTS (
+              SELECT 1 FROM task_runs r
+              JOIN scheduled_tasks t ON t.id = r.task_id
+              WHERE r.session_id = s.id
+                AND COALESCE(json_extract(t.config_json, '$.targetSessionId'), '') != s.id
+            )) AS scheduled_run,
+            s.fast_mode, s.session_kind, s.employee_id, s.group_config_json";
+const SUMMARY_FROM: &str = "FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
 
 pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary> {
@@ -1480,8 +1485,7 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         permission_mode: row.get(8)?,
         updated_at: ms_to_ts(row.get(9)?),
         created_at: ms_to_ts(row.get(10)?),
-        // Read by name: search and listing build their own column lists, so the
-        // alias keeps this mapper independent of any one query's column order.
+        // Derived from task ownership, never from the mere presence of a run.
         scheduled_run: row.get("scheduled_run")?,
         fast_mode: row.get("fast_mode")?,
         worktree: None,
@@ -1506,7 +1510,7 @@ fn attach_worktrees(db: &Database, summaries: &mut [SessionSummary]) -> Result<(
 // ---- sessions ---------------------------------------------------------------
 
 pub fn list_sessions(db: &Database) -> Result<Vec<SessionSummary>> {
-    let sql = format!("{SUMMARY_SELECT} ORDER BY s.updated_at DESC");
+    let sql = format!("{SUMMARY_SELECT} {SUMMARY_FROM} ORDER BY s.updated_at DESC");
     let mut stmt = db.conn().prepare_cached(&sql)?;
     let rows = stmt.query_map([], summary_from_row)?;
     let mut out = Vec::new();
@@ -1722,26 +1726,22 @@ pub fn update_session_group_config(
     group_config: &Value,
     title: Option<&str>,
 ) -> Result<Option<SessionSummary>> {
-    let group_json = serde_json::to_string(group_config)?;
-    let now = now_ms();
-    let updated = if let Some(raw_title) = title.map(str::trim).filter(|t| !t.is_empty()) {
-        let clipped: String = raw_title.chars().take(MAX_SESSION_TITLE_CHARS).collect();
-        db.conn()
-            .prepare_cached(
-                "UPDATE sessions
-                 SET session_kind = 'group', group_config_json = ?2, title = ?3, title_source = 'manual', updated_at = ?4
-                 WHERE id = ?1 AND deleted_at IS NULL",
-            )?
-            .execute(params![id, group_json, clipped, now])?
-    } else {
-        db.conn()
-            .prepare_cached(
-                "UPDATE sessions
-                 SET session_kind = 'group', group_config_json = ?2, updated_at = ?3
-                 WHERE id = ?1 AND deleted_at IS NULL",
-            )?
-            .execute(params![id, group_json, now])?
-    };
+    if session_has_running_turn(db, id)? {
+        return Err(anyhow!("AGENT_BUSY"));
+    }
+    let clipped = title
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(|t| t.chars().take(MAX_SESSION_TITLE_CHARS).collect::<String>());
+    let updated = db
+        .conn()
+        .prepare_cached(
+            "UPDATE sessions SET session_kind = 'group', employee_id = NULL, group_config_json = ?2,
+                title = COALESCE(?3, title), updated_at = ?4,
+                title_source = CASE WHEN ?3 IS NULL THEN title_source ELSE 'manual' END
+             WHERE id = ?1 AND deleted_at IS NULL",
+        )?
+        .execute(params![id, serde_json::to_string(group_config)?, clipped, now_ms()])?;
     if updated == 0 {
         return Ok(None);
     }
@@ -1790,7 +1790,7 @@ pub fn get_session(db: &Database, id: &str) -> Result<Option<SessionDetail>> {
 /// just to check that the session exists. Everything they need is in
 /// `SUMMARY_SELECT`, so this is one indexed row.
 pub fn session_summary(db: &Database, id: &str) -> Result<Option<SessionSummary>> {
-    let sql = format!("{SUMMARY_SELECT} AND s.id = ?1");
+    let sql = format!("{SUMMARY_SELECT} {SUMMARY_FROM} AND s.id = ?1");
     let mut summary = db
         .conn()
         .prepare_cached(&sql)?
@@ -2090,10 +2090,13 @@ pub fn fork_session_through(
                 "INSERT INTO sessions (
                     id, title, project_id, provider_id, model_id, mode, thinking_level,
                     permission_mode, fast_mode, mode_snapshot_hash, source, pinned, last_seq,
+                    session_kind, employee_id, group_config_json,
                     created_at, updated_at
                  )
                  SELECT ?1, ?2, project_id, provider_id, model_id, mode, thinking_level,
-                        permission_mode, fast_mode, mode_snapshot_hash, NULL, 0, ?3, ?4, ?4
+                        permission_mode, fast_mode, mode_snapshot_hash, NULL, 0, ?3,
+                        session_kind, employee_id, group_config_json,
+                        ?4, ?4
                  FROM sessions WHERE id = ?5",
             )?
             .execute(params![id, title, records.len() as i64, now, source_id])?;
@@ -2276,10 +2279,10 @@ pub fn configure_session_with_mode_snapshot(
 }
 
 pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
-    let n = db
-        .conn()
-        .prepare_cached("DELETE FROM sessions WHERE id = ?1")?
-        .execute(params![id])?;
+    let tx = db.conn().unchecked_transaction()?;
+    let n = tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+    crate::scheduled::automation::pause_missing_targets(&tx, Some(id))?;
+    tx.commit()?;
     if n > 0 {
         // Here rather than in the RPC handler so every deletion path (UI,
         // failed scheduled-run cleanup) also drops the transcript files.

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
@@ -14,6 +14,7 @@ import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { insertGroupMention } from "./GroupChatHeader";
 import { continueGroupRun } from "./group-continue";
+import { GroupAskCard } from "./GroupAskCard";
 import { GroupTaskBoard } from "./GroupTaskBoard";
 
 const REVIEW_ISSUES = new Set(["plan", "delivery", "unavailable", "decision"]);
@@ -28,6 +29,7 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
   const employees = useEmployeesStore((s) => s.employees);
   const runState = useEmployeesStore((s) => s.groupRunStates[session.id]);
   const sessionRunning = useAppStore((s) => Boolean(s.runningSessions[session.id]));
+  const [dismissedAskKey, setDismissedAskKey] = useState<string | null>(null);
 
   const byId = useMemo(() => {
     const map = new Map<string, EmployeeProfile>();
@@ -65,8 +67,21 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
     }) : "",
   ].filter(Boolean).join(" · ") : "";
 
+  const pendingAsk = !runState?.running ? runState?.pendingAsk : undefined;
+  const askKey = pendingAsk ? `${runState?.runId ?? ""}:${pendingAsk.employeeId}:${pendingAsk.question}` : null;
+  const showAskCard = Boolean(pendingAsk && askKey !== dismissedAskKey);
+
   return (
     <div className="group-composer-bar" data-testid="group-composer-bar">
+      {showAskCard && pendingAsk ? (
+        <GroupAskCard
+          sessionId={session.id}
+          ask={pendingAsk}
+          employee={byId.get(pendingAsk.employeeId)}
+          disabled={sessionRunning}
+          onDismiss={() => setDismissedAskKey(askKey)}
+        />
+      ) : null}
       {runState?.tasks?.length ? (
         <GroupTaskBoard tasks={runState.tasks} byId={byId} running={Boolean(runState.running)} />
       ) : null}

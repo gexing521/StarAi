@@ -90,7 +90,8 @@ export function handoffSupervisor(params: {
   // An unaddressed continuation or a request to recheck an old delivery is context, not a new edit grant.
   const revisionGoal = params.cue ? (params.cue.owner && !params.cue.review ? goal : undefined) : query;
   // A read-only opening brief cannot itself execute an explicit production request.
-  const requiresWork = deliveryRequirement(goal).work;
+  const { work: requiresWork, type, finalVideo } = deliveryRequirement(goal);
+  const production = continuous && requiresWork && !params.cue;
   let reviewIssue: GroupRunState["reviewIssue"];
   let recoveryUsed = false;
   let pendingCueReview = params.pendingCueReview;
@@ -105,9 +106,6 @@ export function handoffSupervisor(params: {
     const seen = new Set(input.replies.map(m => m.senderEmployeeId));
     const fresh = members.filter(m => !seen.has(m.id)).map(m => m.id);
     const audit = !!input.audit && !interrupted && !tasks;
-    const reviewers = audit ? returnReviewers(input.replies, roster, continuous) : [];
-    const candidates = interrupted ? [interrupted.owner] : tasks ? members.map(m => m.id) : [...fresh, ...reviewers];
-    if (!tasks && !candidates.length && !audit && !input.fixed) return null;
     const last = input.replies.at(-1);
     const reportingRound = interrupted ? last?.routeMeta?.round : round;
     const waitOwners = input.replies.flatMap(m => m.role === "assistant" && m.status === "complete" && !m.parentToolCallId &&
@@ -120,6 +118,21 @@ export function handoffSupervisor(params: {
       (!requiresWork || input.replies.some(m => m.status === "complete" && !m.routeMeta?.brief && !m.routeMeta?.returnReview && m.routeMeta?.kind !== "summary")) &&
       await verifiedDelivery(goal, input.replies, deliveryTasks, params.projectPath, input.tools);
     if (!current() || signal.aborted || params.overBudget()) return null;
+    const opening = input.replies[0];
+    // Only new work can earn another free-form review. Never replay a settled board.
+    const reviewed = last?.routeMeta?.returnReview || last?.routeMeta?.kind === "summary";
+    const returning = audit ? returnReviewers(input.replies, roster, continuous) : [];
+    const reviewers = production && reviewed ? [] : returning;
+    if (production && reviewed && audit && input.revisionGoal && !deliveryTasks && !waitOwners.length) {
+      input = { ...input, revisionOnly: returning };
+    }
+    const candidates = interrupted ? [interrupted.owner] : tasks ? members.map(m => m.id) : [...fresh, ...reviewers];
+    if (!tasks && !candidates.length && !audit && !input.fixed) return null;
+    if (production && audit && phase === "stage" && !input.fixed && !deliveryTasks && !waitOwners.length &&
+        opening?.routeMeta?.brief && !opening.routeMeta.directed && input.replies.every(m => m.status === "complete") &&
+        (!canFinish || (!type && !finalVideo))) {
+      input = { ...input, productionLead: opening.senderEmployeeId };
+    }
     const contract = decisionContract(input, roster, params.members, candidates, waitOwners, canFinish, goal);
     const basePolicy = [POLICY,
       canFinish ? 'Use {"action":"done"} only when the requested outcome is delivered.' : "The goal is not delivered. A brief, sample or pending review cannot fulfill a final production request.",
@@ -130,9 +143,10 @@ export function handoffSupervisor(params: {
         : input.fixed ? 'A fixed schedule is binding. Use {"action":"continue"} to advance it, not another plan.'
         : tasks ? BOARD : candidates.length ? 'Use {"action":"continue","next":"id"} for unfinished work or {"action":"recover","next":"id"} for a dropped handoff.' : "",
       contract.canPlan ? PLANNING : "",
+      production && contract.canPlan ? "Prefer a dependency plan for production. For a returning worker use plan, not continue/recover. Schedule ONLY remaining work, with concrete output paths and qualified owners from members, even if they spoke before. Never repeat completed steps or paid operations. Reviews require new evidence; do not chain reviews." : "",
       audit ? "Roster coverage is not completion. readOnlyReviewers may only decide or verify NEW peer evidence, not produce, run commands or render." : "",
       continuous && !interrupted ? "No round limit. Require a specific unmet need and new evidence. Never cycle or extend a finished task." : "",
-      continuous && audit && input.revisionGoal && reviewers.length ? 'Only for an explicitly requested file change, a separate scoped correction may use {"action":"continue","next":"id","revision":{"path":"existing relative file from evidence","change":"one precise correction"}}.' : "",
+      continuous && audit && input.revisionGoal && (reviewers.length || input.revisionOnly?.length) ? 'Only for an explicitly requested file change, a separate scoped correction may use {"action":"continue","next":"id","revision":{"path":"existing relative file from evidence","change":"one precise correction"}}. revisionOnly ids require this exact correction; never send them a plain return.' : "",
       continuation ? "Compare this run's replies with continuation.goal. Prior results are context, not new work or approval. Do not restart the task." : "",
     ].filter(Boolean).join("\n");
     const canCorrect = (continuous && !interrupted) || (phase === "stage" && ((!suggested && !!params.cue?.goal) ||
@@ -143,6 +157,8 @@ export function handoffSupervisor(params: {
     const state = { phase, round, members, candidates, suggested, interrupted, progress,
       ...(continuous ? { continuousHandoff: true } : { remainingTurns: input.remainingTurns }),
       ...(audit ? { readOnlyReviewers: reviewers } : {}),
+      ...(input.productionLead ? { openingLead: input.productionLead, remainingWorkOnly: true } : {}),
+      ...(input.revisionOnly?.length ? { revisionOnly: input.revisionOnly } : {}),
       allowedDecisions: contract.allowed,
       ...(continuation ? { continuation: { ...continuation, prior: [...continuation.prior] } } : {}) };
     // Preserve the tail (handoff, dependencies, unresolved question) even for a long brief.
@@ -182,6 +198,9 @@ export function handoffSupervisor(params: {
         const parsed = contract.parse(raw, restricted);
         if (parsed.error) {
           failure = parsed.error;
+          if (input.productionLead && reviewed && (failure.code === "invalid_recipient" || failure.code === "action_not_allowed")) {
+            failure = { code: "missing_delivery_step", field: "tasks" };
+          }
           if (failure.code === "unsubstantiated_wait") {
             issue = "unsubstantiatedWait";
             rejectedWait = true;
@@ -268,6 +287,10 @@ export function handoffSupervisor(params: {
     if (!current()) return local;
     if ((continuous || reviewRequired) && params.overBudget() && !["wait", "done", "blocked"].includes(result?.action ?? "")) {
       stage.publish({ notice: "tokenLimit", queuedSpeakerIds: [] });
+      return { kind: "pause" };
+    }
+    if (result?.action === "blocked" && production && !interruptedEnd && !coordination) {
+      stage.publish({ notice: "reviewPending", reviewIssue: "delivery", queuedSpeakerIds: [] });
       return { kind: "pause" };
     }
     // A previous speaker is never a local fallback. Unresolved supervised

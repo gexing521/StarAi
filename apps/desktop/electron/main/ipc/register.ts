@@ -31,6 +31,7 @@ import { registerProviderIpc } from "./provider-ipc";
 import { registerStarAiIpc } from "./star-ai-ipc";
 import type { StarAiAccount } from "../star-ai-account";
 import { registerScheduledIpc } from "./scheduled-ipc";
+import { createGroupRoutineDispatcher } from "../runtime/scheduled-group";
 import { registerSessionIpc } from "./session-ipc";
 import { registerSettingsIpc } from "./settings-ipc";
 import { registerStorageIpc } from "../storage/ipc";
@@ -430,6 +431,11 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar,
     getHost,
     scheduledRunsBySession,
+    dispatchGroup: createGroupRoutineDispatcher(() => groupOrchestrator, (error, sessionId, runId) => {
+      logger.app("runtime", "warn", "Failed to finish scheduled group run", {
+        sessionId, data: { runId, error: describeError(error) },
+      });
+    }),
     isQuitting: dependencies.isQuitting,
     invoke: async (channel, args) => {
       const handler = ipcHandlers.get(channel);
@@ -557,6 +563,42 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     logger,
   });
 
+  const resolveGroupDecisionCandidates = async (
+    sessionProviderId?: string,
+    leaderPin?: { providerId: string; modelId: string },
+  ) => {
+    const { providers, defaults } = await sessionCapabilityContext();
+    return groupDecisionRoutes(providers, sessionProviderId ?? defaults.defaultProviderId, leaderPin);
+  };
+  const resolveGroupLaunch = async (input: {
+    sessionId: string;
+    session: any;
+    employee?: any;
+    overridePin?: { providerId: string; modelId: string } | null;
+    overrideThinking?: any;
+  }) => {
+    const host = getHost();
+    if (!host) throw new Error("Host process is unavailable");
+    const settings = await host.call<any>("settings.get");
+    const launch = await resolveAgentRuntimeLaunch(input.sessionId, input.session, settings, groupEmployeeOverrides(input));
+    const provider = {
+      ...launch.sidecarParams.provider,
+      ...(launch.sidecarParams.provider.authKind === "oauth"
+        ? { resolveAuth: () => vendorOAuth.resolveAuth(launch.providerId) }
+        : {}),
+    } as RuntimeProviderConfig;
+    return {
+      provider,
+      providerId: launch.providerId,
+      modelId: launch.modelId,
+      thinkingLevel: launch.sidecarParams.thinkingLevel ?? "off",
+      commandShell: launch.sidecarParams.commandShell,
+      pluginTools: launch.sidecarParams.pluginTools,
+      pluginSkills: launch.sidecarParams.pluginSkills,
+      computerUseEnabled: launch.sidecarParams.computerUseEnabled,
+    };
+  };
+
   const groupOrchestrator = new GroupOrchestrator({
     getHost,
     dataDir,
@@ -580,6 +622,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       event: "group.handoff.decision", sessionId, data,
     }),
     completeTurn: completeOneShot,
+    registerGroupToolTurn: dependencies.registerGroupToolTurn,
     executeTool: async (params, signal) => {
       const sidecar = getSidecar();
       if (!sidecar) throw new Error("Group tools unavailable");
@@ -589,10 +632,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
       const { providers, defaults } = await sessionCapabilityContext();
       return groupDecisionRoute(providers, sessionProviderId ?? defaults.defaultProviderId);
     },
-    resolveDecisionCandidates: async (sessionProviderId, leaderPin) => {
-      const { providers, defaults } = await sessionCapabilityContext();
-      return groupDecisionRoutes(providers, sessionProviderId ?? defaults.defaultProviderId, leaderPin);
-    },
+    resolveDecisionCandidates: resolveGroupDecisionCandidates,
     onTransportRebuild: () => {
       const result = rebuildNodeNetworkTransport();
       if (result.rebuilt) {
@@ -601,25 +641,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
         });
       }
     },
-    resolveEmployeeLaunch: async (input) => {
-      const host = getHost();
-      if (!host) throw new Error("Host process is unavailable");
-      const settings = await host.call<any>("settings.get");
-      const launch = await resolveAgentRuntimeLaunch(input.sessionId, input.session, settings, groupEmployeeOverrides(input));
-      const provider = {
-        ...launch.sidecarParams.provider,
-        ...(launch.sidecarParams.provider.authKind === "oauth"
-          ? { resolveAuth: () => vendorOAuth.resolveAuth(launch.providerId) }
-          : {}),
-      } as RuntimeProviderConfig;
-      return {
-        provider,
-        providerId: launch.providerId,
-        modelId: launch.modelId,
-        thinkingLevel: launch.sidecarParams.thinkingLevel ?? "off",
-        commandShell: launch.sidecarParams.commandShell,
-      };
-    },
+    resolveEmployeeLaunch: resolveGroupLaunch,
   });
 
   // `before-quit` also fires for a quit the user then cancels; stop group runs
@@ -631,6 +653,11 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
     sendToRenderer,
     groupOrchestrator,
+    acquireSessionOperation,
+    isSessionBusy: dependencies.isSessionBusy,
+    completeGroupLearning: completeOneShot,
+    resolveGroupDecisionCandidates,
+    resolveGroupLaunch,
     starAi: dependencies.starAi,
     resolveAuth: (providerId) => vendorOAuth.resolveAuth(providerId),
     resolveImageModel: async (provider, modelId) => {

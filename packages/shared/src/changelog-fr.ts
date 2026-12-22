@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.26",
+    highlights: [
+      "Transformez une conversation privée en discussion de groupe sans perdre l’historique. Répondez aux questions sur les cartes et consultez les fichiers et l’activité du groupe.",
+      "Planifiez des tâches récurrentes dans un groupe. Elles attendent la fin du tour en cours et se mettent en pause après plusieurs échecs consécutifs.",
+      "Utilisez les commandes commençant par / pour lancer des compétences en groupe. Vérifiez les modifications proposées avant d’enregistrer un processus comme compétence.",
+      "Le contrôle de l’ordinateur utilise le modèle de la conversation. Reprenez la main à tout moment : à la reprise, l’assistant vérifie à nouveau l’écran.",
+      "Actualiser la liste des modèles n’interrompt plus une conversation utilisant des outils si son modèle reste disponible.",
+      "Si un fichier du projet a été déplacé, son ancien lien peut proposer plusieurs fichiers du même nom pour vous laisser choisir.",
+    ],
+  },
+  {
     version: "0.0.25",
     highlights: [
       "Sept employés prédéfinis utilisent désormais Gemini 4 Neon dans le groupe stable à cache élevé au lieu de MiniMax M4. Vos choix manuels de modèles sont conservés.",

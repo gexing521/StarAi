@@ -217,3 +217,60 @@ test("an MV beside a source track requires the requested video format, not the i
   assert.equal(h.step.kind, "board");
   assert.ok(h.calls.every(call => call.maxOutputTokens >= 1000));
 });
+
+test("mid-relay planning preserves the opening lead, requires outputs and never borrows old authority", async () => {
+  const replies = [...start, reply("engineer", "Measured the inputs", 2)];
+  const exportTask = { ...final, dependsOn: [] };
+  const h = await simulate([plan({ ...exportTask, assignee: "director" }), plan(exportTask)], { replies });
+  assert.equal(h.observations[0].validationCode, "lead_production_forbidden");
+  assert.equal(h.step.coordination.supervisedLeadId, "director");
+  const missing = await simulate([plan({ ...exportTask, outputs: [] }), plan(exportTask)], { replies });
+  assert.equal(missing.observations[0].validationCode, "missing_delivery_step");
+  assert.equal(missing.step.kind, "board");
+  for (const extra of [{ continuous: false }, { userText: "仅分析如何导出 MP4" }, { userText: "只读复核，禁止制作视频" },
+    { cue: { goal, prior: [], owner: "" } }, { deliveryTasks: () => [{ ...exportTask, status: "done" }] }]) {
+    const run = await simulate([plan(exportTask)], { replies, ...extra });
+    assert.ok(!run.calls[0].data.allowedDecisions.some(d => d.action === "plan"));
+  }
+});
+
+test("a production review cannot bounce to another reviewer or silently fail the delivery", async () => {
+  const checked = reply("director", "Approved the analysis. Export next.", 3);
+  checked.routeMeta.returnReview = true;
+  const replies = [...start, reply("engineer", "Analysis complete", 2), checked];
+  for (const action of ["recover", "continue"]) {
+    const h = await simulate([{ action, next: "engineer" }, { action: "blocked" }], { replies });
+    assert.equal(h.step.kind, "pause");
+    assert.equal(h.states.at(-1).reviewIssue, "delivery");
+    assert.equal(h.sup.pendingCueReview, checked.id);
+    assert.ok(h.calls[0].data.allowedDecisions.some(d => d.action === "plan"));
+    assert.ok(!h.calls[0].data.allowedDecisions.some(d => d.next === "engineer"));
+  }
+});
+
+test("production bounce protection still permits one validated file correction", async () => {
+  const checked = reply("director", "Fix the spelling", 3);
+  checked.routeMeta.returnReview = true;
+  const replies = [...start, reply("engineer", "Delivered report.txt", 2), checked];
+  const userText = "Produce and correct report.txt using peer feedback";
+  const revision = { path: "report.txt", change: "Fix the spelling" };
+  const h = await simulate([{ action: "continue", next: "engineer", revision }], { replies, userText });
+  assert.equal(h.step.kind, "assign");
+  assert.deepEqual(h.sup.revisionFor(4, "engineer"), revision);
+  const invalid = await simulate([{ action: "continue", next: "engineer", revision: { ...revision, path: "other.txt" } }], { replies, userText });
+  assert.equal(invalid.step.kind, "pause");
+  assert.equal(invalid.observations[0].validationCode, "invalid_revision");
+});
+
+test("format-free production needs a real artifact while message-only requests can close", async () => {
+  const replies = [...start, reply("engineer", "Ready for execution", 2)];
+  for (const userText of ["严格按照提示词和参考图制作 不要参考之前做的", "导出文件", "Build the application"]) {
+    const h = await simulate([{ action: "done" }, plan({ id: "report", assignee: "engineer", title: "Build", outputs: ["artifact.bin"] })], { replies, userText });
+    assert.equal(h.observations[0].validationCode, "premature_completion");
+    assert.equal(h.step.kind, "board");
+  }
+  for (const userText of ["制作视频文案", "仅分析如何导出文件", "仅提供文案"]) {
+    const h = await simulate([{ action: "done" }], { replies, userText });
+    assert.equal(h.step.kind, "end");
+  }
+});

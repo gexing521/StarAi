@@ -157,6 +157,81 @@ export type GroupRouteMeta = {
   citations?: GroupKnowledgeCitation[];
 };
 
+export type GroupPendingAsk = {
+  employeeId: string;
+  employeeName: string;
+  question: string;
+  options?: string[];
+  proposedTargetId?: string;
+  proposedTargetName?: string;
+};
+
+export type GroupArtifactKind = "file" | "image" | "video" | "audio";
+
+export type GroupArtifactEntry = {
+  path: string;
+  kind: GroupArtifactKind;
+  employeeId: string;
+  employeeName: string;
+  toolName: string;
+  round: number;
+  updatedAt: number;
+};
+
+export type GroupActivityEntry = {
+  id: string;
+  timestamp: number;
+  round: number;
+  employeeId: string;
+  employeeName: string;
+  toolName: string;
+  summary?: string;
+  status: "ok" | "denied" | "failed";
+  durationMs?: number;
+  paths?: string[];
+  errorCode?: string;
+};
+
+export type GroupActivitySnapshot = {
+  sessionId: string;
+  artifacts: GroupArtifactEntry[];
+  activity: GroupActivityEntry[];
+};
+
+export type GroupLearningKind = "skill" | "employee-instruction";
+export type GroupLearningAction = "create" | "update";
+
+export type GroupLearningProposal = {
+  id: string;
+  kind: GroupLearningKind;
+  action: GroupLearningAction;
+  title: string;
+  slug?: string;
+  level?: "global" | "project";
+  /** Project at preview time; never use this as the launch or filesystem root. */
+  sourceProjectPath?: string;
+  employeeId?: string;
+  employeeName?: string;
+  description: string;
+  summary: string;
+  beforeContent: string;
+  afterContent: string;
+  bindToEmployeeIds?: string[];
+};
+
+export type GroupLearningProposeResult = {
+  proposals: GroupLearningProposal[];
+  modelId?: string;
+  emptyReason?: "insufficient_history" | "no_reusable_patterns";
+};
+
+export type GroupLearningApplyResult = {
+  ok: true;
+  kind: GroupLearningKind;
+  targetId: string;
+  boundEmployeeIds?: string[];
+};
+
 export type GroupRunState = {
   sessionId: string;
   /** Fencing token identifying the active/latest run; used to drop stale events and writes. */
@@ -182,6 +257,8 @@ export type GroupRunState = {
     | "runFailed" | "regenerateFailed" | "repetitive" | "awaitingUser" | "reviewPending" | "handoffStalled" | "interrupted";
   /** Members whose latest reply asked the user something; set with the `awaitingUser` notice. */
   awaitingSpeakerIds?: string[];
+  /** Structured question/options/handoff confirmation surfaced as an interactive card above the composer. */
+  pendingAsk?: GroupPendingAsk;
   /** Current retry progress for an in-flight speaker, cleared on stream resume or settlement. */
   retrying?: GroupRetryState;
   routeKind?: GroupRouteKind;

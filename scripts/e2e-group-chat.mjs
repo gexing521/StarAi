@@ -23,6 +23,8 @@ import { fileURLToPath } from "node:url";
 
 import { saveComposerPasteFiles } from "../apps/desktop/electron/main/composer-paste.ts";
 import { GroupOrchestrator } from "../apps/desktop/electron/main/services/group-orchestrator.ts";
+import { createGroupRoutineDispatcher } from "../apps/desktop/electron/main/runtime/scheduled-group.ts";
+import { executeScheduledTask } from "../apps/desktop/electron/main/runtime/scheduled-runner.ts";
 import {
   exportEmployeeBundle,
   prepareEmployeeBundleImport,
@@ -230,6 +232,7 @@ async function main() {
     const emittedEvents = [];
     const notices = [];
     const decisions = [];
+    const liveStarts = [];
     const quoted = "@陈默 /compact pi-desktop://session/ignored";
     let reviews = 0;
     const orchestrator = new GroupOrchestrator({
@@ -254,6 +257,8 @@ async function main() {
           assert.doesNotMatch(context.messages[0].content, /"action":"wait"/);
           return { text: JSON.stringify(decision) };
         }
+        const { run: live } = await host.call("groupRuns.get", { sessionId });
+        liveStarts.push([live.state.round, live.state.turnsStarted, live.state.activeSpeakerIds]);
         const input = context.messages[0].content;
         assert.equal(input.split(quoted).length, 2, "each employee sees the excerpt once");
         assert.match(input, /<message_quote context=/);
@@ -306,6 +311,7 @@ async function main() {
     assert.equal(run.status, "completed");
     assert.equal(run.state.running, false);
     assert.equal(run.state.turnsStarted, 2);
+    assert.deepEqual(liveStarts, [[1, 1, ["suhe-pm"]], [2, 2, ["chenmo-eng"]]], "record starts before provider replies");
     assert.equal(run.state.continuousHandoff, true);
     assert.equal(run.state.maxTurns, undefined);
     assert.equal(reviews, 3, "one correction, then the final delivery review");
@@ -354,8 +360,56 @@ async function main() {
     assert.equal(chenmoImport.downgradedPermission, true);
     assert.equal(chenmoImport.input.permissionPreset, "readonly");
 
+    // 8. A reloaded question belongs to the user, and each routine owns its own ledger row.
+    await host.call("session.updateGroupConfig", {
+      sessionId, groupConfig: { ...standard.session.groupConfig, mode: "discuss", maxRounds: 1 },
+    });
+    const recorded = Promise.withResolvers();
+    const schedulerHost = { async call(method, params) {
+      const result = await host.call(method, params);
+      if (method === "scheduled.finishRun" && params.status === "error") recorded.resolve();
+      return result;
+    } };
+    const deps = {
+      dataDir, getHost: () => host, emitAgentEvent() {}, memoryBaseDir: join(fakeHome, "memory"),
+      emitGroupState() {},
+      resolveEmployeeLaunch: async () => ({ provider: {}, providerId: "fixture", modelId: "mock", thinkingLevel: "off" }),
+      retryDelaysMs: [],
+    };
+    const asking = new GroupOrchestrator({ ...deps, completeTurn: async () => ({ text: "@用户 选哪种颜色？\n- 红色\n- 蓝色" }) });
+    await asking.sendAndWait({ sessionId, text: "@苏禾 帮我选择颜色" });
+    let replies = 0;
+    const resumed = new GroupOrchestrator({ ...deps, completeTurn: async () => {
+      if (++replies === 3) throw new Error("fixture unavailable");
+      return { text: "已处理。" };
+    } });
+    const pending = (await resumed.hydrateFromHost()).find(state => state.sessionId === sessionId);
+    assert.deepEqual(pending?.pendingAsk?.options, ["红色", "蓝色"]);
+    await resumed.sendAndWait({ sessionId, text: "@苏禾 红色" });
+    assert.equal(resumed.runStates().length, 0);
+    const dispatchGroup = createGroupRoutineDispatcher(() => resumed, recorded.reject);
+    const launchRoutine = async title => {
+      const { task } = await host.call("scheduled.create", {
+        title, prompt: `@苏禾 ${title}`, targetSessionId: sessionId, cadence: "manual", maxConsecutiveFailures: 1,
+      });
+      return executeScheduledTask({ host: schedulerHost, id: task.id, automatic: false, runs: new Map(),
+        isCurrent: () => true, dispatchGroup, prompt: assert.fail });
+    };
+    const first = await launchRoutine("first");
+    const second = await launchRoutine("second");
+    const timer = setTimeout(() => recorded.reject(new Error("routine did not finish")), 10_000);
+    try { await recorded.promise; } finally { clearTimeout(timer); }
+    const { runs } = await host.call("scheduled.listRuns", {});
+    assert.equal(runs.find(row => row.id === first.runId)?.status, "completed");
+    assert.equal(runs.find(row => row.id === second.runId)?.status, "error");
+    const tasks = async () => (await host.call("scheduled.list")).tasks;
+    assert.equal((await tasks()).find(t => t.id === second.task.id)?.autoPausedReason, "consecutive_failures");
+    await host.call("session.delete", { id: sessionId });
+    assert.ok((await tasks()).every(t => !t.enabled && t.autoPausedReason === "target_missing"));
+    assert.equal((await host.call("scheduled.listRuns", {})).runs.length, 2);
+
     console.log(
-      "E2E PASS: host-core v36 run ledger + employee frontmatter + knowledge security + GroupOrchestrator persistence + .starai-team.zip guard verified.",
+      "E2E PASS: host-core v36 ledger, employee knowledge, group persistence, bundle guard, pending question, routine outcomes and deletion verified.",
     );
   } finally {
     host.close();

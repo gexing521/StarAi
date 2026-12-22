@@ -340,13 +340,17 @@ export class AgentSidecar {
   async executeGroupTool(params: {
     sessionId: string; turnId: string; toolCallId: string; toolName: string; mode: string;
     args: Record<string, unknown>; timeoutMs?: number;
+    declaredRisk?: string; planSafeActions?: string[];
     expectedCommandShellId?: string; expectedCommandShellDialect?: string;
   }, signal: AbortSignal): Promise<LocalToolResult> {
     const host = this.host;
     if (!host || this.closed) throw new Error("host unavailable");
     const { sessionId, toolCallId, toolName, args } = params;
-    const local = ["BrowserPreview", "GenerateImages", "GenerateVideo", "GenerateAudio"].includes(toolName);
-    if (params.mode !== "agent" || (!local && !["Read", "Glob", "Grep", "Write", "Edit", "Bash"].includes(toolName))) {
+    const local = ["BrowserPreview", "GenerateImages", "GenerateVideo", "GenerateAudio", "Computer", "Skill"].includes(toolName);
+    const hostCore = ["Read", "Glob", "Grep", "Write", "Edit", "Bash"].includes(toolName)
+      || toolName.startsWith("mcp_")
+      || toolName.startsWith("plugin_");
+    if (params.mode !== "agent" || (!local && !hostCore)) {
       throw new Error("group tool unavailable");
     }
     const handler = local ? this.localTools.get(toolName) : undefined;

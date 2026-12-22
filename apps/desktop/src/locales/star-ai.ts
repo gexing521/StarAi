@@ -158,7 +158,7 @@ export const starAiZh: typeof starAiEn = {
   openSettings: "前往模型设置",
   repository: "项目仓库与版本发布",
   openReleases: "查看发布页",
-  balancePrefix: "Star",
+  balancePrefix: "余额",
   balanceTitle: "StarAI 余额",
   balanceTriggerTooltip: "查看 StarAI 余额与使用情况",
   balanceLoading: "正在读取余额…",

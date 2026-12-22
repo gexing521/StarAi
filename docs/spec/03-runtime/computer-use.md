@@ -1,13 +1,10 @@
 # Computer Use v1
 
-> Status: Stage 1 implemented, device-unverified. This page is the
-> authoritative contract for the capability described in
+> Status: macOS and Windows backends implemented; device coverage varies.
+> This page is the authoritative contract for the capability described in
 > [ADR 0342](../../adr/0342-os-computer-use-capability.md) and amended by
 > [ADR 0344](../../adr/0344-computer-use-whole-desktop-grant.md). The agent is
-> the only caller; the spoken entry point is specified here and built in
-> stage 3. The refusals, the loop, and the tool's own paths are unit-covered;
-> no real application has been driven, and Windows and Linux report
-> `COMPUTER_PLATFORM_UNSUPPORTED` until stage 2. See
+> the only caller. For platform-specific validation, see
 > [computer-use evidence](../../implementation/computer-use-evidence.md).
 
 ## Scope
@@ -174,6 +171,21 @@ non-overlapping text boxes into the Set-of-Mark badges; clicking an OCR badge
 resolves locally to a `basis`-validated window coordinate rather than a synthetic
 native handle.
 
+The bound model may address a click (single, double, triple, right) or hover
+by `label` alone. Match a unique observed name, not its value or a substring,
+using NFKC, whitespace folding and lowercase. Resolve native names to existing
+UIDs and enforce action availability. No label reaches the host action wire.
+
+Before dispatching any point derived from an OCR node (label, mark or UID),
+including in a batch, re-observe the full window locally without another model
+call. Require the same active pixel grant, window, revision and geometry, no
+secure input, a unique matching OCR name in both observations and a fresh box
+containing the original center within 2/1000 center drift per axis. Never
+redirect to a new point. Reject stale or ambiguous targets and interrupt the
+batch. Raw coordinates are not text targets and retain host basis checks.
+This adapts [Open Skydive's OCR matching and verification](https://github.com/Valen-Team/open-skydive/blob/752c021c1925e1715545ac5c176bc69e6d76a9f5/desktop/ocr.mjs)
+without its external OCR process or app runtime.
+
 Element identity is accessibility-first. A `uid` is opaque, minted per grant,
 and invalidated by a revision change. `inspect` returns no element values, only
 whether a value is present, so reading a field's content is an explicit
@@ -196,12 +208,21 @@ synthesis and refuses a stale one. Therefore:
 
 ## The bound model and the loop
 
-Computer Use carries its own model binding — one `{ providerId, modelId }` the
-user picks in settings from the existing provider rows, following the
-`imageGeneration` precedent. The conversation model is not used to drive the
-machine, and there is no silent fallback to it: with no binding configured the
-tool reports a configuration error. The user decides which model may operate
-their computer, and what that costs.
+Discard a pending review image if takeover occurs during capture or the
+final Host check. An interrupted review request still counts against the
+two-request limit; if the last verdict is stale, ask the user instead.
+
+Human takeover invalidates every decision based on the previous observation,
+even when the user resumes before inference returns. No remaining batch input,
+launch or stale completion verdict is replayed. Resume requires a fresh full
+observation and decision under the same grant, cancellation and step limits.
+
+Computer Use follows the session's provider and model, inheriting the app
+default when the session is unpinned. Never combine an account with a different
+account's default model. Resolve once per call and share the provider between
+planning and review, not the request context. Ignore legacy `computerUse.model`
+without rewriting it. The tool cannot choose a provider. Without image input,
+use accessibility-only capture; do not route to another vision service.
 
 The loop is a pure module in `packages/computer-use`, independent of Electron:
 
@@ -225,9 +246,27 @@ The loop is a pure module in `packages/computer-use`, independent of Electron:
    from the host is recorded as that step rather than ending the run.
    Consecutive input steps that produce almost no visual change surface an
    explicit visual-diff warning in the next observation to break retry loops.
+   After a click with a nearly unchanged full frame, wait 220 ms and read once
+   more locally before the next decision. Compare unannotated frame signatures
+   within a grant, target and revision. Block repeated clicks by UID or center
+   (within two desktop units per axis), including alternate selectors and batch
+   duplicates. Keep at most eight stalled targets and clear them on meaningful
+   frame changes or incompatible observations. No background recording.
+5. Review: when the planner proposes `done` with a vision model and screenshot
+   access, obtain a fresh unannotated full-window capture, not a zoom crop.
+   Require matching active pixel grant, session, window, revision, geometry and
+   non-secure inspection. Check the current settings and grant before sending
+   and after receiving. The read-only reviewer sees the task and this one image,
+   not the planner's claim, history, other windows, app list, or a separate tree.
+   It has no tools. A closed `complete` verdict confirms the goal. `incomplete`
+   can return to the planner once with a new observation, consuming a step;
+   a second negative, `unknown`, missing evidence, malformed reply or unavailable
+   reviewer requires user input. There are at most two review requests per run,
+   with no provider retries and a 20-second request abort signal. Stop and host
+   refusals take precedence. A review never counts as dispatched input.
 
-The loop stops on `done`, on the step limit (the call's `maxSteps` clamped by
-the grant's action budget), on revocation, on expiry, or on repeated failure of
+The loop stops on accepted `done`, the call's `maxSteps` limit,
+the grant's action budget, revocation, expiry, or repeated failure of
 the same step. Model prose never reaches a tool result unparsed: the summary is
 assembled from what the loop actually did, and a switch is never counted as
 work done on the machine. Nothing in the model's answer can widen the scope,
@@ -309,14 +348,15 @@ never a no-op reported as success.
 - The card is last in Settings → Behavior, after Session defaults and
   Execution. It shows
   controls and actionable status without card/row descriptions or a static
-  scope note. Permission diagnostics and the missing-model hint remain visible.
+  scope note. Permission diagnostics remain visible.
   The scope is not selectable: one window at a time, the agent may switch,
   PI-Desktop's own windows and credential surfaces are never reachable, and
   Stop ends the run. There is no input-approval row while `confirm-each` has
   no card behind it.
-- The model binding is explicit. Settings offers the provider rows the user
-  already configured; an enabled feature with no binding is a visible
-  unconfigured state, not a silent fallback to the conversation model.
+- No additional model picker or setup is required. The screenshot option
+  discloses that the current conversation model also checks the result and
+  may incur extra charges. Accessibility-only and observe-only runs never
+  invoke visual review.
 - A doctor view reports per-platform OS permission state (accessibility,
   capture, accessibility bus, session type) and distinguishes "not requested",
   "denied", and "unsupported on this platform". A denied TCC grant must not be
@@ -387,7 +427,7 @@ grant, or permissions.
 
 Codes are registered in [08-error-codes](08-error-codes.md) §3.10 under the
 `COMPUTER_` prefix. The contract is that each distinct refusal is separately
-attributable: feature disabled, no binding, no grant, scope violation, stale
+attributable: feature disabled, conversation model unavailable, no grant, scope violation, stale
 basis, stale revision, budget exhausted, grant expired, self-target refused,
 secure input refused, denylisted target, OS permission missing, elevated
 target, platform unsupported, element not found or not actionable, a model
@@ -398,7 +438,7 @@ answer outside the action schema, and timeout.
 - Automated coverage must include, before any of this ships: the self-target
   refusal, the secure-input refusal, stale-basis and stale-revision rejection,
   coordinate clamping, budget and expiry closure, single-grant exclusivity,
-  Plan/Goal denial, the unsupported-platform path, the missing-binding path,
+  Plan/Goal denial, the unsupported-platform path, an unavailable chat model,
   and a model answer outside the action schema.
 - The desktop scope adds: the frontmost-usable bind, a desktop with no usable
   window, a rebind re-applying every refusal, a window grant refusing a rebind,

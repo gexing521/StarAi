@@ -25,6 +25,7 @@ export type ScheduledDraft = Pick<ScheduledTask, "title" | "prompt" | "cadence" 
   modelId?: string | null;
   thinkingLevel?: ScheduledTask["thinkingLevel"] | null;
   sessionMode?: ScheduledSessionMode;
+  targetSessionId?: string;
 };
 
 export function ScheduledEditor({
@@ -44,6 +45,12 @@ export function ScheduledEditor({
 }) {
   const { t } = useTranslation();
   const settings = useAppStore((state) => state.settings);
+  const sessions = useAppStore((state) => state.sessions);
+  const needsTarget = task?.autoPausedReason === "target_missing";
+  const [targetSessionId, setTargetSessionId] = useState("");
+  const groups = needsTarget ? sessions
+    .filter(session => session.sessionKind === "group" && session.groupConfig && !session.remoteWorkspace)
+    .map(session => ({ id: session.id, label: session.title || session.id, description: session.projectPath })) : [];
   const [title, setTitle] = useState(task?.title ?? "");
   const [prompt, setPrompt] = useState(task?.prompt ?? "");
   const [cadence, setCadence] = useState<ScheduledTask["cadence"]>(task?.cadence ?? "manual");
@@ -110,6 +117,7 @@ export function ScheduledEditor({
     Number.isInteger(Number(minute)) && Number(hour) >= 0 && Number(hour) < 24 &&
     Number(minute) >= 0 && Number(minute) < 60;
   const valid = !!prompt.trim() && !!title.trim() &&
+    (!needsTarget || groups.some(group => group.id === targetSessionId)) &&
     ((cadence !== "daily" && cadence !== "weekly") || validTime) &&
     (cadence !== "weekly" || weekdays.length > 0) &&
     (cadence !== "interval" || validInterval);
@@ -180,12 +188,25 @@ export function ScheduledEditor({
           cadence,
           schedule: scheduleFor(),
           ...executionSettings,
+          ...(needsTarget ? { targetSessionId } : {}),
         });
       }}
     >
       <h2 className="text-md-plus font-medium">
         {t(task ? "scheduled.edit" : "scheduled.create")}
       </h2>
+      {needsTarget && (
+        <Field label={t("groupChat.routines.targetLabel")} hint={t("groupChat.routines.rebindHint")}>
+          <SettingsMenuSelect
+            label={t("groupChat.routines.targetLabel")}
+            value={targetSessionId}
+            options={groups}
+            placeholder={t(groups.length ? "groupChat.routines.chooseGroup" : "groupChat.routines.noGroups")}
+            disabled={busy || !groups.length}
+            onChange={setTargetSessionId}
+          />
+        </Field>
+      )}
       <Field label={t("nav.newTask")}>
         <Input
           required

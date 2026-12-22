@@ -43,7 +43,9 @@ test("computer use keeps controls and required status without explanatory copy",
     for (const key of ["description", "enableDesc", "scopeNote", "modelDesc", "captureDesc"]) {
       assert.ok(!html.includes(`computerUse.${key}`), `explanatory copy remains: ${key}`);
     }
-    assert.equal(html.includes("computerUse.modelMissing"), enabled);
+    assert.ok(!html.includes("computerUse.model"));
+    assert.ok(!html.includes("computerUse.chooseModel"));
+    assert.equal(html.includes("computerUse.reviewSharing"), enabled);
     assert.equal(html.includes("computerUse.captureWithPixels"), enabled);
     assert.match(html, /role="switch"/);
     assert.equal(html.includes('aria-checked="true"'), enabled);

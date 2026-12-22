@@ -377,7 +377,7 @@ means the host will retry, and it never widens a scope.
 | code | retriable | meaning |
 |---|---|---|
 | `COMPUTER_DISABLED` | no | computer use is disabled in settings |
-| `COMPUTER_NOT_CONFIGURED` | no | computer use is enabled but no model binding is configured |
+| `COMPUTER_NOT_CONFIGURED` | no | computer use is enabled but the current conversation model is unavailable |
 | `COMPUTER_ACTION_REJECTED` | no | the bound model answered outside the action schema, or named an element, coordinate, or target the validation refused |
 | `COMPUTER_NO_GRANT` | no | no active scope grant owns this session and turn chain |
 | `COMPUTER_STOPPED_BY_USER` | yes | the user stopped computer use; an agent-minted grant is refused until the cooldown ends (ADR 0344) |

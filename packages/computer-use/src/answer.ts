@@ -17,6 +17,7 @@ import {
   type ComputerNode,
   type ComputerNormRect,
 } from "@pi-desktop/shared";
+import { isOcrNode, matchingLabels } from "./open-skydive.js";
 
 export const COMPUTER_ACTION_KINDS: readonly ComputerActionKind[] = [
   "click",
@@ -36,10 +37,13 @@ export const COMPUTER_MAX_BATCH_ACTIONS = 5;
 
 const MIN_ZOOM_EXTENT = 40;
 
+/** Label is model-only; it is never part of the host action protocol. */
+export type ModelAction = ComputerAction & { label?: string };
+
 export type LoopAnswer =
-  | { kind: "action"; action: ComputerAction; note?: string }
+  | { kind: "action"; action: ModelAction; note?: string }
   /** Execute 2..5 short sequential actions without intermediate VLM round-trips. */
-  | { kind: "batch"; actions: ComputerAction[]; note?: string }
+  | { kind: "batch"; actions: ModelAction[]; note?: string }
   /** Inspect a high-resolution crop of the bound window (or reset back to the full window). */
   | { kind: "zoom"; rect?: ComputerNormRect; reset?: boolean; note?: string }
   /** Read / restore / focus another window of a desktop-scope grant (ADR 0344). */
@@ -174,12 +178,13 @@ function parseNormRect(
 
 function parseActionBody(
   raw: unknown,
-): { ok: true; action: ComputerAction } | { ok: false; reason: string } {
+): { ok: true; action: ModelAction } | { ok: false; reason: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return reject("action without a body");
   const body = raw as Record<string, unknown>;
   const allowed = [
     "kind",
     "uid",
+    "label",
     "mark",
     "point",
     "toPoint",
@@ -197,7 +202,17 @@ function parseActionBody(
   if (typeof actionKind !== "string" || !COMPUTER_ACTION_KINDS.includes(actionKind as ComputerActionKind)) {
     return reject("unknown action kind");
   }
-  const action: ComputerAction = { kind: actionKind as ComputerActionKind };
+  const action: ModelAction = { kind: actionKind as ComputerActionKind };
+  if (body.label !== undefined) {
+    const label = boundedString(body.label, COMPUTER_MAX_LABEL_CHARS);
+    if (!label || !["click", "double_click", "triple_click", "right_click", "hover"].includes(action.kind)) {
+      return reject("expected a nonempty label for a click or hover");
+    }
+    if (Object.keys(body).some((key) => key !== "kind" && key !== "label")) {
+      return reject("a label must be the only target");
+    }
+    return { ok: true, action: { kind: action.kind, label } };
+  }
 
   if (body.uid !== undefined) {
     const uid = boundedString(body.uid, 256);
@@ -402,7 +417,7 @@ export function parseLoopAnswer(text: string): AnswerParse {
     ) {
       return reject(`batch requires 2 to ${COMPUTER_MAX_BATCH_ACTIONS} actions`);
     }
-    const actions: ComputerAction[] = [];
+    const actions: ModelAction[] = [];
     for (const item of value.actions) {
       const parsed = parseActionBody(item);
       if (!parsed.ok) return parsed;
@@ -427,10 +442,6 @@ export function parseLoopAnswer(text: string): AnswerParse {
 export type ValidationResult =
   | { ok: true; action: ComputerAction; node?: ComputerNode }
   | { ok: false; reason: string };
-
-function isOcrNode(node: ComputerNode): boolean {
-  return node.source === "ocr" || node.uid.startsWith("ocr:");
-}
 
 function mapNormalizedToWindowPoint(
   norm: { x: number; y: number },
@@ -460,13 +471,20 @@ function mapNormalizedToWindowPoint(
  * centre so host-core applies the exact same freshness and bounds checks.
  */
 export function validateAnswerAction(
-  action: ComputerAction,
+  action: ModelAction,
   inspection: ComputerInspection,
   zoomRect?: ComputerNormRect,
 ): ValidationResult {
   if (inspection.secureInput) return { ok: false, reason: "secure input is active" };
-  const next: ComputerAction = { ...action };
+  const { label, ...next } = action;
   let node: ComputerNode | undefined;
+
+  if (label !== undefined) {
+    const matches = matchingLabels(label, inspection.nodes);
+    if (!matches.length) return reject("no element has that exact label");
+    if (matches.length !== 1) return reject("ambiguous label; inspect the controls before choosing a mark");
+    next.uid = matches[0].uid;
+  }
 
   if (next.mark !== undefined) {
     const marked = inspection.nodes[next.mark - 1];
@@ -480,6 +498,9 @@ export function validateAnswerAction(
     if (!node) return { ok: false, reason: "the element is not in the current observation" };
     if (!node.enabled) return { ok: false, reason: "the element is disabled" };
     if (isOcrNode(node)) {
+      if (next.normPoint || next.point || next.toPoint || next.normToPoint) {
+        return reject("an OCR element cannot be combined with coordinates");
+      }
       if (!node.bounds || !inspection.bounds || inspection.bounds.width < 1 || inspection.bounds.height < 1) {
         return { ok: false, reason: "the OCR element has no measured bounds" };
       }

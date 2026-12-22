@@ -21,6 +21,7 @@ import {
   openAccessibilitySettings,
   openAccessibilitySettingsPane,
 } from "../computer-use/permission";
+import { defaultComputerTakeover, type ComputerTakeoverController } from "../computer-use/takeover";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
 
@@ -35,6 +36,8 @@ export type ComputerIpcDependencies = {
   onPermissionState?: (granted: boolean) => void;
   /** Optional override for tests: relaunch StarAI elevated via Windows UAC. */
   relaunchElevated?: () => Promise<{ relaunched: boolean }>;
+  /** Human takeover controller pausing/resuming Computer Use input. */
+  takeover?: ComputerTakeoverController;
 };
 
 /**
@@ -83,6 +86,7 @@ export function registerComputerIpc({
   respondConsent,
   onPermissionState,
   relaunchElevated = defaultRelaunchElevated,
+  takeover = defaultComputerTakeover,
 }: ComputerIpcDependencies): void {
   registrar.handleWithEvent(IPC.invoke.computerCapabilities, async (event) => {
     registrar.assertMainWindowSender(event);
@@ -135,15 +139,26 @@ export function registerComputerIpc({
     const result = await host.call<{ revoked: boolean }>("computer.grantRevoke", {
       ...(typeof input.reason === "string" ? { reason: input.reason } : {}),
     });
+    takeover.reset();
     publishGrant(null);
     return result;
+  });
+
+  registrar.handleWithEvent(IPC.invoke.computerTakeoverSet, async (event, request: unknown) => {
+    registrar.assertMainWindowSender(event);
+    const input = (request ?? {}) as Record<string, unknown>;
+    const paused = takeover.setPaused(input.paused === true);
+    return { paused };
   });
 
   registrar.handleWithEvent(IPC.invoke.computerGrantDescribe, async (event) => {
     registrar.assertMainWindowSender(event);
     const host = getHost();
     if (!host) hostUnavailable();
-    return host.call<{ grant: ComputerGrantView | null }>("computer.grantDescribe", {});
+    const res = await host.call<{ grant: ComputerGrantView | null }>("computer.grantDescribe", {});
+    return {
+      grant: res.grant ? { ...res.grant, paused: takeover.isPaused() } : null,
+    };
   });
 
   registrar.handleWithEvent(IPC.invoke.computerConsentRespond, async (event, request: unknown) => {

@@ -14,6 +14,7 @@ await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } }, in
 useAppStore.setState({ activeSessionId: "chat-fixture", page: "chat", settings: { linkOpenTarget: "external" },
   pluginViews: [{ pluginId: "pi.browser", viewId: "browser" }] });
 window.confirm = text => { window.deliveryNotice = text; return window.acceptDraft === true; };
+window.clearLookupDraft = () => useAppStore.setState({ composerPrefill: null });
 window.chatResult = () => {
   const { workPanelFileRequest, workPanelOpen, workPanelTabs, toasts } = useAppStore.getState();
   return { file: workPanelFileRequest, toast: toasts.at(-1)?.message,
@@ -59,11 +60,14 @@ const legacy = { ...entry, id: "past", parts: [
   ] },
   { kind: "message", message: { ...answer, id: "past-reply", content: "Updated `docs/plans/design.html` and [choose a report](cases/report.pdf)." } },
 ] };
+const moved = { ...entry, id: "relocated", parts: [{ kind: "message", message: { ...answer, id: "moved-reply",
+  senderEmployeeId: "example", content: `[moved report](old/报告%20one.pdf)\n\n\`${FIXTURE_PROJECT}/old/archived data.csv\`` } }] };
 createRoot(document.getElementById("root")).render(<I18nextProvider i18n={i18n}>
   <Markdown source={source} baseDir="docs" />
   <AssistantTurnBody entry={entry} isActive={false} />
   <AssistantTurnBody entry={noTools} isActive={false} />
   <AssistantTurnBody entry={report} isActive={false} />
   <AssistantTurnBody entry={legacy} isActive={false} />
+  <AssistantTurnBody entry={moved} isActive={false} />
   <ChatFileChoiceDialog />
 </I18nextProvider>);
