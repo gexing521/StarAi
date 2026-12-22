@@ -1005,7 +1005,7 @@
 .group-ask-card-question {
   margin: 0;
   font-size: var(--text-sm);
-  line-height: 1.5;
+  line-height: var(--leading-relaxed);
   color: var(--ds-text-primary);
   white-space: pre-wrap;
 }
@@ -1286,8 +1286,8 @@
   border: 1px solid var(--ds-border-subtle);
   background: var(--ds-bg-primary);
   font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
 }
 .group-diff-line {
   display: flex;
