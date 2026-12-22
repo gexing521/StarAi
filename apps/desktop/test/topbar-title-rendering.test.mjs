@@ -145,6 +145,23 @@ test("a running temporary session keeps only the title", async () => {
   });
 });
 
+test("only a running active session disables group upgrade without adding a status indicator", async () => {
+  await withTopbar(async ({ render }) => {
+    for (const [runningSessions, disabled] of [[{}, false], [{ task: true }, true], [{ other: true }, false]]) {
+      const html = render({
+        activeSessionId: "task",
+        sessions: [{ id: "task", title: "Draft review", projectPath: "/project" }],
+        runningSessions,
+      });
+      const upgrade = html.match(/<button\b[^>]*data-testid="topbar-upgrade-to-group"[^>]*>/)?.[0];
+      assert.ok(upgrade, "the group upgrade action stays visible");
+      assert.equal(/\sdisabled(?:\s|=|>)/.test(upgrade), disabled);
+      assert.match(html, />Draft review<\/button>/);
+      assert.doesNotMatch(html, /ct-running|role="status"/);
+    }
+  });
+});
+
 test("an empty chat names the active workspace and stays read-only", async () => {
   await withTopbar(async ({ render }) => {
     const html = render({
