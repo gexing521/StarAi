@@ -1221,3 +1221,101 @@
   align-items: center;
   justify-content: space-between;
 }
+.group-learning-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.group-learning-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.group-learning-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-secondary);
+}
+.group-learning-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.group-learning-card-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.group-learning-card-title {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--ds-text-primary);
+  word-break: break-word;
+}
+.group-learning-summary {
+  margin: 0;
+}
+.group-learning-meta,
+.group-learning-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.group-learning-bind-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.group-learning-bind-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.group-diff-view {
+  margin: 0;
+  padding: 6px 0;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.group-diff-line {
+  display: flex;
+  padding: 0 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.group-diff-line.is-add {
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--ds-text-primary);
+}
+.group-diff-line.is-del {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--ds-text-secondary);
+}
+.group-diff-gutter {
+  flex: none;
+  width: 14px;
+  user-select: none;
+  opacity: 0.75;
+}
+.group-diff-text {
+  min-width: 0;
+  flex: 1;
+}
+.group-learning-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}

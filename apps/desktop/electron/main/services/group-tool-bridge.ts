@@ -1,6 +1,6 @@
 import type { Tool } from "@earendil-works/pi-ai";
 import { groupEmployeeTools, type GroupDynamicToolSpec } from "@pi-desktop/agent-runtime";
-import { toolsForEmployeePermissionPreset, type EmployeeProfile } from "@pi-desktop/shared";
+import { findSkillMentions, toolsForEmployeePermissionPreset, type EmployeeProfile } from "@pi-desktop/shared";
 import { isGroupBrowserTool, isGroupWebSearchTool, jobAllowsTool, type groupStage } from "./employee-scope.ts";
 
 export type GroupSkillCatalogEntry = {
@@ -11,6 +11,27 @@ export type GroupSkillCatalogEntry = {
 
 const CORE_READ_ONLY_TOOLS = new Set(["Read", "Glob", "Grep", "Skill"]);
 const DEFAULT_BROWSER_SAFE_ACTIONS = new Set(["navigate", "snapshot", "screenshot", "console"]);
+
+export function extractExplicitGroupSkillIds(
+  text: string,
+  catalog: readonly GroupSkillCatalogEntry[] | undefined,
+): string[] {
+  if (!text || !catalog?.length) return [];
+  const tokenToId = new Map<string, string>();
+  for (const skill of catalog) {
+    tokenToId.set(`skill:${skill.id}`, skill.id);
+    if (skill.name) tokenToId.set(`skill:${skill.name}`, skill.id);
+    tokenToId.set(skill.id, skill.id);
+  }
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const mention of findSkillMentions(text, tokenToId)) {
+    if (seen.has(mention.id)) continue;
+    seen.add(mention.id);
+    ids.push(mention.id);
+  }
+  return ids;
+}
 
 export function selectEmployeeSkills(
   profile: Pick<EmployeeProfile, "skills">,

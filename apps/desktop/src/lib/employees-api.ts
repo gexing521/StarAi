@@ -207,6 +207,21 @@ export const employeesApi = {
   groupActivity: (sessionId: string) =>
     invokeResult<import("@pi-desktop/shared").GroupActivitySnapshot>(IPC.invoke.groupActivity, { sessionId }),
 
+  proposeGroupLearning: (sessionId: string) =>
+    invokeResult<import("@pi-desktop/shared").GroupLearningProposeResult>(
+      IPC.invoke.groupProposeLearning,
+      { sessionId },
+    ),
+
+  applyGroupLearning: (
+    sessionId: string,
+    proposal: import("@pi-desktop/shared").GroupLearningProposal,
+  ) =>
+    invokeResult<import("@pi-desktop/shared").GroupLearningApplyResult>(
+      IPC.invoke.groupApplyLearning,
+      { sessionId, proposal },
+    ),
+
   sendGroupMessage: (payload: {
     sessionId: string;
     text: string;

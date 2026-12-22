@@ -1,5 +1,10 @@
 import { groupDecisions } from "../services/group-memory.ts";
 import { collectGroupActivity } from "../services/group-activity.ts";
+import {
+  applyGroupLearning,
+  proposeGroupLearning,
+  type GroupLearningDeps,
+} from "../services/group-learning.ts";
 import { basename } from "node:path";
 import { dialog, nativeImage, type BrowserWindow } from "electron";
 import type { ImageApi, ImageModel } from "@earendil-works/pi-ai";
@@ -49,6 +54,9 @@ export type RegisterEmployeesIpcDeps = {
   sendToRenderer: (channel: string, payload?: unknown) => void;
   listAvailableModels?: () => Promise<AvailableModelDescriptor[]>;
   groupOrchestrator?: GroupOrchestrator;
+  completeGroupLearning?: GroupLearningDeps["completeTurn"];
+  resolveGroupDecisionCandidates?: GroupLearningDeps["resolveDecisionCandidates"];
+  resolveGroupLaunch?: GroupLearningDeps["resolveGroupLaunch"];
   starAi?: StarAiAccount;
   resolveAuth?: VendorOAuth["resolveAuth"];
   resolveImageModel?: (
@@ -102,6 +110,9 @@ export function registerEmployeesIpc({
   sendToRenderer,
   listAvailableModels,
   groupOrchestrator,
+  completeGroupLearning,
+  resolveGroupDecisionCandidates,
+  resolveGroupLaunch,
   starAi,
   resolveAuth,
   resolveImageModel,
@@ -380,6 +391,40 @@ export function registerEmployeesIpc({
     const live = groupOrchestrator?.liveRunSnapshot(id);
     return collectGroupActivity(getHost(), id, live?.toolState, live?.state);
   });
+
+  handle(IPC.invoke.groupProposeLearning, async (payload: { sessionId?: string } = {}) => {
+    const id = payload.sessionId;
+    if (typeof id !== "string" || !id.trim() || id.length > 128) {
+      throw Object.assign(new Error("Invalid group id"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    if (!completeGroupLearning || !resolveGroupLaunch) {
+      throw Object.assign(new Error("Skill distillation is unavailable"), { errorCode: ErrorCodes.INTERNAL });
+    }
+    return proposeGroupLearning(
+      {
+        host: requireHost(getHost),
+        sendToRenderer,
+        completeTurn: completeGroupLearning,
+        resolveDecisionCandidates: resolveGroupDecisionCandidates,
+        resolveGroupLaunch,
+      },
+      { sessionId: id.trim() },
+    );
+  });
+
+  handle(
+    IPC.invoke.groupApplyLearning,
+    async (payload: { sessionId?: string; proposal?: import("@pi-desktop/shared").GroupLearningProposal } = {}) => {
+      const id = payload.sessionId;
+      if (typeof id !== "string" || !id.trim() || id.length > 128 || !payload.proposal) {
+        throw Object.assign(new Error("Invalid learning proposal"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+      }
+      return applyGroupLearning(
+        { host: requireHost(getHost), sendToRenderer },
+        { sessionId: id.trim(), proposal: payload.proposal },
+      );
+    },
+  );
 
   handle(IPC.invoke.groupRegenerate, async (payload: { sessionId?: string; messageId?: string } = {}) => {
     if (!groupOrchestrator) {

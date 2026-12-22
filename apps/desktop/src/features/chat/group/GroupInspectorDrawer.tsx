@@ -33,6 +33,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
 import { GroupArtifactsActivityPanel } from "./GroupArtifactsActivityPanel";
+import { GroupLearningPanel } from "./GroupLearningPanel";
 import { GroupMemoryPanel } from "./GroupMemoryPanel";
 import { GroupRoutinesPanel } from "./GroupRoutinesPanel";
 import { SegmentedControl, Select, cx } from "../../../components/ui";
@@ -289,6 +290,7 @@ export function GroupInspectorDrawer({
         </section>
 
         <GroupMemoryPanel key={session.id} sessionId={session.id} config={config} commit={commitConfig} />
+        <GroupLearningPanel key={`learn-${session.id}`} session={session} config={config} byId={byId} />
 
         <section className="group-inspector-section">
           <span className="emp-label">
