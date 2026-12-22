@@ -11,7 +11,7 @@ const { IPC } = await import("@pi-desktop/shared");
 const { executeScheduledTask } = await import("../electron/main/runtime/scheduled-runner.ts");
 const { registerScheduledIpc } = await import("../electron/main/ipc/scheduled-ipc.ts");
 
-test("scheduledExecute dispatches group-targeted tasks to groupSend instead of agentPrompt", async () => {
+test("scheduledExecute and manual group runs use per-turn admission, never the direct session map", async () => {
   const handlers = new Map();
   const invoked = [];
   const runs = new Map();
@@ -42,10 +42,12 @@ test("scheduledExecute dispatches group-targeted tasks to groupSend instead of a
     },
     getHost: () => host,
     scheduledRunsBySession: runs,
-    invoke: async (channel, args) => {
-      invoked.push([channel, args]);
-      return { ok: true };
+    dispatchGroup: async (launch, owner, isCurrent) => {
+      assert.equal(owner, host);
+      assert.ok(isCurrent());
+      invoked.push(launch);
     },
+    invoke: assert.fail,
     isQuitting: () => false,
   });
 
@@ -55,11 +57,13 @@ test("scheduledExecute dispatches group-targeted tasks to groupSend instead of a
 
   assert.equal(launch.sessionId, "group-session-1");
   assert.equal(launch.sessionKind, "group");
-  assert.equal(runs.get("group-session-1"), "run-group-1");
-  assert.deepEqual(invoked, [
-    [IPC.invoke.groupSend, [{ sessionId: "group-session-1", text: "Daily sync" }]],
+  const manual = await handlers.get(IPC.invoke.scheduledRun)("task-group-1");
+  assert.equal(runs.size, 0);
+  assert.deepEqual(invoked, [launch, manual]);
+  assert.deepEqual(hostCalls, [
+    ["scheduled.run", { id: "task-group-1", automatic: true }],
+    ["scheduled.run", { id: "task-group-1", automatic: false }],
   ]);
-  assert.deepEqual(hostCalls, [["scheduled.run", { id: "task-group-1", automatic: true }]]);
 });
 
 test("executeScheduledTask passes sessionKind and records dispatch failure on throw", async () => {
@@ -88,8 +92,10 @@ test("executeScheduledTask passes sessionKind and records dispatch failure on th
         id: "task-group-2",
         automatic: false,
         runs,
-        prompt: async (_sessionId, _content, kind) => {
-          assert.equal(kind, "group");
+        prompt: assert.fail,
+        dispatchGroup: async launch => {
+          assert.equal(launch.sessionKind, "group");
+          assert.equal(runs.size, 0);
           throw new Error("group busy");
         },
       }),
@@ -105,4 +111,15 @@ test("executeScheduledTask passes sessionKind and records dispatch failure on th
       errorCode: "SCHEDULE_DISPATCH_FAILED",
     },
   ]);
+});
+
+test("the group ledger distinguishes failed work from a partial reply, a question and a stop", async () => {
+  const { ledgerStatusForRun } = await import("../electron/main/services/group-ledger.ts");
+  const status = state => ledgerStatusForRun({ running: false, ...state }, false, false);
+  assert.equal(status({ failedSpeakerIds: ["a", "b"], completedSpeakerIds: [] }), "failed");
+  assert.equal(status({ failedSpeakerIds: ["a"], completedSpeakerIds: ["b"] }), "completed");
+  assert.equal(status({ tasks: [{ status: "failed" }] }), "failed");
+  assert.equal(status({ tasks: [{ status: "blocked", note: "missingOutput" }] }), "failed");
+  assert.equal(status({ notice: "awaitingUser", tasks: [{ status: "blocked", note: "awaitingUser" }] }), "waiting");
+  assert.equal(status({ notice: "stopped", failedSpeakerIds: ["a"] }), "stopped");
 });

@@ -7,6 +7,7 @@
  */
 export type ComputerTakeoverController = {
   isPaused: () => boolean;
+  generation: () => number;
   setPaused: (paused: boolean) => boolean;
   reset: () => void;
   waitIfPaused: (signal: AbortSignal) => Promise<void>;
@@ -15,6 +16,7 @@ export type ComputerTakeoverController = {
 
 export function createComputerTakeoverController(): ComputerTakeoverController {
   let paused = false;
+  let generation = 0;
   const waiters = new Set<() => void>();
   const listeners = new Set<(paused: boolean) => void>();
 
@@ -37,6 +39,8 @@ export function createComputerTakeoverController(): ComputerTakeoverController {
     const normalized = Boolean(next);
     if (paused === normalized) return paused;
     paused = normalized;
+    // A pause/resume pair may occur entirely within one model request.
+    if (paused) generation += 1;
     if (!paused) wakeAll();
     notify();
     return paused;
@@ -85,6 +89,7 @@ export function createComputerTakeoverController(): ComputerTakeoverController {
 
   return {
     isPaused: () => paused,
+    generation: () => generation,
     setPaused,
     reset,
     waitIfPaused,

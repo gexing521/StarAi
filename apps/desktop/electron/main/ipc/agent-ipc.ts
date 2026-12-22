@@ -272,15 +272,14 @@ export function registerAgentIpc({
       throw Object.assign(new Error("mode run cannot continue"), { errorCode: "MODE_CONTINUATION_SKIPPED" });
     }
     const settings = await host.call<any>("settings.get");
-    const sessionResult = await host.call<{ session?: any }>("session.get", {
-      id: req.sessionId,
-      messageLimit: 1,
-    });
+    const sessionResult = await host.call<{ session?: any }>("session.get", { id: req.sessionId, messageLimit: 1 });
     let session = sessionResult.session;
     if (!session) {
-      throw Object.assign(new Error("Session not found"), {
-        errorCode: ErrorCodes.NOT_FOUND,
-      });
+      throw Object.assign(new Error("Session not found"), { errorCode: ErrorCodes.NOT_FOUND });
+    }
+    // A direct submission queued behind an upgrade no longer owns this chat.
+    if (session.sessionKind === "group") {
+      throw Object.assign(new Error("Group chats require group dispatch"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     }
     if (background && (session.mode !== "agent" || settings.backgroundJobContinuationEnabled !== true || session.remoteWorkspace)) {
       throw Object.assign(new Error("Background continuation is no longer allowed"), { errorCode: "PERMISSION_DENIED" });

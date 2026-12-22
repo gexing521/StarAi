@@ -112,6 +112,7 @@ export function ConversationTopbar({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const upgradeBusy = useAppStore((s) => Boolean(activeSessionId && s.runningSessions[activeSessionId]));
   const inputRef = useRef<HTMLInputElement | null>(null);
   /* Set once an Enter/Escape/blur has resolved the draft; the next blur is the
      same commit, not a second one. */
@@ -329,6 +330,7 @@ export function ConversationTopbar({
               type="button"
               className="ct-icon-btn"
               data-testid="topbar-upgrade-to-group"
+              disabled={upgradeBusy}
               tooltip={t("groupChat.upgrade.buttonTooltip")}
               ariaLabel={t("groupChat.upgrade.buttonLabel")}
               onClick={() => setUpgradeOpen(true)}

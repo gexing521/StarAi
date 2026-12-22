@@ -113,18 +113,19 @@ window.groupProbe = async () => {
   flushSync(() => app.render(<Fixture />));
   await nextPaint();
   checkDraft("保留草稿");
-  check(all('[role="radio"]').length === 4, "collaboration modes missing");
+  const modes = () => all('.group-mode-segmented [role="radio"]');
+  check(modes().length === 4, "collaboration modes missing");
   check(!find('[data-testid="group-route-pill"]') && all(".group-msg-header").every(el => !el.textContent.includes("轮")), "historical round badges still visible");
   check(find(".group-msg-name").title.includes("擅长交付风险"), "moderator reason missing from name");
   check(find(".group-msg-header").textContent.includes("minimax-m4") && find(".group-msg-followup"), "model or follow-up lost");
   check(!status() && !stats() && !handoffRounds(), "idle discussion should not show counters or relay settings");
-  await click(all('[role="radio"]')[1]);
+  await click(modes()[1]);
   check(handoffRounds().value === "continuous" && configs.at(-1).config.continuousHandoff === true, "first handoff should be unlimited");
   await select(0, "standard");
-  await click(all('[role="radio"]')[0]);
-  await click(all('[role="radio"]')[1]);
+  await click(modes()[0]);
+  await click(modes()[1]);
   check(handoffRounds().value === "standard" && configs.at(-1).config.maxTurns === 12, "a saved default-sized limit was forgotten");
-  await click(all('[role="radio"]')[0]);
+  await click(modes()[0]);
   await click(avatar("m1"));
   check(menu().length === 3 && menu()[1].disabled && menu()[2].disabled, "muted actions must be disabled");
   await click(avatar("m1"));
@@ -184,7 +185,7 @@ window.groupProbe = async () => {
   state({ notice: "mentionRequired" });
   await nextPaint();
   check(status().includes("@所有人") && find('[data-status="idle"]'), "missing no-reply explanation");
-  await click(all('[role="radio"]')[1]);
+  await click(modes()[1]);
   const limits = all(".group-participation-settings select");
   check(limits.length === 3 && handoffRounds() === limits[0] && limits[0].value === "standard" &&
     limits[1].value === "5" && limits[2].value === "0", "handoff must default to the existing limits");
@@ -235,11 +236,11 @@ window.groupProbe = async () => {
   await select(0, "standard");
   check(configs.at(-1).config.continuousHandoff === false && all(".group-participation-settings select")[1].value === "5" &&
     find('[data-testid="group-token-budget"]').value === "100000" && !status(), "standard limits not restored");
-  await click(all('[role="radio"]')[0]);
+  await click(modes()[0]);
   check(!handoffRounds() && all(".group-participation-settings select")[0].value === "mentions", "policy lost after mode change");
-  await click(all('[role="radio"]')[1]);
+  await click(modes()[1]);
   check(handoffRounds().value === "standard" && configs.at(-1).config.continuousHandoff === false, "explicit standard preference lost");
-  await click(all('[role="radio"]')[0]);
+  await click(modes()[0]);
   checkDraft(expected);
   // A reloaded renderer adopts the main process snapshot, but never over a live state.
   useEmployeesStore.setState({ groupRunStates: {} });

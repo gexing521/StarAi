@@ -337,7 +337,7 @@ export function createComputerUseTool(options: {
       targetId?: string,
       observeOptions?: ObserveOptions,
     ): Promise<Observation> => {
-      await takeover.waitIfPaused(signal);
+      while (takeover.isPaused()) await takeover.waitIfPaused(signal);
       signal.throwIfAborted();
       try {
         if (!activeGrant) {
@@ -498,7 +498,9 @@ export function createComputerUseTool(options: {
     };
 
     const act = async (action: Parameters<typeof host.call>[1], expectedRevision: number) => {
-      await takeover.waitIfPaused(signal);
+      // The loop checks the generation immediately before dispatch. Do not
+      // yield here: an action must never be queued across human takeover.
+      if (takeover.isPaused()) throw new Error("Computer input is paused");
       signal.throwIfAborted();
       if (!activeGrant) {
         throw Object.assign(new Error("no active grant"), { code: "COMPUTER_NO_GRANT" });
@@ -516,7 +518,7 @@ export function createComputerUseTool(options: {
     };
 
     const openApp = async (app: string): Promise<ComputerOpenAppResult> => {
-      await takeover.waitIfPaused(signal);
+      if (takeover.isPaused()) throw new Error("Computer input is paused");
       signal.throwIfAborted();
       try {
         return await host.call<ComputerOpenAppResult>("computer.openApp", {
@@ -529,7 +531,7 @@ export function createComputerUseTool(options: {
     };
 
     const openUrl = async (url: string): Promise<ComputerOpenAppResult> => {
-      await takeover.waitIfPaused(signal);
+      if (takeover.isPaused()) throw new Error("Computer input is paused");
       signal.throwIfAborted();
       try {
         return await host.call<ComputerOpenAppResult>("computer.openUrl", {
@@ -561,6 +563,7 @@ export function createComputerUseTool(options: {
         },
         {
           observe,
+          takeoverGeneration: takeover.generation,
           act: (action, expectedRevision) =>
             act(action as Parameters<typeof host.call>[1], expectedRevision),
           openApp,

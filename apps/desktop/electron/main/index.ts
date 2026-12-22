@@ -1079,7 +1079,7 @@ function registerIpc() {
     speech,
     sessionCapabilityContext,
     enrichSession,
-    acquireSessionOperation,
+    acquireSessionOperation, isSessionBusy,
     beginTranscriptRewrite: eventPersistence.beginTranscriptRewrite,
     forgetTranscriptRewriteHistory: sessionCoordination.forgetTranscriptRewriteHistory,
     recordTurnStart: sessionCoordination.recordTurnStart,

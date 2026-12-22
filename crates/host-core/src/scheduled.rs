@@ -318,6 +318,7 @@ pub fn create_task(db: &Database, params_json: &Value) -> Result<ScheduledTask> 
     let mode = task_mode(params_json);
     let mut config = config_value(config_input(params_json));
     automation::configure(&mut config, params_json, &cadence, now_ms())?;
+    automation::validate_target(db, &mut config)?;
     let config_json = config_with_mode(config, &mode);
     let id = Uuid::new_v4().to_string();
     let now = now_ms();
@@ -366,6 +367,7 @@ pub fn update_task(db: &Database, params_json: &Value) -> Result<Option<Schedule
         .or_else(|| existing.as_ref().map(|task| task.cadence.as_str()))
         .unwrap_or("manual");
     automation::configure(&mut config, params_json, effective_cadence, now_ms())?;
+    automation::validate_target(db, &mut config)?;
     let config_json = config.to_string();
     let n = db
         .conn()
@@ -461,6 +463,7 @@ pub fn import_tasks(db: &Database, tasks: &[Value]) -> Result<usize> {
             ])?;
         imported += n;
     }
+    automation::pause_missing_targets(&tx, None)?;
     tx.commit()?;
     Ok(imported)
 }
@@ -546,6 +549,10 @@ pub fn finish_run(
             let Some(obj) = config.as_object_mut() else {
                 return Ok(true);
             };
+            // A late result from a deleted session must not clear its pause reason.
+            if obj.get("autoPausedReason").and_then(Value::as_str) == Some("target_missing") {
+                return Ok(true);
+            }
             let mut auto_pause = false;
             if status == "completed" {
                 let prev = obj

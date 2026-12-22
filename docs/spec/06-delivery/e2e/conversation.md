@@ -62,6 +62,18 @@ Check cancellation, duplicate suppression, privacy and failed-response replay.
 No live generation. Coverage: `group-tools.test.mjs`, `group-employee.test.ts`,
 `employee-session-launch.test.mjs`, `creative-crew-user-path.test.mjs`.
 
+## E2E-GROUP-turn-ownership
+
+Try upgrading a direct chat mid-turn: the action is disabled, stale requests
+are rejected and Stop still controls the original turn. Upgrade after it
+settles. Ask a member for a choice, reload and restart; only the current
+unanswered question is restored. Answer it and check that even an old ledger
+record cannot revive the question. In the learning panel, use a disabled
+project skill shadowing a global skill. Verify the approval updates only the
+reviewed scope, preserves activation and rejects an intervening edit or a
+same-name creation. Coverage: `group-image-ipc.test.mjs`,
+`group-orchestrator.test.mjs`, `group-learning.test.mjs` and Host tests.
+
 ## E2E-GROUP-workspace
 
 Open New group chat next to AI Employees. Check the member guidance, minimum

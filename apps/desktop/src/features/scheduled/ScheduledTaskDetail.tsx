@@ -72,6 +72,7 @@ export function ScheduledTaskDetail({
 }) {
   const { t } = useTranslation();
   const [instructionOpen, setInstructionOpen] = useState(false);
+  const targetMissing = task.autoPausedReason === "target_missing";
   const latest = runs[0] ?? null;
   const latestDuration = runDurationMs(latest);
   const clock = cadenceHasClock(task.cadence) ? formatScheduleClock(task.schedule) : null;
@@ -109,13 +110,13 @@ export function ScheduledTaskDetail({
           </div>
         </div>
         <div className="scheduled-detail-actions">
-          <Button size="sm" variant="primary" disabled={busy || running || !runningKnown} onClick={onRunNow}>
+          <Button size="sm" variant="primary" disabled={busy || running || !runningKnown || targetMissing} onClick={onRunNow}>
             {t(running ? "scheduled.statusRunning" : "scheduled.runNow")}
           </Button>
           <Button size="sm" disabled={busy} onClick={onEdit}>
             {t("scheduled.edit")}
           </Button>
-          <Button size="sm" disabled={busy} onClick={onToggleEnabled}>
+          <Button size="sm" disabled={busy || targetMissing} onClick={onToggleEnabled}>
             {t(task.enabled ? "scheduled.pause" : "scheduled.resume")}
           </Button>
           <Button size="sm" variant="ghost" disabled={busy || running || !runningKnown} onClick={onDelete}>
@@ -124,6 +125,7 @@ export function ScheduledTaskDetail({
         </div>
       </div>
 
+      {targetMissing && <p role="status" className="dest-row-meta">{t("groupChat.routines.targetMissing")}</p>}
       <dl className="scheduled-facts">
         <Fact label={t("scheduled.lastRun")}>
           {latest ? (

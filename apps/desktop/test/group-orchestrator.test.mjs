@@ -2808,7 +2808,10 @@ test("full relay respects a token cutoff and a real user question before reviewi
     assert.equal(h.states.at(-1).notice, question ? "awaitingUser" : "tokenLimit");
     if (question) {
       assert.equal(h.reviews.length, 3);
-      assert.deepEqual(h.orchestrator.runStates(), []);
+      const [pending] = h.orchestrator.runStates();
+      assert.equal(pending?.pendingAsk?.question, "是否允许付费？");
+      assert.ok(!pending.resumable);
+      await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), /nothing to continue/i);
     } else {
       await h.orchestrator.continue({ sessionId: groupId });
       await settled(h.orchestrator);
@@ -3129,4 +3132,125 @@ test("Continue after a blocked export schedules only missing production without 
   assert.deepEqual(turns, ["relay", "relay", "save", "relay"]);
   assert.equal(h.states.at(-1).notice, undefined);
   assert.equal(h.states.at(-1).tasks[0].status, "done");
+});
+
+test("a pending question survives reload and restart only until the next answer", async () => {
+  let row;
+  let calls = 0;
+  const h = discussion({ completeTurn: async () => ({ text: ++calls === 1
+    ? "@用户 你想选哪种颜色？\n- 红色\n- 蓝色" : "已选红色。" }) });
+  const deps = h.orchestrator.deps;
+  const original = deps.getHost();
+  const host = { async call(method, params) {
+    if (method === "groupRuns.upsert") { row = structuredClone(params); return { ok: true }; }
+    if (method === "groupRuns.list") return { runs: row ? [row] : [] };
+    if (method === "groupRuns.get") return { run: row };
+    return original.call(method, params);
+  } };
+  deps.getHost = () => host;
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "@林澈 帮我选颜色" });
+  const question = row.state.pendingAsk;
+  assert.deepEqual(question?.options, ["红色", "蓝色"]);
+  assert.deepEqual(h.orchestrator.runStates()[0]?.pendingAsk, question);
+  // Rust's JSONL projection does not preserve Electron-only turn IDs.
+  const tail = h.persisted.at(-1);
+  delete tail.turnId;
+  const binding = row.waiting;
+  row.waiting = { ...binding, lastId: "replaced-reply" };
+  assert.deepEqual(await new GroupOrchestrator(deps).hydrateFromHost(), []);
+  row.waiting = null;
+  assert.deepEqual((await new GroupOrchestrator(deps).hydrateFromHost())[0]?.pendingAsk, question);
+  row.waiting = binding;
+  const restored = new GroupOrchestrator(deps);
+  assert.deepEqual((await restored.hydrateFromHost())[0]?.pendingAsk, question);
+  const prior = row;
+  await restored.sendAndWait({ sessionId: groupId, text: "红色" });
+  assert.equal(restored.runStates().some(s => s.pendingAsk), false);
+  row = prior;
+  assert.deepEqual(await new GroupOrchestrator(deps).hydrateFromHost(), [], "stale ledger after the answer");
+});
+
+test("scheduled groups wait for interactive work, serialize launches and settle by run", async () => {
+  const { createGroupRoutineDispatcher } = await import("../electron/main/runtime/scheduled-group.ts");
+  const starts = [], finished = [];
+  const gates = Array.from({ length: 3 }, () => Promise.withResolvers());
+  const entered = gates.map(() => Promise.withResolvers());
+  const h = discussion({ completeTurn: async (_provider, _context, _thinking, opts) => {
+    const index = starts.length;
+    starts.push(opts.signal);
+    entered[index].resolve();
+    await gates[index].promise;
+    if (index === 2) throw Error("fixture model unavailable");
+    return { text: "done" };
+  } });
+  const host = { async call(method, params) {
+    assert.equal(method, "scheduled.finishRun");
+    finished.push([params.runId, params.status]);
+  } };
+  const dispatch = createGroupRoutineDispatcher(() => h.orchestrator, assert.fail);
+  const launch = (runId) => dispatch({ sessionId: groupId, runId, prompt: `@林澈 ${runId}` }, host, () => true);
+  await h.orchestrator.send({ sessionId: groupId, text: "@林澈 interactive" });
+  await entered[0].promise;
+  const a = launch("a"), b = launch("b");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(starts[0].aborted, false);
+  assert.equal(starts.length, 1);
+  gates[0].resolve();
+  await a;
+  await entered[1].promise;
+  assert.deepEqual(finished, []);
+  assert.equal(starts[1].aborted, false);
+  gates[1].resolve();
+  await b;
+  await entered[2].promise;
+  gates[2].resolve();
+  await settled(h.orchestrator);
+  assert.deepEqual(finished, [["a", "completed"], ["b", "error"]]);
+  assert.deepEqual(h.persisted.filter(m => m.role === "user").map(m => m.content), ["@林澈 interactive", "@林澈 a", "@林澈 b"]);
+});
+
+test("a routine cannot consume a pending answer, and an interrupted routine closes only its own row", async () => {
+  const { createGroupRoutineDispatcher } = await import("../electron/main/runtime/scheduled-group.ts");
+  const finished = [];
+  const entered = Promise.withResolvers();
+  let calls = 0;
+  const h = discussion({ completeTurn: async (_provider, _context, _thinking, opts) => {
+    if (++calls === 1) {
+      entered.resolve();
+      await new Promise(resolve => opts.signal.addEventListener("abort", resolve, { once: true }));
+      opts.signal.throwIfAborted();
+    }
+    return { text: "@用户 允许继续吗？" };
+  } });
+  const host = { async call(_method, params) { finished.push([params.runId, params.status]); } };
+  const dispatch = createGroupRoutineDispatcher(() => h.orchestrator, assert.fail);
+  const launch = (runId) => dispatch({ sessionId: groupId, runId, prompt: "@林澈 routine" }, host, () => true);
+  await launch("first");
+  await entered.promise;
+  await h.send("@林澈 user message");
+  assert.deepEqual(finished, [["first", "aborted"]]);
+  await assert.rejects(launch("second"), { errorCode: "AGENT_BUSY" });
+  assert.equal(calls, 2);
+  assert.equal(h.orchestrator.runStates()[0]?.pendingAsk?.question, "允许继续吗？");
+});
+
+test("a queued group routine cannot start after the runtime is replaced", async () => {
+  const { createGroupRoutineDispatcher } = await import("../electron/main/runtime/scheduled-group.ts");
+  const gate = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  const h = discussion({ completeTurn: async () => {
+    entered.resolve();
+    await gate.promise;
+    return { text: "ready" };
+  } });
+  await h.orchestrator.send({ sessionId: groupId, text: "@林澈 interactive" });
+  await entered.promise;
+  let current = true;
+  const dispatch = createGroupRoutineDispatcher(() => h.orchestrator, assert.fail);
+  const pending = dispatch({ sessionId: groupId, runId: "stale", prompt: "@林澈 stale" }, { call: assert.fail }, () => current);
+  await new Promise(resolve => setImmediate(resolve));
+  current = false;
+  gate.resolve();
+  await assert.rejects(pending, /runtime stopped/);
+  assert.deepEqual(h.persisted.filter(m => m.role === "user").map(m => m.content), ["@林澈 interactive"]);
 });

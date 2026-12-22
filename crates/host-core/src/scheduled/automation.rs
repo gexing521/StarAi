@@ -206,6 +206,44 @@ pub fn running(db: &Database, id: &str) -> Result<bool> {
     )?)
 }
 
+/// Keep the binding and run history. Never turn a deleted target into a fresh chat.
+pub fn pause_missing_targets(conn: &rusqlite::Connection, target: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE scheduled_tasks
+         SET enabled = 0, updated_at = ?1,
+             config_json = json_set(config_json, '$.autoPausedReason', 'target_missing')
+         WHERE json_valid(config_json)
+           AND json_type(config_json, '$.targetSessionId') = 'text'
+           AND (?2 IS NULL OR json_extract(config_json, '$.targetSessionId') = ?2)
+           AND (enabled != 0 OR json_extract(config_json, '$.autoPausedReason') IS NOT 'target_missing')
+           AND NOT EXISTS (SELECT 1 FROM sessions
+                           WHERE id = json_extract(scheduled_tasks.config_json, '$.targetSessionId')
+                             AND deleted_at IS NULL)",
+        params![now_ms(), target],
+    )?;
+    Ok(())
+}
+
+/// Validate the effective binding after merging both legacy config and top-level fields.
+pub(super) fn validate_target(db: &Database, config: &mut Value) -> Result<()> {
+    if let Some(id) = config.get("targetSessionId").and_then(Value::as_str) {
+        let exists: bool = db.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1 AND deleted_at IS NULL)",
+            [id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            bail!("target session no longer exists");
+        }
+    }
+    if config.get("autoPausedReason").and_then(Value::as_str) == Some("target_missing") {
+        if let Some(object) = config.as_object_mut() {
+            object.remove("autoPausedReason");
+        }
+    }
+    Ok(())
+}
+
 /// Polling never replays missed occurrences or overlaps an unfinished run.
 pub fn due(db: &Database, now: i64) -> Result<Vec<String>> {
     let mut result = Vec::new();
@@ -226,6 +264,7 @@ pub fn due(db: &Database, now: i64) -> Result<Vec<String>> {
 }
 
 pub fn recover(db: &Database) -> Result<()> {
+    pause_missing_targets(db.conn(), None)?;
     // Database boot maintenance owns interruption of orphaned task_runs.
     // Restart starts from future occurrences; downtime never creates a burst.
     for task in super::list_tasks(db)? {
@@ -251,14 +290,16 @@ pub fn resolve_run_session(
     options: crate::sessions::SessionCreateOptions,
 ) -> std::result::Result<ResolvedRunSession, (&'static str, String)> {
     if let Some(ref target_id) = task.target_session_id {
-        let target = crate::sessions::session_summary(db, target_id)
+        let Some(target) = crate::sessions::session_summary(db, target_id)
             .map_err(|e| ("INTERNAL", e.to_string()))?
-            .ok_or_else(|| {
-                (
-                    "SCHEDULE_TARGET_SESSION_NOT_FOUND",
-                    "target session no longer exists".to_string(),
-                )
-            })?;
+        else {
+            pause_missing_targets(db.conn(), Some(target_id))
+                .map_err(|e| ("INTERNAL", e.to_string()))?;
+            return Err((
+                "SCHEDULE_TARGET_SESSION_NOT_FOUND",
+                "target session no longer exists".to_string(),
+            ));
+        };
         return Ok(ResolvedRunSession {
             session_id: target.id,
             session_kind: target.session_kind.unwrap_or_else(|| "direct".into()),

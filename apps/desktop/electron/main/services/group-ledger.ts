@@ -2,7 +2,8 @@ import type { EmployeeProfile, GroupChatConfig, GroupRunState, SessionDetail } f
 import { loadGroupMembers, loadGroupSession } from "./group-session.ts";
 import { legacyWaitReview } from "./group-wait-review.ts";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
-import type { GroupResume } from "./group-resume.ts";
+import { latestRequestIndex, resumeConfigKey, type GroupResume } from "./group-resume.ts";
+import { normalizeGroupChatConfig } from "@pi-desktop/shared";
 import { GroupToolQueue, GroupToolRun, type GroupToolStateSnapshot } from "./group-tools.ts";
 
 export type PersistedGroupRunStatus = "running" | "paused" | "waiting" | "completed" | "failed" | "stopped";
@@ -58,6 +59,14 @@ export function deserializeGroupResume(
   };
 }
 
+/** A persisted error reply is not a successful turn, even without a routing exception. */
+export function groupRunFailed(state: GroupRunState): boolean {
+  return state.notice === "runFailed" || state.notice === "regenerateFailed" ||
+    (Boolean(state.failedSpeakerIds?.length) && !state.completedSpeakerIds?.length) ||
+    Boolean(state.tasks?.some(task => task.status === "failed" ||
+      (task.status === "blocked" && task.note !== "awaitingUser")));
+}
+
 export function ledgerStatusForRun(
   state: GroupRunState,
   hasResume: boolean,
@@ -67,7 +76,7 @@ export function ledgerStatusForRun(
   if (hasWaiting || state.notice === "awaitingUser") return "waiting";
   if (hasResume || state.resumable) return "paused";
   if (state.notice === "stopped") return "stopped";
-  if (state.notice === "runFailed" || state.notice === "regenerateFailed") return "failed";
+  if (groupRunFailed(state)) return "failed";
   return "completed";
 }
 
@@ -170,6 +179,7 @@ export function matchesGroupConfig(
 export class GroupRunLedgerStore {
   readonly resumes = new Map<string, GroupResume>();
   readonly waiting = new Map<string, PersistedWaitingOwner>();
+  readonly questions = new Map<string, GroupRunState>();
   private readonly toolQueue: GroupToolQueue;
   private hydrated = false;
 
@@ -179,6 +189,30 @@ export class GroupRunLedgerStore {
 
   private async adopt(host: KnowledgeHostClient, row: GroupRunLedgerRecord, isActive: (sessionId: string) => boolean) {
     if (isActive(row.sessionId) || this.resumes.has(row.sessionId) || this.waiting.has(row.sessionId)) return;
+    if (row.status === "waiting" && row.state.notice === "awaitingUser" && row.state.pendingAsk) {
+      // Protocol questions, unlike legacy supervisor waits, need no resume cursor.
+      const { sessionId, state, runId } = row;
+      const owner = row.state.pendingAsk.employeeId;
+      try {
+        const session = await loadGroupSession(host, sessionId);
+        const tail = session.messages.at(-1);
+        // Host transcripts retain message IDs, but not Electron's group turnId.
+        // Older ledgers have no waiting owner: bind those to the original request and asker.
+        const request = session.messages[latestRequestIndex(session.messages)];
+        if (isActive(sessionId) || session.hasMoreAfter || state.running || state.sessionId !== sessionId ||
+            state.runId !== runId || state.seq !== row.seq || tail?.role !== "assistant" ||
+            (tail.turnId && tail.turnId !== runId) || (request && request.id !== row.requestId) ||
+            row.configKey !== resumeConfigKey(normalizeGroupChatConfig(session.groupConfig))) return;
+        if (row.waiting) {
+          if (row.waiting.lastId !== tail.id || row.waiting.owner !== owner || row.waiting.configKey !== row.configKey) return;
+        } else if (!request || tail.senderEmployeeId !== owner) return;
+        this.questions.set(sessionId, state);
+        this.waiting.set(sessionId, { owner, lastId: tail.id, configKey: row.configKey });
+      } catch {
+        // Do not resurrect a question without its transcript. A later reload can retry.
+      }
+      return;
+    }
     if (row.waiting && row.status === "waiting") {
       const { sessionId } = row;
       this.waiting.set(sessionId, row.waiting);
@@ -238,6 +272,11 @@ export class GroupRunLedgerStore {
     const waiting = this.waiting.get(sessionId);
     const serialized = serializeGroupResume(resume);
     const status = ledgerStatusForRun(run.state, Boolean(resume), Boolean(waiting));
+    if (status === "waiting" && run.state.pendingAsk && run.state.notice === "awaitingUser") {
+      this.questions.set(sessionId, run.state);
+    } else {
+      this.questions.delete(sessionId);
+    }
     void saveGroupRunRecord(host, {
       sessionId, runId: run.runId, seq: run.seq, status,
       requestId: run.request?.id ?? null, configKey: run.request?.configKey ?? "",
@@ -247,6 +286,7 @@ export class GroupRunLedgerStore {
   }
 
   clear(host: KnowledgeHostClient | null | undefined, sessionId: string): void {
+    this.questions.delete(sessionId);
     void clearGroupRunRecord(host, sessionId);
   }
 }

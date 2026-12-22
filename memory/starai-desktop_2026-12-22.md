@@ -1,0 +1,10 @@
+## Post-v0.0.25 group reliability and computer takeover
+
+- Reviewed `c6520d65a..84fd16ab8`. Fixed seven reproduced regressions and scoped the collaboration-mode UI test to its own controls.
+- Group learning now distinguishes global and project skills, compares the reviewed body again at write time, and keeps existing activation settings. Creating a document cannot overwrite another file.
+- A human takeover invalidates decisions and remaining batch input, including when pause and resume happen inside a model call. The loop observes a new full frame before acting again.
+- A busy direct or employee chat cannot be upgraded until settlement. Pending questions survive reload and restart using the existing group ledger and transcript IDs. The real Host omits Electron-only group turn IDs, so recovery also checks the original request, message and configuration.
+- Group routines wait for earlier work and record the outcome against the admitted run. All-failed turns count toward automatic pause. Deleting the target preserves history and pauses its tasks; editing a missing target allows re-binding without enabling the schedule.
+- Validation on the fork's `master` based on `84fd16ab8`: Host build and 106 selected Rust tests with toolchain 1.95.0, 185 package tests, repository lint, desktop typecheck and build, and `e2e-group-chat.mjs` / `e2e-scheduled-dispatch.mjs` passed. Isolated profiles and simulated providers only. No database schema change.
+- The final desktop regression run passed 418 tests with no failures. One Windows drive-letter test was skipped on macOS. Together with Host and package checks, 709 tests passed; both isolated end-to-end scripts passed separately.
+- Baseline limitations: the architecture check still reports the three unchanged Rust computer modules above the limit; strict growth against `84fd16ab8` is zero. Stable rustfmt reports existing repository differences; comparing the formatting deltas for each touched Rust file with the base found no new differences.

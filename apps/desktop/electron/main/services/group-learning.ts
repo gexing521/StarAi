@@ -158,17 +158,17 @@ export async function proposeGroupLearning(
   }
   const memberById = new Map(members.map((m) => [m.profile.id, m]));
 
-  let existingSkills: UserSkillRecord[] = [];
-  try {
-    const listed = await deps.host.call<{ skills?: UserSkillRecord[] }>("skills.list", {
-      level: "all",
-      ...(session.projectPath ? { projectPath: session.projectPath } : {}),
+  // A project skill can shadow a global one. Never merge their approval targets by slug.
+  const list = async (level: "project" | "global") => {
+    const result = await deps.host.call<{ skills: UserSkillRecord[] }>("skills.list", {
+      level, ...(level === "project" ? { projectPath: session.projectPath } : {}),
     });
-    existingSkills = Array.isArray(listed?.skills) ? listed.skills : [];
-  } catch {
-    existingSkills = [];
-  }
-  const skillById = new Map(existingSkills.map((s) => [s.id, s]));
+    if (!Array.isArray(result?.skills)) throw new Error("Skill catalog unavailable");
+    return result.skills;
+  };
+  const globalSkills = await list("global");
+  const projectSkills = session.projectPath ? await list("project") : [];
+  const existingSkills = [...projectSkills, ...globalSkills];
 
   const membersSection = members.map((m) => [
     `- id: ${m.profile.id} | name: ${m.profile.displayName} | role: ${m.profile.role || m.profile.category}`,
@@ -241,25 +241,17 @@ export async function proposeGroupLearning(
     }
 
     const slug = sanitizeLearningSlug(raw.slug, title);
-    const existing = skillById.get(slug);
-    const level: "global" | "project" =
-      existing?.level === "project" || (raw.level === "project" && session.projectPath)
-        ? "project"
-        : "global";
+    const projectMatch = projectSkills.find(s => s.id === slug);
+    const level = session.projectPath && (raw.level === "project" || (raw.level !== "global" && projectMatch))
+      ? "project" : "global";
+    const existing = level === "project" ? projectMatch : globalSkills.find(s => s.id === slug);
     let beforeContent = "";
     if (existing) {
-      try {
-        const read = await deps.host.call<{ body?: string | null }>("skills.read", {
-          id: existing.id,
-          level: existing.level ?? level,
-          ...(existing.projectPath || session.projectPath
-            ? { projectPath: existing.projectPath ?? session.projectPath }
-            : {}),
-        });
-        beforeContent = typeof read?.body === "string" ? read.body : "";
-      } catch {
-        beforeContent = "";
-      }
+      const read = await deps.host.call<{ skill?: UserSkillRecord | null; body?: string | null }>("skills.read", {
+        id: slug, level, ...(level === "project" ? { projectPath: session.projectPath } : {}),
+      });
+      if (!read?.skill || typeof read.body !== "string") throw staleProposal();
+      beforeContent = read.body;
       if (afterContent.trim() === beforeContent.trim()) continue;
     }
     const rawBind = Array.isArray(raw.bindToEmployeeIds)
@@ -274,6 +266,7 @@ export async function proposeGroupLearning(
       title,
       slug,
       level,
+      ...(session.projectPath ? { sourceProjectPath: session.projectPath } : {}),
       description,
       summary,
       beforeContent,
@@ -287,6 +280,12 @@ export async function proposeGroupLearning(
     modelId: launch.modelId,
     ...(proposals.length === 0 ? { emptyReason: "no_reusable_patterns" as const } : {}),
   };
+}
+
+function staleProposal() {
+  return Object.assign(new Error("The target changed. Generate a new proposal and review the diff again."), {
+    errorCode: ErrorCodes.INVALID_ARGUMENT,
+  });
 }
 
 /**
@@ -310,48 +309,41 @@ export async function applyGroupLearning(
     });
   }
 
+  const { session } = await deps.host.call<{ session?: SessionDetail | null }>("session.get", {
+    id: sessionId, messageLimit: 1,
+  });
+  if (session?.sessionKind !== "group" || typeof proposal.beforeContent !== "string") throw staleProposal();
+  const memberIds = new Set(session.groupConfig?.memberIds ?? []);
   if (proposal.kind === "employee-instruction") {
     const employeeId = String(proposal.employeeId ?? "").trim();
-    if (!employeeId) {
-      throw Object.assign(new Error("employeeId is required"), {
-        errorCode: ErrorCodes.INVALID_ARGUMENT,
-      });
-    }
-    const existing = await deps.host.call<{ subagent?: UserSubagentRecord | null }>("agents.read", {
+    if (proposal.action !== "update" || !memberIds.has(employeeId)) throw staleProposal();
+    const current = await deps.host.call<{ subagent?: UserSubagentRecord | null; body?: string }>("agents.read", {
       id: employeeId,
     });
-    if (!existing?.subagent) {
-      throw Object.assign(new Error("Employee not found"), { errorCode: ErrorCodes.NOT_FOUND });
-    }
-    await deps.host.call("agents.update", {
+    if (!current?.subagent || current.body !== proposal.beforeContent) throw staleProposal();
+    const saved = await deps.host.call<{ subagent?: UserSubagentRecord | null }>("agents.update", {
       id: employeeId,
-      subagent: { body: afterContent },
+      subagent: { body: afterContent, expectedBody: proposal.beforeContent },
     });
+    if (!saved?.subagent) throw staleProposal();
     deps.sendToRenderer?.(IPC.event.pluginChanged, { reason: "subagent" });
     return { ok: true, kind: "employee-instruction", targetId: employeeId };
   }
 
-  const detailRes = await deps.host.call<{ session?: SessionDetail | null }>("session.get", {
-    id: sessionId,
-    messageLimit: 1,
-  });
-  const projectPath = detailRes?.session?.projectPath ?? undefined;
-  const level: "global" | "project" = proposal.level === "project" && projectPath ? "project" : "global";
+  const { projectPath } = session;
+  const { level, action } = proposal;
+  if (proposal.kind !== "skill" || (level !== "global" && level !== "project") ||
+      (action !== "create" && action !== "update") || !proposal.slug || !SLUG_RE.test(proposal.slug) ||
+      (level === "project" && (!projectPath || projectPath !== proposal.sourceProjectPath))) throw staleProposal();
   const title = clipText(String(proposal.title ?? "").trim() || "Distilled skill", 120);
-  const slug = sanitizeLearningSlug(proposal.slug, title);
+  const slug = proposal.slug;
   const description = clipText(String(proposal.description ?? "").trim() || title, 380);
 
-  let exists = false;
-  try {
-    const read = await deps.host.call<{ skill?: UserSkillRecord | null }>("skills.read", {
-      id: slug,
-      level,
-      ...(level === "project" ? { projectPath } : {}),
-    });
-    exists = Boolean(read?.skill);
-  } catch {
-    exists = false;
-  }
+  const read = await deps.host.call<{ skill: UserSkillRecord | null; body: string | null }>("skills.read", {
+    id: slug, level, ...(level === "project" ? { projectPath } : {}),
+  });
+  if (action === "create" ? read?.skill !== null || proposal.beforeContent !== ""
+    : !read?.skill || read.body !== proposal.beforeContent) throw staleProposal();
 
   const skillPayload = {
     id: slug,
@@ -360,15 +352,17 @@ export async function applyGroupLearning(
     body: afterContent,
     level,
     ...(level === "project" ? { projectPath } : {}),
-    enabled: true,
+    ...(action === "update" ? { expectedBody: proposal.beforeContent } : { enabled: true }),
   };
-  const saved = exists
+  const saved = action === "update"
     ? await deps.host.call<{ skill?: UserSkillRecord }>("skills.update", { id: slug, skill: skillPayload })
     : await deps.host.call<{ skill?: UserSkillRecord }>("skills.create", { skill: skillPayload });
-  const savedId = saved?.skill?.id ?? slug;
+  if (!saved?.skill) throw staleProposal();
+  const savedId = saved.skill.id;
 
   const boundEmployeeIds: string[] = [];
   for (const empId of [...new Set((proposal.bindToEmployeeIds ?? []).map((v) => String(v).trim()).filter(Boolean))]) {
+    if (!memberIds.has(empId)) continue;
     try {
       const read = await deps.host.call<{ subagent?: UserSubagentRecord | null }>("agents.read", { id: empId });
       if (!read?.subagent) continue;

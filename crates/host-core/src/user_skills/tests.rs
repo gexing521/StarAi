@@ -957,3 +957,24 @@ fn directory_skill_package_rejects_traversal() {
     assert!(error.contains("SKILL_INVALID"));
     assert!(!app.path().join("outside.txt").exists());
 }
+
+#[test]
+fn reviewed_updates_require_original_body_and_preserve_disabled_skill() {
+    let app = tempdir().unwrap();
+    let mut registry = UserSkillRegistry::new(app.path());
+    let mut skill = input("Review", "project", app.path().to_str());
+    skill.enabled = Some(false);
+    let row = registry.create(skill.clone()).unwrap();
+    let original = fs::read_to_string(&row.path).unwrap();
+    skill.expected_body = Some("outdated".into());
+    skill.enabled = None;
+    skill.body = Some("New workflow".into());
+    assert!(registry.update(&row.id, skill.clone()).is_err());
+    assert_eq!(fs::read_to_string(&row.path).unwrap(), original);
+    skill.expected_body = Some(parse_front_matter(&original).1);
+    let saved = registry.update(&row.id, skill).unwrap().unwrap();
+    assert!(!saved.enabled);
+    assert!(fs::read_to_string(&row.path)
+        .unwrap()
+        .contains("New workflow"));
+}

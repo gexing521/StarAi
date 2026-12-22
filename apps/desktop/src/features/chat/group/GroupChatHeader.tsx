@@ -79,6 +79,7 @@ export function GroupChatHeader({
   const [memberSearch, setMemberSearch] = useState("");
   const [mutatingId, setMutatingId] = useState<string | null>(null);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const upgradeBusy = useAppStore((s) => Boolean(s.runningSessions[session.id]));
 
   useEffect(() => {
     if (!loaded) void useEmployeesStore.getState().ensureLoaded();
@@ -132,6 +133,7 @@ export function GroupChatHeader({
             type="button"
             className="emp-btn emp-btn--secondary emp-btn--sm"
             data-testid="employee-upgrade-to-group"
+            disabled={upgradeBusy}
             onClick={() => setUpgradeOpen(true)}
           >
             <UserPlus size={13} />

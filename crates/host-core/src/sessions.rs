@@ -1727,26 +1727,22 @@ pub fn update_session_group_config(
     group_config: &Value,
     title: Option<&str>,
 ) -> Result<Option<SessionSummary>> {
-    let group_json = serde_json::to_string(group_config)?;
-    let now = now_ms();
-    let updated = if let Some(raw_title) = title.map(str::trim).filter(|t| !t.is_empty()) {
-        let clipped: String = raw_title.chars().take(MAX_SESSION_TITLE_CHARS).collect();
-        db.conn()
-            .prepare_cached(
-                "UPDATE sessions
-                 SET session_kind = 'group', employee_id = NULL, group_config_json = ?2, title = ?3, title_source = 'manual', updated_at = ?4
-                 WHERE id = ?1 AND deleted_at IS NULL",
-            )?
-            .execute(params![id, group_json, clipped, now])?
-    } else {
-        db.conn()
-            .prepare_cached(
-                "UPDATE sessions
-                 SET session_kind = 'group', employee_id = NULL, group_config_json = ?2, updated_at = ?3
-                 WHERE id = ?1 AND deleted_at IS NULL",
-            )?
-            .execute(params![id, group_json, now])?
-    };
+    if session_has_running_turn(db, id)? {
+        return Err(anyhow!("AGENT_BUSY"));
+    }
+    let clipped = title
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(|t| t.chars().take(MAX_SESSION_TITLE_CHARS).collect::<String>());
+    let updated = db
+        .conn()
+        .prepare_cached(
+            "UPDATE sessions SET session_kind = 'group', employee_id = NULL, group_config_json = ?2,
+                title = COALESCE(?3, title), updated_at = ?4,
+                title_source = CASE WHEN ?3 IS NULL THEN title_source ELSE 'manual' END
+             WHERE id = ?1 AND deleted_at IS NULL",
+        )?
+        .execute(params![id, serde_json::to_string(group_config)?, clipped, now_ms()])?;
     if updated == 0 {
         return Ok(None);
     }
@@ -2284,10 +2280,10 @@ pub fn configure_session_with_mode_snapshot(
 }
 
 pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
-    let n = db
-        .conn()
-        .prepare_cached("DELETE FROM sessions WHERE id = ?1")?
-        .execute(params![id])?;
+    let tx = db.conn().unchecked_transaction()?;
+    let n = tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+    crate::scheduled::automation::pause_missing_targets(&tx, Some(id))?;
+    tx.commit()?;
     if n > 0 {
         // Here rather than in the RPC handler so every deletion path (UI,
         // failed scheduled-run cleanup) also drops the transcript files.

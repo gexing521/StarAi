@@ -62,20 +62,15 @@ pub struct UserSkillInput {
     pub project_path: Option<String>,
     pub description: Option<String>,
     pub body: Option<String>,
+    pub expected_body: Option<String>,
     pub enabled: Option<bool>,
     /// Kept for protocol compatibility. Capability pages use directory level
     /// instead of writing activation scope into a skill document.
     #[allow(dead_code)]
     pub scope: Option<ActivationScope>,
-    /// Import mode: `"copy"` (default) keeps a private byte-for-byte replica so
-    /// deleting or moving the source does not break the skill; `"link"` places
-    /// a symlink so an external editor's updates are picked up on the next
-    /// scan. Ignored by `create` and `update`.
+    /// Import only: copy by default, or link to keep following external edits.
     pub mode: Option<String>,
-    /// Optional shape hint for `import`. When absent, a directory source is
-    /// treated as the `<name>/SKILL.md` convention and a regular file is
-    /// treated as `<id>.md`. A caller that pre-scanned the candidate can pass
-    /// `"dir"` to require the SKILL.md convention.
+    /// Imports infer file vs directory unless the caller requires a specific shape.
     pub shape: Option<String>,
 }
 
@@ -975,7 +970,9 @@ impl UserSkillRegistry {
         } else {
             directory.join(format!("{id}.md"))
         };
-        fs::write(&path, &document).with_context(|| format!("write {}", path.display()))?;
+        let mut file =
+            fs::File::create_new(&path).with_context(|| format!("create {}", path.display()))?;
+        std::io::Write::write_all(&mut file, document.as_bytes())?;
         if input.enabled == Some(false) {
             self.state
                 .set_enabled(SKILL_KIND, level, &id, project_path.as_deref(), false)?;
@@ -1185,6 +1182,9 @@ impl UserSkillRegistry {
         };
         let raw = fs::read_to_string(&record.path)?;
         let (front, old_body) = parse_front_matter(&raw);
+        if matches!(input.expected_body.as_ref(), Some(old) if old != &old_body) {
+            bail!("SKILL_INVALID: skill changed since review");
+        }
         let name = input
             .name
             .as_deref()

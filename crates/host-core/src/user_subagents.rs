@@ -87,6 +87,7 @@ pub struct UserSubagentInput {
     pub name: Option<String>,
     pub description: Option<String>,
     pub body: Option<String>,
+    pub expected_body: Option<String>,
     pub tools: Option<Vec<String>>,
     pub model: Option<String>,
     pub fallback_models: Option<Vec<String>>,
@@ -464,6 +465,9 @@ impl UserSubagentRegistry {
         }
         let raw = fs::read_to_string(&current.path)?;
         let (_, old_body) = parse_front_matter(&raw);
+        if matches!(input.expected_body.as_ref(), Some(old) if old != &old_body) {
+            bail!("SUBAGENT_INVALID: instructions changed since review");
+        }
         if let Some(revision) = &input.if_unchanged_starter {
             if revision != &current.updated_at
                 || raw != render_document(&current, &old_body)

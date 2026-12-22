@@ -664,6 +664,19 @@ contract is being negotiated.
 - `scheduled.import` — imports task records and normalizes their persisted mode
 - `scheduled.run` / `scheduled.finishRun` / `scheduled.listRuns`
 
+An explicit `targetSessionId` posts into the existing conversation. Group
+dispatch waits for earlier turns, refuses to answer a pending user question
+or replace an offered continuation, and pairs `scheduled.finishRun` with the
+admitted run ID, not the session. An interrupted turn is `aborted`. A turn
+where every speaker failed, or a task board failed to deliver, counts as
+`error` (`GROUP_RUN_FAILED`) toward the consecutive-failure limit.
+
+Deleting the target pauses the task with `autoPausedReason: "target_missing"`
+and preserves the target ID and run history. Recovery also pauses legacy
+orphaned bindings. Manual execution returns `SCHEDULE_TARGET_SESSION_NOT_FOUND`
+without opening a new chat. Updating the binding to an existing conversation
+clears that reason; saving a replacement alone does not enable the task.
+
 The wire `ScheduledTask.mode` is a normalized projection of the durable
 `config_json.mode`; create, update, and import map legacy `chat` to `plan` and
 default missing values to `agent`. `scheduled.run` reads the selected task's

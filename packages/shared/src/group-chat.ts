@@ -208,6 +208,8 @@ export type GroupLearningProposal = {
   title: string;
   slug?: string;
   level?: "global" | "project";
+  /** Project at preview time; never use this as the launch or filesystem root. */
+  sourceProjectPath?: string;
   employeeId?: string;
   employeeName?: string;
   description: string;

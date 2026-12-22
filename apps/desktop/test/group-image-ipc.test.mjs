@@ -76,3 +76,33 @@ test("group IPC accepts literal quotes without allowing a file path on them", as
   await assert.rejects(send({ ...payload, text: "", attachments: [quote] }), { errorCode: "INVALID_ARGUMENT" });
   await assert.rejects(send({ ...payload, attachments: [{ ...quote, path: "secret" }] }), { errorCode: "INVALID_ARGUMENT" });
 });
+
+test("upgrading a running chat is rejected under the session lease, then succeeds when idle", async () => {
+  const handlers = new Map();
+  let busy = true;
+  let locked = false;
+  let writes = 0;
+  const host = { async call(method) {
+    assert.equal(locked, true);
+    if (method === "session.get") return { session: { id: "s", sessionKind: "employee", employeeId: "eng" } };
+    assert.equal(method, "session.updateGroupConfig");
+    writes++;
+    return { session: { id: "s", sessionKind: "group" } };
+  } };
+  registerEmployeesIpc({
+    registrar: { handle: (name, handler) => handlers.set(name, handler) },
+    getHost: () => host, sendToRenderer() {},
+    isSessionBusy: () => busy,
+    acquireSessionOperation: async () => { locked = true; return () => { locked = false; }; },
+  });
+  const upgrade = () => handlers.get(IPC.invoke.sessionUpgradeToGroup)({
+    sessionId: "s", groupConfig: { memberIds: ["pm"], mode: "discuss" },
+  });
+  await assert.rejects(upgrade(), { errorCode: "AGENT_BUSY" });
+  assert.equal(writes, 0);
+  assert.equal(locked, false);
+  busy = false;
+  assert.deepEqual((await upgrade()).groupConfig.memberIds, ["eng", "pm"]);
+  assert.equal(writes, 1);
+  assert.equal(locked, false);
+});

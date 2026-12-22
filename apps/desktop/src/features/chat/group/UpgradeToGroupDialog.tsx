@@ -35,6 +35,7 @@ export function UpgradeToGroupDialog({
   const [title, setTitle] = useState(session.title || "");
   const [mode, setMode] = useState<GroupCollaborationMode>("handoff");
   const [submitting, setSubmitting] = useState(false);
+  const running = useAppStore((s) => Boolean(s.runningSessions[session.id]));
 
   useEffect(() => {
     if (!open) return;
@@ -66,7 +67,7 @@ export function UpgradeToGroupDialog({
     );
   };
 
-  const canSubmit = selected.length >= MIN_GROUP_MEMBERS && !submitting;
+  const canSubmit = selected.length >= MIN_GROUP_MEMBERS && !submitting && !running;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

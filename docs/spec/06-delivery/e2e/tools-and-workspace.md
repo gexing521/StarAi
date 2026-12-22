@@ -2700,6 +2700,14 @@ permission-request UI below has isolated fixture automation.
 - **Status**: Fixture automation PASS; actual macOS TCC prompt/switch NOT RUN.
   Native OS approval remains a manual system decision.
 
+## E2E-COMPUTER-USE-takeover-generation
+
+- **Scenario**: Pause and resume while a model answer is in flight, and again
+  after the first action of a batch. Use an isolated Host and a simulated model.
+- **Expected**: Never dispatch old input after resume. Inspect a fresh full
+  frame before making a new decision; retain the grant and remaining budget.
+- **Automation**: `apps/desktop/test/computer-use-service.test.mjs`.
+
 ## E2E-COMPUTER-USE-desktop-grant-is-automatic-and-stoppable
 
 - **Preconditions**: Isolated desktop profile, computer use enabled, a fixture

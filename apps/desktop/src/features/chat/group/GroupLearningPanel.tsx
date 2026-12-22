@@ -155,7 +155,7 @@ function ProposalCard({
             <span className="emp-label">{t("groupChat.learning.scopeLabel")}</span>
             <Select
               value={draft.level ?? "global"}
-              disabled={!session.projectPath}
+              disabled={applying || draft.action === "update" || !session.projectPath}
               onChange={(e) =>
                 setDraft((prev) => ({
                   ...prev,

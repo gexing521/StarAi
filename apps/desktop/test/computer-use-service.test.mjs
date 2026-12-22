@@ -274,6 +274,40 @@ test("Computer rechecks text with local OCR before dispatching the original poin
   }
 });
 
+test("takeover discards pending decisions and the remainder of a batch", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  const { createComputerTakeoverController } = await import("../electron/main/computer-use/takeover.ts");
+  for (const scenario of ["inference", "paused", "batch"]) {
+    const h = harness();
+    const takeover = createComputerTakeoverController();
+    const resume = () => { h.calls.push("resume"); takeover.setPaused(false); };
+    const pause = () => {
+      takeover.setPaused(true);
+      if (scenario === "paused") setImmediate(resume);
+      else resume();
+    };
+    const call = h.host.call;
+    h.host.call = async (method, params) => {
+      const result = await call(method, params);
+      if (scenario === "batch" && method === "computer.act" && !h.calls.includes("resume")) pause();
+      return result;
+    };
+    let decisions = 0;
+    const handler = createComputerUseTool(deps(h, { takeover, complete: async () => {
+      if (decisions++) return { text: '{"kind":"done","summary":"checked again"}' };
+      if (scenario !== "batch") pause();
+      return { text: JSON.stringify({ kind: "batch", actions: [
+        { kind: "click", point: { x: 30, y: 20 } }, { kind: "click", point: { x: 60, y: 60 } },
+      ] }) };
+    } }));
+    await handler(input({ instruction: "click both", maxSteps: 4 }));
+    assert.ok(h.calls.includes("resume"), scenario);
+    assert.equal(h.calls.filter(m => m === "computer.act").length, scenario === "batch" ? 1 : 0, scenario);
+    assert.equal(h.calls[h.calls.indexOf("resume") + 1], "computer.inspect", scenario);
+    assert.equal(decisions, 2, scenario);
+  }
+});
+
 test("a disabled feature refuses before anything is read", async (t) => {
   const { createComputerUseTool } = await loadService(t);
   const h = harness({ settings: { computerUse: { enabled: false } } });

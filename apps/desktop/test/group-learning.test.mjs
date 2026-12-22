@@ -97,6 +97,9 @@ test("proposeGroupLearning synthesizes redacted skill and employee SOUL diffs wi
         };
       }
       if (method === "skills.list") {
+        if (params.level === "global") return { skills: [{ id: "release-gate", level: "global" }] };
+        assert.equal(params.level, "project");
+        assert.equal(params.projectPath, "/workspace/demo");
         return {
           skills: [
             {
@@ -111,6 +114,7 @@ test("proposeGroupLearning synthesizes redacted skill and employee SOUL diffs wi
         };
       }
       if (method === "skills.read") {
+        assert.equal(params.level, "project");
         return {
           skill: { id: "release-gate" },
           body: "# Release Gate\n1. Run unit tests.",
@@ -181,7 +185,7 @@ test("applyGroupLearning persists approved skill + employee bindings and employe
     async call(method, params) {
       calls.push([method, params]);
       if (method === "session.get") {
-        return { session: { id: "grp-1", projectPath: "/workspace/demo" } };
+        return { session: { id: "grp-1", projectPath: "/workspace/demo", sessionKind: "group", groupConfig: { memberIds: ["eng"] } } };
       }
       if (method === "skills.read") {
         return { skill: null, body: null };
@@ -210,6 +214,7 @@ test("applyGroupLearning persists approved skill + employee bindings and employe
         title: "Migration Audit",
         slug: "migration-audit",
         level: "project",
+        sourceProjectPath: "/workspace/demo",
         description: "Verify DB migrations",
         summary: "From release discussion",
         beforeContent: "",
@@ -248,4 +253,33 @@ test("applyGroupLearning persists approved skill + employee bindings and employe
   assert.equal(soulRes.ok, true);
   assert.equal(soulRes.targetId, "eng");
   assert.ok(calls.some(([m, p]) => m === "agents.update" && p.id === "eng" && p.subagent.body?.includes("Always list migration status.")));
+});
+
+test("approved changes are scoped, compare the displayed body and preserve activation", async () => {
+  const writes = [];
+  let body = "reviewed";
+  const host = { async call(method, params) {
+    if (method === "session.get") return { session: { id: "g", projectPath: "/demo", sessionKind: "group", groupConfig: { memberIds: ["eng"] } } };
+    if (method === "skills.read") return { skill: body === null ? null : { id: "check", enabled: false }, body };
+    if (method === "agents.read") return { subagent: { id: "eng" }, body };
+    writes.push([method, params]);
+    return { skill: { id: "check" }, subagent: { id: "eng" } };
+  } };
+  const apply = (patch) => applyGroupLearning({ host }, { sessionId: "g", proposal: {
+    kind: "skill", action: "update", title: "Check", slug: "check", level: "project", sourceProjectPath: "/demo",
+    beforeContent: "reviewed", afterContent: "replacement", ...patch,
+  } });
+  await assert.rejects(apply({ action: "create", beforeContent: "" }));
+  await assert.rejects(apply({ sourceProjectPath: "/moved" }));
+  body = "newer edit";
+  await assert.rejects(apply({}));
+  await assert.rejects(apply({ kind: "employee-instruction", employeeId: "eng" }));
+  body = null;
+  await assert.rejects(apply({}));
+  assert.deepEqual(writes, []);
+  body = "reviewed";
+  await apply({});
+  assert.equal(writes[0][0], "skills.update");
+  assert.equal(writes[0][1].skill.expectedBody, "reviewed");
+  assert.equal(writes[0][1].skill.enabled, undefined);
 });

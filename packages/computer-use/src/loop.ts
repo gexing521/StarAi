@@ -47,6 +47,8 @@ export type ComputerLoopDeps = {
    * (and restore/focus) that window first; the host re-applies every refusal.
    */
   observe: (targetId?: string, options?: ObserveOptions) => Promise<Observation>;
+  /** Increments on human takeover, including pauses entirely inside inference. */
+  takeoverGeneration?: () => number;
   /** One host action. It throws a coded error when the host refuses. */
   act: (action: ComputerAction, expectedRevision: number) => Promise<ComputerActResult>;
   /** Launch or focus a desktop shortcut / installed application by name. */
@@ -200,7 +202,9 @@ export async function runComputerLoop(
   let repeatedRefusals = 0;
   let index = 0;
   let activeZoomRect: ComputerNormRect | undefined;
-  const feedback = new VisualFeedback();
+  let feedback = new VisualFeedback();
+  let generation = deps.takeoverGeneration?.();
+  const interrupted = () => generation !== deps.takeoverGeneration?.();
   let replanned = false;
 
   const record = (step: ComputerStepRecord) => {
@@ -213,6 +217,7 @@ export async function runComputerLoop(
   type DispatchOutcome =
     | { kind: "ok"; actResult: ComputerActResult; step: ComputerStepRecord }
     | { kind: "invalid"; reason: string }
+    | { kind: "interrupted" }
     | { kind: "refused"; code: string; terminal?: ComputerRunOutcome };
 
   const dispatchSingleAction = async (
@@ -262,12 +267,14 @@ export async function runComputerLoop(
     try {
       if (validated.node && isOcrNode(validated.node) && validated.action.point) {
         const verified = await verifyOcrTarget(validated.node, observation, deps.observe);
+        if (interrupted()) return { kind: "interrupted" };
         if (!verified) {
           const reason = "OCR target changed, ambiguous or unavailable; inspect again before acting";
           record({ index, action: rawAction.kind, ok: false, errorCode: "COMPUTER_ACTION_REJECTED", target: reason });
           return { kind: "invalid", reason };
         }
       }
+      if (interrupted()) return { kind: "interrupted" };
       const actResult = await deps.act(validated.action, observation.inspection.revision);
       feedback.dispatched(observation, validated.action, point);
       if (point && validated.action.kind !== "hover") {
@@ -347,9 +354,21 @@ export async function runComputerLoop(
 
   try {
     while (index < maxSteps) {
+      if (interrupted()) {
+        // Resume from a new full frame. Never reuse a crop, a decision or
+        // the remainder of a batch from before the user took control.
+        generation = deps.takeoverGeneration?.();
+        activeZoomRect = undefined;
+        feedback = new VisualFeedback();
+        invalidAnswers = repeatedRefusals = 0;
+        lastRefusal = undefined;
+        observation = trackFullObservation(await deps.observe());
+        continue;
+      }
       const request = buildDecisionRequest(input.instruction, observation, steps);
       let answer: LoopAnswer;
       const raw = await deps.decide(request);
+      if (interrupted()) continue;
       const parsed = parseLoopAnswer(raw);
       if (!parsed.ok) {
         invalidAnswers += 1;
@@ -378,6 +397,7 @@ export async function runComputerLoop(
         if (!deps.verifyGoal) return { outcome: "done", summary: summarize("done", steps, answer.summary), steps };
         const verdict = await reviewCompletion(input.instruction, observation,
           () => deps.observe(undefined, { forReview: true }), deps.verifyGoal);
+        if (interrupted()) continue;
         record({ index, action: "observe", ok: true, target: `Visual review: ${verdict}` });
         if (verdict === "complete") {
           return { outcome: "done", summary: `${summarize("done", steps, answer.summary)} Visual review confirmed the goal.`, steps };
@@ -469,6 +489,7 @@ export async function runComputerLoop(
       if (answer.kind === "wait") {
         const waitFn = deps.wait ?? defaultWait;
         await waitFn(answer.ms);
+        if (interrupted()) continue;
         record({
           index,
           action: "wait",
@@ -527,6 +548,7 @@ export async function runComputerLoop(
             target: answer.kind === "open_url" ? targetText : (opened.appName || targetText),
             ...(answer.note ? { note: answer.note } : {}),
           });
+          if (interrupted()) { index += 1; continue; }
           observation = trackFullObservation(await deps.observe(opened.targetId));
           if (observation.grant.targetId) {
             deps.onCursor?.({
@@ -662,7 +684,9 @@ export async function runComputerLoop(
       const wait = deps.wait ?? defaultWait;
       let lastSucceededStep: ComputerStepRecord | undefined;
       for (let b = 0; b < actions.length && index < maxSteps; b += 1) {
+        if (interrupted()) break;
         const outcome = await dispatchSingleAction(actions[b], b === 0 ? answer.note : undefined);
+        if (outcome.kind === "interrupted") break;
         index += 1;
         if (outcome.kind !== "ok") {
           const reason = outcome.kind === "invalid" ? outcome.reason : outcome.code;
@@ -682,6 +706,7 @@ export async function runComputerLoop(
       }
       activeZoomRect = undefined;
       if (index >= maxSteps) break;
+      if (interrupted()) continue;
       observation = await feedback.afterInput(deps.observe, wait, lastSucceededStep);
     }
 

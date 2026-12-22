@@ -72,11 +72,69 @@ fn target_group_session_runs_in_place_and_stays_visible_in_sidebar() {
 
     // Missing target session fails explicitly without creating a stray session.
     sessions::delete_session(&st.db, &group.id).unwrap();
+    let paused = scheduled::get_task(&st.db, task_id).unwrap().unwrap();
+    assert!(!paused.enabled);
+    assert_eq!(paused.auto_paused_reason.as_deref(), Some("target_missing"));
+    assert_eq!(paused.target_session_id.as_deref(), Some(group.id.as_str()));
+    let history = scheduled::list_runs(&st.db, Some(task_id), 10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].status, "completed");
+    let enable = json!({ "id": task_id, "enabled": true });
+    assert!(handle(&st, "scheduled.update", enable.clone()).is_err());
     let missing_err = handle(&st, "scheduled.run", json!({ "id": task_id })).unwrap_err();
     assert_eq!(
         missing_err.data.unwrap()["errorCode"],
         json!("SCHEDULE_TARGET_SESSION_NOT_FOUND")
     );
+    let next = sessions::create_session(&st.db, None, None, None, None, None).unwrap();
+    sessions::update_session_group_config(
+        &st.db,
+        &next.id,
+        &json!({ "memberIds": ["pm", "eng"] }),
+        None,
+    )
+    .unwrap();
+    let rebind = json!({ "id": task_id, "targetSessionId": next.id });
+    let updated = handle(&st, "scheduled.update", rebind).unwrap();
+    assert_eq!(updated["task"]["enabled"], false);
+    assert!(updated["task"].get("autoPausedReason").is_none());
+    let resumed = handle(&st, "scheduled.update", enable).unwrap();
+    assert_eq!(resumed["task"]["enabled"], true);
+    let rebound = handle(&st, "scheduled.run", json!({"id":task_id})).unwrap();
+    assert_eq!(rebound["sessionId"], next.id);
+    assert_eq!(rebound["sessionKind"], "group");
+}
+
+#[test]
+fn orphaned_target_is_paused_on_restart_and_on_manual_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let st = AppState::open(dir.path()).unwrap();
+    let group = sessions::create_session(&st.db, None, None, None, None, None).unwrap();
+    let input = json!({ "targetSessionId": group.id, "prompt": "Daily check" });
+    let task = scheduled::create_task(&st.db, &input).unwrap();
+    let request = json!({ "id": task.id });
+    let run = handle(&st, "scheduled.run", request.clone()).unwrap();
+    // Simulate deletion by a previous desktop version.
+    st.db
+        .conn()
+        .execute(
+            "UPDATE sessions SET deleted_at = 1 WHERE id = ?1",
+            [&group.id],
+        )
+        .unwrap();
+    scheduled::automation::recover(&st.db).unwrap();
+    let done = json!({ "runId": run["runId"], "status": "completed" });
+    handle(&st, "scheduled.finishRun", done).unwrap();
+    let read = || scheduled::get_task(&st.db, &task.id).unwrap().unwrap();
+    assert!(!read().enabled);
+    assert_eq!(read().auto_paused_reason.as_deref(), Some("target_missing"));
+    st.db
+        .conn()
+        .execute("UPDATE scheduled_tasks SET enabled = 1", [])
+        .unwrap();
+    assert!(handle(&st, "scheduled.run", request).is_err());
+    assert!(!read().enabled);
+    assert!(scheduled::create_task(&st.db, &input).is_err());
 }
 
 #[test]

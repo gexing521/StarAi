@@ -31,6 +31,7 @@ import { registerProviderIpc } from "./provider-ipc";
 import { registerStarAiIpc } from "./star-ai-ipc";
 import type { StarAiAccount } from "../star-ai-account";
 import { registerScheduledIpc } from "./scheduled-ipc";
+import { createGroupRoutineDispatcher } from "../runtime/scheduled-group";
 import { registerSessionIpc } from "./session-ipc";
 import { registerSettingsIpc } from "./settings-ipc";
 import { registerStorageIpc } from "../storage/ipc";
@@ -430,6 +431,11 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar,
     getHost,
     scheduledRunsBySession,
+    dispatchGroup: createGroupRoutineDispatcher(() => groupOrchestrator, (error, sessionId, runId) => {
+      logger.app("runtime", "warn", "Failed to finish scheduled group run", {
+        sessionId, data: { runId, error: describeError(error) },
+      });
+    }),
     isQuitting: dependencies.isQuitting,
     invoke: async (channel, args) => {
       const handler = ipcHandlers.get(channel);
@@ -612,23 +618,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     },
     emitGroupState: (state) => sendToRenderer(IPC.event.groupStateChanged, state),
     emitSessionsChanged: (payload) => sendToRenderer(IPC.event.sessionsChanged, payload),
-    onRunFinished: (sessionId, outcome) => {
-      const runId = scheduledRunsBySession.get(sessionId);
-      if (!runId) return;
-      scheduledRunsBySession.delete(sessionId);
-      const host = getHost();
-      if (!host) return;
-      void host.call("scheduled.finishRun", {
-        runId,
-        status: outcome.status,
-        ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
-      }).catch((error) => {
-        logger.app("runtime", "warn", "Failed to finish scheduled group run", {
-          sessionId,
-          data: { runId, error: describeError(error) },
-        });
-      });
-    },
     recordDecision: (sessionId, data) => logger.app("session", "info", "Group handoff supervision", {
       event: "group.handoff.decision", sessionId, data,
     }),
@@ -664,6 +653,8 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
     sendToRenderer,
     groupOrchestrator,
+    acquireSessionOperation,
+    isSessionBusy: dependencies.isSessionBusy,
     completeGroupLearning: completeOneShot,
     resolveGroupDecisionCandidates,
     resolveGroupLaunch,

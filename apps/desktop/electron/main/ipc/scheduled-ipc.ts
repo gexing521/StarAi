@@ -1,12 +1,13 @@
 import { IPC } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
-import { executeScheduledTask } from "../runtime/scheduled-runner";
+import { executeScheduledTask, type DispatchGroup } from "../runtime/scheduled-runner";
 
 export type ScheduledIpcDependencies = {
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
   scheduledRunsBySession: Map<string, string>;
+  dispatchGroup: DispatchGroup;
   invoke: (channel: string, args: readonly unknown[]) => Promise<unknown>;
   isQuitting: () => boolean;
 };
@@ -15,6 +16,7 @@ export function registerScheduledIpc({
   registrar,
   getHost,
   scheduledRunsBySession,
+  dispatchGroup,
   invoke,
   isQuitting,
 }: ScheduledIpcDependencies): void {
@@ -39,19 +41,23 @@ export function registerScheduledIpc({
       });
     },
   );
-  registrar.handle(IPC.invoke.scheduledExecute, async (id: string, automatic = false) => {
+  const execute = async (id: string, automatic: boolean, prepareOnly = false) => {
     if (typeof id !== "string" || typeof automatic !== "boolean") throw new Error("invalid task request");
     const host = getHost();
     if (!host) throw new Error("host unavailable");
     return executeScheduledTask({
       host, id, automatic, runs: scheduledRunsBySession,
       isCurrent: () => !isQuitting() && getHost() === host,
-      prompt: (sessionId, content, sessionKind) =>
-        sessionKind === "group"
-          ? invoke(IPC.invoke.groupSend, [{ sessionId, text: content }])
-          : invoke(IPC.invoke.agentPrompt, [{ sessionId, content }]),
+      dispatchGroup,
+      // The legacy run endpoint prepares direct prompts for the caller. Group
+      // runs must always be bound to a specific orchestrator turn here.
+      prompt: async (sessionId, content) => {
+        if (!prepareOnly) await invoke(IPC.invoke.agentPrompt, [{ sessionId, content }]);
+      },
     });
-  });
+  };
+  registrar.handle(IPC.invoke.scheduledExecute, (id: string, automatic = false) => execute(id, automatic));
+  registrar.handle(IPC.invoke.scheduledRun, (id: string) => execute(id, false, true));
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
     registrar.handle(channel, async (...args) => fn(getHost(), ...args));
   };
@@ -73,16 +79,5 @@ export function registerScheduledIpc({
   handle(IPC.invoke.scheduledDelete, async (host: HostProcess | null, id: string) => {
     if (!host) throw new Error("host unavailable");
     return host.call("scheduled.delete", { id });
-  });
-  handle(IPC.invoke.scheduledRun, async (host: HostProcess | null, id: string) => {
-    if (!host) throw new Error("host unavailable");
-    const result = await host.call<{
-      sessionId: string;
-      prompt: string;
-      task: unknown;
-      runId: string;
-    }>("scheduled.run", { id });
-    scheduledRunsBySession.set(result.sessionId, result.runId);
-    return result;
   });
 }

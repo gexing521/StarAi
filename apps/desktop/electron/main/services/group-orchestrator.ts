@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { GroupProtocolSignals } from "@pi-desktop/agent-runtime";
 import { GroupToolQueue, GroupToolRun } from "./group-tools.ts";
-import type { GroupOrchestratorDeps } from "./group-deps.ts";
+import type { ActiveGroupRun, GroupOrchestratorDeps, GroupSendInput, GroupStopReason } from "./group-deps.ts";
 import {
   DEFAULT_GROUP_MAX_TURNS, MAX_GROUP_PARALLEL_SPEAKERS, normalizeGroupChatConfig, usesContinuousHandoff,
-  type AgentPromptAttachment, type AgentEventEnvelope, type EmployeeProfile,
+  type AgentEventEnvelope, type EmployeeProfile,
   type GroupChatConfig, type GroupRouteKind, type GroupRouteMeta, type GroupRunState,
   type SessionDetail, type UiMessage,
 } from "@pi-desktop/shared";
@@ -25,7 +25,7 @@ import { isNamedHandoffTask, relayCue, requestsRelayReview, retryRelayCue } from
 import { relayHistory, relayRoute, splitRelayTargets } from "./group-return-review.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
 import { isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
-import { GroupRunLedgerStore } from "./group-ledger.ts";
+import { groupRunFailed, GroupRunLedgerStore } from "./group-ledger.ts";
 import { groupTokenBudget } from "./group-usage.ts";
 import { applyRoundProtocol } from "./group-protocol.ts";
 import {
@@ -43,32 +43,6 @@ import {
 export { groupAffinitySessionId, isRetriableGroupTurnError };
 
 export type { GroupCompletionFn, GroupOrchestratorDeps, ResolvedGroupLaunch } from "./group-deps.ts";
-
-type GroupSendInput = {
-  sessionId: string;
-  text: string;
-  attachments?: AgentPromptAttachment[];
-  mentionedEmployeeIds?: string[];
-  truncateFromMessageId?: string;
-};
-
-type ActiveGroupRun = {
-  runId: string;
-  seq: number;
-  controller: AbortController;
-  state: GroupRunState;
-  tools: GroupToolRun;
-  /** Resolves once every speaker of this run has settled its persistence. */
-  settled?: Promise<void>;
-  /** Keep a stopped speaker's partial text, unless a revision replaces the turn. */
-  keepPartial: boolean;
-  /** The latest reason this run was stopped, if it was. */
-  stopReason?: GroupStopReason;
-  /** Absent only for an isolated rewrite, which must never continue the group. */
-  request?: { id: string; mentionedEmployeeIds: readonly string[]; configKey: string };
-};
-
-type GroupStopReason = "stop" | "send" | "truncate";
 
 export class GroupOrchestrator {
   private readonly deps: GroupOrchestratorDeps;
@@ -88,18 +62,16 @@ export class GroupOrchestrator {
   stopAll() {
     for (const id of new Set([...this.preparing.keys(), ...this.activeRuns.keys()])) this.stop(id);
     this.waiting.clear();
+    this.ledger.questions.clear();
   }
 
   isRunning(sessionId: string): boolean {
     return this.preparing.has(sessionId) || this.activeRuns.has(sessionId);
   }
 
-  /**
-   * What a renderer that reloads or opens later must show: every run still
-   * replying, and every settled run that can be continued.
-   */
+  /** Reload exposes pending user questions as well as active and resumable runs. */
   runStates(): GroupRunState[] {
-    const states = new Map<string, GroupRunState>();
+    const states = new Map(this.ledger.questions);
     for (const [sessionId, resume] of this.resumes) states.set(sessionId, resume.state);
     for (const [sessionId, run] of this.activeRuns) {
       if (run.controller.signal.aborted) continue;
@@ -157,11 +129,22 @@ export class GroupOrchestrator {
     const host = this.deps.getHost();
     if (!host) throw new Error("Host process is unavailable");
 
+    // A routine may wait for a turn, but never interject, consume an answer or discard a continuation.
+    if (input.routine) {
+      while (this.isRunning(sessionId)) {
+        const pending = this.preparations.get(sessionId) ?? this.activeRuns.get(sessionId)?.settled;
+        if (!pending) throw groupBusyError();
+        await pending.catch(() => undefined);
+        if (!input.routine.isCurrent()) throw new Error("scheduled runtime stopped");
+      }
+    }
     // A Stop or interjection can arrive during session/attachment preparation.
     const earlier = this.preparations.get(sessionId);
     // A new message answers itself; an older request can no longer be continued.
-    this.resumes.delete(sessionId);
-    this.stop(sessionId, input.truncateFromMessageId?.trim() ? "truncate" : "send");
+    if (!input.routine) {
+      this.resumes.delete(sessionId);
+      this.stop(sessionId, input.truncateFromMessageId?.trim() ? "truncate" : "send");
+    }
     const controller = new AbortController();
     this.preparing.set(sessionId, controller);
     const preparation = (async () => {
@@ -229,12 +212,19 @@ export class GroupOrchestrator {
     const maxRounds = plannedRounds(config, coordination, profiles);
     const references = await resolveSessionReferences({ host, sessionId, projectPath: session.projectPath, content: userText });
     if (references.length) userMessage.attachments = [...(userMessage.attachments ?? []), ...references];
+    const participation = groupParticipationHistory(session.messages ?? [], profiles);
+    // On cold start, validate a pending question against the tail before appending its answer.
+    await this.ledger.ensureSession(host, sessionId, id => this.activeRuns.has(id));
+    if (input.routine) {
+      if (!input.routine.isCurrent()) throw new Error("scheduled runtime stopped");
+      if (this.resumes.has(sessionId) || this.waiting.has(sessionId) || this.ledger.questions.has(sessionId) ||
+          participation.awaiting?.length) throw groupBusyError();
+    }
     if (!truncateFromMessageId) controller.signal.throwIfAborted();
     await host.call("session.appendMessage", { sessionId, message: userMessage });
 
     const history: UiMessage[] = [...(session.messages ?? []), userMessage];
-    const participation = groupParticipationHistory(session.messages ?? [], profiles);
-    await this.ledger.ensureSession(host, sessionId, id => this.activeRuns.has(id));
+    this.resumes.delete(sessionId);
     const wait = this.waiting.get(sessionId);
     this.waiting.delete(sessionId);
     if (wait && !truncateFromMessageId && wait.lastId === session.messages?.at(-1)?.id &&
@@ -245,6 +235,7 @@ export class GroupOrchestrator {
     const initialState = initialRunState(sessionId, config, maxRounds);
     const activeRun: ActiveGroupRun = {
       runId, seq: 0, controller, state: initialState, tools: new GroupToolRun(this.toolQueue), keepPartial: true,
+      onFinished: input.routine?.onFinished,
       request: { id: userMessageId, mentionedEmployeeIds, configKey: resumeConfigKey(config) },
     };
     activeRun.state = this.stampState(activeRun, initialState);
@@ -284,7 +275,7 @@ export class GroupOrchestrator {
   /** Publish the terminal state once, only for the run that still owns the session. */
   private finishRun(activeRun: ActiveGroupRun, producedMessageIds: readonly string[], reason: string): void {
     const { sessionId } = activeRun.state;
-    if (this.activeRuns.get(sessionId) !== activeRun) return;
+    if (this.activeRuns.get(sessionId) !== activeRun) return activeRun.onFinished?.("aborted");
     this.activeRuns.delete(sessionId);
     const terminal: GroupRunState = this.stampState(activeRun, {
       ...activeRun.state, running: false, activeSpeakerIds: [], queuedSpeakerIds: [],
@@ -295,8 +286,7 @@ export class GroupOrchestrator {
     this.deps.emitGroupState(terminal);
     this.emit(sessionId, activeRun.runId, { type: "agent_end", messageIds: [...producedMessageIds] });
     this.deps.emitSessionsChanged?.({ sessionId, reason });
-    const status = activeRun.controller.signal.aborted ? "aborted" : (terminal.notice === "runFailed" || terminal.notice === "regenerateFailed") ? "error" : "completed";
-    this.deps.onRunFinished?.(sessionId, { status, ...(status === "error" ? { errorCode: "GROUP_RUN_FAILED" } : {}) });
+    activeRun.onFinished?.(activeRun.controller.signal.aborted ? "aborted" : groupRunFailed(terminal) ? "error" : "completed");
   }
 
   private updateRunState(activeRun: ActiveGroupRun, patch: Partial<GroupRunState>): void {
@@ -706,7 +696,10 @@ export class GroupOrchestrator {
         handoffIds = transferResult?.ids ?? local ?? [];
         if (signal.aborted) break;
         if (outcome.awaiting.length) {
-          this.updateRunState(activeRun, { notice: "awaitingUser", awaitingSpeakerIds: outcome.awaiting, ...(proto.pendingAsk ? { pendingAsk: proto.pendingAsk } : {}) });
+          if (proto.pendingAsk) this.waiting.set(sessionId, {
+            owner: proto.pendingAsk.employeeId, lastId: history.at(-1)!.id, configKey: resumeConfigKey(config),
+          });
+          this.updateRunState(activeRun, { notice: "awaitingUser", awaitingSpeakerIds: outcome.awaiting, pendingAsk: proto.pendingAsk });
           cursor.exhausted = true;
           break;
         }

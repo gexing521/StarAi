@@ -186,3 +186,19 @@ fn upgrade_to_group_clears_employee_id_and_fork_persists_session_identity() {
     assert_eq!(reloaded.employee_id, None);
     assert_eq!(reloaded.group_config, Some(group_cfg));
 }
+
+#[test]
+fn running_turn_blocks_upgrade_until_settlement() {
+    use crate::sessions::*;
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("busy.db")).unwrap();
+    let chat = create_session(&db, None, None, None, None, None).unwrap();
+    let turn = begin_turn(&db, &chat.id, None, None).unwrap();
+    let config = json!({"memberIds":["pm", "eng"], "mode":"discuss"});
+    let err = update_session_group_config(&db, &chat.id, &config, None).unwrap_err();
+    assert_eq!(err.to_string(), "AGENT_BUSY");
+    let unchanged = session_summary(&db, &chat.id).unwrap().unwrap();
+    assert_eq!(unchanged.session_kind.as_deref(), Some("direct"));
+    end_turn(&db, &turn, "aborted", None, None, false).unwrap();
+    assert!(update_session_group_config(&db, &chat.id, &config, None).is_ok());
+}

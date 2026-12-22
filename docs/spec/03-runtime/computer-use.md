@@ -208,6 +208,11 @@ synthesis and refuses a stale one. Therefore:
 
 ## The bound model and the loop
 
+Human takeover invalidates every decision based on the previous observation,
+even when the user resumes before inference returns. No remaining batch input,
+launch or stale completion verdict is replayed. Resume requires a fresh full
+observation and decision under the same grant, cancellation and step limits.
+
 Computer Use follows the session's provider and model, inheriting the app
 default when the session is unpinned. Never combine an account with a different
 account's default model. Resolve once per call and share the provider between
