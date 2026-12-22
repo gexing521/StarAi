@@ -1452,7 +1452,7 @@ fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("session not found: {session_id}"))
 }
 
-const SUMMARY_SELECT: &str =
+pub(crate) const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
             s.thinking_level, s.permission_mode, s.updated_at, s.created_at,
             (s.session_kind = 'direct' AND EXISTS (
@@ -1461,8 +1461,8 @@ const SUMMARY_SELECT: &str =
               WHERE r.session_id = s.id
                 AND COALESCE(json_extract(t.config_json, '$.targetSessionId'), '') != s.id
             )) AS scheduled_run,
-            s.fast_mode, s.session_kind, s.employee_id, s.group_config_json
-     FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
+            s.fast_mode, s.session_kind, s.employee_id, s.group_config_json";
+const SUMMARY_FROM: &str = "FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
 
 pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary> {
@@ -1485,8 +1485,7 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         permission_mode: row.get(8)?,
         updated_at: ms_to_ts(row.get(9)?),
         created_at: ms_to_ts(row.get(10)?),
-        // Read by name: search and listing build their own column lists, so the
-        // alias keeps this mapper independent of any one query's column order.
+        // Derived from task ownership, never from the mere presence of a run.
         scheduled_run: row.get("scheduled_run")?,
         fast_mode: row.get("fast_mode")?,
         worktree: None,
@@ -1511,7 +1510,7 @@ fn attach_worktrees(db: &Database, summaries: &mut [SessionSummary]) -> Result<(
 // ---- sessions ---------------------------------------------------------------
 
 pub fn list_sessions(db: &Database) -> Result<Vec<SessionSummary>> {
-    let sql = format!("{SUMMARY_SELECT} ORDER BY s.updated_at DESC");
+    let sql = format!("{SUMMARY_SELECT} {SUMMARY_FROM} ORDER BY s.updated_at DESC");
     let mut stmt = db.conn().prepare_cached(&sql)?;
     let rows = stmt.query_map([], summary_from_row)?;
     let mut out = Vec::new();
@@ -1791,7 +1790,7 @@ pub fn get_session(db: &Database, id: &str) -> Result<Option<SessionDetail>> {
 /// just to check that the session exists. Everything they need is in
 /// `SUMMARY_SELECT`, so this is one indexed row.
 pub fn session_summary(db: &Database, id: &str) -> Result<Option<SessionSummary>> {
-    let sql = format!("{SUMMARY_SELECT} AND s.id = ?1");
+    let sql = format!("{SUMMARY_SELECT} {SUMMARY_FROM} AND s.id = ?1");
     let mut summary = db
         .conn()
         .prepare_cached(&sql)?

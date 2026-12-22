@@ -664,6 +664,11 @@ contract is being negotiated.
 - `scheduled.import` — imports task records and normalizes their persisted mode
 - `scheduled.run` / `scheduled.finishRun` / `scheduled.listRuns`
 
+The sidebar, session detail and global search share the same `scheduledRun`
+classification. Posting a routine into a group does not hide the group.
+Without an explicit binding, `reuse` may only continue a direct conversation
+in the task's project, never a former group target or an upgraded group.
+
 An explicit `targetSessionId` posts into the existing conversation. Group
 dispatch waits for earlier turns, refuses to answer a pending user question
 or replace an offered continuation, and pairs `scheduled.finishRun` with the

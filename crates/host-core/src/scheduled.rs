@@ -486,10 +486,8 @@ pub fn begin_run(db: &Database, task_id: &str, session_id: Option<&str>) -> Resu
     Ok(run_id)
 }
 
-/// The conversation a `reuse` task should continue: the session its newest run
-/// used, while that session still exists and still belongs to the same project.
-/// A deleted conversation — or a task re-pointed at another folder — starts a
-/// new one instead of replaying into the wrong workspace.
+/// Only continue a direct automation conversation in the same project. A
+/// former target or an upgraded group must not receive a direct prompt.
 pub fn reusable_session(
     db: &Database,
     task_id: &str,
@@ -502,6 +500,7 @@ pub fn reusable_session(
              JOIN sessions s ON s.id = r.session_id
              LEFT JOIN projects p ON p.id = s.project_id
              WHERE r.task_id = ?1 AND r.session_id IS NOT NULL AND s.deleted_at IS NULL
+               AND s.session_kind = 'direct'
                AND ((?2 IS NULL AND s.project_id IS NULL) OR p.path = ?2)
              ORDER BY r.started_at DESC LIMIT 1",
         )?

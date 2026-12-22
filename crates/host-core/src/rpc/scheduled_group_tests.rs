@@ -62,6 +62,13 @@ fn target_group_session_runs_in_place_and_stays_visible_in_sidebar() {
     );
     let detail = sessions::get_session(&st.db, &group.id).unwrap().unwrap();
     assert!(!detail.summary.scheduled_run);
+    let page = crate::session_search::search(&st.db, "Release War Room", 0, 10).unwrap();
+    let hit = page
+        .hits
+        .iter()
+        .find(|hit| hit.session.id == group.id)
+        .unwrap();
+    assert!(!hit.session.scheduled_run, "search must not hide the group");
 
     handle(
         &st,
@@ -103,6 +110,49 @@ fn target_group_session_runs_in_place_and_stays_visible_in_sidebar() {
     let rebound = handle(&st, "scheduled.run", json!({"id":task_id})).unwrap();
     assert_eq!(rebound["sessionId"], next.id);
     assert_eq!(rebound["sessionKind"], "group");
+}
+
+#[test]
+fn reuse_after_unbinding_does_not_send_a_direct_prompt_into_the_former_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let st = AppState::open(dir.path()).unwrap();
+    let group = sessions::create_session(&st.db, None, None, None, None, None).unwrap();
+    sessions::update_session_group_config(
+        &st.db,
+        &group.id,
+        &json!({ "memberIds": ["pm", "eng"] }),
+        None,
+    )
+    .unwrap();
+    let task = handle(
+        &st,
+        "scheduled.create",
+        json!({ "title": "Report", "prompt": "Report", "sessionMode": "reuse",
+                "targetSessionId": group.id }),
+    )
+    .unwrap();
+    let id = &task["task"]["id"];
+    let run = handle(&st, "scheduled.run", json!({ "id": id })).unwrap();
+    assert_eq!(run["sessionKind"], "group");
+    handle(
+        &st,
+        "scheduled.finishRun",
+        json!({ "runId": run["runId"], "status": "completed" }),
+    )
+    .unwrap();
+    handle(
+        &st,
+        "scheduled.update",
+        json!({ "id": id, "targetSessionId": null }),
+    )
+    .unwrap();
+    let next = handle(&st, "scheduled.run", json!({ "id": id })).unwrap();
+    assert_eq!(next["sessionKind"], "direct");
+    assert_ne!(next["sessionId"], group.id);
+    assert_eq!(
+        scheduled::list_runs(&st.db, id.as_str(), 10).unwrap().len(),
+        2
+    );
 }
 
 #[test]

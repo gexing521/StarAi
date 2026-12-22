@@ -607,6 +607,7 @@ being fetched on every subsequent poll.
 
 - **Scenario:** Trigger two routines in one group during interactive work. Interrupt one by typing, let all speakers fail in another, then delete the target.
 - **Expected:** Routines wait for active turns and never consume pending questions. Each run ends against its own ID. Failure counts toward auto-pause, cancellation does not. Deletion disables execution and resume, retains history, and offers a new group in Edit. Saving a replacement does not restart the schedule until explicit resume.
+- **Visibility and reuse:** After running a group routine, search for its group title. The same group remains visible in search and the sidebar. Clear the target on a `reuse` task and run again: the new direct prompt must not target that group, and both runs remain in history.
 - **Automation:** `group-orchestrator.test.mjs`, `group-routines.test.mjs`, `scheduled-workspace.test.mjs` and Host `scheduled_rpc::group_tests` with isolated SQLite.
 
 ## E2E-SCHEDULED-dispatch
