@@ -1806,11 +1806,9 @@ export const api = {
   fsSearch: (sessionId: string | undefined, query: string) =>
     invoke<FsIndexResult>(IPC.invoke.fsSearch, { ...(sessionId ? { sessionId } : {}), query }),
   /**
-   * Complete a file reference from chat text to a real file (D320 follow-up).
-   * The main process owns the root order — project, session scratch,
-   * attachments — because only it can see the scratch store. `allowDirectory`
-   * lets an exact reference name a real directory (issue #2113); shorthand
-   * resolution keeps answering files only. Renderer callers pass parsed paths.
+   * Send a parsed chat path. Main owns root priority and file checks; only
+   * exact references may name a directory when `allowDirectory` is set.
+   * A direct open may ask for suggestions, never for a looser match.
    */
   fsResolveRef: (
     ref: string,
@@ -1821,6 +1819,7 @@ export const api = {
       ref, literalPath: true,
       ...(options?.evidence?.length ? { evidence: options.evidence } : {}),
       ...(options?.search ? { search: options.search } : {}),
+      ...(options?.suggestMoved ? { suggestMoved: true } : {}),
       ...(sessionId ? { sessionId } : {}),
       ...(options?.allowDirectory ? { allowDirectory: true } : {}),
     }),

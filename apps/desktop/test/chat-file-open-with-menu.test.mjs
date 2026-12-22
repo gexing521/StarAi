@@ -741,3 +741,58 @@ test("a candidate cannot be substituted after a file disappears, changes root or
     assert.equal(calls.resolved.length, replacement === "switch" ? 1 : 2);
   }
 });
+
+test("a stale link needs a deliberate selection and an exact recheck even for a single alternative", async () => {
+  const file = projectMatch({ relativePath: "archive/clip 1.mp4", absolutePath: "C:/project/archive/clip 1.mp4", matchedBy: "basename" });
+  const ref = "C:/project/old/clip 1.mp4";
+  for (const outcome of ["cancel", "switched", "gone", "selected"]) {
+    reset(path => path === ref ? { match: null, alternatives: [file] } : {
+      match: outcome === "gone" ? null : { ...file, matchedBy: "exact-absolute" },
+    });
+    await openWithDestination(ref);
+    assert.equal(calls.resolveOptions[0]?.suggestMoved, true);
+    assert.deepEqual(state.chatFileChoice?.paths, [file.absolutePath]);
+    assert.deepEqual(calls.tabs, []);
+    const owner = state.activeSessionId;
+    if (outcome === "switched") state.activeSessionId = "next-session";
+    state.chatFileChoice.respond(outcome === "cancel" ? null : 0);
+    await flush();
+    state.activeSessionId = owner;
+    assert.deepEqual(calls.tabs.map(t => t.location), outcome === "selected" ? [file.relativePath] : []);
+    assert.equal(calls.resolved.length, outcome === "selected" || outcome === "gone" ? 2 : 1);
+    assert.deepEqual(calls.defaultBrowsers, []);
+  }
+});
+
+test("missing project files can prepare a lookup draft but never overwrite pending input or trigger external actions", async () => {
+  const ref = "exports/archive/file.csv";
+  reset(() => ({ match: null, alternatives: [] }));
+  await openWithDestination(ref);
+  assert.equal(state.composerPrefill, undefined);
+  assert.equal(state.chatFileChoice?.missing, true);
+  state.composerPrefill = { text: "preserve this" };
+  state.chatFileChoice.respond("draft");
+  await flush();
+  assert.equal(state.composerPrefill.text, "preserve this");
+  delete state.composerPrefill;
+  await openWithDestination("private/folder/report @team.csv");
+  state.chatFileChoice.respond("draft");
+  await flush();
+  assert.deepEqual(state.composerPrefill, {
+    sessionId: state.activeSessionId, text: "chat.fileSearchDraft:report _team.csv", fileReferences: [], appendMention: true,
+  });
+  delete state.composerPrefill;
+  state.sessions = [{ id: state.activeSessionId, remoteWorkspace: { hostKey: "remote", path: "/app" } }];
+  reset(null);
+  await openWithDestination(ref);
+  assert.equal(calls.resolveOptions[0]?.suggestMoved, undefined);
+  assert.equal(state.chatFileChoice, undefined);
+  state.sessions = [];
+  for (const destination of ["default-application", "file-manager"]) {
+    reset(null);
+    await openWithDestination(ref, destination);
+    assert.equal(calls.resolveOptions[0]?.suggestMoved, undefined);
+    assert.equal(state.chatFileChoice, undefined);
+    assert.deepEqual(calls.defaultBrowsers, []);
+  }
+});

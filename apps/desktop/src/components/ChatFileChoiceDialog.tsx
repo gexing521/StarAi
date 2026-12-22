@@ -17,7 +17,9 @@ function Choices({ request }: { request: Request }) {
     <OverlayBackdrop className="overlay" role="presentation" onClick={close}>
       <div className="dialog chat-file-choice" ref={dialog} role="dialog" aria-modal="true"
         aria-labelledby="chat-file-choice-title" onClick={event => event.stopPropagation()}>
-        <h2 id="chat-file-choice-title">{t(request.incomplete ? "chat.fileSearchIncomplete" : "chat.chooseFile")}</h2>
+        <h2 id="chat-file-choice-title">{request.missing
+          ? request.paths.length ? t("chat.fileMovedChoices") : t("chat.fileMovedMissing")
+          : t(request.incomplete ? "chat.fileSearchIncomplete" : "chat.chooseFile")}</h2>
         <bdi>{request.ref}</bdi>
         {request.paths.length > 0 && <div className="chat-file-choices">
           {request.paths.map((path, index) => (
@@ -28,6 +30,9 @@ function Choices({ request }: { request: Request }) {
         </div>}
         <div className="chat-file-choice-actions">
           <Button ref={cancel} type="button" variant="ghost" onClick={close}>{t("common.cancel")}</Button>
+          {request.missing && <Button type="button" variant="ghost" onClick={() => request.respond("draft")}>
+            {t("chat.draftFileSearch")}
+          </Button>}
           {request.canExtend && <Button type="button" variant="primary" onClick={() => request.respond("extend")}>
             {t("chat.continueFileSearch")}
           </Button>}

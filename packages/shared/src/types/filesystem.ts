@@ -144,6 +144,8 @@ export type ChatRefLookup = {
   allowDirectory?: boolean;
   evidence?: readonly string[];
   search?: "snapshot" | "extended";
+  /** Explicit local transcript open only. Never relax the matching rules. */
+  suggestMoved?: boolean;
 };
 
 export type FsChatRefResolveResult = {
@@ -152,4 +154,6 @@ export type FsChatRefResolveResult = {
   reason?: "outside-allowed-roots" | "ambiguous" | "incomplete";
   /** Bounded, host-checked choices; resolve the selection again before using it. */
   candidates?: FsChatRefMatch[];
+  /** A missing project path, with zero or more same-name suggestions. Never a match. */
+  alternatives?: FsChatRefMatch[];
 };

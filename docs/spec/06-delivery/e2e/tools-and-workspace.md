@@ -2198,6 +2198,10 @@ are withdrawn with ADR 0165.
   `orders/unique_order.go`. Render the first basename as inline code, mention
   `missing_order.go` both bare and as an explicit link, click `unique_order.go:2`,
   then switch to a session without the project.
+  11) Move a project PDF with spaces and Unicode in its filename to another
+  folder. Click an older relative Markdown link, cancel, then select the new
+  path. Click an absolute inline path to an absent file in a group reply.
+  Test a fresh search after a move and the optional search draft.
 - **Expected**:
   - Opening the session paints the transcript without throwing.
   - Each chat path opens `apps/desktop/src/App.tsx` in the File Manager
@@ -2218,6 +2222,11 @@ are withdrawn with ADR 0165.
   - The duplicate remains inline code and only the explicit missing link is
     actionable. The unique shorthand opens the nested source at line 2.
     Switching sessions does not retain its link or accept an old lookup.
+  - A same-name file at a different path is never silently opened. A selection
+    is rechecked at its exact absolute path. An ordinary project miss offers
+    a read-only search draft without sending or including the full path.
+    No suggestions appear after denial, on external or remote references, or
+    for a copy, reveal or explicit Open With action.
   - Escaping and dangling exact links do not become file targets or redirect to
     the same-name in-root file. A shorthand requires an unambiguous match
     in the answering root, while an in-root link still opens its target. Scratch links

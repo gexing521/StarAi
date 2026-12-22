@@ -202,7 +202,8 @@ export type AppState = {
     paths: string[];
     incomplete: boolean;
     canExtend: boolean;
-    respond: (choice: number | "extend" | null) => void;
+    missing?: boolean;
+    respond: (choice: number | "extend" | "draft" | null) => void;
   };
   notifications: AppNotification[];
   unreadNotificationCount: number;

@@ -239,17 +239,19 @@ async function ensureFileManagerView(workspacePath: string | null): Promise<bool
 /** A chooser is tied to one user action, never used by speculative verification. */
 function chooseChatFile(result: FsChatRefResolveResult, ref: string, sessionId: string | undefined,
   workspace: string | null, extended: boolean) {
-  return new Promise<number | "extend" | null>(resolve => {
+  type Choice = number | "extend" | "draft" | null;
+  return new Promise<Choice>(resolve => {
     useAppStore.getState().chatFileChoice?.respond(null);
-    const respond = (choice: number | "extend" | null) => {
+    const respond = (choice: Choice) => {
       if (useAppStore.getState().chatFileChoice?.respond !== respond) return;
       useAppStore.setState({ chatFileChoice: undefined });
       resolve(choice);
     };
     const incomplete = result.reason === "incomplete";
+    const missing = result.alternatives !== undefined;
     useAppStore.setState({ chatFileChoice: {
-      sessionId, workspace, ref, respond, incomplete, canExtend: incomplete && !extended,
-      paths: result.candidates?.map(file => file.absolutePath) ?? [],
+      sessionId, workspace, ref, respond, incomplete, missing, canExtend: (incomplete || missing) && !extended,
+      paths: (result.alternatives ?? result.candidates)?.map(file => file.absolutePath) ?? [],
     } });
   });
 }
@@ -292,19 +294,51 @@ function useResolveChatFileRef() {
       };
       const ref = anchored ?? raw;
       const hints = !state.workspace?.remote && ownerId && !baseDir ? writtenFiles.evidenceFor?.(ref) : undefined;
-      const lookup: ChatRefLookup | undefined = hints?.length ? { ...options, evidence: hints } : options;
+      const suggestMoved = offerDraft && !!ownerId && !baseDir && !state.workspace?.remote && !session?.remoteWorkspace;
+      const lookup: ChatRefLookup | undefined = suggestMoved || hints?.length
+        ? { ...options, ...(suggestMoved ? { suggestMoved } : {}), ...(hints?.length ? { evidence: hints } : {}) } : options;
       let result: FsChatRefResolveResult;
       try {
         result = await api.fsResolveRef(ref, ownerId, lookup);
         if (!stillCurrent()) return null;
         let extended = false;
-        while (!result.match && (result.reason === "ambiguous" || result.reason === "incomplete")) {
+        while (!result.match) {
+          if (!result.reason && writtenFiles.changes.length) {
+            const file = output?.candidate;
+            const scratch = file && ownerId && file.root.endsWith(`/scratch/${ownerId}`);
+            const project = file && workspacePath && file.root === workspacePath.replaceAll("\\", "/").replace(/\/+$/, "");
+            const recorded = file && (scratch || project) && !state.workspace?.remote && (offerDraft || output?.previewed)
+              ? `${file.root}/${file.path}` : null;
+            const candidate = recorded ?? recordedScratchFile(raw, ownerId, writtenFiles.changes);
+            if (candidate && stillCurrent()) {
+              const retry = await api.fsResolveRef(candidate, ownerId);
+              if (!stillCurrent()) return null;
+              const match = retry.match;
+              const verified = recorded && project ? match?.root === "workspace" : match?.sessionScratch;
+              if (match && verified && match.target !== "directory") {
+                if (recorded && !output?.previewed && !window.confirm(t("chat.outputAlternative", { name: file?.path }))) return null;
+                result = retry;
+                break;
+              }
+            }
+          }
+          const missing = suggestMoved && !result.reason && result.alternatives !== undefined;
+          if (!missing && result.reason !== "ambiguous" && result.reason !== "incomplete") break;
           if (state.workspace?.remote) {
             showToast(t("chat.fileRefLookupFailed"), { variant: "error" });
             return null;
           }
           const choice = await chooseChatFile(result, ref, ownerId, workspacePath, extended);
           if (choice === null || !stillCurrent()) return null;
+          if (choice === "draft") {
+            if (!missing || !ownerId || useAppStore.getState().composerPrefill) return null;
+            // Include only the leaf as quoted data, never a private directory or an active mention.
+            const name = (ref.split(/[\\/]/).at(-1) ?? "").replace(/[@`\p{Cc}\p{Cf}]/gu, "_");
+            useAppStore.setState({ composerPrefill: {
+              sessionId: ownerId, text: t("chat.fileSearchDraft", { name }), fileReferences: [], appendMention: true,
+            } });
+            return null;
+          }
           if (choice === "extend") {
             if (extended) return null;
             extended = true;
@@ -313,8 +347,8 @@ function useResolveChatFileRef() {
             if (!stillCurrent()) return null;
             continue;
           }
-          const picked = result.candidates?.[choice];
-          if (!picked) return null;
+          const picked = (missing ? result.alternatives : result.candidates)?.[choice];
+          if (!picked || (missing && picked.root !== "workspace")) return null;
           const checked = await api.fsResolveRef(picked.absolutePath, ownerId);
           if (!stillCurrent()) return null;
           const file = checked.match;
@@ -326,23 +360,6 @@ function useResolveChatFileRef() {
             return null;
           }
           result = checked;
-        }
-        if (!result.match && !result.reason && writtenFiles.changes.length) {
-          const file = output?.candidate;
-          const scratch = file && ownerId && file.root.endsWith(`/scratch/${ownerId}`);
-          const project = file && workspacePath && file.root === workspacePath.replaceAll("\\", "/").replace(/\/+$/, "");
-          const recorded = file && (scratch || project) && !state.workspace?.remote && (offerDraft || output?.previewed)
-            ? `${file.root}/${file.path}` : null;
-          const candidate = recorded ?? recordedScratchFile(raw, ownerId, writtenFiles.changes);
-          if (candidate && stillCurrent()) {
-            const retry = await api.fsResolveRef(candidate, ownerId);
-            const match = retry.match;
-            const verified = recorded && project ? match?.root === "workspace" : match?.sessionScratch;
-            if (match && verified && match.target !== "directory" && stillCurrent()) {
-              if (recorded && !output?.previewed && !window.confirm(t("chat.outputAlternative", { name: file?.path }))) return null;
-              result = retry;
-            }
-          }
         }
       } catch {
         if (stillCurrent()) showToast(t("chat.fileRefLookupFailed"), { variant: "error" });

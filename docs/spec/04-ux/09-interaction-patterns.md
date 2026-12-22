@@ -1624,7 +1624,14 @@ Project drag/drop follows these patterns:
   single link can suggest one same-format output; ask before substituting.
   A single virtual link can reopen the final matching write and successful
   preview. Never override an existing match, permission refusal or ambiguity.
-  Without recorded writes, offer a retry draft on click; do not auto-send it.
+  For an unpositioned local transcript click on a missing project file path,
+  offer same-name files from its project folder only after normal resolution
+  and verified write recovery fail. List full paths and require a selection
+  and exact recheck even for one suggestion. Allow one fresh search and an
+  optional, unsent read-only search draft with just the filename. Do not
+  substitute on copy, reveal, Open With, an external path or a denied lookup.
+  For other missing outputs without recorded writes, offer the existing retry
+  draft on click; never send a draft automatically.
   In Agent mode an explicit creation request followed by a virtual output
   without a potentially mutating tool shares the one-shot progress recovery
   budget. Repeated unfulfilled delivery reports an error without a dead link.
