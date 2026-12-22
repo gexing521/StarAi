@@ -1729,7 +1729,7 @@ pub fn update_session_group_config(
         db.conn()
             .prepare_cached(
                 "UPDATE sessions
-                 SET session_kind = 'group', group_config_json = ?2, title = ?3, title_source = 'manual', updated_at = ?4
+                 SET session_kind = 'group', employee_id = NULL, group_config_json = ?2, title = ?3, title_source = 'manual', updated_at = ?4
                  WHERE id = ?1 AND deleted_at IS NULL",
             )?
             .execute(params![id, group_json, clipped, now])?
@@ -1737,7 +1737,7 @@ pub fn update_session_group_config(
         db.conn()
             .prepare_cached(
                 "UPDATE sessions
-                 SET session_kind = 'group', group_config_json = ?2, updated_at = ?3
+                 SET session_kind = 'group', employee_id = NULL, group_config_json = ?2, updated_at = ?3
                  WHERE id = ?1 AND deleted_at IS NULL",
             )?
             .execute(params![id, group_json, now])?
@@ -2090,10 +2090,13 @@ pub fn fork_session_through(
                 "INSERT INTO sessions (
                     id, title, project_id, provider_id, model_id, mode, thinking_level,
                     permission_mode, fast_mode, mode_snapshot_hash, source, pinned, last_seq,
+                    session_kind, employee_id, group_config_json,
                     created_at, updated_at
                  )
                  SELECT ?1, ?2, project_id, provider_id, model_id, mode, thinking_level,
-                        permission_mode, fast_mode, mode_snapshot_hash, NULL, 0, ?3, ?4, ?4
+                        permission_mode, fast_mode, mode_snapshot_hash, NULL, 0, ?3,
+                        session_kind, employee_id, group_config_json,
+                        ?4, ?4
                  FROM sessions WHERE id = ?5",
             )?
             .execute(params![id, title, records.len() as i64, now, source_id])?;

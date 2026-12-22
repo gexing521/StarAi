@@ -195,6 +195,12 @@ export const employeesApi = {
       { sessionId, groupConfig },
     ),
 
+  upgradeSessionToGroup: (sessionId: string, groupConfig: GroupChatConfig, title?: string) =>
+    invokeResult<{ ok: boolean; session?: import("@pi-desktop/shared").SessionSummary; groupConfig: GroupChatConfig }>(
+      IPC.invoke.sessionUpgradeToGroup,
+      { sessionId, groupConfig, ...(title ? { title } : {}) },
+    ),
+
   groupDecisions: (sessionId: string) =>
     invokeResult<import("@pi-desktop/shared").GroupDecision[]>(IPC.invoke.groupDecisions, { sessionId }),
 

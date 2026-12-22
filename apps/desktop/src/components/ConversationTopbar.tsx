@@ -26,8 +26,10 @@ import {
   IconNewSession,
   IconSearch,
 } from "./icons";
+import { Users } from "lucide-react";
 import { TooltipButton } from "./ui";
 import { ConversationProjectMenu } from "./ConversationProjectMenu";
+import { UpgradeToGroupDialog } from "../features/chat/group/UpgradeToGroupDialog";
 
 function projectName(path?: string | null, name?: string | null) {
   if (name) return name;
@@ -109,6 +111,7 @@ export function ConversationTopbar({
    */
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   /* Set once an Enter/Escape/blur has resolved the draft; the next blur is the
      same commit, not a second one. */
@@ -321,6 +324,18 @@ export function ConversationTopbar({
 
       <div className="ct-right">
         <div className="ct-actions">
+          {activeSession && !remoteSession && activeSession.sessionKind !== "group" ? (
+            <TooltipButton
+              type="button"
+              className="ct-icon-btn"
+              data-testid="topbar-upgrade-to-group"
+              tooltip={t("groupChat.upgrade.buttonTooltip")}
+              ariaLabel={t("groupChat.upgrade.buttonLabel")}
+              onClick={() => setUpgradeOpen(true)}
+            >
+              <Users size={15} />
+            </TooltipButton>
+          ) : null}
           <TooltipButton
             type="button"
             className="ct-icon-btn"
@@ -341,6 +356,13 @@ export function ConversationTopbar({
           </TooltipButton>
         </div>
       </div>
+      {activeSession && !remoteSession && activeSession.sessionKind !== "group" ? (
+        <UpgradeToGroupDialog
+          session={activeSession}
+          open={upgradeOpen}
+          onClose={() => setUpgradeOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

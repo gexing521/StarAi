@@ -194,6 +194,7 @@ export const IPC = {
     sessionDeriveTitle: "pi-desktop/session/deriveTitle",
     sessionConfigure: "pi-desktop/session/configure",
     sessionUpdateGroupConfig: "pi-desktop/session/updateGroupConfig",
+    sessionUpgradeToGroup: "pi-desktop/session/upgradeToGroup",
     sessionImportScan: "pi-desktop/session/importScan",
     sessionImportRun: "pi-desktop/session/importRun",
     modelConfigImportScan: "pi-desktop/modelConfig/importScan",

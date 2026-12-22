@@ -131,3 +131,58 @@ fn v35_database_migrates_to_v36_and_supports_fencing_and_recovery() {
         assert_eq!(remaining, 0);
     }
 }
+
+#[test]
+fn upgrade_to_group_clears_employee_id_and_fork_persists_session_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("upgrade-fork.db");
+    let db = Database::open(&db_path).unwrap();
+
+    let created = crate::sessions::create_session(
+        &db,
+        Some("Solo chat".to_string()),
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let emp_summary = crate::sessions::set_session_identity(
+        &db,
+        &created.id,
+        "employee",
+        Some("emp-pm"),
+        None,
+    )
+    .unwrap()
+    .expect("employee session");
+    assert_eq!(emp_summary.session_kind.as_deref(), Some("employee"));
+    assert_eq!(emp_summary.employee_id.as_deref(), Some("emp-pm"));
+
+    // Upgrading an employee session to group clears employee_id and sets group_config_json.
+    let group_cfg = json!({ "memberIds": ["emp-pm", "emp-eng"], "mode": "handoff" });
+    let upgraded = crate::sessions::update_session_group_config(
+        &db,
+        &created.id,
+        &group_cfg,
+        Some("Upgraded Team"),
+    )
+    .unwrap()
+    .expect("upgraded session");
+    assert_eq!(upgraded.session_kind.as_deref(), Some("group"));
+    assert_eq!(upgraded.employee_id, None);
+    assert_eq!(upgraded.title, "Upgraded Team");
+    assert_eq!(upgraded.group_config, Some(group_cfg.clone()));
+
+    // Forking a group session persists session_kind and group_config_json in SQLite.
+    let forked = match crate::sessions::fork_session_through(&db, &created.id, Some("Forked Team"), None).unwrap() {
+        crate::sessions::ForkSessionResult::Created(detail) => detail,
+        _ => panic!("expected Created fork"),
+    };
+    let reloaded = crate::sessions::session_summary(&db, &forked.summary.id)
+        .unwrap()
+        .expect("reloaded forked session");
+    assert_eq!(reloaded.session_kind.as_deref(), Some("group"));
+    assert_eq!(reloaded.employee_id, None);
+    assert_eq!(reloaded.group_config, Some(group_cfg));
+}

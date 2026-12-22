@@ -261,6 +261,63 @@ export function registerEmployeesIpc({
   );
 
   handle(
+    IPC.invoke.sessionUpgradeToGroup,
+    async (payload: { sessionId?: string; groupConfig?: Record<string, unknown>; title?: string } = {}) => {
+      const host = requireHost(getHost);
+      const sessionId = String(payload.sessionId ?? "").trim();
+      if (!sessionId || !payload.groupConfig || typeof payload.groupConfig !== "object") {
+        throw Object.assign(new Error("Invalid session upgrade request"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const detail = await host.call<{
+        session?: { id: string; sessionKind?: string; employeeId?: string; remoteHostId?: string };
+      }>("session.get", { id: sessionId, messageLimit: 1 });
+      const current = detail?.session;
+      if (!current) {
+        throw Object.assign(new Error("Session not found"), { errorCode: ErrorCodes.NOT_FOUND });
+      }
+      if (current.remoteHostId) {
+        throw Object.assign(new Error("Remote sessions cannot be upgraded to local groups"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      if (current.sessionKind === "group") {
+        throw Object.assign(new Error("Session is already a group chat"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const raw = { ...payload.groupConfig };
+      const rawMembers = Array.isArray(raw.memberIds)
+        ? raw.memberIds.map((id) => String(id).trim()).filter(Boolean)
+        : [];
+      const memberIds =
+        current.sessionKind === "employee" && current.employeeId && !rawMembers.includes(current.employeeId)
+          ? [current.employeeId, ...rawMembers]
+          : rawMembers;
+      const normalized = normalizeGroupChatConfig({
+        ...raw,
+        memberIds,
+        leaderId: typeof raw.leaderId === "string" && raw.leaderId.trim()
+          ? raw.leaderId.trim()
+          : (current.employeeId ?? memberIds[0]),
+      });
+      if (normalized.memberIds.length < 2) {
+        throw Object.assign(new Error("Select at least 2 employees to form a group"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const title = typeof payload.title === "string" && payload.title.trim() ? payload.title.trim() : undefined;
+      const res = await host.call<{ session?: import("@pi-desktop/shared").SessionSummary }>(
+        "session.updateGroupConfig",
+        { sessionId, groupConfig: normalized, ...(title ? { title } : {}) },
+      );
+      sendToRenderer(IPC.event.sessionsChanged, { sessionId, reason: "session-upgraded-to-group" });
+      return { ok: true, session: res?.session, groupConfig: normalized };
+    },
+  );
+
+  handle(
     IPC.invoke.groupSend,
     async (
       payload: {
