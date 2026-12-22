@@ -1,4 +1,4 @@
-# Managed StarAI chat bindings follow the login and group
+# ADR: Managed StarAI chat bindings follow the login and group
 
 - Status: Accepted
 - Date: 2026-12-22

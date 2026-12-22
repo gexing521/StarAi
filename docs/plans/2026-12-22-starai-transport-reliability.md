@@ -21,4 +21,4 @@
 ### 3. Verify and deliver
 
 - [x] Run desktop StarAI and network suites, runtime transport and recovery tests, Host StarAI tests, typecheck, build, lint, architecture and diff checks. See the record for the three existing architecture violations.
-- [x] Update the provider spec, provider E2E scenarios, [decision](../adr/starai-chat-binding-lifetime.md) and [verification record](../../memory/starai-desktop_2026-12-22.md).
+- [x] Update the provider spec, provider E2E scenarios, [decision](../adr/starai-chat-binding-lifetime.md) and the repository verification record in `memory/starai-desktop_2026-12-22.md`.

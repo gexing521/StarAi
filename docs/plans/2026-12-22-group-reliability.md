@@ -30,4 +30,4 @@
 
 - [x] Add overlap, cancellation, stale Host, failure and deletion cases to the desktop and Host tests.
 - [x] Serialize group dispatch and settle only the responsible job. Pause dangling targets, retain history and allow explicit re-binding.
-- [x] Validate Host, desktop and package regressions, typecheck, build, lint and both group and scheduled-dispatch E2E scripts. See the [verification record](../../memory/starai-desktop_2026-12-22.md) for results and pre-existing gate failures.
+- [x] Validate Host, desktop and package regressions, typecheck, build, lint and both group and scheduled-dispatch E2E scripts. See `memory/starai-desktop_2026-12-22.md` in the repository for results and pre-existing gate failures.
