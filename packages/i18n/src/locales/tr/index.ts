@@ -800,8 +800,6 @@ export const tr = {
     permissionMode: "İzin kipi",
     reasoningLevel: "Akıl yürütme düzeyi",
     fastModeBadge: "Fast",
-    persistentMode: "∞ Sürekli mod",
-    persistentHint: "Yalnızca bu görev · En çok 24 saat. Maliyet artabilir.",
     fastModeOn: "Bu oturumda Fast modu açık. Yanıtlar daha hızlı gelir ve planınızın kullanım sınırından daha fazla harcar.",
     fastModeOnUsage: "Bu oturumda Fast modu açık. Bu model, öncelikli katmanın daha yüksek token fiyatıyla ücretlendirilir.",
     fastModeOff: "Bu oturumda Fast modu kapalı.",

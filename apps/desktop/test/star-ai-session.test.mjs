@@ -572,30 +572,3 @@ test("StarAI transport returns 401 without upstream trace ID when aborted mid-fl
     transport.close();
   }
 });
-
-test("managed Responses uses the authenticated group and streams timing events", async () => {
-  const model = "gpt-6.3-astra";
-  const payload = { model, stream: true, input: "check", store: false, tools: [{ type: "clock" }],
-    reasoning: { experimental: { persistent: { deadline: "24h" } } } };
-  const requests = [];
-  const account = new StarAiSession(async (url, init) => {
-    if (url.endsWith(STARAI_REFRESH)) return sessionReply();
-    requests.push([url, JSON.parse(init.body)]);
-    return new Response('data: {"type":"response.output_item.done","item":{"type":"reasoning_deadline"}}\n\n',
-      { headers: { "Content-Type": "text/event-stream" } });
-  }, async () => true);
-  const transport = createStarAiTransport((route, body, signal) => account.submitChat(route, body, signal));
-  try {
-    const binding = await transport.bind({ accountId: 42, group: "group-a", models: [model] });
-    binding.commit();
-    const send = (name) => fetch(`${binding.baseUrl}/responses`, {
-      method: "POST", headers: { Authorization: `Bearer ${binding.secretValue}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ ...payload, group: "other", model: name }),
-    });
-    assert.equal((await send("unavailable")).status, 403);
-    assert.match(await (await send(model)).text(), /reasoning_deadline/);
-    assert.deepEqual(requests, [[STARAI_ORIGIN + "/pg/responses", { ...payload, group: "group-a" }]]);
-  } finally {
-    transport.close();
-  }
-});

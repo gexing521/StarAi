@@ -791,8 +791,6 @@ export const fr = {
     "permissionMode": "Mode d'autorisation",
     "reasoningLevel": "Niveau de raisonnement",
     "fastModeBadge": "Fast",
-    "persistentMode": "∞ Mode persistant",
-    "persistentHint": "Cette tâche uniquement · Jusqu’à 24 h. Surcoût possible.",
     "fastModeOn": "Mode Fast activé pour cette session. Les réponses arrivent plus vite et consomment davantage les limites d'utilisation de votre abonnement.",
     "fastModeOnUsage": "Mode Fast activé pour cette session. Ce modèle est facturé au token, au tarif plus élevé du niveau prioritaire.",
     "fastModeOff": "Mode Fast désactivé pour cette session.",

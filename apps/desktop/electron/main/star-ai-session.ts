@@ -584,7 +584,7 @@ export class StarAiSession {
     const send = (login: AccountSession) => {
       signal.throwIfAborted();
       if (epoch !== this.revision || this.current !== login) throw required();
-      return this.request(route.responses ? "/pg/responses" : "/pg/chat/completions", {
+      return this.request("/pg/chat/completions", {
         method: "POST", headers, signal, body: serializedBody,
       }, login.token);
     };

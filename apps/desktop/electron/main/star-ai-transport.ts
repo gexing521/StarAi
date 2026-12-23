@@ -6,7 +6,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 
 type Selection = { accountId: number; group: string; models: readonly string[] };
 type ChatBody = Record<string, unknown>;
-export type StarAiChatRoute = { accountId: number; group: string; model: string; sessionId?: string; responses?: boolean };
+export type StarAiChatRoute = { accountId: number; group: string; model: string; sessionId?: string };
 export type StarAiTransportEvent = {
   bindingId: number;
   action: "bound" | "restricted" | "extended" | "retired" | "drained" | "closed";
@@ -152,8 +152,7 @@ async function handleChat(
     || request.headers["sec-fetch-site"] !== undefined) {
     return fail(response, 403, "Native loopback requests only.");
   }
-  const responses = request.url === "/v1/responses";
-  if (!responses && request.url !== "/v1/chat/completions") return fail(response, 404, "Unknown endpoint.");
+  if (request.url !== "/v1/chat/completions") return fail(response, 404, "Unknown endpoint.");
   if (request.method !== "POST") return fail(response, 405, "Expected POST.");
   if (lifecycle.retired()) {
     return fail(response, 401, "The local StarAI connection has changed.");
@@ -179,7 +178,6 @@ async function handleChat(
     if (typeof model !== "string" || !grant) return fail(response, 403, "Model unavailable in the selected group.");
     const signal = AbortSignal.any([disconnected.signal, scope.revoked.signal, grant.signal]);
     const route: StarAiChatRoute = { accountId: scope.accountId, group: scope.group, model };
-    if (responses) route.responses = true;
     const sessionId = request.headers["x-session-affinity"];
     if (typeof sessionId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
       route.sessionId = sessionId;

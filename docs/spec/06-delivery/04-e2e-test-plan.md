@@ -448,17 +448,6 @@ or with only a same-named file in another directory, report the missing link.
 ### StarAI audio discovery and retry limits
 
 In Agent chat with a stub Studio endpoint, request model prices with defaults in all optional fields. Repeat with `none` for both IDs and the prompt/path pairs `listModels`/`no` and `list`/`/dev/null`. Verify each request makes only one bodyless model-list GET. Send two conflicting model lookups with a real generation prompt: no submission, one localized notice, both calls in details, and no further audio declaration until the next user message. Reopen a historical turn with repeated failures and two completed tracks: keep one notice and both players.
-
-### Astra persistent reasoning
-
-In the local composer, toggle persistent mode on and off. Verify the infinity
-badge replaces the fixed effort and the previous selection returns without a
-settings write. Send through the authenticated loopback to a fixture relay;
-verify group pinning, clock, no priority/effort, ordered encrypted reasoning
-and timing items on tool continuation, expiry, and isolation of the next task.
-Run `pnpm test:e2e:composer-model-selection`, `star-ai-session.test.mjs` and
-`persistent-turn.test.ts`. No live model or user profile is needed.
-
 ### Group image replay and confirmation layout
 
 Send more than four small images, then a text-only follow-up. Verify all

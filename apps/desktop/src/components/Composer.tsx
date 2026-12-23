@@ -18,7 +18,6 @@ import {
   defaultThinkingLevelForProvider,
   imageGenerationBindings,
   isStarAiProviderId,
-  supportsPersistentReasoning,
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
   normalizeLargePasteThreshold,
@@ -420,14 +419,7 @@ export function Composer({
     thinkingProvider,
     configuredThinkingLevel,
   );
-  const persistentAvailable = !remoteSession && !nativeSession && !groupSession &&
-    supportsPersistentReasoning(provider, modelId);
-  const persistentKey = JSON.stringify([draftKey, provider?.id, modelId]);
-  const [persistentSelection, setPersistentSelection] = useState<string | null>(null);
-  const persistent = persistentAvailable && persistentSelection === persistentKey;
-  useEffect(() => { setPersistentSelection(null); }, [persistentKey, persistentAvailable]);
   const thinkingLabel = thinkingLevel;
-  const chipThinkingLabel = persistent ? t("chat.persistentMode") : thinkingLabel;
   const modelLabel = modelId
     ? composerModelDisplayName(provider, modelId)
     : t("chat.model");
@@ -490,11 +482,7 @@ export function Composer({
     pasting,
     activeFileReferences,
     t,
-    sendPrompt: persistent && !runActive ? async (text, snapshot, sessionId, onAccepted) => {
-      const accepted = await sendPrompt(text, snapshot, sessionId, onAccepted, true);
-      if (accepted) setPersistentSelection((key) => key === persistentKey ? null : key);
-      return accepted;
-    } : sendPrompt,
+    sendPrompt,
     steerPrompt,
     sendQueuedNow,
     queuedPrompts,
@@ -705,12 +693,8 @@ export function Composer({
             modelMenu={modelMenu}
             modelLabel={modelLabel}
             modelGroupLabel={provider && isStarAiProviderId(provider.id) ? providerDisplayName(provider) : undefined}
-            thinkingLabel={chipThinkingLabel}
-            persistentMode={persistentAvailable && !runActive ? {
-              checked: persistent,
-              toggle: () => setPersistentSelection(persistent ? null : persistentKey),
-            } : undefined}
-            modelFastMode={!persistent && sessionFastModeActive(provider, modelId, activeSession ?? draftConfiguration)}
+            thinkingLabel={thinkingLabel}
+            modelFastMode={sessionFastModeActive(provider, modelId, activeSession ?? draftConfiguration)}
             contextUsage={composerContextUsage ?? null}
             value={value}
             modelReady={modelReady}

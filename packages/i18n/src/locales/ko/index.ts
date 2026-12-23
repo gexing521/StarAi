@@ -800,8 +800,6 @@ export const ko = {
     permissionMode: "권한 모드",
     reasoningLevel: "추론 수준",
     fastModeBadge: "Fast",
-    persistentMode: "∞ 지속 모드",
-    persistentHint: "이번 작업만 · 최대 24시간, 비용이 늘 수 있습니다.",
     fastModeOn: "이 세션에서 Fast 모드를 켰습니다. 응답이 더 빨라지고 구독 사용 한도를 더 많이 소모합니다.",
     fastModeOnUsage: "이 세션에서 Fast 모드를 켰습니다. 이 모델은 우선 등급의 더 높은 토큰 단가로 청구됩니다.",
     fastModeOff: "이 세션에서 Fast 모드를 껐습니다.",

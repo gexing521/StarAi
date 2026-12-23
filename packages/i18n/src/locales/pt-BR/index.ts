@@ -790,8 +790,6 @@ export const ptBR = {
     permissionMode: "Modo de permissão",
     reasoningLevel: "Nível de raciocínio",
     fastModeBadge: "Fast",
-    persistentMode: "∞ Modo persistente",
-    persistentHint: "Só esta tarefa · Até 24 h. Pode custar mais.",
     fastModeOn: "Modo Fast ativado nesta sessão. As respostas chegam mais rápido e consomem mais do limite de uso do seu plano.",
     fastModeOnUsage: "Modo Fast ativado nesta sessão. Este modelo é cobrado por token no preço mais alto do nível prioritário.",
     fastModeOff: "Modo Fast desativado nesta sessão.",

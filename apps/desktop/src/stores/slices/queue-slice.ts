@@ -383,7 +383,7 @@ export function createQueueSlice({
       }
     },
 
-    sendPrompt: async (content, draft, requestedSessionId, onAccepted, persistentReasoning) => {
+    sendPrompt: async (content, draft, requestedSessionId, onAccepted) => {
       let sessionId = requestedSessionId ?? get().activeSessionId;
       const target = get().sessions.find((session) => session.id === sessionId) ?? (sessionId ? { id: sessionId } : undefined);
       if (!sessionAllows(target, "canPrompt")) return false;
@@ -450,8 +450,6 @@ export function createQueueSlice({
         }
         if (get().pendingPlans[sessionId]?.status === "pending") return false;
         if (get().runningSessions[sessionId]) {
-          // Never downgrade a foreground-only persistent request into an ordinary queue item.
-          if (persistentReasoning) return false;
           // Native Pi children have no Desktop prompt queue. Reject the send
           // here so the caller restores the draft instead of round-tripping a
           // queue item the backend refuses.
@@ -547,7 +545,6 @@ export function createQueueSlice({
             sessionId,
             content,
             ...(startGoal === undefined ? {} : { startGoal }),
-            ...(persistentReasoning ? { persistentReasoning: true } : {}),
             messageId: optimisticMessage.id,
             viewingSessionId: isRemoteSession(current) ? null : viewingSessionIdForPrompt(get(), sessionId),
             attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],

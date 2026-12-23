@@ -13,8 +13,6 @@ export type AgentPromptRequest = {
   content: string;
   /** Explicit user request to start a fresh builtin Goal, never inferred from text. */
   startGoal?: boolean;
-  /** One foreground turn only; never inherited by queued work or subagents. */
-  persistentReasoning?: boolean;
   /** Host-owned collaboration delivery; its durable record supplies the input. */
   sessionMessageId?: string;
   /** Attachments are resolved by Electron main and never trusted by the sidecar. */
