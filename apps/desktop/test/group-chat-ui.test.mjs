@@ -285,5 +285,13 @@ test("a review pause names its reason in every locale and keeps the generic noti
   assert.ok(stalled.includes(enText.notices.handoffStalled));
   assert.ok(!stalled.includes(enText.reviewIssues.plan));
   const zhText = catalogs["zh-CN"].groupChat.participation;
+  const waiting = paused({ notice: "awaitingUser", awaitingSpeakerIds: ["lead"], resumable: false });
+  const html = render({ ...waiting, pendingAsk: {
+    employeeId: "lead", employeeName: "Lead", question: "Continue?", options: ["Yes", "No"],
+  } }, zh);
+  assert.match(html, /data-testid="group-ask-card"/);
+  assert.match(html, /Continue\?/);
+  assert.doesNotMatch(html, /role="status"/);
+  assert.match(render(waiting, zh), /role="status"/);
   assert.ok(render(paused({ notice: "reviewPending", reviewIssue: "unavailable" }), zh).includes(zhText.reviewIssues.unavailable));
 });

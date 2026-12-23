@@ -71,27 +71,41 @@ export function resolveProtocolTaskBoard(
   return { board: new GroupTaskBoard(validated, lead, roster), tasks: validated };
 }
 
-function extractNaturalOptions(text: string): string[] {
-  const options: string[] = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const match = /^\s*(?:[-*•]|\d+[.)、])\s+(.{1,160})$/.exec(rawLine.trim());
-    if (!match) continue;
-    const item = match[1].trim().replace(/\*\*/g, "");
-    if (!item || item.startsWith("@用户") || item.startsWith("@user")) continue;
-    if (!options.includes(item)) options.push(item);
-    if (options.length >= 6) break;
+// Only a list next to the question can supply quick replies. Do not turn
+// headings and nested explanations elsewhere in a report into send actions.
+function adjacentChoices(lines: string[], question: number, step: 1 | -1): string[] {
+  const choices: string[] = [];
+  let indent: number | undefined;
+  let marker: string | undefined;
+  for (let i = question + step; i >= 0 && i < lines.length; i += step) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    const match = /^(\s*)([-*•]|(?:\d+|[A-Ha-h])[.)、])\s+(.+)$/.exec(line);
+    if (!match) break;
+    const depth = match[1].length;
+    if (indent !== undefined && depth > indent) continue;
+    if (indent !== undefined && depth < indent) return [];
+    indent = depth;
+    const kind = match[2].replace(/\d+/, "#").replace(/[A-Ha-h]/, "A");
+    if (marker && marker !== kind) break;
+    marker = kind;
+    const label = match[3].trim().replace(/\*\*/g, "");
+    if (!label || label.length > 160 || /^@(?:用户|用戶|user)/iu.test(label)) break;
+    if (!choices.includes(label)) choices.push(label);
   }
-  return options;
+  return (step === 1 ? choices : choices.reverse()).slice(0, 6);
 }
 
-function extractNaturalQuestion(text: string): string {
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const line = lines[i]!;
+function naturalAsk(text: string) {
+  const lines = text.trimEnd().split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
     const stripped = line.replace(/^@(?:用户|用戶|user)\s*[:：,，]?\s*/iu, "").trim();
-    if (stripped && (line !== stripped || /[?？]$/.test(stripped))) return stripped.slice(0, 400);
+    if (!stripped || (line === stripped && !/[?？]$/.test(stripped))) continue;
+    const after = adjacentChoices(lines, i, 1);
+    return { question: stripped.slice(0, 400), options: after.length >= 2 ? after : adjacentChoices(lines, i, -1) };
   }
-  return (lines.at(-1) ?? "").slice(0, 400);
+  return { question: (lines.at(-1) ?? "").trim().slice(0, 400), options: [] };
 }
 
 /** Build a structured interactive prompt card payload when an employee awaits user input. */
@@ -120,8 +134,7 @@ export function resolveGroupPendingAsk(params: {
     }
     const msg = roundResults.find(m => m && m.senderEmployeeId === senderId && m.status === "complete");
     if (msg?.content?.trim()) {
-      const question = extractNaturalQuestion(msg.content);
-      const options = extractNaturalOptions(msg.content);
+      const { question, options } = naturalAsk(msg.content);
       const targetId = msg.routeMeta?.proposedHandoff?.targetId;
       const target = targetId ? exactMember(targetId, profiles, config) : undefined;
       const validTarget = target && target.id !== senderId ? target : undefined;

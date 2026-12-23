@@ -293,10 +293,17 @@ grants as direct chat before replacing a revision. The transcript holds only
 attachment metadata and content-addressed image references. Selected employees
 receive eligible images at their chip positions for this run, including later
 rounds, according to each resolved model's effective image-input capability.
-Follow-ups can replay at most four saved historical images within a shared
-10 MB budget, using verified session blobs, never old source paths. Missing,
+Follow-ups replay verified session blobs newest-first without a fixed image
+count. Reserve current images first; allow 21 MiB raw across the replay to
+leave room for Base64 and non-image content on the 32 MiB loopback. Keep
+per-image and context checks and never reopen old source paths. Missing,
 over-limit and non-vision cases get an explicit fallback and visible warning.
 The supervisor never receives pixels; attachment names cannot address a member.
+
+**Group confirmation.** Show explicit choices as supplied. For unstructured
+replies only infer choices from a list adjacent to the question, not nested
+report details. Keep long options left aligned and scrollable, with an
+independent reply row. Suppress redundant waiting text while the card is open.
 
 **Group tools.** Identify the employee on active tools and approval requests.
 Automatic input follows each resolved model's smaller configured/catalog

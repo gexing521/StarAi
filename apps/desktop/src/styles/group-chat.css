@@ -976,6 +976,10 @@
 .sidebar-primary-nav .btn.sidebar-primary-item { justify-content: flex-start; width: 100%; }
 
 .group-ask-card {
+  flex: 0 0 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -998,31 +1002,75 @@
   min-width: 0;
 }
 .group-ask-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--ds-text-primary);
 }
 .group-ask-card-question {
   margin: 0;
+  max-height: min(12vh, 6em);
+  overflow-y: auto;
+  font-weight: var(--font-weight-medium);
   font-size: var(--text-sm);
   line-height: var(--leading-relaxed);
   color: var(--ds-text-primary);
   white-space: pre-wrap;
 }
-.group-ask-card-options,
+.group-ask-card-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(27vh, 236px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--ds-bg-primary);
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-sm);
+}
+.group-ask-card-options .btn {
+  display: grid;
+  grid-template-columns: 1.5em minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 0;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+}
+.group-ask-card-options .btn + .btn { border-top: 1px solid var(--ds-border-subtle); }
+.group-ask-card-options .btn:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: -2px; }
+.group-ask-index {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--ds-tile-hover);
+  border-radius: var(--radius-xs);
+  color: var(--ds-text-muted);
+}
 .group-ask-card-handoff {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 .group-ask-card-custom {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: stretch;
+  gap: 8px;
 }
 .group-ask-card-custom > input {
-  flex: 1 1 auto;
+  box-sizing: border-box;
   min-width: 0;
+}
+.group-ask-card-custom > .btn {
+  min-width: 4.5em;
+  white-space: nowrap;
+  font-size: var(--text-sm);
 }
 
 .group-inspector-tabs {

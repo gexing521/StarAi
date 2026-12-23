@@ -96,6 +96,19 @@ test("applyRoundProtocol builds structured pendingAsk from GroupAskUser protocol
   });
 });
 
+test("pending asks keep adjacent choices, not headings or nested analysis from the report", () => {
+  const ask = (content) => resolveGroupPendingAsk({
+    awaiting: ["emp-pm"], roundSignals: new Map(), profiles, config,
+    roundResults: [{ role: "assistant", status: "complete", senderEmployeeId: "emp-pm", content }],
+  });
+  const report = "1. Window handling\n   - Problem: pending orders\n   - Rule: check status\n2. Timing\n   - Verify cancellation";
+  assert.equal(ask(`${report}\n\n@用户 Which policy?`).options, undefined);
+  assert.deepEqual(ask(`${report}\n\n@用户 Which policy?\n- Per order\n- Per course`).options,
+    ["Per order", "Per course"]);
+  assert.deepEqual(ask("@用户 Which workflow?\nA. Review\n   - Note: slower\nB. Submit").options,
+    ["Review", "Submit"]);
+});
+
 test("resolveGroupPendingAsk extracts natural-language options and proposed handoff from completed reply", () => {
   const pendingAsk = resolveGroupPendingAsk({
     awaiting: ["emp-pm"],

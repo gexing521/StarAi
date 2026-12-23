@@ -1380,7 +1380,7 @@ test("the one-shot provider stream sees a selected image, while a handle in its 
   assert.equal(h.persisted[0].attachments[0].localReference, undefined);
 });
 
-test("image-only routing has a safe summary; history replays only bounded stored images", async (t) => {
+test("image-only routing replays more than four stored images and reports missing blobs", async (t) => {
   const { dataDir, image } = screenshot(t, "@everyone.png");
   const h = discussion({ dataDir, modelFor: () => vision });
   await h.orchestrator.sendAndWait({ sessionId: groupId, text: "", attachments: [image] });
@@ -1393,7 +1393,8 @@ test("image-only routing has a safe summary; history replays only bounded stored
   assert.equal(imageBlocks(h.calls.at(-1)).length, 1);
   h.persisted[0].attachments = Array(9).fill(h.persisted[0].attachments[0]);
   await h.send("@陈默 看图");
-  assert.equal(imageBlocks(h.calls.at(-1)).length, 4);
+  assert.equal(imageBlocks(h.calls.at(-1)).length, 9);
+  assert.ok(!h.persisted.at(-1).routeMeta.warnings?.includes("imageUnavailable"));
   rmSync(join(dataDir, h.persisted[0].attachments[0].ref));
   await h.send("@陆鸣 再看看");
   assert.equal(imageBlocks(h.calls.at(-1)).length, 0);

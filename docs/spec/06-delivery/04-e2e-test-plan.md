@@ -458,3 +458,13 @@ verify group pinning, clock, no priority/effort, ordered encrypted reasoning
 and timing items on tool continuation, expiry, and isolation of the next task.
 Run `pnpm test:e2e:composer-model-selection`, `star-ai-session.test.mjs` and
 `persistent-turn.test.ts`. No live model or user profile is needed.
+
+### Group image replay and confirmation layout
+
+Send more than four small images, then a text-only follow-up. Verify all
+eligible image blocks survive without a warning; removing a stored blob
+must still report unavailability. Check that nested report bullets do not
+become answers. At narrow and normal widths verify that long choices wrap
+within the scrollable list, the reply button stays on one line, and the
+waiting notice returns after dismissing the confirmation. Check that an
+option sends its text once without the display number.

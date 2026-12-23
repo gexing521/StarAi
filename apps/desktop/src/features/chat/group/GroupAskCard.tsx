@@ -76,16 +76,17 @@ export function GroupAskCard({
 
       {ask.options && ask.options.length > 0 ? (
         <div className="group-ask-card-options" role="group" aria-label={t("groupChat.askCard.optionsLabel")}>
-          {ask.options.map((option) => (
+          {ask.options.map((option, index) => (
             <Button
-              key={option}
+              key={`${index}:${option}`}
               type="button"
               size="sm"
-              variant="secondary"
+              variant="ghost"
               disabled={submitting || disabled}
               onClick={() => void sendAnswer(option)}
             >
-              {option}
+              <span className="group-ask-index" aria-hidden="true">{index + 1}</span>
+              <span>{option}</span>
             </Button>
           ))}
         </div>

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
-  MAX_INLINE_IMAGE_BYTES, parseSessionLinks,
+  MAX_INLINED_IMAGE_HISTORY_BYTES, parseSessionLinks,
   type GroupDeliveryWarning, type MessageAttachment, type SessionDetail, type UiMessage,
 } from "@pi-desktop/shared";
 import { composerReferenceProject } from "../composer-file-references.ts";
@@ -10,6 +10,10 @@ import { fileLinePathInProject } from "../file-line-reference.ts";
 import { replayPromptFilePath, replayPromptImage, type PreparedPromptAttachment } from "../prompt-attachments.ts";
 import { SESSION_REFERENCE_TOTAL_LIMIT } from "../session-references.ts";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
+
+// The loopback allows 32 MiB per request. Leave 4 MiB for text, tools and
+// framing, then account for Base64 expansion before reading verified blobs.
+const groupImageBudget = Math.min(MAX_INLINED_IMAGE_HISTORY_BYTES, 28 * 1024 * 1024 * 3 / 4);
 
 export type GroupSource = {
   message: MessageAttachment; inlineData?: string; excerpt?: string;
@@ -59,8 +63,9 @@ export async function prepareGroupInput(
   const sources = new Map<UiMessage, GroupSource[]>();
   const warnings = new Set<GroupDeliveryWarning>();
   let hasImages = false;
-  let imageSlots = 4;
-  let imageBytes = MAX_INLINE_IMAGE_BYTES;
+  // Count actual bytes, not attachment metadata. Current images have priority.
+  let imageBytes = groupImageBudget - prepared.reduce((total, item) =>
+    total + (item.inlineData ? Buffer.byteLength(item.inlineData, "base64") : 0), 0);
   let fileReads = 6;
   let fileChars = 16 * 1024;
   let sessionChars = SESSION_REFERENCE_TOTAL_LIMIT;
@@ -79,8 +84,7 @@ export async function prepareGroupInput(
       if (attachment.kind === "image") {
         hasImages = true;
         if (msg === current) item.inlineData = prepared[index]?.inlineData;
-        else if (imageSlots > 0 && imageBytes > 0) {
-          imageSlots--;
+        else if (imageBytes > 0) {
           const bytes = await replayPromptImage(dataDir, session.id, attachment, imageBytes).catch(() => undefined);
           if (bytes) {
             item.inlineData = bytes.toString("base64");
@@ -139,7 +143,7 @@ export async function prepareGroupInput(
 export async function replayStoredAttachments(
   dataDir: string, sessionId: string, message: UiMessage,
 ): Promise<PreparedPromptAttachment[]> {
-  let budget = MAX_INLINE_IMAGE_BYTES;
+  let budget = groupImageBudget;
   const out: PreparedPromptAttachment[] = [];
   for (const attachment of message.attachments ?? []) {
     const item: PreparedPromptAttachment = { message: attachment, fallbackPath: "" };
