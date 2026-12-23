@@ -1,7 +1,7 @@
 # 08. Component Spec
 
-**Starter teams.** New group chat opens on team templates from the sidebar
-and the AI Employees header. The employee directory does not list templates.
+**Starter teams.** Star Team opens on team templates from the sidebar
+and the Star Agent header. The agent directory does not list templates.
 Preselected employees open the manual picker instead. Switching between
 templates and the picker retains the manual draft until the dialog closes.
 Each of the five templates includes one full-stack developer.
@@ -38,7 +38,7 @@ Never show raw reasoning, redacted blocks, signatures or heartbeat data. Keep
 real tool progress available without a summary. Failed drafts do not survive a
 retry. Reopening an accepted reply restores its summary; Copy uses only the answer.
 
-**Group workspace.** New group chat is a peer of AI Employees in the sidebar
+**Group workspace.** Star Team is a peer of Star Agent in the sidebar
 and shares its visibility setting. The employee page keeps its selection and
 export actions. Both creation paths open the same dialog: search and choose
 2–12 members, first selected leads, choose one of four collaboration modes,

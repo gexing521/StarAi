@@ -236,7 +236,7 @@ export const es = {
     "pluginMarket": "Mercado de plugins",
     "home": "Inicio",
     "newTask": "Nueva tarea",
-    employees: "Empleados IA",
+    employees: employeesEn.employees.title,
     "newProject": "Nuevo proyecto",
     "projects": "Proyectos",
     "remoteProjects": "Remoto",
@@ -1125,7 +1125,7 @@ export const es = {
     sidebarModules: "Módulos de la barra lateral",
     sidebarModule: {
       newTask: "Nueva tarea",
-      employees: "Empleados IA",
+      employees: employeesEn.employees.title,
       scheduled: "Programadas",
       pluginMarket: "Mercado de plugins",
       pinnedSessions: "Sesiones fijadas",

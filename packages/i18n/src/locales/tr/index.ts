@@ -245,7 +245,7 @@ export const tr = {
     pluginMarket: "Eklenti pazarı",
     home: "Ana sayfa",
     newTask: "Yeni görev",
-    employees: "YZ Çalışanlar",
+    employees: employeesEn.employees.title,
     newProject: "Yeni proje",
     projects: "Projeler",
     remoteProjects: "Uzak",
@@ -1132,7 +1132,7 @@ export const tr = {
     sidebarModules: "Kenar çubuğu modülleri",
     sidebarModule: {
       newTask: "Yeni görev",
-      employees: "YZ Çalışanlar",
+      employees: employeesEn.employees.title,
       scheduled: "Zamanlanmış",
       pluginMarket: "Eklenti pazarı",
       pinnedSessions: "Sabitlenmiş oturumlar",

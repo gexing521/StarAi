@@ -8,6 +8,16 @@ const traditional = flattenCatalog(zhTW);
 const korean = flattenCatalog(ko);
 const turkish = flattenCatalog(tr);
 
+test("Star Agent and Star Team keep their brand names in every locale", () => {
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    assert.equal(catalog.nav.employees, "Star Agent", locale);
+    assert.equal(catalog.settings.sidebarModule.employees, "Star Agent", locale);
+    assert.equal(catalog.employees.title, "Star Agent", locale);
+    assert.equal(catalog.groupChat.create.title, "Star Team", locale);
+    assert.match(catalog.employees.directory.emptyDesc, /Star Team/, locale);
+  }
+});
+
 test("shell status and crash copy stay user-facing", () => {
   assert.equal(english["app.tagline"], "Local AI coding partner");
   assert.equal(

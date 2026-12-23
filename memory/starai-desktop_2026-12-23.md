@@ -19,3 +19,8 @@
 - Reproduced the Automatic 0.0.25 → 0.0.27 check returning to available without downloading. Electron Main now rechecks the packaged feed on explicit retry, waits for cancellation to finish and respects a later dismissal. Scheduled checks and Manual mode do not resume the dismissed release.
 - Settings → Info offers Download update for an available in-app release. The banner can show progress and Restart to update again in the same window. Added the action to all nine catalogs.
 - Passed 40 updater tests, 31 localization tests, isolated Electron Settings E2E, desktop typecheck and build, and lint on macOS arm64. NSIS used simulated discovery and transfer, not a native installation. The architecture check still reports three unchanged oversized Rust files under `crates/host-core/src/computer/`.
+
+## Star Agent and Star Team
+
+- Unified the agent directory and team creation labels across all nine locales, including sidebar settings and dialog titles. Kept routes, saved data and team behavior unchanged.
+- Passed 32 localization and 15 desktop tests, including the isolated Electron directory and team creation flow. Desktop typecheck, build and lint passed; both labels were present in the renderer bundle.

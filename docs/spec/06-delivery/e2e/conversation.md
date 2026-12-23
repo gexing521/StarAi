@@ -2,7 +2,7 @@
 
 ## E2E-EMPLOYEES-creative-crews
 
-Boot a fresh isolated profile offline without visiting AI Employees. Verify
+Boot a fresh isolated profile offline without visiting Star Agent. Verify
 all sixteen staff are already available with no install action on opening
 the page. Upgrade a partial roster, preserving disabled and customized staff
 and unrecognized same-name files. Remove a starter, restart, verify it stays
@@ -76,7 +76,7 @@ same-name creation. Coverage: `group-image-ipc.test.mjs`,
 
 ## E2E-GROUP-workspace
 
-Open New group chat next to AI Employees. Check the member guidance, minimum
+Open Star Team next to Star Agent. Check the member guidance, minimum
 selection, first-member leadership, default title and optional avatar. Create
 the group and verify one identity across the session badge, header and empty
 view. Change the photo and restore the default in settings. Also check the

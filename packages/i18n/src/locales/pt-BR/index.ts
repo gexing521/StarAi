@@ -235,7 +235,7 @@ export const ptBR = {
     pluginMarket: "Mercado de plugins",
     home: "Início",
     newTask: "Nova tarefa",
-    employees: "Funcionários IA",
+    employees: employeesEn.employees.title,
     newProject: "Novo projeto",
     projects: "Projetos",
     remoteProjects: "Remoto",
@@ -1122,7 +1122,7 @@ export const ptBR = {
     sidebarModules: "Módulos da barra lateral",
     sidebarModule: {
       newTask: "Nova tarefa",
-      employees: "Funcionários IA",
+      employees: employeesEn.employees.title,
       scheduled: "Agendadas",
       pluginMarket: "Marketplace de plugins",
       pinnedSessions: "Sessões fixadas",

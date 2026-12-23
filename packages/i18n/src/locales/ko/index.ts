@@ -245,7 +245,7 @@ export const ko = {
     pluginMarket: "플러그인 마켓",
     home: "홈",
     newTask: "새 작업",
-    employees: "AI 직원",
+    employees: employeesEn.employees.title,
     newProject: "새 프로젝트",
     projects: "프로젝트",
     remoteProjects: "원격",
@@ -1132,7 +1132,7 @@ export const ko = {
     sidebarModules: "사이드바 모듈",
     sidebarModule: {
       newTask: "새 작업",
-      employees: "AI 직원",
+      employees: employeesEn.employees.title,
       scheduled: "예약됨",
       pluginMarket: "플러그인 마켓",
       pinnedSessions: "고정된 세션",

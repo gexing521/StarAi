@@ -236,7 +236,7 @@ export const de = {
     "pluginMarket": "Plugin-Marktplatz",
     "home": "Startseite",
     "newTask": "Neue Aufgabe",
-    employees: "KI-Mitarbeiter",
+    employees: employeesEn.employees.title,
     "newProject": "Neues Projekt",
     "projects": "Projekte",
     "remoteProjects": "Remote",
@@ -1125,7 +1125,7 @@ export const de = {
     sidebarModules: "Seitenleistenmodule",
     sidebarModule: {
       newTask: "Neue Aufgabe",
-      employees: "KI-Mitarbeiter",
+      employees: employeesEn.employees.title,
       scheduled: "Geplant",
       pluginMarket: "Plugin-Marktplatz",
       pinnedSessions: "Angeheftete Sitzungen",

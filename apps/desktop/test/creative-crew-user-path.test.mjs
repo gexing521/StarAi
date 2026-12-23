@@ -56,10 +56,14 @@ window.probe = async () => {
   const app = createRoot(document.querySelector("#root"));
   flushSync(() => app.render(<EmployeesPage />));
   await paint();
+  check(document.querySelector(".employees-title")?.textContent === "Star Agent", "agent page title");
   check(!all(".starter-team-card").length, "templates in employee directory");
   const openGroup = async () => {
-    document.querySelector('.employees-header [aria-haspopup="dialog"]').click();
+    const trigger = document.querySelector('.employees-header [aria-haspopup="dialog"]');
+    check(trigger?.textContent.trim() === "Star Team", "team creation action");
+    trigger.click();
     await paint();
+    check(document.querySelector("dialog[open] #group-create-title")?.textContent === "Star Team", "team dialog title");
   };
   await openGroup();
   check(all("dialog[open] .starter-team-card").length === 5, "missing group templates");
@@ -105,11 +109,12 @@ window.probe = async () => {
     check(records.size === new Set(teams.slice(0, i + 1).flatMap(t => t.memberPresetIds)).size, "shared members");
     await openGroup();
   }
-  all("button").find(b => b.textContent.includes("一键安装全部预设员工")).click();
+  const installAll = () => all("button").find(b => b.textContent.includes(i18n.t("employees.starterTeams.installAll")));
+  installAll().click();
   await paint();
   check(records.size === 16 && records.get(first.id).body === "personal", "starter merge");
   await portraits(".employee-card", 16);
-  check(!all("button").some(b => b.textContent.includes("一键安装全部预设员工")), "install action still visible");
+  check(!installAll(), "install action still visible");
   const cancel = async () => {
     all("dialog button").find(b => b.textContent === "取消").click();
     await paint();
@@ -140,7 +145,7 @@ window.probe = async () => {
   await paint();
   check(!chips().length && !neonChips().length, "stale group after revocation");
   check([...records.values()].every(r => r.permissionPreset === "auto" && r.tools.includes("Bash")), "starter tools");
-  all("button").find(b => b.textContent.includes("新建员工")).click();
+  all("button").find(b => b.textContent.includes(i18n.t("employees.actions.newEmployee"))).click();
   await paint();
   all(".emp-tab-btn").find(b => b.textContent.includes("模型与权限")).click();
   await paint();
