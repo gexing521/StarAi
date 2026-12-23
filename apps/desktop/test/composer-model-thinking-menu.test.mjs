@@ -80,7 +80,7 @@ test("switching models adopts the target default without resetting same-model ov
 test("the menu root carries the reasoning slider itself", () => {
   // The root view renders the slider and nothing else for the level: there is
   // no reasoning entry left to open a list of levels.
-  assert.match(composerSource, /\{thinkingMenuLevels\.length > 1 \? \(/);
+  assert.match(composerSource, /\{!persistentMode\?\.checked && thinkingMenuLevels\.length > 1 \? \(/);
   assert.match(composerSource, /className="composer-thinking-slider"/);
   assert.doesNotMatch(composerSource, /showView\("thinking"\)/);
   assert.doesNotMatch(composerSource, /composer-thinking-list/);

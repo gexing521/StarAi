@@ -313,6 +313,7 @@ import {
 } from "./opencode-session-headers.js";
 import { withCodexCacheableInstructions } from "./codex-cacheable-instructions.js";
 import { withFastModeOptions } from "./fast-mode.js";
+import { PersistentTurn } from "./persistent-turn.js";
 import { withSessionAffinityOptions } from "./session-affinity.js";
 import { withCompactionRequestHeaders } from "./compaction-request.js";
 import type { CompactionRequestShape } from "./compaction-diagnostics.js";
@@ -383,6 +384,7 @@ export type RuntimePromptAttachment = Omit<AgentPromptAttachment, "kind"> & {
 };
 
 export type RuntimePrompt = {
+  persistentReasoning?: boolean;
   text: string;
   /** Trusted Main delivery, already recorded as a tool row. */
   backgroundCompletion?: UiMessage;
@@ -2124,6 +2126,7 @@ export class DesktopAgentRuntime {
   private infiniteProviderRetry = false;
   private backgroundJobContinuationEnabled = false;
   private fastMode = false;
+  private persistentTurn?: PersistentTurn;
   private jevApiKey?: string;
   private computerUseEnabled = false;
   private codemodeEnabled = false;
@@ -2441,13 +2444,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             },
           ),
           m.api,
-          this.fastMode,
+          !this.persistentTurn && this.fastMode,
         );
         // Both output clamps, ours and pi-ai's inside `streamSimple`, must see
         // the instructions the adapter sends, not every superseded snapshot.
         const requestContext = requestTranscript(m, context);
         const attemptOptions: SimpleStreamOptions = {
-          ...hookedOptions,
+          ...(this.persistentTurn?.options(hookedOptions) ?? hookedOptions),
           // Cap the output budget at the pi-desktop layer so the estimate
           // holds for both adapter branches: `streamSimple` re-derives
           // max_tokens, but the low-level `stream` path used by
@@ -9857,8 +9860,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.assertNotRunning();
     const turnId = durableTurnId?.trim() || randomUUID();
     return this.trackTurnOperation(turnId, async () => {
+      if (typeof input !== "string" && input.persistentReasoning) this.persistentTurn = new PersistentTurn();
       try { return await this.promptTurn(input, userMessageId, turnId); }
       finally {
+        this.persistentTurn = undefined;
         // The run claim belongs to this turn only.
         this.modeState.endTurn();
         await this.batchPlanner.drain();

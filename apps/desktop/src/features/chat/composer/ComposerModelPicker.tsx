@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ComposerModelList } from "./ComposerModelList";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { IconBot, IconChevronDown, IconZap } from "../../../components/icons";
-import { TooltipButton } from "../../../components/ui";
+import { SettingsToggle, TooltipButton } from "../../../components/ui";
 import type { useComposerModelMenu } from "./hooks/useComposerModelMenu";
 import { ThinkingLevelSlider, thinkingHeatTier } from "./ThinkingLevelSlider";
 
@@ -18,6 +18,7 @@ export type ComposerModelPickerProps = {
   thinkingLevel: string;
   /** The selected model asks for OpenAI's priority tier (ADR 0334). */
   fastMode?: boolean;
+  persistentMode?: { checked: boolean; toggle: () => void };
   selectedProviderId?: string;
   selectedModelId?: string;
   controlsBlocked: boolean;
@@ -36,6 +37,7 @@ export function ComposerModelPicker({
   thinkingLabel,
   thinkingLevel,
   fastMode = false,
+  persistentMode,
   selectedProviderId,
   selectedModelId,
   controlsBlocked,
@@ -107,7 +109,7 @@ export function ComposerModelPicker({
             <IconBot size={14} />
           </span>
           <span className="composer-model-thinking-model">{modelLabel}</span>
-          {thinkingLevel !== "off" ? (
+          {thinkingLevel !== "off" || persistentMode?.checked ? (
             <span
               className="composer-model-thinking-level"
               data-heat={thinkingHeatTier(thinkingLevel)}
@@ -141,7 +143,14 @@ export function ComposerModelPicker({
             onOpenModelSettings();
           } : undefined}
         />
-        {thinkingMenuLevels.length > 1 ? (
+        {persistentMode ? (
+          <div className="composer-model-reasoning composer-persistent-mode">
+            <span>{t("chat.persistentMode")}<small>{t("chat.persistentHint")}</small></span>
+            <SettingsToggle checked={persistentMode.checked} onChange={persistentMode.toggle}
+              disabled={controlsBlocked} label={`${t("chat.persistentMode")} · ${t("chat.persistentHint")}`} />
+          </div>
+        ) : null}
+        {!persistentMode?.checked && thinkingMenuLevels.length > 1 ? (
           <div className="composer-model-reasoning">
             <span className="composer-model-reasoning-label" aria-hidden="true">
               {t("chat.reasoningShort")}

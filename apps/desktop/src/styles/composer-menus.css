@@ -589,6 +589,18 @@
 }
 
 /* Reasoning is a footer setting for the selected model, under one hairline. */
+.composer-persistent-mode {
+  justify-content: space-between;
+  font-size: var(--text-xs);
+}
+
+.composer-persistent-mode small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-2xs);
+}
+
 .composer-model-reasoning {
   display: flex;
   align-items: center;

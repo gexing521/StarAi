@@ -1,6 +1,7 @@
 import { composerReferenceProject } from "../composer-file-references";
 import { backgroundContinuationOrigin, backgroundCompletionMessage } from "../runtime/background-continuations";
 import { expandMcpInvocation } from "../composer-mcp";
+import { supportsPersistentReasoning } from "@pi-desktop/shared";
 import { IPC, ErrorCodes, compactionRecordId, composeMentionPrompt, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@pi-desktop/shared";
 import { modePermissionFor } from "@pi-desktop/shared";
 import type { FinishTurn } from "../runtime/plans";
@@ -380,6 +381,10 @@ export function registerAgentIpc({
       session,
       settings,
     );
+    const persistentReasoning = req.persistentReasoning === true;
+    if (persistentReasoning && !supportsPersistentReasoning(launch.sidecarParams.provider, launch.modelId)) {
+      throw new Error("Persistent reasoning requires GPT-6.3 Astra on a Responses endpoint.");
+    }
     sidecar.setProjectInstructionRoot(req.sessionId, launch.workspaceRoot ?? launch.projectPath);
 
     // Open a durable turn row, then persist the user message under it.
@@ -652,6 +657,11 @@ export function registerAgentIpc({
         "agent.prompt",
         {
           ...launch.sidecarParams,
+          ...(persistentReasoning ? {
+            persistentReasoning: true,
+            provider: { ...launch.sidecarParams.provider, apiStyle: "responses" },
+            infiniteProviderRetry: false,
+          } : {}),
           mode: preparedMode?.modeTurn ? preparedMode.definition.id : promptMode,
           ...(modeDefinition ? { modeDefinition: toSidecarModeDefinition(modeDefinition) } : {}),
           ...(preparedMode?.modeTurn ? { modeTurn: preparedMode.modeTurn } : {}),

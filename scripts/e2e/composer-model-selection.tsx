@@ -63,6 +63,7 @@ const writes: Array<{ providerId?: string; modelId?: string; thinkingLevel: Sess
 
 function Fixture() {
   const [modelId, setModelId] = useState("model-a");
+  const [persistent, setPersistent] = useState(false);
   // Start with a manual value that differs from Model A's default.
   const [thinkingLevel, setThinkingLevel] = useState<SessionThinkingLevel>("low");
   const controller = useComposerModelMenu({
@@ -84,7 +85,8 @@ function Fixture() {
     <div className="composer-stack" style={{ position: "absolute", left: 120, top: 300, width: 640 }}>
       <ComposerModelPicker
         t={i18n.t} controller={controller} modelLabel={modelId}
-        thinkingLabel={thinkingLevel} thinkingLevel={thinkingLevel}
+        thinkingLabel={persistent ? i18n.t("chat.persistentMode") : thinkingLevel} thinkingLevel={thinkingLevel}
+        persistentMode={modelId === "model-a" ? { checked: persistent, toggle: () => setPersistent(!persistent) } : undefined}
         selectedProviderId={provider.id} selectedModelId={modelId}
         controlsBlocked={false} onCloseOtherMenus={() => {}}
       />
@@ -104,6 +106,17 @@ globalThis.composerModelSelectionProbe = async () => {
   await settle();
   document.querySelector<HTMLButtonElement>(".composer-model-thinking-chip")!.click();
   await settle();
+  const toggle = document.querySelector<HTMLButtonElement>(".composer-persistent-mode [role=switch]")!;
+  if (toggle.getAttribute("aria-checked") !== "false") throw new Error("Persistent must default off");
+  toggle.click();
+  await settle();
+  if (toggle.getAttribute("aria-checked") !== "true" || document.querySelector(".composer-thinking-slider") ||
+      !document.querySelector(".composer-model-thinking-chip")?.textContent?.includes("∞")) {
+    throw new Error("Persistent must replace the fixed effort without writing a new default");
+  }
+  toggle.click();
+  await settle();
+  if (!document.querySelector(".composer-thinking-slider") || writes.length) throw new Error("Fixed effort must be restored");
   const modelRows = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".composer-model-list [role=menuitemradio]"));
   const railItems = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".composer-model-rail [role=menuitemradio]"));
   const recentRows = modelRows();

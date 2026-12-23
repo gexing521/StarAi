@@ -791,6 +791,8 @@ export const de = {
     "permissionMode": "Berechtigungsmodus",
     "reasoningLevel": "Argumentationsebene",
     "fastModeBadge": "Fast",
+    "persistentMode": "∞ Dauermodus",
+    "persistentHint": "Nur diese Aufgabe · Bis 24 Std., ggf. höhere Kosten.",
     "fastModeOn": "Fast-Modus für diese Sitzung an. Antworten kommen schneller und verbrauchen mehr Nutzungslimit deines Abos.",
     "fastModeOnUsage": "Fast-Modus für diese Sitzung an. Dieses Modell wird pro Token zum höheren Preis der Prioritätsstufe abgerechnet.",
     "fastModeOff": "Fast-Modus für diese Sitzung aus.",

@@ -518,6 +518,7 @@ async function handle(method: string, params: any): Promise<unknown> {
       const prompt: RuntimePrompt = {
         text: content,
         ...(params.backgroundCompletion ? { backgroundCompletion: params.backgroundCompletion } : {}),
+        ...(params.persistentReasoning === true ? { persistentReasoning: true } : {}),
         mcpServerIds: parseMcpServerIds(params.mcpServerIds),
         mcpToolNames: parseMcpToolNames(params.mcpToolNames),
         attachments,

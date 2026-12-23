@@ -56,6 +56,7 @@ export type ComposerToolbarProps = {
   thinkingLabel: string;
   /** The selected model asks for OpenAI's priority tier (ADR 0334). */
   modelFastMode?: boolean;
+  persistentMode?: { checked: boolean; toggle: () => void };
   contextUsage: ContextUsage | null;
   value: string;
   modelReady: boolean;
@@ -99,6 +100,7 @@ export function ComposerToolbar({
   modelGroupLabel,
   thinkingLabel,
   modelFastMode = false,
+  persistentMode,
   contextUsage,
   value,
   modelReady,
@@ -200,6 +202,7 @@ export function ComposerToolbar({
           modelGroupLabel={modelGroupLabel}
           thinkingLabel={thinkingLabel}
           fastMode={modelFastMode}
+          persistentMode={persistentMode}
           thinkingLevel={thinkingLevel}
           selectedProviderId={providerId}
           selectedModelId={modelId}

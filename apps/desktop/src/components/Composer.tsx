@@ -18,6 +18,7 @@ import {
   defaultThinkingLevelForProvider,
   imageGenerationBindings,
   isStarAiProviderId,
+  supportsPersistentReasoning,
   initialThinkingLevelForBinding,
   initialThinkingLevelForUnmatchedModel,
   normalizeLargePasteThreshold,
@@ -419,7 +420,13 @@ export function Composer({
     thinkingProvider,
     configuredThinkingLevel,
   );
-  const thinkingLabel = thinkingLevel;
+  const persistentAvailable = !remoteSession && !nativeSession && !groupSession &&
+    supportsPersistentReasoning(provider, modelId);
+  const persistentKey = JSON.stringify([draftKey, provider?.id, modelId]);
+  const [persistentSelection, setPersistentSelection] = useState<string | null>(null);
+  const persistent = persistentAvailable && persistentSelection === persistentKey;
+  useEffect(() => { setPersistentSelection(null); }, [persistentKey, persistentAvailable]);
+  const thinkingLabel = persistent ? t("chat.persistentMode") : thinkingLevel;
   const modelLabel = modelId
     ? composerModelDisplayName(provider, modelId)
     : t("chat.model");
@@ -482,7 +489,11 @@ export function Composer({
     pasting,
     activeFileReferences,
     t,
-    sendPrompt,
+    sendPrompt: persistent && !runActive ? async (text, snapshot, sessionId, onAccepted) => {
+      const accepted = await sendPrompt(text, snapshot, sessionId, onAccepted, true);
+      if (accepted) setPersistentSelection((key) => key === persistentKey ? null : key);
+      return accepted;
+    } : sendPrompt,
     steerPrompt,
     sendQueuedNow,
     queuedPrompts,
@@ -694,7 +705,11 @@ export function Composer({
             modelLabel={modelLabel}
             modelGroupLabel={provider && isStarAiProviderId(provider.id) ? providerDisplayName(provider) : undefined}
             thinkingLabel={thinkingLabel}
-            modelFastMode={sessionFastModeActive(provider, modelId, activeSession ?? draftConfiguration)}
+            persistentMode={persistentAvailable && !runActive ? {
+              checked: persistent,
+              toggle: () => setPersistentSelection(persistent ? null : persistentKey),
+            } : undefined}
+            modelFastMode={!persistent && sessionFastModeActive(provider, modelId, activeSession ?? draftConfiguration)}
             contextUsage={composerContextUsage ?? null}
             value={value}
             modelReady={modelReady}

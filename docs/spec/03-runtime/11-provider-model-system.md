@@ -1,5 +1,16 @@
 # 11. Provider & Model System
 
+### Persistent reasoning (Astra)
+
+The local composer can opt one foreground GPT-6.3 Astra task into persistent
+reasoning on a managed account or an explicit Responses endpoint. The option
+defaults off and never changes the stored thinking ladder. Managed requests use
+the authenticated `/pg/responses` route instead of Chat Completions. The main
+turn sends the hosted clock, encrypted reasoning include and a 24h deadline,
+without fixed effort or priority. Replay the original ordered output before tool
+results; retain the cutoff after compaction and never request automatic renewal.
+The state lives only for this prompt, not queued work, delegates or app restarts.
+
 ## 1. Goal
 
 PI-Desktop must support **all major market model vendors and models** that users commonly need, without hardcoding a tiny allowlist as product ceiling.
