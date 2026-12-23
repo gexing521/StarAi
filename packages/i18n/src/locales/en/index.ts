@@ -219,6 +219,7 @@ export const en = {
     downloading: "Downloading update… {{percent}}%",
     downloaded: "Version {{version}} is ready to install.",
     restart: "Restart to update",
+    download: "Download update",
     viewRelease: "Open download page",
     whatsNew: "What's new",
     releaseNotes: "Release notes",

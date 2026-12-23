@@ -137,6 +137,20 @@ export function UpdatesRow({
         {t("updates.restart")}
       </Button>
     );
+  } else if (update?.status === "available" && update.mode === "in-app") {
+    action = (
+      <Button
+        variant="primary"
+        disabled={preferenceSaving}
+        onClick={() => void api.updatesDownload().catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          showToast(t("updates.error", { message }), { variant: "error" });
+        })}
+      >
+        <IconDownload size={14} />
+        {t("updates.download")}
+      </Button>
+    );
   } else if (update?.status === "available" && update.mode === "manual") {
     action = (
       <Button

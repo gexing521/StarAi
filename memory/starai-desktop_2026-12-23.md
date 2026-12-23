@@ -13,3 +13,9 @@
 - Adapted Valen-Team/open-skydive v0.6.4 local navigation, guarded Find continuation and streaming pointer previews in `packages/computer-use`. The existing host still owns all input, permissions and Stop. Taking the wheel cancels the pending planner request.
 - In the Page Down fixture with screenshots, two planning requests and one independent review became one independent review. This measures requests inside Computer, not real-device latency.
 - Verified 121 package tests and 46 desktop tests including isolated Electron permissions and sidecar RPC, computer-use and desktop builds, desktop typecheck and repository lint on macOS arm64. Windows is covered by fixtures, not native device input. No live model or personal desktop was used.
+
+## Resume a dismissed desktop update
+
+- Reproduced the Automatic 0.0.25 → 0.0.27 check returning to available without downloading. Electron Main now rechecks the packaged feed on explicit retry, waits for cancellation to finish and respects a later dismissal. Scheduled checks and Manual mode do not resume the dismissed release.
+- Settings → Info offers Download update for an available in-app release. The banner can show progress and Restart to update again in the same window. Added the action to all nine catalogs.
+- Passed 40 updater tests, 31 localization tests, isolated Electron Settings E2E, desktop typecheck and build, and lint on macOS arm64. NSIS used simulated discovery and transfer, not a native installation. The architecture check still reports three unchanged oversized Rust files under `crates/host-core/src/computer/`.

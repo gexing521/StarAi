@@ -212,6 +212,7 @@ export const es = {
     "downloading": "Descargando actualización... {{percent}}%",
     "downloaded": "La versión {{version}} está lista para instalarse.",
     "restart": "Reiniciar para actualizar",
+    "download": "Descargar actualización",
     "viewRelease": "Abrir página de descargas",
     "whatsNew": "Novedades",
     "releaseNotes": "Notas de la versión",

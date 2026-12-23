@@ -221,6 +221,7 @@ export const tr = {
     downloading: "Güncelleme indiriliyor… %{{percent}}",
     downloaded: "{{version}} sürümü kuruluma hazır.",
     restart: "Güncellemek için yeniden başlat",
+    download: "Güncellemeyi indir",
     viewRelease: "İndirme sayfasını aç",
     whatsNew: "Yenilikler",
     releaseNotes: "Sürüm notları",

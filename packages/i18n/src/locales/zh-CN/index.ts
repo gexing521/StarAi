@@ -214,6 +214,7 @@ export const zhCN = {
     downloading: "正在下载更新… {{percent}}%",
     downloaded: "新版本 {{version}} 已就绪，可安装。",
     restart: "重启以更新",
+    download: "下载更新",
     viewRelease: "打开下载页",
     whatsNew: "更新内容",
     releaseNotes: "发版日志",

@@ -211,6 +211,7 @@ export const ptBR = {
     downloading: "Baixando atualização… {{percent}}%",
     downloaded: "A versão {{version}} está pronta para ser instalada.",
     restart: "Reiniciar para atualizar",
+    download: "Baixar atualização",
     viewRelease: "Abrir página de downloads",
     whatsNew: "Novidades",
     releaseNotes: "Notas da versão",

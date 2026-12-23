@@ -214,6 +214,7 @@ export const zhTW = {
     downloading: "正在下載更新… {{percent}}%",
     downloaded: "新版本 {{version}} 已就緒，可安裝。",
     restart: "重啟以更新",
+    download: "下載更新",
     viewRelease: "開啟下載頁",
     whatsNew: "更新內容",
     releaseNotes: "發版日誌",

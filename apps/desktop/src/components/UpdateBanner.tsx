@@ -40,6 +40,11 @@ export function UpdateBanner() {
     shownManualReminderVersions.add(manualReminderVersion);
   }, [manualReminderVersion]);
   const [dismissedState, setDismissedState] = useState<string | null>(null);
+  useEffect(() => {
+    // Once Main owns the dismissal, local feedback must not hide a later
+    // retry of the same version and status in this window.
+    if (update?.dismissed) setDismissedState(null);
+  }, [update?.dismissed]);
 
   if (!update?.availableVersion) return null;
   const stateKey = `${update.availableVersion}:${update.status}`;
@@ -126,7 +131,7 @@ export function UpdateBanner() {
         className="update-notice-dismiss"
         onClick={() => {
           setDismissedState(stateKey);
-          void api.updatesDismiss().catch(() => undefined);
+          void api.updatesDismiss().catch(() => setDismissedState(null));
         }}
       >
         <IconClose className="size-3.5" />

@@ -1107,16 +1107,22 @@
   Settings row still shows it and opens Releases. 5) Select Automatic and
   surface an available version. Dismiss the in-app banner while downloading;
   verify the transfer is cancelled and the update will not install on quit.
-  Restart, check the same version again, and verify it remains dismissed and
-  does not download. Then surface a newer version and verify automatic
-  downloading resumes. 6) Launch the portable ZIP profile and confirm Manual
+  Restart and let a scheduled check rediscover the same version. Verify
+  it stays dismissed without a transfer. 6) Choose Download update in Info;
+  verify the banner returns, progress advances, and Restart to update appears
+  without an automatic restart. Repeat with an explicit menu check and with
+  an immediate double-click while cancellation is still settling. Verify one
+  new transfer. Check offline and verify a failed request does not authorize
+  the next background check. 7) Dismiss again and offer a newer version;
+  automatic downloading resumes. 8) Launch the ZIP profile and confirm Manual
   is the default; inspect the warning before explicitly selecting Automatic.
 - **Expected**: The preference persists per installation. Manual performs
   discovery only and stores the last reminded version so repeated checks and
   app restarts do not repeat the notice; the Info row remains actionable. A
-  dismissed version stays ignored across restarts in either mode. In-app
+  dismissed release stays ignored by scheduled checks across restarts. In-app
   dismissal cancels an active transfer and prevents install-on-quit for that
-  version; a newer release clears the dismissal and resumes automatic delivery.
+  version. A newer release or an explicit in-app request confirmed by the
+  packaged feed clears the dismissal. Manual mode stays notify-only.
   ZIP and legacy portable builds default to Manual, and Automatic is an
   explicit, warned opt-in that can replace the extracted copy with NSIS.
 - **Specs linked**: `03-runtime/07-process-model.md`,
@@ -1125,7 +1131,8 @@
 - **Milestone**: M6+
 - **Status**: Setting selection/persistence covered by
   `pnpm test:e2e:settings-scroll`; dismissal and download cancellation covered
-  by `updater-controller.test.mjs`. Packaged Windows installer journey remains
+  by `updater-controller.test.mjs` and `star-ai-updater.test.mjs`. The
+  Settings probe also covers same-version retry. Native Windows install remains
   runner validation.
 
 ## E2E-217: Windows host starts on a clean x64-emulated ARM64 install

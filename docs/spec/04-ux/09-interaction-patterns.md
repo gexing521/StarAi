@@ -677,8 +677,12 @@ may be retained while exactly one workspace supplies the visible shell context.
   clear of the bottom composer at every supported window size and draft height.
   The notice uses a stable icon/title/message hierarchy, shows determinate
   download progress when available, and keeps the relevant action inside the
-  same surface. Dismissal remains local to the current renderer session; the
-  persisted version marker prevents the same manual reminder from returning.
+  same surface. Main persists the dismissed version across restarts. In
+  Automatic mode, a dismissed release stays available under Settings → Info
+  with a Download update action. That action or an explicit Check for updates
+  rechecks the feed and resumes delivery if still offered. Restore progress
+  and Restart to update even for the same version in the same window. A
+  scheduled check never undoes a dismissal of the same version.
 - When Main attaches localized product notes for the discovered version
   (`UpdateState.releaseNotes`, D164), the notice and Settings → Info Updates
   row show a compact "What's new" list under the status message. Notes come

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { GenericProvider } from "electron-updater/out/providers/GenericProvider.js";
+import { NsisUpdater } from "electron-updater/out/NsisUpdater.js";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +41,50 @@ const { opened } = await import(electronStub);
 hooks.deregister();
 
 const noopLogger = { app: () => {} };
+
+test("an immediate in-app retry waits for NSIS to release its cancelled download", async (t) => {
+  const engine = new NsisUpdater(null, { isPackaged: true, version: "0.0.25" });
+  const info = { version: "0.0.27", files: [{ url: "StarAI-Setup.exe" }] };
+  const cleanup = Promise.withResolvers();
+  const transfers = [];
+  let checks = 0;
+  // Keep electron-updater's real check, event ordering and transfer coalescing.
+  // Replace only remote discovery and the file transfer; never run an installer.
+  engine.getUpdateInfoAndProvider = async () => {
+    checks++;
+    return { info, provider: {} };
+  };
+  engine.doDownloadUpdate = async ({ cancellationToken }) => {
+    transfers.push(cancellationToken);
+    if (transfers.length === 1) {
+      await cleanup.promise;
+      engine.emit("update-cancelled", info);
+      return [];
+    }
+    engine.emit("update-downloaded", info);
+    return ["StarAI-Setup.exe"];
+  };
+  const controller = new AppUpdaterController({
+    ...await profile(t, "provider: generic\n", { piDistribution: "installed" }),
+    logger: noopLogger, send() {}, currentVersion: "0.0.25", platform: "win32",
+    isPackaged: true, autoUpdater: engine,
+  });
+  t.after(() => controller.dispose());
+  await controller.check();
+  await controller.dismiss();
+  assert.equal(transfers[0].cancelled, true);
+  const retry = controller.download();
+  await new Promise(setImmediate);
+  assert.equal(controller.getState().status, "checking");
+  assert.equal(checks, 1);
+  assert.equal(engine.autoInstallOnAppQuit, false);
+  cleanup.resolve();
+  assert.equal((await retry).status, "downloaded");
+  assert.equal(checks, 2);
+  assert.equal(transfers.length, 2);
+  assert.equal(transfers[1].cancelled, false);
+  assert.equal(engine.autoInstallOnAppQuit, true);
+});
 
 test("mandatory Windows delivery stages only eligible installed builds until normal exit", async (t) => {
   for (const [distribution, version, expected] of [
