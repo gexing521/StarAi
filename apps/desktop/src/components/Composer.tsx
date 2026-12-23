@@ -426,7 +426,8 @@ export function Composer({
   const [persistentSelection, setPersistentSelection] = useState<string | null>(null);
   const persistent = persistentAvailable && persistentSelection === persistentKey;
   useEffect(() => { setPersistentSelection(null); }, [persistentKey, persistentAvailable]);
-  const thinkingLabel = persistent ? t("chat.persistentMode") : thinkingLevel;
+  const thinkingLabel = thinkingLevel;
+  const chipThinkingLabel = persistent ? t("chat.persistentMode") : thinkingLabel;
   const modelLabel = modelId
     ? composerModelDisplayName(provider, modelId)
     : t("chat.model");
@@ -704,7 +705,7 @@ export function Composer({
             modelMenu={modelMenu}
             modelLabel={modelLabel}
             modelGroupLabel={provider && isStarAiProviderId(provider.id) ? providerDisplayName(provider) : undefined}
-            thinkingLabel={thinkingLabel}
+            thinkingLabel={chipThinkingLabel}
             persistentMode={persistentAvailable && !runActive ? {
               checked: persistent,
               toggle: () => setPersistentSelection(persistent ? null : persistentKey),

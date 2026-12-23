@@ -106,13 +106,32 @@ globalThis.composerModelSelectionProbe = async () => {
   await settle();
   document.querySelector<HTMLButtonElement>(".composer-model-thinking-chip")!.click();
   await settle();
+  const menu = document.querySelector<HTMLElement>(".composer-model-thinking-menu")!;
+  await Promise.all(menu.getAnimations().map((animation) => animation.finished));
+  await settle();
   const toggle = document.querySelector<HTMLButtonElement>(".composer-persistent-mode [role=switch]")!;
   if (toggle.getAttribute("aria-checked") !== "false") throw new Error("Persistent must default off");
+  const sliderBefore = document.querySelector<HTMLElement>(".composer-thinking-slider")!;
+  const menuBefore = menu.getBoundingClientRect();
+  const sliderRect = sliderBefore.getBoundingClientRect();
+  const toggleBefore = toggle.getBoundingClientRect();
+  if (menu.scrollHeight > menu.clientHeight + 1 || sliderRect.bottom > menuBefore.bottom + 0.5) {
+    throw new Error("Reasoning slider must stay visible inside the menu without outer scrolling");
+  }
   toggle.click();
   await settle();
+  const activeBanner = document.querySelector<HTMLElement>(".composer-persistent-active");
+  const levelBadge = document.querySelector<HTMLElement>(".composer-model-thinking-level");
+  const toggleAfter = toggle.getBoundingClientRect();
   if (toggle.getAttribute("aria-checked") !== "true" || document.querySelector(".composer-thinking-slider") ||
+      !activeBanner || levelBadge?.getAttribute("data-persistent") !== "true" || levelBadge?.hasAttribute("data-heat") ||
       !document.querySelector(".composer-model-thinking-chip")?.textContent?.includes("∞")) {
     throw new Error("Persistent must replace the fixed effort without writing a new default");
+  }
+  const activeRect = activeBanner.getBoundingClientRect();
+  if (Math.abs(toggleAfter.top - toggleBefore.top) > 1 || Math.abs(activeRect.height - sliderRect.height) > 1 ||
+      activeRect.bottom > menu.getBoundingClientRect().bottom + 0.5) {
+    throw new Error(`Toggling persistent mode jumped footer: toggle ${toggleBefore.top}→${toggleAfter.top}, track ${sliderRect.height}→${activeRect.height}`);
   }
   toggle.click();
   await settle();

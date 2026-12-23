@@ -258,3 +258,20 @@ test("the Composer model menu links to Models settings and closes on the way out
   assert.match(pickerSource, /onOpenModelSettings \? \(\) => \{\s*setOpen\(false\);\s*onOpenModelSettings\(\);\s*\} : undefined/);
   assert.match(listSource, /\{onOpenModelSettings \? \(\s*<TooltipButton[\s\S]*?className="composer-model-settings"[\s\S]*?tooltip=\{t\("chat\.manageModels"\)\}[\s\S]*?ariaLabel=\{t\("chat\.manageModels"\)\}/);
 });
+
+test("the reasoning footer stays pinned and shares its slot with persistent mode", () => {
+  assert.match(
+    stylesSource,
+    /\.composer-model-thinking-menu\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;/,
+  );
+  assert.match(
+    stylesSource,
+    /\.composer-model-thinking-menu \.composer-menu-root\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;/,
+  );
+  assert.match(stylesSource, /\.composer-model-body\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;/);
+  assert.match(stylesSource, /\.composer-model-reasoning\s*\{[^}]*flex:\s*0 0 auto;/);
+  assert.match(pickerSource, /className="composer-model-reasoning has-persistent"/);
+  assert.match(pickerSource, /<HelpIcon label=\{t\("chat\.persistentHint"\)\}/);
+  assert.match(pickerSource, /className="composer-persistent-active"/);
+  assert.match(pickerSource, /data-persistent=\{persistentMode\?\.checked \? "true" : undefined\}/);
+});

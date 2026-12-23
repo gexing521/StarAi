@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ComposerModelList } from "./ComposerModelList";
 import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import { IconBot, IconChevronDown, IconZap } from "../../../components/icons";
-import { SettingsToggle, TooltipButton } from "../../../components/ui";
+import { HelpIcon, SettingsToggle, TooltipButton } from "../../../components/ui";
 import type { useComposerModelMenu } from "./hooks/useComposerModelMenu";
 import { ThinkingLevelSlider, thinkingHeatTier } from "./ThinkingLevelSlider";
 
@@ -112,7 +112,8 @@ export function ComposerModelPicker({
           {thinkingLevel !== "off" || persistentMode?.checked ? (
             <span
               className="composer-model-thinking-level"
-              data-heat={thinkingHeatTier(thinkingLevel)}
+              data-heat={persistentMode?.checked ? undefined : thinkingHeatTier(thinkingLevel)}
+              data-persistent={persistentMode?.checked ? "true" : undefined}
             >
               {thinkingLabel}
             </span>
@@ -144,13 +145,43 @@ export function ComposerModelPicker({
           } : undefined}
         />
         {persistentMode ? (
-          <div className="composer-model-reasoning composer-persistent-mode">
-            <span>{t("chat.persistentMode")}<small>{t("chat.persistentHint")}</small></span>
-            <SettingsToggle checked={persistentMode.checked} onChange={persistentMode.toggle}
-              disabled={controlsBlocked} label={`${t("chat.persistentMode")} · ${t("chat.persistentHint")}`} />
+          <div
+            className="composer-model-reasoning has-persistent"
+            data-persistent={persistentMode.checked ? "true" : undefined}
+          >
+            <div className="composer-reasoning-header">
+              {thinkingMenuLevels.length > 1 ? (
+                <span className="composer-model-reasoning-label" aria-hidden="true">
+                  {t("chat.reasoningShort")}
+                </span>
+              ) : null}
+              <div className="composer-persistent-mode">
+                <span className="composer-persistent-label">{t("chat.persistentMode")}</span>
+                <HelpIcon label={t("chat.persistentHint")} className="composer-persistent-help" />
+                <SettingsToggle
+                  checked={persistentMode.checked}
+                  onChange={persistentMode.toggle}
+                  disabled={controlsBlocked}
+                  label={`${t("chat.persistentMode")} · ${t("chat.persistentHint")}`}
+                />
+              </div>
+            </div>
+            {!persistentMode?.checked && thinkingMenuLevels.length > 1 ? (
+              <ThinkingLevelSlider
+                key={`${selectedProviderId}:${selectedModelId}:${thinkingMenuLevels.join("|")}`}
+                levels={thinkingMenuLevels}
+                level={thinkingLevel}
+                label={t("chat.reasoningLevel")}
+                commit={commitThinkingLevel}
+              />
+            ) : null}
+            {persistentMode.checked ? (
+              <div className="composer-persistent-active" role="status">
+                <span className="composer-persistent-active-text">{t("chat.persistentHint")}</span>
+              </div>
+            ) : null}
           </div>
-        ) : null}
-        {!persistentMode?.checked && thinkingMenuLevels.length > 1 ? (
+        ) : thinkingMenuLevels.length > 1 ? (
           <div className="composer-model-reasoning">
             <span className="composer-model-reasoning-label" aria-hidden="true">
               {t("chat.reasoningShort")}
