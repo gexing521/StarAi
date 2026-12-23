@@ -309,6 +309,90 @@ test("Computer rechecks text with local OCR before dispatching the original poin
   }
 });
 
+test("embedded planning dispatches a shortcut before the only model request, a fresh visual review", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  const h = harness({ grant: grantFixture({ capture: "a11y-and-pixels" }) });
+  const requests = [];
+  const tool = createComputerUseTool(deps(h, {
+    readCapabilities: async () => ({ platform: "win32", backend: "windows-uia" }),
+    capture: async ({ nodes }) => ({ mimeType: "image/png", base64: nodes ? "annotated" : "clean" }),
+    complete: async (_provider, context, _thinking, options) => {
+      const review = context.systemPrompt.includes("read-only visual outcome reviewer");
+      requests.push([review ? "review" : "plan", h.calls.includes("computer.act")]);
+      if (review) {
+        assert.equal(context.messages[0].content[1].data, "clean");
+        assert.equal(options.onText, undefined);
+        return { text: '{"verdict":"complete"}' };
+      }
+      return { text: h.calls.includes("computer.act") ? '{"kind":"done","summary":"found"}'
+        : '{"kind":"action","action":{"kind":"press_keys","keys":["pagedown"]}}' };
+    },
+  }));
+  const result = await tool(input({ instruction: "请向下翻页", maxSteps: 3 }));
+  assert.equal(result.content.outcome, "done");
+  assert.deepEqual(requests, [["review", true]]);
+  assert.deepEqual(h.log.filter(e => e.method === "computer.act").map(e => e.params), [{
+    grantId: "cug_1", sessionId: "session-1", expectedRevision: 1, action: { kind: "press_keys", keys: ["pagedown"] },
+  }]);
+  assert.equal(h.calls.at(-1), "computer.grantRevoke");
+});
+
+test("streamed candidate moves only the overlay before completion; replacement, Stop and late text cannot click", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  for (const scenario of ["valid", "replacement", "stop", "malformed"]) {
+    const h = harness();
+    const controller = new AbortController();
+    const prefix = '{"kind":"batch","actions":[{"kind":"click","mark":1},';
+    const full = `${prefix}{"kind":"press_keys","keys":["tab"]}]}`;
+    let during, late;
+    const tool = createComputerUseTool(deps(h, { complete: async (_provider, _context, _level, options) => {
+      late = options.onText;
+      late?.(prefix.slice(0, -2));
+      late?.(prefix);
+      late?.(prefix);
+      during = { cursor: h.cursor.map(e => e.kind), acted: h.calls.includes("computer.act") };
+      if (scenario === "stop") controller.abort();
+      if (scenario === "replacement") return { text: '{"kind":"ask","question":"Which file?"}' };
+      return { text: scenario === "malformed" ? `${prefix}{"kind":"unsafe"}]}` : full };
+    } }));
+    const result = await tool({ ...input({ instruction: "inspect the toolbar and choose", maxSteps: 1 }), signal: controller.signal });
+    assert.deepEqual(during, { cursor: ["show", "move"], acted: false }, scenario);
+    const actions = h.log.filter(e => e.method === "computer.act");
+    assert.equal(actions.length, scenario === "valid" ? 1 : 0, scenario);
+    if (scenario === "valid") assert.deepEqual(actions[0].params.action, { kind: "click", uid: "0.1#ab" });
+    if (scenario === "stop") assert.equal(result.errorCode, "TURN_ABORTED");
+    const final = h.cursor.length;
+    late?.(full);
+    assert.equal(h.cursor.length, final);
+    assert.equal(h.cursor.at(-1).kind, "hide");
+  }
+});
+
+test("takeover aborts only the old planner request and ignores its late candidate", async (t) => {
+  const { createComputerUseTool } = await loadService(t);
+  const { createComputerTakeoverController } = await import("../electron/main/computer-use/takeover.ts");
+  const h = harness();
+  const takeover = createComputerTakeoverController();
+  const signals = [];
+  const handler = createComputerUseTool(deps(h, { takeover, complete: async (_provider, _context, _level, options) => {
+    signals.push(options.signal);
+    if (signals.length > 1) return { text: '{"kind":"ask","question":"Continue?"}' };
+    takeover.setPaused(true);
+    takeover.setPaused(false);
+    options.onText?.('{"kind":"action","action":{"kind":"click","mark":1}}');
+    options.signal.throwIfAborted();
+    return { text: '{"kind":"done","summary":"stale"}' };
+  } }));
+  const result = await handler(input());
+  assert.equal(result.content.outcome, "needs-user");
+  assert.deepEqual(signals.map(signal => signal.aborted), [true, false]);
+  assert.equal(h.calls.filter(method => method === "computer.inspect").length, 2);
+  assert.equal(h.calls.includes("computer.act"), false);
+  assert.equal(h.cursor.some(e => e.kind === "move"), false);
+  takeover.setPaused(true);
+  assert.equal(signals[1].aborted, false, "the completed turn must release its listener");
+});
+
 test("takeover discards pending decisions and the remainder of a batch", async (t) => {
   const { createComputerUseTool } = await loadService(t);
   const { createComputerTakeoverController } = await import("../electron/main/computer-use/takeover.ts");

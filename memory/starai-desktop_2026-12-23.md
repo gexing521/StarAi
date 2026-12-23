@@ -7,3 +7,9 @@
 ## Revert Astra persistent reasoning
 
 - Removed the persistent reasoning toggle, loopback `/pg/responses` switch, IPC/runtime `PersistentTurn` wiring, localized strings and docs added in `80a30cceb` and `fae12a430` because upstream relay channels reject the hosted `clock` tool with HTTP 400.
+
+## Embedded Computer planning
+
+- Adapted Valen-Team/open-skydive v0.6.4 local navigation, guarded Find continuation and streaming pointer previews in `packages/computer-use`. The existing host still owns all input, permissions and Stop. Taking the wheel cancels the pending planner request.
+- In the Page Down fixture with screenshots, two planning requests and one independent review became one independent review. This measures requests inside Computer, not real-device latency.
+- Verified 121 package tests and 46 desktop tests including isolated Electron permissions and sidecar RPC, computer-use and desktop builds, desktop typecheck and repository lint on macOS arm64. Windows is covered by fixtures, not native device input. No live model or personal desktop was used.

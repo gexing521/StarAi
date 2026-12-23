@@ -232,9 +232,27 @@ The loop is a pure module in `packages/computer-use`, independent of Electron:
    `0..1000` coordinate grid) when the grant allows pixels, optional OS OCR text
    boxes merged into Set-of-Mark badges for sparse UIs, a pre-annotation visual
    diff signal against the previous full-window frame, and the grant view.
-2. Decide: one request to the bound model, which must answer against a strict
-   schema with `action`, `batch` (2..5 sequential actions), `zoom`, `switch`,
-   `open_app`, `open_url`, `wait`, `done`, or `ask`.
+2. Decide: on macOS and Windows, try the [embedded Open Skydive planner](../../adr/embedded-skydive-planning.md)
+   once after the initial authorized observation, never in `observeOnly`. Match
+   an entire English or Chinese navigation instruction, not screen text or a
+   fragment of a conditional command. Page and tab navigation, scrolling, Find
+   and a small allowlist of explicitly quoted navigation labels can propose
+   input locally. An unresolved quoted navigation control asks for help. For
+   `find then type "example"`, require a fresh, uniquely focused, enabled native
+   Find field with a new focus and an unchanged grant, window and revision
+   before proposing `set_value`. Never type at an inferred coordinate.
+   Otherwise request one answer from the bound model: `action`, `batch` (2..5
+   sequential actions), `zoom`, `switch`, `open_app`, `open_url`, `wait`, `done`,
+   or `ask`. A closed first action in a streaming reply can move the drawn
+   pointer only. Native input always waits for the complete parsed response.
+   Takeover cancels that observation's planning request and discards pending
+   continuations. Resume from a new full observation without replaying the shortcut.
+   An optional outer boolean `reviewAfter` on `action` or `batch` requests the
+   existing independent review instead of a separate `done` proposal. Only a
+   fully dispatched plan with matching pre/post pixel observations and an
+   available reviewer qualifies. The hint never reaches host-core, never grants
+   success, and does not extend the step limit. With no visual review, the
+   bound model still assesses the result after a local input.
 3. Validate: the schema, then the `uid`/`mark` against the current tree (with
    OCR marks resolved to `basis`-bound coordinates and zoomed `normPoint`
    mapped back to full-window coordinates), the coordinates against the measured

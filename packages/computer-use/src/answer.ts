@@ -41,9 +41,9 @@ const MIN_ZOOM_EXTENT = 40;
 export type ModelAction = ComputerAction & { label?: string };
 
 export type LoopAnswer =
-  | { kind: "action"; action: ModelAction; note?: string }
+  | { kind: "action"; action: ModelAction; note?: string; reviewAfter?: boolean }
   /** Execute 2..5 short sequential actions without intermediate VLM round-trips. */
-  | { kind: "batch"; actions: ModelAction[]; note?: string }
+  | { kind: "batch"; actions: ModelAction[]; note?: string; reviewAfter?: boolean }
   /** Inspect a high-resolution crop of the bound window (or reset back to the full window). */
   | { kind: "zoom"; rect?: ComputerNormRect; reset?: boolean; note?: string }
   /** Read / restore / focus another window of a desktop-scope grant (ADR 0344). */
@@ -406,8 +406,13 @@ export function parseLoopAnswer(text: string): AnswerParse {
       answer: note ? { kind: "wait", ms, note } : { kind: "wait", ms },
     };
   }
+  // A request for an independent review, never a claim of success or a host action.
+  if (value.reviewAfter !== undefined && typeof value.reviewAfter !== "boolean") {
+    return reject("reviewAfter must be a boolean");
+  }
+  const review = value.reviewAfter === true ? { reviewAfter: true } : {};
   if (kind === "batch") {
-    if (Object.keys(value).some((key) => !["kind", "actions", "note"].includes(key))) {
+    if (Object.keys(value).some((key) => !["kind", "actions", "note", "reviewAfter"].includes(key))) {
       return reject("batch with unexpected fields");
     }
     if (
@@ -425,18 +430,18 @@ export function parseLoopAnswer(text: string): AnswerParse {
     }
     const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
     if (value.note !== undefined && !note) return reject("malformed note");
-    return { ok: true, answer: note ? { kind: "batch", actions, note } : { kind: "batch", actions } };
+    return { ok: true, answer: { kind: "batch", actions, ...(note ? { note } : {}), ...review } };
   }
   if (kind !== "action") return reject("unknown answer kind");
 
-  if (Object.keys(value).some((key) => !["kind", "action", "note"].includes(key))) {
+  if (Object.keys(value).some((key) => !["kind", "action", "note", "reviewAfter"].includes(key))) {
     return reject("action with unexpected fields");
   }
   const parsed = parseActionBody(value.action);
   if (!parsed.ok) return parsed;
   const note = value.note === undefined ? undefined : boundedString(value.note, MAX_NOTE_CHARS);
   if (value.note !== undefined && !note) return reject("malformed note");
-  return { ok: true, answer: note ? { kind: "action", action: parsed.action, note } : { kind: "action", action: parsed.action } };
+  return { ok: true, answer: { kind: "action", action: parsed.action, ...(note ? { note } : {}), ...review } };
 }
 
 export type ValidationResult =

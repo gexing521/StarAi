@@ -22,15 +22,20 @@ function sameBounds(a: ComputerRect, b: ComputerRect): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
-export function matchesFrame(frame: Observation, original: Observation): boolean {
+/** Compare the bound window independently of permission to share pixels. */
+export function matchesScope(frame: Observation, original: Observation): boolean {
   const { grant, inspection } = frame;
-  return grant.state === "active" && grant.capture === "a11y-and-pixels" && !!frame.capture?.base64
+  return grant.state === "active" && !grant.paused && grant.appKey === original.grant.appKey
     && !!grant.grantId && !!grant.targetId
     && grant.grantId === original.grant.grantId && grant.sessionId === original.grant.sessionId
     && grant.targetId === original.grant.targetId && grant.revision === original.inspection.revision
     && inspection.grantId === grant.grantId && inspection.revision === grant.revision
     && !inspection.secureInput && sameBounds(inspection.bounds, original.inspection.bounds)
     && sameBounds(grant.bounds, inspection.bounds);
+}
+
+export function matchesFrame(frame: Observation, original: Observation): boolean {
+  return frame.grant.capture === "a11y-and-pixels" && !!frame.capture?.base64 && matchesScope(frame, original);
 }
 
 /** Re-read the full window, never the zoom cache. OCR uids are frame-local. */

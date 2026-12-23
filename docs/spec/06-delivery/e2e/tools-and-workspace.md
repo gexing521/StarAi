@@ -2634,6 +2634,26 @@ indicator, Stop aborting the turn, the drawn cursor, and the loop against a real
 model — is still `NOT RUN`, and so is anything needing Screen Recording. The
 permission-request UI below has isolated fixture automation.
 
+## E2E-1176 — Embedded Computer planning and interruption
+
+- **Platforms / preconditions**: macOS and Windows host fixtures, Computer
+  enabled, synthetic controls and screenshots, injected model responses.
+- **Steps**: Request Page Down with pixels enabled. Run Find then type on
+  both hosts with a newly focused Find field, then with a different focus.
+  Stream a partial batch before returning a valid, replaced or malformed
+  answer. Repeat with Stop and with takeover during inference. Request
+  `reviewAfter` with a failed batch, a changed window and no pixel grant.
+- **Expected**: Page Down reaches the host before the single model request
+  (independent review). Only the fresh Find field receives text. A streamed
+  candidate only moves the overlay; invalidated plans cannot act. Takeover
+  cancels the pending planner, not the resumed call. Ineligible hints never
+  report success. No second provider, desktop controller or stored query.
+- **Spec**: [Computer use](../../03-runtime/computer-use.md#the-bound-model-and-the-loop).
+- **Acceptance / milestone**: E — Tools and permissions, M6+.
+- **Status**: Automated in `packages/computer-use/src/loop.test.ts` and
+  `apps/desktop/test/computer-use-service.test.mjs`. Real-device latency and
+  native app behavior are separate opt-in checks.
+
 ## E2E-COMPUTER-USE-visual-review
 
 - **Platforms**: macOS and Windows. Use a disposable window and injected model

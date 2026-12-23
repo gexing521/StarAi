@@ -238,9 +238,12 @@ export function buildDecisionRequest(
   instruction: string,
   observation: Observation,
   steps: readonly ComputerStepRecord[],
+  allowReview = false,
 ): DecisionRequest {
   return {
-    system: COMPUTER_LOOP_SYSTEM_PROMPT,
+    system: allowReview
+      ? `${COMPUTER_LOOP_SYSTEM_PROMPT}\n- FINAL INPUT: If this action or batch should finish the entire task and the result can be verified visually, add \"reviewAfter\":true to its outer JSON object. The host will check fresh evidence. Omit it when further planning or inspection is needed. Put kind and action/actions before note.`
+      : COMPUTER_LOOP_SYSTEM_PROMPT,
     instruction,
     observation: renderObservation(observation),
     history: renderHistory(steps),

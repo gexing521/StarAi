@@ -543,14 +543,33 @@ export function createComputerUseTool(options: {
       }
     };
 
-    const decide = async (request: DecisionRequest): Promise<string> => {
+    const decide = async (request: DecisionRequest, onText?: (text: string) => void): Promise<string> => {
       signal.throwIfAborted();
-      const result = await complete(provider, decisionContext(request), "off", {
-        sessionId,
-        signal,
-        maxOutputTokens: 1_024,
+      // One observation owns one request. Taking the wheel cancels inference,
+      // not the tool call: the loop will re-observe when the user resumes.
+      const stale = new AbortController();
+      const requestSignal = AbortSignal.any([signal, stale.signal]);
+      const unsubscribe = takeover.subscribe(paused => {
+        if (paused) stale.abort();
       });
-      return result.text ?? "";
+      try {
+        const result = await complete(provider, decisionContext(request), "off", {
+          sessionId,
+          signal: requestSignal,
+          maxOutputTokens: 1_024,
+          onText: (text) => {
+            if (!requestSignal.aborted) onText?.(text);
+          },
+        });
+        signal.throwIfAborted();
+        return result.text ?? "";
+      } catch (error) {
+        // The generation check discards this turn before any input or retry.
+        if (stale.signal.aborted && !signal.aborted) return "";
+        throw error;
+      } finally {
+        unsubscribe();
+      }
     };
 
     let result: ComputerRunResult;
@@ -563,6 +582,7 @@ export function createComputerUseTool(options: {
         },
         {
           observe,
+          platform: capabilities?.platform ?? process.platform,
           takeoverGeneration: takeover.generation,
           act: (action, expectedRevision) =>
             act(action as Parameters<typeof host.call>[1], expectedRevision),

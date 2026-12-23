@@ -22,14 +22,15 @@ import {
   type ComputerStepRecord,
 } from "@pi-desktop/shared";
 
-import { parseLoopAnswer, validateAnswerAction, type LoopAnswer, type ModelAction } from "./answer.js";
-import { isOcrNode, verifyOcrTarget } from "./open-skydive.js";
+import { validateAnswerAction, type ModelAction } from "./answer.js";
+import { isOcrNode, matchesFrame, verifyOcrTarget } from "./open-skydive.js";
+import { continueFind, quickPlan } from "./skydive-planner.js";
+import { cursorPoint, planWithPreview, type Decide } from "./skydive-stream.js";
 import { reviewCompletion, type GoalReviewer } from "./goal-review.js";
 import { VisualFeedback } from "./visual-feedback.js";
 import {
   buildDecisionRequest,
   windowLabel,
-  type DecisionRequest,
   type Observation,
 } from "./prompt.js";
 
@@ -59,8 +60,10 @@ export type ComputerLoopDeps = {
   wait?: (ms: number) => Promise<void>;
   /** Delay between consecutive actions inside a `batch` (default 80ms). */
   batchStepDelayMs?: number;
-  /** One request to the bound model. Returns raw text; the loop parses it. */
-  decide: (request: DecisionRequest) => Promise<string>;
+  /** Native platform of the host, not a value supplied by the model. */
+  platform?: string;
+  /** Text events can preview a target. Only the returned answer may act. */
+  decide: Decide;
   /** Only supplied for a vision-capable session with screenshot permission. */
   verifyGoal?: GoalReviewer;
   onStep?: (step: ComputerStepRecord) => void;
@@ -239,15 +242,7 @@ export async function runComputerLoop(
     }
 
     const target = describeTarget(validated.action, validated.node?.label);
-    const bounds = validated.node?.bounds;
-    const point = bounds
-      ? { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
-      : validated.action.point
-        ? {
-            x: observation.grant.bounds.x + validated.action.point.x,
-            y: observation.grant.bounds.y + validated.action.point.y,
-          }
-        : undefined;
+    const point = cursorPoint(observation, validated);
 
     if (feedback.isRepeat(observation, validated.action, point)) {
       const reason = "Blocked repeat click on an unchanged screen. Inspect the result or ask the user.";
@@ -354,11 +349,14 @@ export async function runComputerLoop(
   }
 
   try {
+    // Consume a shortcut once. Neither recovery nor takeover may replay it.
+    let pending = quickPlan(input.instruction, deps.platform, observation);
     while (index < maxSteps) {
       if (interrupted()) {
         // Resume from a new full frame. Never reuse a crop, a decision or
         // the remainder of a batch from before the user took control.
         generation = deps.takeoverGeneration?.();
+        pending = undefined;
         activeZoomRect = undefined;
         feedback = new VisualFeedback();
         invalidAnswers = repeatedRefusals = 0;
@@ -366,11 +364,14 @@ export async function runComputerLoop(
         observation = trackFullObservation(await deps.observe());
         continue;
       }
-      const request = buildDecisionRequest(input.instruction, observation, steps);
-      let answer: LoopAnswer;
-      const raw = await deps.decide(request);
+      const local = pending;
+      pending = undefined;
+      const allowReview = !!deps.verifyGoal && matchesFrame(observation, observation);
+      const parsed = local ? { ok: true as const, answer: local.answer } : await planWithPreview(
+        buildDecisionRequest(input.instruction, observation, steps, allowReview), observation,
+        deps.decide, interrupted, deps.onCursor,
+      );
       if (interrupted()) continue;
-      const parsed = parseLoopAnswer(raw);
       if (!parsed.ok) {
         invalidAnswers += 1;
         record({
@@ -392,7 +393,7 @@ export async function runComputerLoop(
         continue;
       }
       invalidAnswers = 0;
-      answer = parsed.answer;
+      const answer = parsed.answer;
 
       if (answer.kind === "done") {
         const verify = deps.verifyGoal;
@@ -689,6 +690,7 @@ export async function runComputerLoop(
       const batchDelay = deps.batchStepDelayMs ?? DEFAULT_BATCH_STEP_DELAY_MS;
       const wait = deps.wait ?? defaultWait;
       let lastSucceededStep: ComputerStepRecord | undefined;
+      let finishedPlan = false;
       for (let b = 0; b < actions.length && index < maxSteps; b += 1) {
         if (interrupted()) break;
         const outcome = await dispatchSingleAction(actions[b], b === 0 ? answer.note : undefined);
@@ -707,13 +709,22 @@ export async function runComputerLoop(
           break;
         }
         lastSucceededStep = outcome.step;
-        if (outcome.actResult.revision !== expectedRevision) break;
+        if (outcome.actResult.revision !== expectedRevision || outcome.actResult.grantId !== observation.grant.grantId) break;
+        finishedPlan = b + 1 === actions.length;
         if (b + 1 < actions.length && index < maxSteps && batchDelay > 0) await wait(batchDelay);
       }
       activeZoomRect = undefined;
       if (index >= maxSteps) break;
       if (interrupted()) continue;
+      const before = observation;
       observation = await feedback.afterInput(deps.observe, wait, lastSucceededStep);
+      if (!finishedPlan || interrupted()) continue;
+      if (local?.findText) {
+        pending = { answer: continueFind(local.findText, before, observation) };
+      } else if (answer.reviewAfter && allowReview && matchesFrame(observation, before)) {
+        // Skip only the planner's completion proposal, never the independent check.
+        pending = { answer: { kind: "done", summary: "" } };
+      }
     }
 
     return { outcome: "step-limit", summary: summarize("step-limit", steps), steps };
