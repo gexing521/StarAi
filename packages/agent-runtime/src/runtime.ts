@@ -213,6 +213,7 @@ import type {
 } from "./pi-runtime-types.js";
 import {
   initialSystemTranscript,
+  joinDesktopSections,
   CONTEXT_BUDGET_SECTION,
   syncSystemSections,
   systemTranscriptCheckpoint,
@@ -875,11 +876,8 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   // model has to go looking for is one it will not use. Registration keeps its
   // own gate: the tool only exists when the catalog is non-empty.
   SKILL_TOOL_NAME,
-  "GenerateImages",
-  "GenerateVideo",
-  "GenerateAudio",
 ]);
-const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 64;
+const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 24;
 const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
 
 
@@ -2700,7 +2698,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (this.trackToolActivation && this.declarationPolicy) {
       const section = toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames);
       this.composedSections = { ...this.composedSections, [TOOL_ACTIVATION_SECTION]: section };
-      this.composedSystemPrompt = Object.values(this.composedSections).filter(Boolean).join("\n\n");
+      this.composedSystemPrompt = joinDesktopSections(this.composedSections);
       this.agent.state.messages = syncToolActivation(this.agent.state.messages, section);
     }
   }
@@ -2717,25 +2715,27 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const optionalToolsPrompt = this.optionalToolsPrompt();
     this.composedSections = {
       runtime: this.baseSystemPrompt,
-      ...(this.trackToolActivation && this.declarationPolicy ? {
-        [TOOL_ACTIVATION_SECTION]: toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames),
-      } : {}),
       ...pluginSkillsPromptSections(this.pluginSkills),
       // The resumable-delegation list deliberately stays out: it changes on
       // every settlement, and a system-prompt change rewrites the request
       // prefix provider prompt caches key on (ADR 0337). `TaskList` carries it
       // instead, so the parent pays for it only when it reads it.
+      // Order context subsections from most static to most volatile so memory
+      // or on-demand tool catalog changes preserve the maximum cache prefix.
       context: composeModeSystemPrompt(this.mode, [
         ...(this.customSystemPrompt?.append ? [this.customSystemPrompt.append] : []),
-        ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
         ...(projectPrompt ? [projectPrompt] : []),
-        ...(memoryPrompt ? [memoryPrompt] : []),
         ...(this.scratchDir ? [
           `Your scratch directory for this session is \`${formatScratchDirForShell(this.commandShell, this.scratchDir)}\` (in Bash: ${shellScratchVariable(this.commandShell)}).`,
         ] : []),
+        ...(memoryPrompt ? [memoryPrompt] : []),
+        ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
       ].join("\n\n"), this.modeState.instructions()),
+      ...(this.trackToolActivation && this.declarationPolicy ? {
+        [TOOL_ACTIVATION_SECTION]: toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames),
+      } : {}),
     };
-    const composed = Object.values(this.composedSections).filter(Boolean).join("\n\n");
+    const composed = joinDesktopSections(this.composedSections);
     this.composedSystemPrompt = composed;
     return composed;
   }
@@ -4469,13 +4469,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       : [];
     // Trusted extension tools are non-core: the per-mode allowlist and
     // ToolSearch deferral treat them like plugin tools (spec 16 §7).
-    const extensionTools = this.extensionRunner?.getAgentTools() ?? [];
+    const sortedPluginTools = [...pluginTools].sort((a, b) => a.name.localeCompare(b.name));
+    const extensionTools = [...(this.extensionRunner?.getAgentTools() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
     return [
       ...builtins,
       ...jevTools,
       ...codemodeTools,
       askTool,
-      ...pluginTools,
+      ...sortedPluginTools,
       ...skillTools,
       ...modeTools,
       ...subagentTools,
@@ -4663,6 +4664,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private optionalToolsPrompt(): string {
     const entries: ToolCatalogEntry[] = [...this.deferredToolNames]
+      .sort((a, b) => a.localeCompare(b))
       .map((name) => this.toolCatalog.get(name))
       .filter((tool): tool is AgentTool => tool !== undefined)
       .map((tool) => ({
@@ -4689,11 +4691,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private compactToolDescription(description: string): string {
     const compact = description.replace(/\s+/g, " ").trim();
-    return compact.length <= 120 ? compact : `${compact.slice(0, 117)}...`;
+    return compact.length <= 90 ? compact : `${compact.slice(0, 87)}...`;
   }
 
   private toolCatalogDescription(tool: AgentTool): string {
     switch (tool.name) {
+      case "GenerateImages":
+        return "Generate or edit images from prompts or local reference images.";
+      case "GenerateVideo":
+        return "Generate videos from prompts or local image/video references.";
+      case "GenerateAudio":
+        return "Generate speech, sound effects, video-synced audio, or music.";
+      case "Computer":
+        return "Inspect and control the desktop GUI (screen, mouse, keyboard, apps).";
       case "BrowserPreview":
         return "Preview an HTML file in the built-in browser panel.";
       case "PluginCheck":

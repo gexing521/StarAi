@@ -4150,9 +4150,6 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Write",
       "Glob",
       "Grep",
-      "GenerateImages",
-      "GenerateVideo",
-      "GenerateAudio",
       "asktool",
       "Skill",
       // Goal runs as a staged mode the user selects; EnterGoalMode is gone.
@@ -4165,6 +4162,9 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     ]);
     expect((runtime as any).deferredToolNames.has("Glob")).toBe(false);
     expect((runtime as any).deferredToolNames.has("Grep")).toBe(false);
+    expect((runtime as any).deferredToolNames.has("GenerateImages")).toBe(true);
+    expect((runtime as any).deferredToolNames.has("GenerateVideo")).toBe(true);
+    expect((runtime as any).deferredToolNames.has("GenerateAudio")).toBe(true);
     expect(names).not.toContain("A2A");
     expect(names).not.toContain("Peer");
     expect(names).not.toContain("BrowserPreview");
@@ -4174,6 +4174,9 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     const prompt = (runtime as any).agent.state.systemPrompt as string;
     expect(prompt).toContain("# On-demand tools");
     expect(prompt).toContain("BrowserPreview");
+    expect(prompt).toContain("GenerateImages");
+    expect(prompt).toContain("GenerateVideo");
+    expect(prompt).toContain("GenerateAudio");
     expect(prompt).toContain("plugin_demo_validate");
     // The skill catalog ships with the tool, so `Skill` is never a catalog row.
     expect(prompt).toContain("# Skills");
@@ -4182,11 +4185,60 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     await runtime.dispose();
   });
 
+  it("keeps plugin tool declarations and on-demand catalog byte-identical regardless of registration order", async () => {
+    const alpha = {
+      name: "plugin_demo_alpha",
+      description: "Run alpha check.",
+      parameters: { type: "object", properties: {} },
+    };
+    const zeta = {
+      name: "plugin_demo_zeta",
+      description: "Run zeta check.",
+      parameters: { type: "object", properties: {} },
+    };
+    const runtimeA = createRuntime({ pluginTools: [zeta, alpha] });
+    const runtimeB = createRuntime({ pluginTools: [alpha, zeta] });
+    try {
+      const promptA = (runtimeA as any).agent.state.systemPrompt as string;
+      const promptB = (runtimeB as any).agent.state.systemPrompt as string;
+      expect(promptA).toBe(promptB);
+      expect(promptA.indexOf("- plugin_demo_alpha:")).toBeGreaterThan(-1);
+      expect(promptA.indexOf("- plugin_demo_alpha:")).toBeLessThan(
+        promptA.indexOf("- plugin_demo_zeta:"),
+      );
+    } finally {
+      await runtimeA.dispose();
+      await runtimeB.dispose();
+    }
+  });
+
+  it("orders context subsections from static to volatile (custom prompt before project instructions before on-demand tools)", async () => {
+    const runtime = createRuntime({
+      customSystemPrompt: { append: "STATIC_CUSTOM_SECTION" },
+      projectInstructions: {
+        entries: [{ source: "AGENTS.md", content: "STATIC_PROJECT_INSTRUCTIONS" }],
+      },
+    });
+    try {
+      const prompt = (runtime as any).agent.state.systemPrompt as string;
+      const customIdx = prompt.indexOf("STATIC_CUSTOM_SECTION");
+      const projectIdx = prompt.indexOf("STATIC_PROJECT_INSTRUCTIONS");
+      const onDemandIdx = prompt.indexOf("# On-demand tools");
+      expect(customIdx).toBeGreaterThan(-1);
+      expect(projectIdx).toBeGreaterThan(customIdx);
+      expect(onDemandIdx).toBeGreaterThan(projectIdx);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("pauses audio only after repeated argument errors until the next user message", async () => {
     const content = { kind: "audio-generation-error", errorCode: "INVALID_ARGUMENT", message: "Invalid parameters" };
     const call = vi.fn().mockResolvedValue({ ok: false, isError: true, content });
     const runtime = createRuntime({ host: { call } });
     try {
+      (runtime as any).activateDeferredTools(["GenerateAudio", "GenerateVideo"]);
+      (runtime as any).setAgentTools((runtime as any).activeTools());
       const tool = runtimeTool(runtime, "GenerateAudio");
       const failure = async (id: string) => ({
         ...await tool.execute(id, { listModels: true, prompt: "conflict" }),
@@ -4212,6 +4264,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     const call = vi.fn().mockResolvedValue({ ok: true, content: "done" });
     const runtime = createRuntime({ host: { call } });
     try {
+      (runtime as any).activateDeferredTools(["GenerateAudio"]);
+      (runtime as any).setAgentTools((runtime as any).activeTools());
       const tool = runtimeTool(runtime, "GenerateAudio");
       const validate = (args: Parameters<typeof validateToolArguments>[1]["arguments"]) => validateToolArguments(tool, {
         type: "toolCall", id: "audio", name: tool.name, arguments: args,

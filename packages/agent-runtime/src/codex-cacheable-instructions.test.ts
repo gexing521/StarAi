@@ -36,6 +36,23 @@ describe("codexCacheableInstructions (#2419)", () => {
     expect(rewritten.model).toBe("gpt-6.2-sol");
   });
 
+  it("moves gpt-6.2+ and gpt-7+ codex system prompts into input as a leading developer message", () => {
+    for (const modelId of ["gpt-6.3-astra", "gpt-6.4", "gpt-7.0-pro"]) {
+      const rewritten = codexCacheableInstructions(
+        { ...codexBody(), model: modelId },
+        codexModel(modelId),
+      ) as Record<string, unknown>;
+      expect(rewritten).toBeDefined();
+      expect(rewritten.instructions).toBeUndefined();
+      const input = rewritten.input as Array<Record<string, unknown>>;
+      expect(input[0]).toEqual({
+        type: "message",
+        role: "developer",
+        content: [{ type: "input_text", text: "You are PI, a careful desktop agent." }],
+      });
+    }
+  });
+
   it("leaves gpt-6.1 and earlier codex models on the instructions field", () => {
     expect(codexCacheableInstructions(codexBody(), codexModel("gpt-6.1-sol"))).toBeUndefined();
     expect(codexCacheableInstructions(codexBody(), codexModel("gpt-6-astra"))).toBeUndefined();
