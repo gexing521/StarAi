@@ -282,3 +282,51 @@ test("captureTranscriptReadingPosition skips zero-height rows during binary sear
   assert.equal(position.messageId, "m-152");
   assert.equal(position.offset, 200);
 });
+
+test("captureTranscriptReadingPosition stays exact when an expanded delegation contains non-monotonic scrolled children", () => {
+  const scroller = fakeScroller({ scrollTop: 5000, top: 0 });
+  let topRowRectReads = 0;
+  // Build 100 monotonic top-level minimap turns; turn 50 is visible at y=0..300
+  // and contains an inner scrolled subagent box whose nested messages extend
+  // far below y=2500, followed by turn 51 at y=300..400.
+  const minimapRows = Array.from({ length: 100 }, (_, i) => {
+    const top = (i - 50) * 300;
+    const nested = i === 50
+      ? [
+          {
+            dataset: { messageId: "delegated-above" },
+            getBoundingClientRect: () => ({ top: -400, bottom: -200, height: 200 }),
+          },
+          {
+            dataset: { messageId: "delegated-far-below" },
+            getBoundingClientRect: () => ({ top: 2600, bottom: 2700, height: 100 }),
+          },
+          {
+            dataset: { messageId: "turn-50-reply" },
+            getBoundingClientRect: () => ({ top: 120, bottom: 280, height: 160 }),
+          },
+        ]
+      : [
+          {
+            dataset: { messageId: `reply-${i}` },
+            getBoundingClientRect: () => ({ top: top + 10, bottom: top + 290, height: 280 }),
+          },
+        ];
+    return {
+      dataset: { minimapId: `turn-${i}` },
+      getBoundingClientRect: () => {
+        topRowRectReads += 1;
+        return { top, bottom: top + 300, height: 300 };
+      },
+      querySelectorAll: (sel) => (sel === "[data-message-id]" ? nested : []),
+    };
+  });
+  const content = {
+    querySelectorAll: (selector) => (selector === "[data-minimap-id]" ? minimapRows : []),
+  };
+  const position = captureTranscriptReadingPosition(scroller, content, false, 100);
+  assert.equal(position.messageId, "turn-50-reply");
+  assert.equal(position.anchorTarget, "message");
+  assert.equal(position.offset, 120);
+  assert(topRowRectReads <= 15, `expected O(log N) top-row reads, got ${topRowRectReads}`);
+});

@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -290,6 +291,43 @@ export const AssistantTurn = memo(function AssistantTurn({
   [complete, actionMessage, content]);
   const streaming = isActive && summary.streaming;
   const groupSenderMessage = useMemo(() => groupTurnSender(entry.parts), [entry.parts]);
+  const [retainCount, setRetainCount] = useState(0);
+  const retainTurn = useCallback(() => {
+    setRetainCount((count) => count + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      setRetainCount((count) => Math.max(0, count - 1));
+    };
+  }, []);
+  const retained = retainCount > 0;
+  const turnRetention = useMemo<TurnRetentionApi>(
+    () => ({ retain: retainTurn, retained }),
+    [retainTurn, retained],
+  );
+  const selectCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { selectCleanupRef.current?.(); }, []);
+  const selectFullTurnText = useCallback((element: HTMLElement | null) => {
+    selectCleanupRef.current?.();
+    const release = retainTurn();
+    let frame1 = 0;
+    let frame2 = 0;
+    const cleanup = () => {
+      cancelAnimationFrame(frame1);
+      cancelAnimationFrame(frame2);
+      release();
+      if (selectCleanupRef.current === cleanup) selectCleanupRef.current = null;
+    };
+    selectCleanupRef.current = cleanup;
+    // Let React mount any offscreen Markdown chunks before selectText runs
+    // `range.selectNodeContents(body)`, then release once the live selection
+    // owns those chunks natively.
+    selectText(element);
+    frame1 = requestAnimationFrame(() => {
+      frame2 = requestAnimationFrame(cleanup);
+    });
+  }, [retainTurn, selectText]);
   /*
     The turn owns the menu for its whole subtree, the answer rows it renders
     included: Regenerate and Branch act on the turn's answer message, so a menu
@@ -308,7 +346,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             ),
           ].at(-1) ?? null,
         complete: complete && Boolean(actionMessage) && canEditMessages,
-        actions: { copyText, selectText },
+        actions: { copyText, selectText: selectFullTurnText },
         onRegenerate: () => {
           if (actionMessage) void retryAssistantMessage(actionMessage.id);
         },
@@ -326,17 +364,6 @@ export const AssistantTurn = memo(function AssistantTurn({
   toolsRef.current = tools;
   const actions = useSlotEntries("assistantAction");
   const searchTarget = useContext(TranscriptSearchContext);
-  const [retainCount, setRetainCount] = useState(0);
-  const retainTurn = useCallback(() => {
-    setRetainCount((count) => count + 1);
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      setRetainCount((count) => Math.max(0, count - 1));
-    };
-  }, []);
-  const turnRetention = useMemo<TurnRetentionApi>(() => ({ retain: retainTurn }), [retainTurn]);
   const searchMatchesTurn = useMemo(
     () => Boolean(searchTarget && turnContainsMessage(entry, searchTarget.messageId)),
     [entry, searchTarget],
@@ -394,58 +421,58 @@ export const AssistantTurn = memo(function AssistantTurn({
             />
           )}
           {hasFooterChrome ? (
-            footerSnapshot ? (
-              <div
-                ref={footerRef}
-                className="assistant-turn-footer-placeholder"
-                style={{ height: footerSnapshot.height, overflow: "clip" }}
-              />
-            ) : (
-              <div ref={footerRef} className="assistant-turn-footer">
-                {groupSenderMessage?.routeMeta?.citations?.length ? (
-                  <GroupMessageCitations citations={groupSenderMessage.routeMeta.citations} />
-                ) : null}
-                {/* Mounted with the reply slots, so a streaming turn never grows it;
-                    plugin entry extras stay beneath it. */}
-                {hasFinalReply ? <TurnChangesCard tools={tools} /> : null}
-                {!isActive && metaMessage ? (
-                  <MessageMeta
-                    modelId={modelId}
-                    responseModelId={responseModelId}
-                    usage={usage}
-                    responseDurationMs={responseDurationMs}
-                    responseOutputTokens={responseOutputTokens}
-                    responseOutputEstimated={summary.responseOutputEstimated}
-                  />
-                ) : null}
-                {hasFinalReply ? (
-                  snapshot ? <div ref={actionsRef} className="message-actions-placeholder" style={{ height: snapshot.height }} /> :
-                  <div ref={actionsRef} className="message-actions">
-                    {replyTimestamp ? <MessageTimestamp createdAt={replyTimestamp} /> : null}
-                    {slotReply ? <ActionSlotSide slot="assistantAction" side="left" message={slotReply} /> : null}
-                    <CopyButton text={content} label={t("chat.copy")} />
-                    {actionMessage && canEditMessages ? <TooltipButton
-                      className="copy-btn icon"
-                      tooltip={t("chat.forkResponse")}
-                      ariaLabel={t("chat.forkResponse")}
-                      onClick={() => void forkAssistantMessage(actionMessage.id)}
-                    >
-                      <IconBranch size={13} />
-                    </TooltipButton> : null}
-                    {actionMessage && canEditMessages ? <TooltipButton
-                      className="copy-btn icon"
-                      tooltip={t("chat.retry")}
-                      ariaLabel={t("chat.retry")}
-                      onClick={() => void retryAssistantMessage(actionMessage.id)}
-                    >
-                      <IconReview size={13} />
-                    </TooltipButton> : null}
-                    {slotReply ? <ActionSlotSide slot="assistantAction" side="right" message={slotReply} /> : null}
-                  </div>
-                ) : null}
-                {slotReply ? <EntryExtraStack message={slotReply} /> : null}
-              </div>
-            )
+            <div
+              ref={footerRef}
+              className={footerSnapshot ? "assistant-turn-footer-placeholder" : "assistant-turn-footer"}
+              style={footerSnapshot ? { height: footerSnapshot.height, overflow: "clip" } : undefined}
+            >
+              {footerSnapshot ? null : (
+                <>
+                  {groupSenderMessage?.routeMeta?.citations?.length ? (
+                    <GroupMessageCitations citations={groupSenderMessage.routeMeta.citations} />
+                  ) : null}
+                  {/* Mounted with the reply slots, so a streaming turn never grows it;
+                      plugin entry extras stay beneath it. */}
+                  {hasFinalReply ? <TurnChangesCard tools={tools} /> : null}
+                  {!isActive && metaMessage ? (
+                    <MessageMeta
+                      modelId={modelId}
+                      responseModelId={responseModelId}
+                      usage={usage}
+                      responseDurationMs={responseDurationMs}
+                      responseOutputTokens={responseOutputTokens}
+                      responseOutputEstimated={summary.responseOutputEstimated}
+                    />
+                  ) : null}
+                  {hasFinalReply ? (
+                    snapshot ? <div ref={actionsRef} className="message-actions-placeholder" style={{ height: snapshot.height }} /> :
+                    <div ref={actionsRef} className="message-actions">
+                      {replyTimestamp ? <MessageTimestamp createdAt={replyTimestamp} /> : null}
+                      {slotReply ? <ActionSlotSide slot="assistantAction" side="left" message={slotReply} /> : null}
+                      <CopyButton text={content} label={t("chat.copy")} />
+                      {actionMessage && canEditMessages ? <TooltipButton
+                        className="copy-btn icon"
+                        tooltip={t("chat.forkResponse")}
+                        ariaLabel={t("chat.forkResponse")}
+                        onClick={() => void forkAssistantMessage(actionMessage.id)}
+                      >
+                        <IconBranch size={13} />
+                      </TooltipButton> : null}
+                      {actionMessage && canEditMessages ? <TooltipButton
+                        className="copy-btn icon"
+                        tooltip={t("chat.retry")}
+                        ariaLabel={t("chat.retry")}
+                        onClick={() => void retryAssistantMessage(actionMessage.id)}
+                      >
+                        <IconReview size={13} />
+                      </TooltipButton> : null}
+                      {slotReply ? <ActionSlotSide slot="assistantAction" side="right" message={slotReply} /> : null}
+                    </div>
+                  ) : null}
+                  {slotReply ? <EntryExtraStack message={slotReply} /> : null}
+                </>
+              )}
+            </div>
           ) : null}
         </div>
       </TurnRetentionContext.Provider>

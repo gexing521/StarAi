@@ -5,10 +5,13 @@ import { toolResultPayload } from "../../../lib/tool-presentation";
 import {
   captureVideoPoster,
   claimActiveTranscriptMedia,
+  clearMediaPlaybackTime,
   getCachedVideoMeta,
   MEDIA_PROXIMITY_VIDEO_SCREENS,
   releaseActiveTranscriptMedia,
+  rememberMediaPlaybackTime,
   rememberVideoAspectRatio,
+  restoreMediaPlaybackTime,
   useTranscriptMediaProximity,
 } from "../../../lib/transcript-media-lifecycle";
 import { useRetainTranscriptTurn } from "../../../lib/turn-retention-context";
@@ -85,20 +88,37 @@ function GeneratedVideoPlayer({
               event.currentTarget.videoHeight,
             );
             if (ratio) setAspectRatio(ratio);
+            restoreMediaPlaybackTime(event.currentTarget, mediaUrl);
           }}
           onLoadedData={(event) => {
             const captured = captureVideoPoster(event.currentTarget, mediaUrl);
             if (captured) setPoster(captured);
+          }}
+          onTimeUpdate={(event) => {
+            rememberMediaPlaybackTime(mediaUrl, event.currentTarget.currentTime, event.currentTarget.duration);
+          }}
+          onSeeked={(event) => {
+            rememberMediaPlaybackTime(mediaUrl, event.currentTarget.currentTime, event.currentTarget.duration);
+            if (event.currentTarget.currentTime > 0) {
+              const captured = captureVideoPoster(event.currentTarget, mediaUrl, true);
+              if (captured) setPoster(captured);
+            }
           }}
           onPlay={(event) => {
             claimActiveTranscriptMedia(event.currentTarget);
             setPlaying(true);
           }}
           onPause={(event) => {
+            rememberMediaPlaybackTime(mediaUrl, event.currentTarget.currentTime, event.currentTarget.duration);
+            if (event.currentTarget.currentTime > 0) {
+              const captured = captureVideoPoster(event.currentTarget, mediaUrl, true);
+              if (captured) setPoster(captured);
+            }
             releaseActiveTranscriptMedia(event.currentTarget);
             setPlaying(false);
           }}
           onEnded={(event) => {
+            clearMediaPlaybackTime(mediaUrl);
             releaseActiveTranscriptMedia(event.currentTarget);
             setPlaying(false);
           }}

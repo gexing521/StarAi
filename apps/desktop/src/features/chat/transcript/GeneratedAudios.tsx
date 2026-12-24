@@ -5,10 +5,13 @@ import { toolResultPayload } from "../../../lib/tool-presentation";
 import {
   captureVideoPoster,
   claimActiveTranscriptMedia,
+  clearMediaPlaybackTime,
   getCachedVideoMeta,
   MEDIA_PROXIMITY_VIDEO_SCREENS,
   releaseActiveTranscriptMedia,
+  rememberMediaPlaybackTime,
   rememberVideoAspectRatio,
+  restoreMediaPlaybackTime,
   useTranscriptMediaProximity,
 } from "../../../lib/transcript-media-lifecycle";
 import { useRetainTranscriptTurn } from "../../../lib/turn-retention-context";
@@ -115,20 +118,37 @@ const GeneratedAudioCard = memo(function GeneratedAudioCard({
                     event.currentTarget.videoHeight,
                   );
                   if (ratio) setAspectRatio(ratio);
+                  restoreMediaPlaybackTime(event.currentTarget, file.trustedUrl);
                 }}
                 onLoadedData={(event) => {
                   const captured = captureVideoPoster(event.currentTarget, file.trustedUrl);
                   if (captured) setPoster(captured);
+                }}
+                onTimeUpdate={(event) => {
+                  rememberMediaPlaybackTime(file.trustedUrl, event.currentTarget.currentTime, event.currentTarget.duration);
+                }}
+                onSeeked={(event) => {
+                  rememberMediaPlaybackTime(file.trustedUrl, event.currentTarget.currentTime, event.currentTarget.duration);
+                  if (event.currentTarget.currentTime > 0) {
+                    const captured = captureVideoPoster(event.currentTarget, file.trustedUrl, true);
+                    if (captured) setPoster(captured);
+                  }
                 }}
                 onPlay={(event) => {
                   claimActiveTranscriptMedia(event.currentTarget);
                   setPlaying(true);
                 }}
                 onPause={(event) => {
+                  rememberMediaPlaybackTime(file.trustedUrl, event.currentTarget.currentTime, event.currentTarget.duration);
+                  if (event.currentTarget.currentTime > 0) {
+                    const captured = captureVideoPoster(event.currentTarget, file.trustedUrl, true);
+                    if (captured) setPoster(captured);
+                  }
                   releaseActiveTranscriptMedia(event.currentTarget);
                   setPlaying(false);
                 }}
                 onEnded={(event) => {
+                  clearMediaPlaybackTime(file.trustedUrl);
                   releaseActiveTranscriptMedia(event.currentTarget);
                   setPlaying(false);
                 }}
@@ -149,15 +169,26 @@ const GeneratedAudioCard = memo(function GeneratedAudioCard({
                 controls
                 preload="none"
                 aria-label={mediaAriaLabel}
+                onLoadedMetadata={(event) => {
+                  restoreMediaPlaybackTime(event.currentTarget, file.trustedUrl);
+                }}
+                onTimeUpdate={(event) => {
+                  rememberMediaPlaybackTime(file.trustedUrl, event.currentTarget.currentTime, event.currentTarget.duration);
+                }}
+                onSeeked={(event) => {
+                  rememberMediaPlaybackTime(file.trustedUrl, event.currentTarget.currentTime, event.currentTarget.duration);
+                }}
                 onPlay={(event) => {
                   claimActiveTranscriptMedia(event.currentTarget);
                   setPlaying(true);
                 }}
                 onPause={(event) => {
+                  rememberMediaPlaybackTime(file.trustedUrl, event.currentTarget.currentTime, event.currentTarget.duration);
                   releaseActiveTranscriptMedia(event.currentTarget);
                   setPlaying(false);
                 }}
                 onEnded={(event) => {
+                  clearMediaPlaybackTime(file.trustedUrl);
                   releaseActiveTranscriptMedia(event.currentTarget);
                   setPlaying(false);
                 }}

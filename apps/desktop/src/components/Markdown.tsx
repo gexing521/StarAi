@@ -9,7 +9,10 @@ import {
   partitionMarkdownBlocks,
   type MarkdownBlockSlice,
 } from "../lib/transcript-turn-window";
-import { useRetainTranscriptTurn } from "../lib/turn-retention-context";
+import {
+  TurnRetentionContext,
+  useRetainTranscriptTurn,
+} from "../lib/turn-retention-context";
 import { useChatSessionCapability } from "../hooks/use-chat-session-capability";
 import {
   createContext,
@@ -80,7 +83,10 @@ import {
   remarkLatexBracketDisplay,
 } from "../lib/latex-math";
 import { useAppStore } from "../stores/app-store";
-import { useReferencedImageDataUrl } from "../lib/use-referenced-image-data-url";
+import {
+  getCachedReferencedImageMimeType,
+  useReferencedImageDataUrl,
+} from "../lib/use-referenced-image-data-url";
 import { absoluteImagePath, remarkLocalImagePaths } from "../lib/markdown-image-paths";
 import { extractMarkdownInlineImages } from "../lib/markdown-inline-images";
 import {
@@ -714,7 +720,7 @@ function MarkdownImage({
   if (offline && (networkPath || (!inlineDataUrl && !localRef))) return <span {...sourcePositionProps(rest)}>{alt}</span>;
   if (insideLink) {
     const src = inlineDataUrl || (isRemote ? source : dataUrl);
-    return src ? <img {...rest} src={src} alt={alt ?? ""} loading="lazy" decoding="async" className={isRemote ? "chat-image-remote" : "chat-image-local"} />
+    return src ? <img {...rest} src={src} alt={alt ?? ""} loading={isRemote ? "lazy" : undefined} decoding="async" className={isRemote ? "chat-image-remote" : "chat-image-local"} />
       : <span {...sourcePositionProps(rest)}>{alt || localRef || source}</span>;
   }
 
@@ -725,7 +731,7 @@ function MarkdownImage({
   const onLocalContextMenu =
     localToolsAllowed && localRef && openFileMenu
       ? (event: React.MouseEvent<HTMLElement>) =>
-          openFileMenu(event, { path: localRef, baseDir, quoteImage: dataUrl && !offline ? { dataUrl } : undefined })
+          openFileMenu(event, { path: localRef, baseDir, quoteImage: dataUrl && !offline ? { dataUrl, mimeType: getCachedReferencedImageMimeType(localRef) } : undefined })
       : undefined;
   if (inlineDataUrl) {
     return (
@@ -733,7 +739,6 @@ function MarkdownImage({
         {...rest}
         src={inlineDataUrl}
         alt={alt ?? ""}
-        loading="lazy"
         decoding="async"
         className="chat-image-local"
       />
@@ -759,7 +764,6 @@ function MarkdownImage({
         {...rest}
         src={dataUrl}
         alt={alt ?? ""}
-        loading="lazy"
         decoding="async"
         className="chat-image-local"
         title={rel ? fileTitle : source}
@@ -1015,6 +1019,7 @@ export const Markdown = memo(function Markdown({
 }) {
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const offline = useContext(OfflineMarkdown);
+  const turnRetention = useContext(TurnRetentionContext);
   const checks = useMessageFilenameChecks(standalone || offline, workspaceRoot);
 
   /*
@@ -1096,7 +1101,7 @@ export const Markdown = memo(function Markdown({
                   key={group.key}
                   items={group.items}
                   excerpt={group.excerpt}
-                  enabled={!fileMenu}
+                  enabled={!fileMenu && !turnRetention?.retained}
                   offsetMapper={offsetMapper}
                   renderDiagrams={renderDiagrams}
                   workspaceRoot={workspaceRoot}

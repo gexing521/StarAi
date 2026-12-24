@@ -5,12 +5,17 @@ import test from "node:test";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 
 const {
+  captureVideoPoster,
   claimActiveTranscriptMedia,
+  clearMediaPlaybackTime,
+  getCachedMediaPlaybackTime,
   getCachedVideoMeta,
   observeTranscriptMediaProximity,
   releaseActiveTranscriptMedia,
+  rememberMediaPlaybackTime,
   rememberVideoAspectRatio,
   resetTranscriptMediaCachesForTest,
+  restoreMediaPlaybackTime,
 } = await import("../src/lib/transcript-media-lifecycle.ts");
 const {
   clearImagePreviewResizeCacheForTest,
@@ -179,14 +184,16 @@ test("downscaleImageDataUrlWithFactory resizes opaque PNG to JPEG, preserves alp
   };
   const first = downscaleImageDataUrlWithFactory(opaqueResult, 960, fakeFactory);
   assert.equal(first.downscaled, true);
+  assert.equal(first.sourceMime, "image/png");
   assert.equal(first.width, 2400);
   assert.equal(first.height, 1200);
   assert.ok(first.dataUrl.startsWith("data:image/jpeg;base64,"));
   assert.equal(first.size, 30);
 
-  // Second request hits the cache without decoding again.
+  // Second request hits the cache without decoding again and preserves sourceMime.
   const second = downscaleImageDataUrlWithFactory(opaqueResult, 960, fakeFactory);
   assert.equal(second.dataUrl, first.dataUrl);
+  assert.equal(second.sourceMime, "image/png");
   assert.equal(createCalls, 1);
 
   // Transparent PNG stays PNG.
@@ -198,10 +205,60 @@ test("downscaleImageDataUrlWithFactory resizes opaque PNG to JPEG, preserves alp
   };
   const alphaOut = downscaleImageDataUrlWithFactory(alphaResult, 960, fakeFactory);
   assert.equal(alphaOut.downscaled, true);
+  assert.equal(alphaOut.sourceMime, "image/png");
   assert.ok(alphaOut.dataUrl.startsWith("data:image/png;base64,"));
   assert.equal(alphaOut.size, 60);
 
   // SVG and GIF bypass downscaling untouched.
   const gif = { kind: "image", dataUrl: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", size: 35 };
   assert.equal(downscaleImageDataUrlWithFactory(gif, 160, fakeFactory), gif);
+});
+
+test("media playback position persists across unmount/remount and clears on ended", () => {
+  resetTranscriptMediaCachesForTest();
+  const url = "pi-media://scratch/clip.mp4";
+  rememberMediaPlaybackTime(url, 18.5, 60);
+  assert.equal(getCachedMediaPlaybackTime(url), 18.5);
+
+  const remounted = { currentTime: 0, duration: 60 };
+  restoreMediaPlaybackTime(remounted, url);
+  assert.equal(remounted.currentTime, 18.5);
+
+  // Near-end timestamp clears instead of reopening at the very end.
+  rememberMediaPlaybackTime(url, 59.7, 60);
+  assert.equal(getCachedMediaPlaybackTime(url), undefined);
+
+  rememberMediaPlaybackTime(url, 12, 60);
+  clearMediaPlaybackTime(url);
+  assert.equal(getCachedMediaPlaybackTime(url), undefined);
+});
+
+test("captureVideoPoster refreshes cached frame when forced on pause/seek", () => {
+  resetTranscriptMediaCachesForTest();
+  const originalDocument = globalThis.document;
+  let frameTag = "frame0";
+  globalThis.document = {
+    createElement: (tag) => {
+      assert.equal(tag, "canvas");
+      return {
+        width: 0,
+        height: 0,
+        getContext: () => ({ drawImage() {} }),
+        toDataURL: () => `data:image/jpeg;base64,${frameTag}`,
+      };
+    },
+  };
+  try {
+    const url = "pi-media://scratch/poster.mp4";
+    const video = { readyState: 3, videoWidth: 1280, videoHeight: 720 };
+    assert.equal(captureVideoPoster(video, url), "data:image/jpeg;base64,frame0");
+    frameTag = "frame12";
+    // Without force, keep initial cached poster.
+    assert.equal(captureVideoPoster(video, url), "data:image/jpeg;base64,frame0");
+    // With force (pause/seek), replace with the current frame.
+    assert.equal(captureVideoPoster(video, url, true), "data:image/jpeg;base64,frame12");
+    assert.equal(getCachedVideoMeta(url)?.poster, "data:image/jpeg;base64,frame12");
+  } finally {
+    globalThis.document = originalDocument;
+  }
 });

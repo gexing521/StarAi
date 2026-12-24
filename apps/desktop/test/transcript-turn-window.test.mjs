@@ -13,6 +13,7 @@ const {
   MARKDOWN_CHUNK_SIZE,
   observeTranscriptTurnWindow,
   partitionMarkdownBlocks,
+  stripMarkdownPreview,
   turnContainsMessage,
   turnPlaceholderExcerpt,
 } = await import("../src/lib/transcript-turn-window.ts");
@@ -191,4 +192,17 @@ test("partitionMarkdownBlocks groups consecutive prose into recyclable chunks wh
       assert.equal(full.slice(slice.start, slice.start + slice.raw.length), slice.originalRaw);
     }
   }
+});
+
+test("stripMarkdownPreview hides raw URLs and Markdown syntax in chunk placeholders", () => {
+  const raw = "### Summary\n\n> Read **bold** [Release Notes](https://internal.example/token=secret) and ![chart](./plot.png) with `npm test`.";
+  const clean = stripMarkdownPreview(raw);
+  assert.equal(clean, "Summary\n\nRead bold Release Notes and chart with npm test.");
+  assert.ok(!clean.includes("https://"));
+  assert.ok(!clean.includes("###"));
+  assert.ok(!clean.includes("**"));
+
+  const { groups } = partitionMarkdownBlocks([raw], raw, MARKDOWN_CHUNK_SIZE);
+  assert.equal(groups[0].kind, "chunk");
+  assert.equal(groups[0].excerpt, clean);
 });

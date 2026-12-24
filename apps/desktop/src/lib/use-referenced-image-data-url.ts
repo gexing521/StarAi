@@ -28,8 +28,17 @@ const inFlightRequests = new Map<string, Promise<FsImageDataUrlResult | null>>()
 
 const IMAGE_ASPECT_CACHE_ENTRIES = 500;
 const imageAspectRatioCache = new Map<string, number>();
+const imageSourceMimeCache = new Map<string, string>();
 
 const defaultFsReadImageDataUrl = api.fsReadImageDataUrl;
+
+export type ReferencedImageLoadStatus = "idle" | "loading" | "ready" | "error";
+
+export type ReferencedImagePreviewState = {
+  dataUrl: string | null;
+  status: ReferencedImageLoadStatus;
+  sourceMime?: string;
+};
 
 function cacheKey(
   workspaceRoot: string | null,
@@ -39,6 +48,14 @@ function cacheKey(
   maxEdge?: number,
 ): string {
   return `${workspaceRoot ?? ""}\u0000${ref}\u0000${mimeType ?? ""}\u0000${localReference ?? ""}\u0000${maxEdge ?? ""}`;
+}
+
+function touchDataUrlCache(key: string): string | undefined {
+  const existing = dataUrlCache.get(key);
+  if (existing === undefined) return undefined;
+  dataUrlCache.delete(key);
+  dataUrlCache.set(key, existing);
+  return existing;
 }
 
 function rememberDataUrl(key: string, dataUrl: string) {
@@ -59,6 +76,27 @@ function rememberDataUrl(key: string, dataUrl: string) {
     if (value !== undefined) dataUrlCacheBytes -= value.length;
     dataUrlCache.delete(oldest);
   }
+}
+
+function rememberReferencedImageMimeType(
+  ref: string | null | undefined,
+  mimeType: string | undefined,
+): void {
+  const normalized = typeof ref === "string" ? ref.trim() : "";
+  const cleanMime = typeof mimeType === "string" ? mimeType.trim().toLowerCase() : "";
+  if (!normalized || !/^image\/[a-z0-9.+-]+$/i.test(cleanMime)) return;
+  if (imageSourceMimeCache.has(normalized)) imageSourceMimeCache.delete(normalized);
+  imageSourceMimeCache.set(normalized, cleanMime);
+  while (imageSourceMimeCache.size > IMAGE_ASPECT_CACHE_ENTRIES) {
+    const oldest = imageSourceMimeCache.keys().next().value;
+    if (oldest === undefined) break;
+    imageSourceMimeCache.delete(oldest);
+  }
+}
+
+export function getCachedReferencedImageMimeType(ref: string | null | undefined): string | undefined {
+  const normalized = typeof ref === "string" ? ref.trim() : "";
+  return normalized ? imageSourceMimeCache.get(normalized) : undefined;
 }
 
 export function rememberReferencedImageSize(
@@ -87,16 +125,22 @@ export function getCachedReferencedImageAspectRatio(ref: string | null | undefin
   return normalized ? imageAspectRatioCache.get(normalized) : undefined;
 }
 
+function dataUrlMimeType(dataUrl: string | undefined): string | undefined {
+  if (!dataUrl) return undefined;
+  return /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(dataUrl)?.[1]?.toLowerCase();
+}
+
 /**
- * Load a contained image ref into a bounded data URL. Host containment
- * (workspace, scratch, attachments) is the gate; failures resolve to null.
+ * Load a contained image ref into a bounded data URL while distinguishing
+ * in-flight IPC loading from genuine load failures so surfaces can keep
+ * aspect-ratio placeholders instead of flashing unavailable states.
  */
-export function useReferencedImageDataUrl(
+export function useReferencedImagePreviewState(
   ref: string | null | undefined,
   mimeType?: string,
   localReference?: string,
   options?: ImagePreviewOptions,
-): string | null {
+): ReferencedImagePreviewState {
   const inheritedOptions = useContext(ImagePreviewOptionsContext);
   const maxEdge = options && "maxEdge" in options ? options.maxEdge : inheritedOptions.maxEdge;
   const enabled = (options?.enabled ?? true) && (inheritedOptions.enabled ?? true);
@@ -123,22 +167,34 @@ export function useReferencedImageDataUrl(
       effectiveMaxEdge,
     )
     : null;
-  const [resolved, setResolved] = useState<{ key: string; dataUrl: string | null }>({
-    key: "", dataUrl: null,
+  const [resolved, setResolved] = useState<{
+    key: string;
+    dataUrl: string | null;
+    status: ReferencedImageLoadStatus;
+    sourceMime?: string;
+  }>({
+    key: "",
+    dataUrl: null,
+    status: "idle",
   });
   useEffect(() => {
     if (!requestedKey) {
-      setResolved({ key: "", dataUrl: null });
+      setResolved({ key: "", dataUrl: null, status: "idle" });
       return;
     }
-    const cached = dataUrlCache.get(requestedKey);
+    const cached = touchDataUrlCache(requestedKey);
     if (cached !== undefined) {
-      setResolved({ key: requestedKey, dataUrl: cached });
+      setResolved({
+        key: requestedKey,
+        dataUrl: cached,
+        status: "ready",
+        sourceMime: getCachedReferencedImageMimeType(normalizedRef) ?? dataUrlMimeType(cached),
+      });
       return;
     }
     if (!enabled) return;
     let current = true;
-    setResolved({ key: requestedKey, dataUrl: null });
+    setResolved({ key: requestedKey, dataUrl: null, status: "loading" });
     let pending = inFlightRequests.get(requestedKey);
     if (!pending) {
       const request = effectiveMaxEdge
@@ -154,18 +210,63 @@ export function useReferencedImageDataUrl(
     }
     void pending.then((result) => {
       if (result && result.kind === "image" && result.dataUrl) {
+        const sourceMime = result.sourceMime ?? (result.downscaled ? mimeType : undefined) ?? dataUrlMimeType(result.dataUrl);
         rememberDataUrl(requestedKey, result.dataUrl);
         rememberReferencedImageSize(normalizedRef, result.width, result.height);
-        if (current) setResolved({ key: requestedKey, dataUrl: result.dataUrl });
+        rememberReferencedImageMimeType(normalizedRef, sourceMime);
+        if (current) {
+          setResolved({
+            key: requestedKey,
+            dataUrl: result.dataUrl,
+            status: "ready",
+            sourceMime,
+          });
+        }
       } else if (current) {
-        setResolved({ key: requestedKey, dataUrl: null });
+        setResolved({ key: requestedKey, dataUrl: null, status: "error" });
       }
     });
     return () => {
       current = false;
     };
   }, [requestedKey, normalizedRef, mimeType, sessionId, localReference, effectiveMaxEdge, enabled]);
-  if (!requestedKey) return null;
+  if (!requestedKey) {
+    return { dataUrl: null, status: normalizedRef ? "error" : "idle" };
+  }
   const cached = dataUrlCache.get(requestedKey);
-  return cached ?? (resolved.key === requestedKey ? resolved.dataUrl : null);
+  if (cached !== undefined) {
+    return {
+      dataUrl: cached,
+      status: "ready",
+      sourceMime: getCachedReferencedImageMimeType(normalizedRef) ?? dataUrlMimeType(cached),
+    };
+  }
+  if (!enabled) {
+    return { dataUrl: null, status: "idle", sourceMime: getCachedReferencedImageMimeType(normalizedRef) };
+  }
+  if (resolved.key === requestedKey) {
+    return {
+      dataUrl: resolved.dataUrl,
+      status: resolved.status,
+      sourceMime: resolved.sourceMime ?? getCachedReferencedImageMimeType(normalizedRef),
+    };
+  }
+  return {
+    dataUrl: null,
+    status: "loading",
+    sourceMime: getCachedReferencedImageMimeType(normalizedRef),
+  };
+}
+
+/**
+ * Load a contained image ref into a bounded data URL. Host containment
+ * (workspace, scratch, attachments) is the gate; failures resolve to null.
+ */
+export function useReferencedImageDataUrl(
+  ref: string | null | undefined,
+  mimeType?: string,
+  localReference?: string,
+  options?: ImagePreviewOptions,
+): string | null {
+  return useReferencedImagePreviewState(ref, mimeType, localReference, options).dataUrl;
 }

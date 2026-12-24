@@ -316,14 +316,22 @@ export function ContextMenu({
     };
     window.addEventListener("pointerdown", onOutside, true);
     window.addEventListener("contextmenu", onOutside, true);
-    window.addEventListener("scroll", onOutside, true);
     window.addEventListener("resize", onClose);
     window.addEventListener("blur", onClose);
     window.addEventListener("keydown", onKeyDown, true);
+    // Scroll events queued by focus/layout before the right-click fire at the
+    // start of the next rendering turn, before rAF; arm the scroll dismissal
+    // once that turn drains so a newly opened menu does not close itself.
+    let scrollArmed = false;
+    const scrollArmFrame = requestAnimationFrame(() => {
+      scrollArmed = true;
+      window.addEventListener("scroll", onOutside, true);
+    });
     return () => {
+      cancelAnimationFrame(scrollArmFrame);
       window.removeEventListener("pointerdown", onOutside, true);
       window.removeEventListener("contextmenu", onOutside, true);
-      window.removeEventListener("scroll", onOutside, true);
+      if (scrollArmed) window.removeEventListener("scroll", onOutside, true);
       window.removeEventListener("resize", onClose);
       window.removeEventListener("blur", onClose);
       window.removeEventListener("keydown", onKeyDown, true);

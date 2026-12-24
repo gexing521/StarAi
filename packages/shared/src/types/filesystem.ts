@@ -22,6 +22,8 @@ export type FsImageDataUrlResult = {
   width?: number;
   height?: number;
   downscaled?: boolean;
+  /** Original image MIME type before any preview re-encoding (e.g. opaque PNG → JPEG). */
+  sourceMime?: string;
   errorCode?: string;
 };
 

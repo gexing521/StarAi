@@ -604,7 +604,7 @@ export function MessageAttachmentImage({
           path={attachment.ref}
           kind="image"
           mimeType={attachment.mimeType}
-          quoteImage={dataUrl ? { dataUrl, name: attachment.name, localReference: attachment.localReference } : undefined}
+          quoteImage={dataUrl ? { dataUrl, name: attachment.name, mimeType: attachment.mimeType, localReference: attachment.localReference } : undefined}
           onOpen={onOpenFile}
         />
       </span>

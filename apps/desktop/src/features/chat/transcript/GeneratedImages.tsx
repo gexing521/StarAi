@@ -4,7 +4,7 @@ import type { UiMessage } from "@pi-desktop/shared";
 import {
   getCachedReferencedImageAspectRatio,
   rememberReferencedImageSize,
-  useReferencedImageDataUrl,
+  useReferencedImagePreviewState,
 } from "../../../lib/use-referenced-image-data-url";
 import {
   MEDIA_PROXIMITY_IMAGE_SCREENS,
@@ -24,6 +24,17 @@ import { generatedImageDownloadName } from "./generated-image-download";
 
 const GENERATED_IMAGE_PREVIEW_MAX_EDGE = 960;
 
+function triggerDownload(href: string, filename: string): void {
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = filename;
+  link.rel = "noopener";
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
 function ImageResult({
   path,
   index,
@@ -39,17 +50,22 @@ function ImageResult({
   const paneSessionId = useSlotSessionId();
   const sessionId = useAppStore((s) => paneSessionId || s.activeSessionId);
   const { ref: cardRef, near } = useTranscriptMediaProximity<HTMLElement>(MEDIA_PROXIMITY_IMAGE_SCREENS);
-  const dataUrl = useReferencedImageDataUrl(path, mimeType, undefined, {
+  const { dataUrl, status, sourceMime } = useReferencedImagePreviewState(path, mimeType, undefined, {
     maxEdge: GENERATED_IMAGE_PREVIEW_MAX_EDGE,
     enabled: near,
   });
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const downloadingRef = useRef(false);
   const [aspectRatio, setAspectRatio] = useState<number | undefined>(() =>
     getCachedReferencedImageAspectRatio(path),
   );
   useEffect(() => {
     setAspectRatio(getCachedReferencedImageAspectRatio(path));
   }, [path, dataUrl]);
-  const downloadName = generatedImageDownloadName(dataUrl, index);
+  const originalMime = mimeType ?? sourceMime;
+  const downloadName =
+    (originalMime ? generatedImageDownloadName(`data:${originalMime};base64,`, index) : null) ??
+    generatedImageDownloadName(dataUrl, index);
   const { fileMenu, openFileMenu, closeFileMenu } = useChatFileMenu();
   const cardStyle = aspectRatio
     ? ({ "--image-aspect-ratio": String(aspectRatio) } as CSSProperties)
@@ -58,23 +74,25 @@ function ImageResult({
   const handleDownload = (event: ReactMouseEvent<HTMLAnchorElement>) => {
     if (!dataUrl || !downloadName) return;
     event.preventDefault();
+    if (downloadingRef.current) return;
+    downloadingRef.current = true;
     void api
-      .fsReadImageDataUrl(path, mimeType, sessionId)
+      .fsReadImageDataUrl(path, originalMime, sessionId)
       .then((result) => {
         const original = result.kind === "image" && result.dataUrl ? result.dataUrl : dataUrl;
         const filename = generatedImageDownloadName(original, index) ?? downloadName;
-        const link = document.createElement("a");
-        link.href = original;
-        link.download = filename;
-        link.click();
+        triggerDownload(original, filename);
       })
       .catch(() => {
-        const link = document.createElement("a");
-        link.href = dataUrl;
-        link.download = downloadName;
-        link.click();
+        triggerDownload(dataUrl, downloadName);
+      })
+      .finally(() => {
+        downloadingRef.current = false;
       });
   };
+
+  const showPlaceholder = !near || status === "idle" || status === "loading";
+  const imageReady = Boolean(dataUrl) && failedSrc !== dataUrl;
 
   return (
     <figure ref={cardRef} className="generated-image-card" style={cardStyle}>
@@ -82,16 +100,18 @@ function ImageResult({
         type="button"
         className="generated-image-preview"
         onClick={(event) => onOpen(event.currentTarget)}
-        onContextMenu={dataUrl ? event => openFileMenu(event, { path, quoteImage: { dataUrl, name: downloadName ?? undefined } }) : undefined}
+        onContextMenu={dataUrl && imageReady ? event => openFileMenu(event, {
+          path,
+          quoteImage: { dataUrl, name: downloadName ?? undefined, mimeType: originalMime },
+        }) : undefined}
         tooltip={t("settings.generatedImage", { index: index + 1 })}
       >
-        {!near ? (
+        {showPlaceholder ? (
           <span className="generated-image-placeholder" aria-hidden="true" />
-        ) : dataUrl ? (
+        ) : imageReady && dataUrl ? (
           <img
             src={dataUrl}
             alt={t("settings.generatedImage", { index: index + 1 })}
-            loading="lazy"
             decoding="async"
             onLoad={(event) => {
               const ratio = rememberReferencedImageSize(
@@ -101,6 +121,7 @@ function ImageResult({
               );
               if (ratio) setAspectRatio(ratio);
             }}
+            onError={() => setFailedSrc(dataUrl)}
           />
         ) : (
           <span>{t("settings.imagePreviewUnavailable")}</span>
@@ -108,7 +129,7 @@ function ImageResult({
       </TooltipButton>
       <ContextMenu state={fileMenu} onClose={closeFileMenu} />
       <figcaption className="generated-image-actions">
-        {downloadName && dataUrl ? (
+        {downloadName && dataUrl && imageReady ? (
           <a
             href={dataUrl}
             download={downloadName}

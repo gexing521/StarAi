@@ -2,10 +2,13 @@ import { createContext, useContext, useEffect, useRef, useState, type ComponentP
 import {
   captureVideoPoster,
   claimActiveTranscriptMedia,
+  clearMediaPlaybackTime,
   getCachedVideoMeta,
   MEDIA_PROXIMITY_VIDEO_SCREENS,
   releaseActiveTranscriptMedia,
+  rememberMediaPlaybackTime,
   rememberVideoAspectRatio,
+  restoreMediaPlaybackTime,
   useTranscriptMediaProximity,
 } from "../lib/transcript-media-lifecycle";
 import { useRetainTranscriptTurn } from "../lib/turn-retention-context";
@@ -13,8 +16,9 @@ import { useRetainTranscriptTurn } from "../lib/turn-retention-context";
 // File previews must never load network resources just by opening a document.
 export const OfflineMarkdown = createContext(false);
 
-export function AudioBlock({ node: _node, src, onPlay, onPause, onEnded, ...rest }: ComponentProps<"audio"> & { node?: unknown }) {
+export function AudioBlock({ node: _node, src, onLoadedMetadata, onTimeUpdate, onSeeked, onPlay, onPause, onEnded, ...rest }: ComponentProps<"audio"> & { node?: unknown }) {
   const offline = useContext(OfflineMarkdown);
+  const mediaSrc = typeof src === "string" ? src : "";
   const { ref: wrapRef, near } = useTranscriptMediaProximity<HTMLDivElement>(MEDIA_PROXIMITY_VIDEO_SCREENS);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -40,18 +44,32 @@ export function AudioBlock({ node: _node, src, onPlay, onPause, onEnded, ...rest
           ref={audioRef}
           controls
           preload="none"
-          src={typeof src === "string" ? src : ""}
+          src={mediaSrc}
+          onLoadedMetadata={(event) => {
+            restoreMediaPlaybackTime(event.currentTarget, mediaSrc || undefined);
+            onLoadedMetadata?.(event);
+          }}
+          onTimeUpdate={(event) => {
+            rememberMediaPlaybackTime(mediaSrc || undefined, event.currentTarget.currentTime, event.currentTarget.duration);
+            onTimeUpdate?.(event);
+          }}
+          onSeeked={(event) => {
+            rememberMediaPlaybackTime(mediaSrc || undefined, event.currentTarget.currentTime, event.currentTarget.duration);
+            onSeeked?.(event);
+          }}
           onPlay={(event) => {
             claimActiveTranscriptMedia(event.currentTarget);
             setPlaying(true);
             onPlay?.(event);
           }}
           onPause={(event) => {
+            rememberMediaPlaybackTime(mediaSrc || undefined, event.currentTarget.currentTime, event.currentTarget.duration);
             releaseActiveTranscriptMedia(event.currentTarget);
             setPlaying(false);
             onPause?.(event);
           }}
           onEnded={(event) => {
+            clearMediaPlaybackTime(mediaSrc || undefined);
             releaseActiveTranscriptMedia(event.currentTarget);
             setPlaying(false);
             onEnded?.(event);
@@ -65,7 +83,7 @@ export function AudioBlock({ node: _node, src, onPlay, onPause, onEnded, ...rest
   );
 }
 
-export function VideoBlock({ node: _node, src, onPlay, onPause, onEnded, onLoadedMetadata, onLoadedData, ...rest }: ComponentProps<"video"> & { node?: unknown }) {
+export function VideoBlock({ node: _node, src, onPlay, onPause, onEnded, onLoadedMetadata, onLoadedData, onTimeUpdate, onSeeked, ...rest }: ComponentProps<"video"> & { node?: unknown }) {
   const offline = useContext(OfflineMarkdown);
   const mediaSrc = typeof src === "string" ? src : "";
   const { ref: wrapRef, near } = useTranscriptMediaProximity<HTMLDivElement>(MEDIA_PROXIMITY_VIDEO_SCREENS);
@@ -115,6 +133,7 @@ export function VideoBlock({ node: _node, src, onPlay, onPause, onEnded, onLoade
               event.currentTarget.videoHeight,
             );
             if (ratio) setAspectRatio(ratio);
+            restoreMediaPlaybackTime(event.currentTarget, mediaSrc || undefined);
             onLoadedMetadata?.(event);
           }}
           onLoadedData={(event) => {
@@ -122,17 +141,35 @@ export function VideoBlock({ node: _node, src, onPlay, onPause, onEnded, onLoade
             if (captured) setPoster(captured);
             onLoadedData?.(event);
           }}
+          onTimeUpdate={(event) => {
+            rememberMediaPlaybackTime(mediaSrc || undefined, event.currentTarget.currentTime, event.currentTarget.duration);
+            onTimeUpdate?.(event);
+          }}
+          onSeeked={(event) => {
+            rememberMediaPlaybackTime(mediaSrc || undefined, event.currentTarget.currentTime, event.currentTarget.duration);
+            if (event.currentTarget.currentTime > 0) {
+              const captured = captureVideoPoster(event.currentTarget, mediaSrc || undefined, true);
+              if (captured) setPoster(captured);
+            }
+            onSeeked?.(event);
+          }}
           onPlay={(event) => {
             claimActiveTranscriptMedia(event.currentTarget);
             setPlaying(true);
             onPlay?.(event);
           }}
           onPause={(event) => {
+            rememberMediaPlaybackTime(mediaSrc || undefined, event.currentTarget.currentTime, event.currentTarget.duration);
+            if (event.currentTarget.currentTime > 0) {
+              const captured = captureVideoPoster(event.currentTarget, mediaSrc || undefined, true);
+              if (captured) setPoster(captured);
+            }
             releaseActiveTranscriptMedia(event.currentTarget);
             setPlaying(false);
             onPause?.(event);
           }}
           onEnded={(event) => {
+            clearMediaPlaybackTime(mediaSrc || undefined);
             releaseActiveTranscriptMedia(event.currentTarget);
             setPlaying(false);
             onEnded?.(event);

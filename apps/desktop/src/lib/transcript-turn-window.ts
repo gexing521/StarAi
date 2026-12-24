@@ -177,6 +177,22 @@ export function turnContainsMessage(
 }
 
 /**
+ * Strip common Markdown formatting and hidden link URLs for short 1-frame
+ * recycled placeholders so instant scrollbar jumps show clean readable text.
+ */
+export function stripMarkdownPreview(raw: string): string {
+  return raw
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+    .replace(/^[ \t]*>[ \t]?/gm, "")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/(\*\*|__|~~|\*|_)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
  * Extract a short plain-text excerpt directly from the turn data (no DOM reads)
  * so instant scrollbar jumps show readable text during the single frame before
  * the rich turn tree remounts.
@@ -185,7 +201,7 @@ export function turnPlaceholderExcerpt(entry: AssistantTurnEntry): string {
   for (let i = entry.parts.length - 1; i >= 0; i -= 1) {
     const part = entry.parts[i];
     if (part.kind === "message") {
-      const text = (part.message.content || "").trim();
+      const text = stripMarkdownPreview(part.message.content || "");
       if (text) return text.slice(0, PLACEHOLDER_EXCERPT_LIMIT);
     }
   }
@@ -227,11 +243,12 @@ export function partitionMarkdownBlocks(
     if (!pending.length) return;
     const first = pending[0];
     const last = pending[pending.length - 1];
-    const excerpt = pending
-      .map((item) => item.originalRaw.trim())
-      .filter(Boolean)
-      .join("\n\n")
-      .slice(0, PLACEHOLDER_EXCERPT_LIMIT);
+    const excerpt = stripMarkdownPreview(
+      pending
+        .map((item) => item.originalRaw.trim())
+        .filter(Boolean)
+        .join("\n\n"),
+    ).slice(0, PLACEHOLDER_EXCERPT_LIMIT);
     groups.push({
       kind: "chunk",
       key: `chunk-${first.index}-${last.index}`,

@@ -140,7 +140,9 @@ const { MessageRow } = load(new URL("../src/features/chat/transcript/MessageRow.
   "../../../hooks/use-chat-session-capability": {
     useChatSessionCapability: (capability) => sessionAllows(store.sessions.find(s => s.id === "local-session"), capability),
   },
-  "../../../hooks/use-transcript-content-window": { useTranscriptContentWindow: () => ({ snapshot: null }) },
+  "../../../hooks/use-transcript-content-window": { useTranscriptContentWindow: () => ({ ref: { current: null }, snapshot: null }) },
+  "../../../hooks/use-transcript-turn-window": { useTranscriptTurnWindow: () => ({ ref: { current: null }, snapshot: null }) },
+  "../../../lib/use-referenced-image-data-url": { ImagePreviewOptionsContext: React.createContext({}) },
   "../../../hooks/use-message-filename-checks": { FilenameChecks: React.createContext(null), useMessageFilenameChecks: () => null },
   "../../../lib/transcript-search-context": { TranscriptSearchContext: React.createContext(null) },
   "../../../plugins/renderer-slots/use-slots": { useSlotSessionId: () => "local-session", useSlotEntries: () => [] },

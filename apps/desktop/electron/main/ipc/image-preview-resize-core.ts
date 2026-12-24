@@ -25,6 +25,7 @@ type CachedPreview = {
   width: number;
   height: number;
   downscaled: boolean;
+  sourceMime: string;
 };
 
 const previewCache = new Map<string, CachedPreview>();
@@ -111,6 +112,9 @@ export function downscaleImageDataUrlWithFactory(
   const cacheKey = `${digest}\u0000${maxEdge}`;
   const cached = previewCache.get(cacheKey);
   if (cached) {
+    // Refresh LRU recency so hot inline images stay cached under scroll pressure.
+    previewCache.delete(cacheKey);
+    previewCache.set(cacheKey, cached);
     return {
       kind: "image",
       dataUrl: cached.dataUrl,
@@ -118,6 +122,7 @@ export function downscaleImageDataUrlWithFactory(
       width: cached.width,
       height: cached.height,
       downscaled: cached.downscaled,
+      sourceMime: cached.sourceMime,
     };
   }
 
@@ -139,16 +144,17 @@ export function downscaleImageDataUrlWithFactory(
       width,
       height,
       downscaled: false,
+      sourceMime,
     };
     rememberPreview(cacheKey, entry);
-    return { ...result, width, height, downscaled: false };
+    return { ...result, width, height, downscaled: false, sourceMime };
   }
 
   const scale = maxEdge / longest;
   const targetWidth = Math.max(1, Math.round(width * scale));
   const targetHeight = Math.max(1, Math.round(height * scale));
   const resized = img.resize({ width: targetWidth, height: targetHeight, quality: "good" });
-  if (resized.isEmpty()) return { ...result, width, height, downscaled: false };
+  if (resized.isEmpty()) return { ...result, width, height, downscaled: false, sourceMime };
 
   const keepAlphaPng = sourceMime === "image/png" && pngHasTransparency(sourceBytes);
   let outBytes: Buffer;
@@ -174,9 +180,10 @@ export function downscaleImageDataUrlWithFactory(
       width,
       height,
       downscaled: false,
+      sourceMime,
     };
     rememberPreview(cacheKey, entry);
-    return { ...result, width, height, downscaled: false };
+    return { ...result, width, height, downscaled: false, sourceMime };
   }
 
   const nextDataUrl = `data:${outMime};base64,${outBytes.toString("base64")}`;
@@ -186,6 +193,7 @@ export function downscaleImageDataUrlWithFactory(
     width,
     height,
     downscaled: true,
+    sourceMime,
   };
   rememberPreview(cacheKey, entry);
   return {
@@ -195,6 +203,7 @@ export function downscaleImageDataUrlWithFactory(
     width,
     height,
     downscaled: true,
+    sourceMime,
   };
 }
 

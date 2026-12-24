@@ -62,7 +62,8 @@ export function useTranscriptTurnWindow<T extends HTMLElement>(
         protected:
           element.contains(element.ownerDocument.activeElement) ||
           Boolean(element.closest(".transcript-search-target")) ||
-          Boolean(element.querySelector(".transcript-search-target")),
+          Boolean(element.querySelector(".transcript-search-target")) ||
+          Boolean(element.querySelector("details[open]")),
         entryScreens: TURN_ENTRY_SCREENS,
         exitScreens: TURN_EXIT_SCREENS,
       });

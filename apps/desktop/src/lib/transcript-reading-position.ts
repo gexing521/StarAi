@@ -68,22 +68,22 @@ export function forgetTranscriptReadingState(sessionId: string) {
 function findFirstVisibleRow(
   rows: ArrayLike<HTMLElement>,
   viewport: { top: number; bottom: number },
-): { row: HTMLElement; rect: DOMRect } | null {
+): { row: HTMLElement; rect: DOMRect; index: number } | null {
   const count = rows.length;
   if (count <= 16) {
     for (let i = 0; i < count; i += 1) {
       const row = rows[i];
       const rect = row.getBoundingClientRect();
       if (rect.bottom <= viewport.top || rect.top >= viewport.bottom || rect.height === 0) continue;
-      return { row, rect };
+      return { row, rect, index: i };
     }
     return null;
   }
-  // Transcript rows sit in monotonic vertical flow; binary-search directly to
-  // the viewport band instead of reading rects for hundreds of offscreen rows.
+  // Top-level transcript rows sit in monotonic vertical flow; binary-search
+  // directly to the viewport band instead of reading rects for hundreds of rows.
   let lo = 0;
   let hi = count - 1;
-  let candidate: { row: HTMLElement; rect: DOMRect } | null = null;
+  let candidate: { row: HTMLElement; rect: DOMRect; index: number } | null = null;
   while (lo <= hi) {
     const mid = (lo + hi) >>> 1;
     let probe = mid;
@@ -115,12 +115,30 @@ function findFirstVisibleRow(
       lo = probe + 1;
     } else {
       if (rect.top < viewport.bottom) {
-        candidate = { row: rows[probe], rect };
+        candidate = { row: rows[probe], rect, index: probe };
       }
       hi = probe - 1;
     }
   }
   return candidate;
+}
+
+function findVisibleMessageInRow(
+  row: HTMLElement,
+  rowRect: DOMRect,
+  viewport: { top: number; bottom: number },
+): { row: HTMLElement; rect: DOMRect } | null {
+  if (row.dataset.messageId) {
+    return { row, rect: rowRect };
+  }
+  const nested = row.querySelectorAll<HTMLElement>("[data-message-id]");
+  for (let i = 0; i < nested.length; i += 1) {
+    const node = nested[i];
+    const rect = node.getBoundingClientRect();
+    if (rect.bottom <= viewport.top || rect.top >= viewport.bottom || rect.height === 0) continue;
+    return { row: node, rect };
+  }
+  return null;
 }
 
 /** Sample only a visible layout; hidden panes must never replace a bookmark. */
@@ -136,18 +154,72 @@ export function captureTranscriptReadingPosition(
   // Answer groups can acquire an earlier first message when a page is prepended.
   // Anchor the visible message itself, whose identity and local offset survive
   // regrouping; use a turn only for visible content without a message node.
+  // Top-level `[data-minimap-id]` rows are strictly monotonic, whereas nested
+  // `[data-message-id]` nodes inside expanded subagent scrollboxes are not:
+  // binary-search top-level rows in O(log N), then scan only the visible rows.
+  const minimapRows = content.querySelectorAll<HTMLElement>("[data-minimap-id]");
+  const canQueryInsideRows = minimapRows.length > 0 && typeof minimapRows[0]?.querySelectorAll === "function";
+  if (canQueryInsideRows) {
+    const firstVisible = findFirstVisibleRow(minimapRows, viewport);
+    if (firstVisible) {
+      for (let i = firstVisible.index; i < minimapRows.length; i += 1) {
+        const topRow = minimapRows[i];
+        const topRect = i === firstVisible.index ? firstVisible.rect : topRow.getBoundingClientRect();
+        if (topRect.height === 0) continue;
+        if (topRect.top >= viewport.bottom) break;
+        if (topRect.bottom <= viewport.top) continue;
+        const messageMatch = findVisibleMessageInRow(topRow, topRect, viewport);
+        if (messageMatch) {
+          const messageId = messageMatch.row.dataset.messageId ?? messageMatch.row.dataset.minimapId;
+          if (messageId) {
+            return {
+              pinned,
+              messageId,
+              anchorTarget: "message",
+              offset: messageMatch.rect.top - viewport.top,
+              scrollTop: scroller.scrollTop,
+              windowSize,
+            };
+          }
+        }
+      }
+      const fallbackId = firstVisible.row.dataset.minimapId ?? firstVisible.row.dataset.messageId;
+      if (fallbackId) {
+        return {
+          pinned,
+          messageId: fallbackId,
+          anchorTarget: "minimap",
+          offset: firstVisible.rect.top - viewport.top,
+          scrollTop: scroller.scrollTop,
+          windowSize,
+        };
+      }
+    }
+    return;
+  }
   for (const [selector, anchorTarget] of [
     ["[data-message-id]", "message"],
     ["[data-minimap-id]", "minimap"],
   ] as const) {
-    const match = findFirstVisibleRow(content.querySelectorAll<HTMLElement>(selector), viewport);
+    const rows = selector === "[data-minimap-id]"
+      ? minimapRows
+      : content.querySelectorAll<HTMLElement>(selector);
+    const match = findFirstVisibleRow(rows, viewport);
     if (!match) continue;
     const { row, rect } = match;
     const messageId = anchorTarget === "message"
       ? (row.dataset.messageId ?? row.dataset.minimapId)
       : (row.dataset.minimapId ?? row.dataset.messageId);
-    if (messageId) return { pinned, messageId, anchorTarget, offset: rect.top - viewport.top,
-      scrollTop: scroller.scrollTop, windowSize };
+    if (messageId) {
+      return {
+        pinned,
+        messageId,
+        anchorTarget,
+        offset: rect.top - viewport.top,
+        scrollTop: scroller.scrollTop,
+        windowSize,
+      };
+    }
   }
 }
 

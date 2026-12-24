@@ -130,7 +130,9 @@ export type CachedVideoMeta = {
 
 const VIDEO_META_CACHE_LIMIT = 40;
 const VIDEO_POSTER_MAX_EDGE = 480;
+const MEDIA_PLAYBACK_TIME_CACHE_LIMIT = 80;
 const videoMetaCache = new Map<string, CachedVideoMeta>();
+const mediaPlaybackTimeCache = new Map<string, number>();
 
 function touchVideoMeta(url: string, patch: CachedVideoMeta): CachedVideoMeta {
   const existing = videoMetaCache.get(url);
@@ -147,6 +149,57 @@ function touchVideoMeta(url: string, patch: CachedVideoMeta): CachedVideoMeta {
 
 export function getCachedVideoMeta(url: string | undefined): CachedVideoMeta | undefined {
   return url ? videoMetaCache.get(url) : undefined;
+}
+
+export function rememberMediaPlaybackTime(
+  url: string | undefined,
+  currentTime: number,
+  duration?: number,
+): void {
+  if (!url || !Number.isFinite(currentTime)) return;
+  if (currentTime <= 0.25) {
+    mediaPlaybackTimeCache.delete(url);
+    return;
+  }
+  if (typeof duration === "number" && Number.isFinite(duration) && duration > 0 && currentTime >= duration - 0.5) {
+    mediaPlaybackTimeCache.delete(url);
+    return;
+  }
+  if (mediaPlaybackTimeCache.has(url)) mediaPlaybackTimeCache.delete(url);
+  mediaPlaybackTimeCache.set(url, currentTime);
+  while (mediaPlaybackTimeCache.size > MEDIA_PLAYBACK_TIME_CACHE_LIMIT) {
+    const oldest = mediaPlaybackTimeCache.keys().next().value;
+    if (oldest === undefined) break;
+    mediaPlaybackTimeCache.delete(oldest);
+  }
+}
+
+export function getCachedMediaPlaybackTime(url: string | undefined): number | undefined {
+  return url ? mediaPlaybackTimeCache.get(url) : undefined;
+}
+
+export function clearMediaPlaybackTime(url: string | undefined): void {
+  if (url) mediaPlaybackTimeCache.delete(url);
+}
+
+export function restoreMediaPlaybackTime(
+  media: HTMLMediaElement,
+  url: string | undefined,
+): void {
+  const saved = getCachedMediaPlaybackTime(url);
+  if (saved === undefined || saved <= 0.25) return;
+  const duration = media.duration;
+  if (Number.isFinite(duration) && duration > 0 && saved >= duration - 0.5) {
+    clearMediaPlaybackTime(url);
+    return;
+  }
+  try {
+    if (Math.abs(media.currentTime - saved) > 0.25) {
+      media.currentTime = saved;
+    }
+  } catch {
+    // Ignore seek failures if media is not yet seekable.
+  }
 }
 
 export function rememberVideoAspectRatio(
@@ -166,12 +219,13 @@ export function rememberVideoAspectRatio(
 export function captureVideoPoster(
   video: HTMLVideoElement,
   url: string | undefined,
+  force = false,
 ): string | undefined {
   if (!url || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
     return undefined;
   }
   const existing = videoMetaCache.get(url);
-  if (existing?.poster) return existing.poster;
+  if (existing?.poster && !force) return existing.poster;
   if (typeof document === "undefined") return undefined;
   try {
     const maxDim = Math.max(video.videoWidth, video.videoHeight);
@@ -199,4 +253,5 @@ export function captureVideoPoster(
 export function resetTranscriptMediaCachesForTest(): void {
   activeMediaElement = null;
   videoMetaCache.clear();
+  mediaPlaybackTimeCache.clear();
 }

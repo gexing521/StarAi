@@ -41,11 +41,11 @@ export function GeneratedImageThumbnail({ image, selected, onSelect, className, 
         aria-current={selected ? "true" : undefined}
         onClick={onSelect}
         onContextMenu={src && !inDialog ? event => openFileMenu(event, {
-          path: image.path, quoteImage: { dataUrl: src },
+          path: image.path, quoteImage: { dataUrl: src, mimeType: image.mimeType },
         }) : undefined}
       >
         {active && src ? (
-          <img src={src} alt="" loading="lazy" decoding="async" />
+          <img src={src} alt="" decoding="async" />
         ) : (
           <span aria-hidden="true">{image.index + 1}</span>
         )}
