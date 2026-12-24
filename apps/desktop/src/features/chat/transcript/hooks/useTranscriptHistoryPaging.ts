@@ -214,7 +214,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     // owns an intended offset, not necessarily a visible one yet.
     return held.position.messageId && !changed ? held.position : undefined;
   }, [captureHold, contentRef, readingHold, scheduleTextAnchorCapture, scrollRef]);
-  const restore = useCallback((force = false) => {
+  const restore = useCallback((force = true) => {
     const held = readingHold();
     const scroller = scrollRef.current;
     const content = contentRef.current;
@@ -311,7 +311,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
   // Correct React commits synchronously, before paint, not on raw source length.
   useLayoutEffect(() => {
     if (!visible) { cancel(); return; }
-    restore(true);
+    restore();
     const hold = holdRef.current;
     if (!hold?.settled) return;
     if (frameRef.current) return;
@@ -321,7 +321,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
       const scroller = scrollRef.current;
       if (!scroller) return;
       const before = scroller.scrollTop;
-      restore(true);
+      restore();
       const changed = Math.abs(scroller.scrollTop - before) > 1;
       hold.stableFrames = hold.settled && !changed ? hold.stableFrames + 1 : 0;
       if (hold.stableFrames >= 3) {
@@ -348,7 +348,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
       const held = readingHold();
       if (!held) return;
       const before = scroller.scrollTop;
-      restore(true);
+      restore();
       if (Math.abs(scroller.scrollTop - before) > 1) held.stableFrames = 0;
     });
     observer.observe(content, { box: "border-box" });

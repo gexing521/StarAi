@@ -8,6 +8,7 @@ import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { useChatFileMenuItems } from "../../../hooks/use-chat-file-menu";
 import { api } from "../../../lib/api";
 import { useBlockingOverlay } from "../../../lib/blocking-overlay";
+import { useRetainTranscriptTurn } from "../../../lib/turn-retention-context";
 import { portalToBody } from "../../../lib/portal-visibility";
 import { ImagePreviewOptionsContext, useReferencedImageDataUrl } from "../../../lib/use-referenced-image-data-url";
 import { useAppStore } from "../../../stores/app-store";
@@ -50,6 +51,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
   const openFile = useOpenChatFileRef();
   const fileMenuItems = useChatFileMenuItems();
   useBlockingOverlay();
+  useRetainTranscriptTurn(true);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;

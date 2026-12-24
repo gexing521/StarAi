@@ -288,7 +288,7 @@ export function useTranscriptScroll({
       }
       // Settle pending geometry before the browser applies this input. A recent
       // wheel timestamp cannot distinguish its movement from a same-frame clamp.
-      restoreHistoryAnchor();
+      restoreHistoryAnchor(false);
       if (!(event instanceof WheelEvent) || (!event.ctrlKey && event.deltaY !== 0)) retryHistoryPaging();
       // Minimap / jump navigation runs in the browser, independently of our
       // follow rAF. Stop it explicitly only when the browser does not cancel
@@ -427,7 +427,7 @@ export function useTranscriptScroll({
   // restored first: its height can keep changing for several frames, and
   // re-pinning on any one of them is what dragged that title out of view.
   const followScrollNow = useCallback(() => {
-    if (paneVisibleRef.current && restoreHistoryAnchor(true)) return;
+    if (paneVisibleRef.current && restoreHistoryAnchor()) return;
     if (paneVisibleRef.current && restoreDisclosureAnchor()) return;
     if (!paneVisibleRef.current || !pinnedRef.current) return;
     cancelFollowScroll();

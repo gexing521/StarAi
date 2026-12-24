@@ -28,6 +28,30 @@
   contain: layout style;
 }
 
+.assistant-turn-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  contain: layout style;
+}
+
+.assistant-turn-footer-placeholder {
+  width: 100%;
+  pointer-events: none;
+}
+
+.assistant-turn-placeholder {
+  pointer-events: none;
+}
+
+.assistant-turn-placeholder-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-secondary);
+  opacity: 0.72;
+}
+
 .message-row.user {
   justify-content: flex-end;
 }

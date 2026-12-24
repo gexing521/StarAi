@@ -1,5 +1,7 @@
 export const ENTRY_SCREENS = 3;
 export const EXIT_SCREENS = 5;
+export const TURN_ENTRY_SCREENS = 2;
+export const TURN_EXIT_SCREENS = 3;
 
 /** Fences and tables can own lazy layout, plugin state, or portalled previews. */
 export function hasStatefulTranscriptContent(source: string): boolean {
@@ -18,6 +20,9 @@ export interface TranscriptContentGeometry {
   mounted: boolean;
   /** Streaming, selection, focus, or an explicit navigation target. */
   protected: boolean;
+  /** Optional custom enter/exit viewport buffers (defaults to ENTRY_SCREENS/EXIT_SCREENS). */
+  entryScreens?: number;
+  exitScreens?: number;
 }
 
 /**
@@ -37,6 +42,8 @@ export function shouldMountTranscriptContent(geometry: TranscriptContentGeometry
     measuredHeight === null || !Number.isFinite(measuredHeight) || measuredHeight < 0 ||
     measuredWidth === null || !Number.isFinite(measuredWidth) || measuredWidth !== width
   ) return true;
-  const buffer = viewportHeight * (geometry.mounted ? EXIT_SCREENS : ENTRY_SCREENS);
+  const entryScreens = geometry.entryScreens ?? ENTRY_SCREENS;
+  const exitScreens = geometry.exitScreens ?? EXIT_SCREENS;
+  const buffer = viewportHeight * (geometry.mounted ? exitScreens : entryScreens);
   return bottom >= -buffer && top <= viewportHeight + buffer;
 }

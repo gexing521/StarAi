@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useContext,
   useMemo,
   useEffect,
@@ -15,6 +16,7 @@ import { DirectoryReferenceCard } from "../DirectoryReferenceCard";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
 import { useTranscriptContentWindow } from "../../../hooks/use-transcript-content-window";
+import { useTranscriptTurnWindow } from "../../../hooks/use-transcript-turn-window";
 import { FilenameChecks, useMessageFilenameChecks } from "../../../hooks/use-message-filename-checks";
 import { useSlotEntries, useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
@@ -342,15 +344,26 @@ export const MessageRow = memo(function MessageRow({
     !directories.paths.length && !showRevisionPager && (!message.status || message.status === "complete");
   const recyclable = plainUser && !editing && !loadingEdit && !retryingEdit &&
     !actions.length && target?.messageId !== message.id;
-  const { ref, snapshot } = useTranscriptContentWindow<HTMLDivElement>(
+  const richUserRecyclable = isUser && !plainUser && !editing && !loadingEdit && !retryingEdit &&
+    !actions.length && target?.messageId !== message.id &&
+    (!message.status || message.status === "complete");
+  const { ref: plainRef, snapshot } = useTranscriptContentWindow<HTMLDivElement>(
     message, recyclable, ".message-user-text", ".message-col",
   );
+  const { ref: richRef, snapshot: richSnapshot } = useTranscriptTurnWindow<HTMLDivElement>(
+    message, richUserRecyclable, ".message-col",
+  );
+  const setRowRef = useCallback((node: HTMLDivElement | null) => {
+    plainRef.current = node;
+    richRef.current = node;
+  }, [plainRef, richRef]);
+  const richExcerpt = richSnapshot ? (directories.text || message.command || message.content || "").slice(0, 240) : "";
   return (
     <div
-      ref={ref}
+      ref={setRowRef}
       // Chromium's auto containment reports the intrinsic estimate and empty
       // innerText for skipped rows. Measure the real row before recycling it.
-      style={plainUser ? { contentVisibility: "visible", contain: "layout style" } : undefined}
+      style={plainUser || richUserRecyclable ? { contentVisibility: "visible", contain: "layout style" } : undefined}
       className={`message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`}
       data-minimap-id={message.id}
       data-message-id={message.id}
@@ -362,6 +375,12 @@ export const MessageRow = memo(function MessageRow({
       {snapshot ? (
         <div className="message-col" style={{ height: snapshot.height, overflow: "clip" }}>
           <div className="message-bubble"><div className="message-user-text selectable" dir={userTextDirection}>{snapshot.text}</div></div>
+        </div>
+      ) : richSnapshot ? (
+        <div className="message-col" style={{ height: richSnapshot.height, overflow: "clip" }}>
+          {richExcerpt ? (
+            <div className="message-bubble"><div className="message-user-text" dir={userTextDirection}>{richExcerpt}</div></div>
+          ) : null}
         </div>
       ) : <div className="message-col">
         {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}

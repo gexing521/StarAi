@@ -40,7 +40,12 @@ export const TranscriptProse = memo(function TranscriptProse({ source, streaming
   >
     {visible ? (
       <ImagePreviewOptionsContext.Provider value={imageOptions}>
-        <Markdown source={source} streaming={streaming} previewText={snapshot?.text} />
+        <Markdown
+          source={source}
+          streaming={streaming}
+          previewText={snapshot?.text}
+          recyclableBlocks={!streaming && !(target && target.messageId === messageId)}
+        />
       </ImagePreviewOptionsContext.Provider>
     ) : null}
   </div>;

@@ -11,6 +11,7 @@ import {
   rememberVideoAspectRatio,
   useTranscriptMediaProximity,
 } from "../../../lib/transcript-media-lifecycle";
+import { useRetainTranscriptTurn } from "../../../lib/turn-retention-context";
 import { useAppStore } from "../../../stores/app-store";
 import { Button } from "../../../components/ui";
 import { IconDownload } from "../../../components/icons";
@@ -36,6 +37,7 @@ function GeneratedVideoPlayer({
   const [aspectRatio, setAspectRatio] = useState<number | undefined>(cached?.aspectRatio);
   const [poster, setPoster] = useState<string | undefined>(cached?.poster);
   const active = near || playing || focused;
+  useRetainTranscriptTurn(playing);
 
   useEffect(() => {
     const next = getCachedVideoMeta(mediaUrl);

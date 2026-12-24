@@ -8,6 +8,7 @@ import {
   rememberVideoAspectRatio,
   useTranscriptMediaProximity,
 } from "../lib/transcript-media-lifecycle";
+import { useRetainTranscriptTurn } from "../lib/turn-retention-context";
 
 // File previews must never load network resources just by opening a document.
 export const OfflineMarkdown = createContext(false);
@@ -19,6 +20,7 @@ export function AudioBlock({ node: _node, src, onPlay, onPause, onEnded, ...rest
   const [playing, setPlaying] = useState(false);
   const [focused, setFocused] = useState(false);
   const active = near || playing || focused;
+  useRetainTranscriptTurn(playing);
   useEffect(() => {
     const audio = audioRef.current;
     return () => releaseActiveTranscriptMedia(audio);
@@ -74,6 +76,7 @@ export function VideoBlock({ node: _node, src, onPlay, onPause, onEnded, onLoade
   const [aspectRatio, setAspectRatio] = useState<number | undefined>(cached?.aspectRatio);
   const [poster, setPoster] = useState<string | undefined>(cached?.poster);
   const active = near || playing || focused;
+  useRetainTranscriptTurn(playing);
   useEffect(() => {
     const next = getCachedVideoMeta(mediaSrc || undefined);
     setAspectRatio(next?.aspectRatio);

@@ -11,6 +11,7 @@ import {
   rememberVideoAspectRatio,
   useTranscriptMediaProximity,
 } from "../../../lib/transcript-media-lifecycle";
+import { useRetainTranscriptTurn } from "../../../lib/turn-retention-context";
 import { useAppStore } from "../../../stores/app-store";
 import { Button, TooltipButton } from "../../../components/ui";
 import { IconAudio, IconDownload, IconExternal, IconFolder, IconVideo } from "../../../components/icons";
@@ -49,6 +50,7 @@ const GeneratedAudioCard = memo(function GeneratedAudioCard({
   const [aspectRatio, setAspectRatio] = useState<number | undefined>(cached?.aspectRatio);
   const [poster, setPoster] = useState<string | undefined>(cached?.poster);
   const active = near || playing || focused;
+  useRetainTranscriptTurn(playing);
 
   useEffect(() => {
     if (!isVideo) return;
