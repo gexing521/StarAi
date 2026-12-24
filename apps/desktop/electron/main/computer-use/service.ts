@@ -552,6 +552,10 @@ export function createComputerUseTool(options: {
       const unsubscribe = takeover.subscribe(paused => {
         if (paused) stale.abort();
       });
+      if (takeover.isPaused()) {
+        unsubscribe();
+        return "";
+      }
       try {
         const result = await complete(provider, decisionContext(request), "off", {
           sessionId,

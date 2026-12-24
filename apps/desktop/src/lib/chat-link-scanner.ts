@@ -358,6 +358,16 @@ function isCandidateBoundary(text: string, index: number): boolean {
   return !pathWordAt(text, previous) && text[previous] !== "/" && text[previous] !== "\\";
 }
 
+const RETRY_AT_BOUNDARY =
+  /[\s"'=([{（【「『《,，;；:：、\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u;
+
+function nextBoundaryAt(text: string, from: number, limit: number): number {
+  for (let pos = text.indexOf("@", from); pos !== -1 && pos < limit; pos = text.indexOf("@", pos + 1)) {
+    if (RETRY_AT_BOUNDARY.test(text.slice(Math.max(0, pos - 2), pos))) return pos;
+  }
+  return -1;
+}
+
 function scanAtReference<T>(
   text: string,
   start: number,
@@ -430,7 +440,13 @@ function scanAtReference<T>(
   }
   const raw = quoted ? token : trimUrlPunctuation(token);
   const target = resolve(raw);
-  if (!target) return { end, exhausted: false };
+  if (!target) {
+    if (!quoted) {
+      const retryAt = nextBoundaryAt(text, start + 1, end);
+      if (retryAt !== -1) return { end: retryAt, exhausted: false };
+    }
+    return { end, exhausted: false };
+  }
   budget.links += 1;
   stats.linkCount += 1;
   return {

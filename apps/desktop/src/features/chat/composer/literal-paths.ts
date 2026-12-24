@@ -13,10 +13,25 @@ function countChar(text: string, target: string): number {
 }
 
 function trimUnquotedLiteralPath(raw: string): string {
-  // Stop before CJK sentence punctuation once a complete folder or file precedes
-  // it, keeping punctuation inside names such as `src/图，表.ts`.
+  // Stop before CJK sentence punctuation or an unmatched closing bracket once
+  // a complete folder or file precedes it, keeping names such as `src/图，表.ts`
+  // and `src/a(b).ts` intact.
+  let parens = 0;
+  let brackets = 0;
+  let braces = 0;
   for (let index = 0; index < raw.length; index += 1) {
-    if (!CJK_STOP_PUNCT.test(raw[index])) continue;
+    const ch = raw[index];
+    if (ch === "(") { parens += 1; continue; }
+    if (ch === "[") { brackets += 1; continue; }
+    if (ch === "{") { braces += 1; continue; }
+    const unmatchedCloser =
+      (ch === ")" && parens === 0) ||
+      (ch === "]" && brackets === 0) ||
+      (ch === "}" && braces === 0);
+    if (ch === ")" && parens > 0) { parens -= 1; continue; }
+    if (ch === "]" && brackets > 0) { brackets -= 1; continue; }
+    if (ch === "}" && braces > 0) { braces -= 1; continue; }
+    if (!CJK_STOP_PUNCT.test(ch) && !unmatchedCloser) continue;
     const prefix = raw.slice(0, index);
     if (/[\\/]$/.test(prefix) || FILE_EXT_RE.test(prefix)) {
       raw = prefix;
@@ -42,17 +57,21 @@ function trimUnquotedLiteralPath(raw: string): string {
 export function literalPathSpans(value: string, caret: number | null): LiteralPathSpan[] {
   const spans: LiteralPathSpan[] = [];
   const tokens =
-    /(^|[\s"'=\ue000-\uf8ff(\[{（【「『《,，;；:：、]|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])@(?:"([^"\r\n\ue000-\uf8ff]+)("?)|([^\s"'=\ue000-\uf8ff]+))/gu;
+    /(?<=^|[\s"'=\ue000-\uf8ff(\[{（【「『《,，;；:：、\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])@(?:"([^"\r\n\ue000-\uf8ff]+)("?)|([^\s"'=\ue000-\uf8ff@]+))/gu;
   for (let match = tokens.exec(value); match !== null; match = tokens.exec(value)) {
-    const start = match.index + match[1].length;
-    const quoted = match[2] !== undefined;
-    const closed = Boolean(match[3]);
-    let path = match[2] ?? match[4];
+    const start = match.index;
+    const quoted = match[1] !== undefined;
+    const closed = Boolean(match[2]);
+    let path = match[1] ?? match[3];
     if (!quoted) {
       const trimmed = trimUnquotedLiteralPath(path);
       if (trimmed.length < path.length) {
         path = trimmed;
         tokens.lastIndex = start + 1 + path.length;
+      } else if (value[start + 1 + path.length] === "@") {
+        // An unquoted run immediately before another `@` (e.g. `@a.ts@b.ts` or
+        // `@user，看@/dir/`) is not a standalone path; leave the next `@` intact.
+        continue;
       }
     }
     if (/^[a-z][\w+.-]*:\/\//i.test(path) || path.includes("@")) continue;

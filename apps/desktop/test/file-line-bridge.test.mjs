@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { addFileLinesFromView } from "../electron/main/file-line-reference.ts";
+import { addFileLinesFromView, fileLinePathInProject } from "../electron/main/file-line-reference.ts";
 import { createPluginSessionContext } from "../electron/main/services/plugin-session-context.ts";
 
 const pluginId = "pi.file-manager";
@@ -74,4 +74,31 @@ test("an installed File Manager can add lines only to the session that authorize
   pluginSession.setActiveSession({ ...session, sessionId: "different" });
   await assert.rejects(pending, /no longer active/);
   assert.equal(deliveries.length, 2);
+});
+
+test("fileLinePathInProject accepts canonical files under symlinked roots and rejects symlink escapes", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "pi-file-line-symlink-"));
+  const outside = await mkdtemp(join(tmpdir(), "pi-file-line-outside-"));
+  t.after(() => Promise.all([
+    rm(root, { recursive: true, force: true }),
+    rm(outside, { recursive: true, force: true }),
+  ]));
+  const inProject = join(root, "inside.txt");
+  const secret = join(outside, "secret.txt");
+  await writeFile(inProject, "ok\n");
+  await writeFile(secret, "secret\n");
+  const aliasRoot = join(outside, "project-link");
+  const escapeLink = join(root, "escape.txt");
+  const inboundLink = join(outside, "inbound.txt");
+  await symlink(root, aliasRoot);
+  await symlink(secret, escapeLink);
+  await symlink(inProject, inboundLink);
+
+  const canonicalInProject = await realpath(inProject);
+  assert.equal(fileLinePathInProject(canonicalInProject, aliasRoot), true);
+  assert.equal(fileLinePathInProject(join(aliasRoot, "inside.txt"), aliasRoot), true);
+  assert.equal(fileLinePathInProject(escapeLink, root), false);
+  assert.equal(fileLinePathInProject(escapeLink, aliasRoot), false);
+  assert.equal(fileLinePathInProject(inboundLink, root), false);
+  assert.equal(fileLinePathInProject(secret, root), false);
 });

@@ -1073,6 +1073,7 @@ test("splitChatText turns explicit @directory/ references into directory chips",
   for (const source of [
     `@${dir}/ 严格按照提示词开始制作`,
     `请参考@${dir}/，严格按照提示词开始制作`,
+    `@产品经理，请看@${dir}/`,
     `（@${dir}/）`,
   ]) {
     const targets = splitChatText(source, ROOT).filter((segment) => segment.kind === "target");
@@ -1115,6 +1116,7 @@ test("splitChatText turns explicit @directory/ references into directory chips",
     "@../outside/",
     "@https://example.com/",
     "user@host/dir/",
+    "@foo@bar/dir/",
   ]) {
     const targets = splitChatText(literal, ROOT).filter((segment) => segment.kind === "target");
     assert.deepEqual(targets, [], literal);

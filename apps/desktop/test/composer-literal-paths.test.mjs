@@ -53,6 +53,19 @@ test("literal paths directly after chips or CJK prose and punctuation render as 
     tokens("(@/tmp/demo/) and (@src/a(b).ts)."),
     ["@/tmp/demo/", "@src/a(b).ts"],
   );
+  assert.deepEqual(
+    tokens("@产品经理，请看@/Users/tal/Desktop/像素MV/同桌的你MV/"),
+    ["@/Users/tal/Desktop/像素MV/同桌的你MV/"],
+  );
+  assert.deepEqual(
+    tokens("@src/a.ts,@src/b.ts"),
+    ["@src/a.ts", "@src/b.ts"],
+  );
+  assert.deepEqual(
+    tokens("(@/tmp/a/)(@/tmp/b/)"),
+    ["@/tmp/a/", "@/tmp/b/"],
+  );
+  assert.deepEqual(tokens("@a.ts@b.ts"), []);
   assert.equal(detectTrigger("\ue001@src/a", 7)?.query, "src/a");
   assert.equal(detectTrigger('\ue001@"my dir/mix', 13)?.query, "my dir/mix");
   assert.equal(detectTrigger("\ue001/skill", 7)?.mode, "slash");

@@ -434,3 +434,4 @@ git history.
 | group-chat-v2-architecture | [StarAI Group Chat v2 Resilience, Durable Run Ledger, and Structured Protocol](group-chat-v2-architecture.md) | Accepted |
 | in-chat-quotes | [In-chat quotes as inert prompt attachments](in-chat-quotes.md) | Accepted; amends only the quote portion of ADR 0268 |
 | starai-chat-binding-lifetime | [Managed StarAI chat bindings follow the login and group](starai-chat-binding-lifetime.md) | Accepted |
+| embedded-skydive-planning | [Embed planning in Computer, not a second desktop controller](embedded-skydive-planning.md) | Accepted |

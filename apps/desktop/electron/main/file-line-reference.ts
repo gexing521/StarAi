@@ -84,10 +84,11 @@ export function fileLinePathInProject(path: string, projectPath: string | null):
   };
   const target = canonical(path);
   return projectFolderPaths(projectPath).some(root => {
+    const realRoot = canonical(root);
     const contains = (base: string, candidate: string) => {
       const child = relative(base, candidate);
       return child !== "" && child !== ".." && !/^\.\.[/\\]/.test(child) && !isAbsolute(child);
     };
-    return contains(root, path) && contains(canonical(root), target);
+    return (contains(root, path) || contains(realRoot, path)) && contains(realRoot, target);
   });
 }

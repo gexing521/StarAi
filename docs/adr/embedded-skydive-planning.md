@@ -1,4 +1,4 @@
-# Embed planning in Computer, not a second desktop controller
+# ADR: Embed planning in Computer, not a second desktop controller
 
 - Status: Accepted
 - Date: 2026-12-23
