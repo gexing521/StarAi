@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
-    version: "0.0.28",
+    version: "0.0.29",
     highlights: [
       "Rolagem mais fluida em conversas longas com imagens e vídeos: reciclagem de blocos Markdown fora da tela, miniaturas otimizadas e mídia que lembra o ponto e o quadro de pausa.",
       "Referências @caminho adjacentes e de diretório agora aparecem como etiquetas interativas, e citar ou baixar imagens preserva o formato original.",

@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
-    version: "0.0.28",
+    version: "0.0.29",
     highlights: [
       "大幅最佳化長對話與多圖、多影片場景的上下捲動流暢度：離屏內容分塊回收、預覽圖自動縮放、影音按需載入並記住暫停進度與封面幀。",
       "連續書寫與目錄形式的 @路徑參照會統一呈現為互動標籤；右鍵引用或下載圖片時保留原圖格式。",

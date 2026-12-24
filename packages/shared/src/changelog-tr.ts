@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
-    version: "0.0.28",
+    version: "0.0.29",
     highlights: [
       "Çok sayıda görsel ve video içeren uzun sohbetlerde daha akıcı kaydırma: ekran dışı Markdown blok geri dönüşümü, küçültülmüş satır içi önizlemeler ve duraklatma konumunu koruyan medya yaşam döngüsü.",
       "Bitişik ve klasör biçimindeki @yol başvuruları etkileşimli etiketler olarak gösterilir; görselleri alıntılarken veya indirirken özgün biçim korunur.",

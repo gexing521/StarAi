@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
-    version: "0.0.28",
+    version: "0.0.29",
     highlights: [
       "Défilement plus fluide dans les longues conversations riches en images et vidéos : recyclage des blocs Markdown hors écran, aperçus redimensionnés et lecture média conservant la position de pause.",
       "Les références @chemin adjacentes ou de dossier s’affichent en puces interactives, et la citation ou le téléchargement d’images préserve leur format d’origine.",

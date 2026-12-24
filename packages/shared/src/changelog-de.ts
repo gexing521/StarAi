@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
-    version: "0.0.28",
+    version: "0.0.29",
     highlights: [
       "Flüssigeres Scrollen in langen Chats mit vielen Bildern und Videos: Recycling von Markdown-Abschnitten außerhalb des Sichtfelds, skalierte Vorschauen und Medienwiedergabe mit gemerkter Pausenposition.",
       "Direkt angrenzende sowie Verzeichnis-@Pfadverweise werden als interaktive Chips dargestellt; beim Zitieren oder Herunterladen von Bildern bleibt das Originalformat erhalten.",

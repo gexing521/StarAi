@@ -99,7 +99,7 @@ async function run() {
   check(find("dialog .starter-team-card") && !find("dialog .group-create-roster"), "expected starter teams first");
   const switchTo = (index: number) => click(`dialog .settings-segment button:nth-child(${index})`);
   await switchTo(2);
-  check(find("dialog").innerText.includes("主理人"), "missing guidance");
+  check(find("dialog").innerText.includes("团队负责人"), "missing guidance");
   await click(".group-create-roster label:first-child");
   await switchTo(1);
   check(find("dialog .starter-team-card"), "missing templates after switching");
