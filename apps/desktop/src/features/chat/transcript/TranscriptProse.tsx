@@ -3,7 +3,10 @@ import { Markdown } from "../../../components/Markdown";
 import { useTranscriptContentWindow } from "../../../hooks/use-transcript-content-window";
 import { hasStatefulTranscriptContent } from "../../../lib/transcript-content-window";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
+import { ImagePreviewOptionsContext } from "../../../lib/use-referenced-image-data-url";
 import { ScopeContext } from "./disclosure-scope";
+
+const TRANSCRIPT_MARKDOWN_IMAGE_OPTIONS = { maxEdge: 1120 };
 
 /** Preserve a measured, readable shell while releasing rich Markdown nodes. */
 export const TranscriptProse = memo(function TranscriptProse({ source, streaming, messageId }: {
@@ -22,6 +25,15 @@ export const TranscriptProse = memo(function TranscriptProse({ source, streaming
     data-transcript-content={visible && !snapshot ? "mounted" : "placeholder"}
     style={snapshot ? { height: snapshot.height, overflow: "clip", whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : undefined}
   >
-    {visible ? <Markdown source={source} streaming={streaming} previewText={snapshot?.text} /> : null}
+    {visible ? (
+      <ImagePreviewOptionsContext.Provider value={TRANSCRIPT_MARKDOWN_IMAGE_OPTIONS}>
+        <Markdown
+          source={source}
+          streaming={streaming}
+          previewText={snapshot?.text}
+          recyclableBlocks={!streaming && !(target && target.messageId === messageId)}
+        />
+      </ImagePreviewOptionsContext.Provider>
+    ) : null}
   </div>;
 });

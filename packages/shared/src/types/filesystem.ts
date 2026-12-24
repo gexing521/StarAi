@@ -19,6 +19,11 @@ export type FsImageDataUrlResult = {
   kind: "image" | "missing" | "notImage" | "tooLarge";
   dataUrl?: string;
   size?: number;
+  width?: number;
+  height?: number;
+  downscaled?: boolean;
+  /** Original image MIME type before any preview re-encoding (e.g. opaque PNG → JPEG). */
+  sourceMime?: string;
   errorCode?: string;
 };
 

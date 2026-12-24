@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.28",
+    highlights: [
+      "Défilement plus fluide dans les longues conversations riches en images et vidéos : recyclage des blocs Markdown hors écran, aperçus redimensionnés et lecture média conservant la position de pause.",
+      "Les références @chemin adjacentes ou de dossier s’affichent en puces interactives, et la citation ou le téléchargement d’images préserve leur format d’origine.",
+      "Les entrées de collaboration deviennent Star Agent et Star Team, la limite d’images en groupe est supprimée et les cartes de confirmation sont améliorées.",
+      "Des aperçus de navigation et de planification Open Skydive sont intégrés au contrôle de l’ordinateur, et la recherche manuelle de mises à jour repropose les versions ignorées.",
+    ],
+  },
+  {
     version: "0.0.27",
     highlights: [
       "Transformez une conversation privée en discussion de groupe sans perdre l’historique. Répondez aux questions sur les cartes et consultez les fichiers et l’activité du groupe.",

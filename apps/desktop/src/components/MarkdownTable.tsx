@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
+import { useRetainTranscriptTurn } from "../lib/turn-retention-context";
 import { useAppStore } from "../stores/app-store";
 import { IconClose, IconCopy, IconDownload, IconPanelMaximize } from "./icons";
 import { OverlayBackdrop, portalOverlay, TooltipButton } from "./ui";
@@ -92,6 +93,7 @@ export function MarkdownTable({ children, markdown, csv }: {
   const { t } = useTranslation();
   const showToast = useAppStore((state) => state.showToast);
   const [preview, setPreview] = useState(false);
+  useRetainTranscriptTurn(preview);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(markdown);

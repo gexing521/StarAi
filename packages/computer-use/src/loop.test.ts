@@ -554,3 +554,157 @@ describe("runComputerLoop", () => {
     expect(h.cursor.some((event) => event.kind === "press")).toBe(false);
   });
 });
+
+describe("embedded Open Skydive planning", () => {
+  const ask = '{"kind":"ask","question":"Check the window?"}';
+  const done = '{"kind":"done","summary":"checked"}';
+  const field: ComputerNode = { ...saveButton, uid: "new-find", role: "Edit", label: "Find in page",
+    focused: true, actions: ["set_value"] };
+  const pixels = () => observation([saveButton], {
+    grant: grant({ capture: "a11y-and-pixels" }), capture: { mimeType: "image/png", base64: "clean" },
+  });
+
+  it.each([
+    ["darwin", "请帮我查找一下", "cmd+f"], ["win32", "find on this page", "ctrl+f"],
+    ["darwin", "下一个标签页", "ctrl+tab"], ["win32", "previous tab", "ctrl+shift+tab"],
+    ["darwin", "page down", "pagedown"], ["win32", "向上翻页", "pageup"],
+  ])("plans %s / %s before calling the model and still obtains a text-only verdict", async (platform, instruction, key) => {
+    const h = harness([done]);
+    const result = await runComputerLoop({ instruction }, { ...h.deps, platform });
+    expect(h.acted).toEqual([{ kind: "press_keys", keys: [key] }]);
+    expect(h.decisions).toBe(1);
+    expect(result.outcome).toBe("done");
+  });
+
+  it.each(["不要向下翻页", "如果没找到就向下翻页", "scroll down if ready", "find?", "查找，然后输入“abc”再发送",
+    "点击“发送”", "click \"Delete\"", "click 120,90", "向下滚动999999999像素", "open a new tab\nthen submit"])(
+    "does not take a shortcut for %s", async (instruction) => {
+      const h = harness([ask], { observe: pixels });
+      const result = await runComputerLoop({ instruction }, { ...h.deps, platform: "win32" });
+      expect(h.acted).toEqual([]);
+      expect(h.decisions).toBe(1);
+      expect(result.outcome).toBe("needs-user");
+    });
+
+  it("anchors a scroll to granted pixels only, without blind coordinate input", async () => {
+    for (const withPixels of [true, false]) {
+      const h = harness([ask], { observe: withPixels ? pixels : () => observation() });
+      await runComputerLoop({ instruction: "往下翻一点" }, { ...h.deps, platform: "win32" });
+      expect(h.acted).toEqual(withPixels ? [{ kind: "scroll", point: { x: 400, y: 300 },
+        basis: { revision: 3, bounds: grant().bounds }, scroll: { dx: 0, dy: 200 } }] : []);
+    }
+  });
+
+  it("resolves only one enabled navigation button; ambiguous labels cannot click", async () => {
+    const button = { ...saveButton, label: "查找" };
+    for (const nodes of [[button], [button, { ...button, uid: "other" }], [{ ...button, enabled: false }]]) {
+      const h = harness([ask], { observe: () => observation(nodes) });
+      await runComputerLoop({ instruction: "点击“查找”" }, { ...h.deps, platform: "darwin" });
+      expect(h.acted).toEqual(nodes.length === 1 && nodes[0].enabled ? [{ kind: "click", uid: button.uid }] : []);
+      expect(h.decisions).toBe(h.acted.length ? 1 : 0);
+    }
+  });
+
+  it.each([["darwin", "AXTextField", "cmd+f"], ["win32", "Edit", "ctrl+f"]])(
+    "continues find on a fresh %s native field without disclosing the query in the trace", async (platform, role, key) => {
+      let reads = 0;
+      const h = harness([done], { observe: () => ++reads === 1 ? observation() : observation([{ ...field, role }]) });
+      const result = await runComputerLoop({ instruction: "查找，然后输入“内部词”" }, { ...h.deps, platform });
+      expect(h.acted).toEqual([{ kind: "press_keys", keys: [key] }, { kind: "set_value", uid: "new-find", text: "内部词" }]);
+      expect(h.decisions).toBe(1);
+      expect(JSON.stringify([result, h.cursor])).not.toContain("内部词");
+    });
+
+  it.each(["lost focus", "wrong field", "old focus", "OCR", "multiple", "changed grant", "changed revision", "takeover", "step limit"])(
+    "does not type the pending query on %s", async (scenario) => {
+      let generation = 0;
+      let reads = 0;
+      const h = harness([ask], { observe: () => {
+        if (++reads === 1) return observation(scenario === "old focus" ? [field] : []);
+        if (scenario === "takeover" && reads === 2) generation++;
+        const next = observation([{ ...field, focused: scenario !== "lost focus",
+          label: scenario === "wrong field" ? "Message" : field.label,
+          source: scenario === "OCR" ? "ocr" : "a11y" }]);
+        if (scenario === "multiple") next.inspection.nodes.push({ ...field, uid: "other" });
+        if (scenario === "changed grant") next.grant.targetId = "other";
+        if (scenario === "changed revision") next.inspection.revision++;
+        return next;
+      } });
+      await runComputerLoop({ instruction: 'find then type "test"', maxSteps: scenario === "step limit" ? 1 : 4 },
+        { ...h.deps, platform: "win32", takeoverGeneration: () => generation });
+      expect(h.acted).toEqual([{ kind: "press_keys", keys: ["ctrl+f"] }]);
+    });
+
+  it("does not replay a local command when visual review requests a new plan", async () => {
+    const h = harness([ask], { observe: pixels });
+    let reviews = 0;
+    const result = await runComputerLoop({ instruction: "向下翻页", maxSteps: 5 }, {
+      ...h.deps, platform: "darwin", verifyGoal: async () => { reviews++; return '{"verdict":"incomplete"}'; },
+    });
+    expect(h.acted).toEqual([{ kind: "press_keys", keys: ["pagedown"] }]);
+    expect(reviews).toBe(1);
+    expect(h.decisions).toBe(1);
+    expect(result.outcome).toBe("needs-user");
+  });
+
+  it.each(["invalid flag", "text only", "lost pixels", "new window", "revision changed", "no reviewer"])(
+    "cannot treat a review hint as completion: %s", async (scenario) => {
+      const action = { kind: "action", action: { kind: "click", mark: 1 }, reviewAfter: scenario === "invalid flag" ? "yes" : true };
+      let reads = 0;
+      let reviews = 0;
+      const h = harness([JSON.stringify(action), ask], { observe: () => {
+        reads++;
+        if (scenario === "text only" || (scenario === "lost pixels" && reads > 1)) return observation();
+        const frame = pixels();
+        if (reads > 1 && scenario === "new window") frame.grant.targetId = "other";
+        if (reads > 1 && scenario === "revision changed") {
+          frame.inspection.revision += 1;
+          frame.grant.revision = frame.inspection.revision;
+        }
+        return frame;
+      } });
+      const result = await runComputerLoop({ instruction: "inspect the toolbar", maxSteps: 4 }, {
+        ...h.deps, platform: "darwin",
+        verifyGoal: scenario === "no reviewer" ? undefined : async () => { reviews++; return '{"verdict":"complete"}'; },
+      });
+      expect(result.outcome).toBe("needs-user");
+      expect(reviews).toBe(0);
+      expect(h.decisions).toBe(2);
+      expect(h.acted).toHaveLength(scenario === "invalid flag" ? 0 : 1);
+      for (const dispatched of h.acted) expect(dispatched).not.toHaveProperty("reviewAfter");
+    });
+
+  it("never takes the local path in observe-only mode or without a current grant", async () => {
+    for (const scenario of ["read only", "no window", "secure", "paused", "empty budget", "unsupported"]) {
+      const frame = pixels();
+      if (scenario === "no window") frame.grant.targetId = "";
+      if (scenario === "secure") frame.inspection.secureInput = true;
+      if (scenario === "paused") frame.grant.paused = true;
+      if (scenario === "empty budget") frame.grant.remainingBudget = 0;
+      const h = harness([ask], { observe: () => frame });
+      await runComputerLoop({ instruction: "向下翻页", observeOnly: scenario === "read only" }, {
+        ...h.deps, platform: scenario === "unsupported" ? "linux" : "darwin",
+      });
+      expect(h.acted).toEqual([]);
+    }
+  });
+
+  it("routes a complete model batch to independent review, but never trusts a partial or failed plan", async () => {
+    const plan = '{"kind":"batch","actions":[{"kind":"click","mark":1},{"kind":"press_keys","keys":["tab"]}],"reviewAfter":true}';
+    for (const failure of [false, true]) {
+      let attempts = 0;
+      let reviews = 0;
+      const h = harness([plan, ask], { observe: pixels, act: () => {
+        if (++attempts === 2 && failure) throw coded("COMPUTER_ACTION_REJECTED");
+      } });
+      const result = await runComputerLoop({ instruction: "inspect the toolbar" }, {
+        ...h.deps, platform: "win32", batchStepDelayMs: 0,
+        verifyGoal: async () => { reviews++; return '{"verdict":"complete"}'; },
+      });
+      expect(h.acted).toHaveLength(failure ? 1 : 2);
+      expect(reviews).toBe(failure ? 0 : 1);
+      expect(h.decisions).toBe(failure ? 2 : 1);
+      expect(result.outcome).toBe(failure ? "needs-user" : "done");
+    }
+  });
+});

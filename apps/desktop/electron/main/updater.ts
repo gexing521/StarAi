@@ -150,8 +150,10 @@ export class AppUpdaterController {
   private autoCheckStarted = false;
   private disposed = false;
   private state: UpdateState;
-  /** Version whose notice the user dismissed; cleared when a new one appears. */
+  /** Scheduled checks honor this until a new release or an explicit in-app retry. */
   private dismissedVersion?: string;
+  private resumeDismissedVersion?: string;
+  private cancelledDownload?: Promise<void>;
   private activeDownloadCancellation?: {
     version: string;
     cancel: () => void;
@@ -397,15 +399,12 @@ export class AppUpdaterController {
     this.applyPreference(preference, true);
   }
 
-  /**
-   * Records the user's decision to stop nudging about `availableVersion`
-   * until a newer version is detected (#1317). The banner hides itself from
-   * the pushed `dismissed` flag, so the decision survives restarts.
-   */
+  /** Cancel the transfer and suppress unattended delivery across restarts (#1317). */
   async dismiss(): Promise<void> {
     if (this.requiredFloor) return;
     const version = this.state.availableVersion;
     if (!version) return;
+    this.resumeDismissedVersion = undefined;
     this.dismissedVersion = version;
     if (this.state.mode === "in-app") {
       this.autoUpdater.autoDownload = false;
@@ -445,16 +444,16 @@ export class AppUpdaterController {
     const downloadPromise = result?.downloadPromise;
     const cancellationToken = result?.cancellationToken;
     if (!downloadPromise || !cancellationToken) return;
-    this.activeDownloadCancellation = {
-      version: result.updateInfo.version,
-      cancel: () => cancellationToken.cancel(),
-    };
-    // electron-updater emits `error` or `update-cancelled` before rejecting
-    // this promise. The event handlers own diagnostics and state transitions.
-    void downloadPromise.catch(() => undefined);
-    if (!this.requiredFloor && this.dismissedVersion === result.updateInfo.version) {
+    // The engine reuses its download promise until cancellation finishes.
+    // Its events own diagnostics; never start a retry on that dying transfer.
+    const settled = downloadPromise.then(() => undefined, () => undefined);
+    const cancel = () => {
+      this.cancelledDownload = settled;
       cancellationToken.cancel();
-    }
+    };
+    const version = result.updateInfo.version;
+    if (!this.requiredFloor && this.dismissedVersion === version) cancel();
+    else this.activeDownloadCancellation = { version, cancel };
   }
 
   private attachListeners() {
@@ -508,8 +507,10 @@ export class AppUpdaterController {
         }
         return;
       }
-      // A newly discovered version supersedes any earlier dismissal.
-      if (this.dismissedVersion && this.dismissedVersion !== info.version) {
+      // Only a fresh in-app offer may undo an explicit dismissal. The engine
+      // reads autoDownload synchronously after this event, before check resolves.
+      const resume = this.state.mode === "in-app" && this.resumeDismissedVersion === info.version;
+      if (this.dismissedVersion && (this.dismissedVersion !== info.version || resume)) {
         this.dismissedVersion = undefined;
         void this.persistDismissedVersionInOrder(null);
       }
@@ -530,13 +531,7 @@ export class AppUpdaterController {
     });
     this.autoUpdater.on("update-not-available", () => {
       if (this.requiredFloor) return;
-      this.setState({
-        status: "up-to-date",
-        availableVersion: undefined,
-        releaseNotes: undefined,
-        progressPercent: undefined,
-        manualReminder: false,
-      });
+      this.reportUpToDate();
       // In-app installs have no newer staged installer after the feed reports
       // current. Keep the differential baselines for the next update. Manual
       // delivery modes may share a cache with an installed NSIS copy.
@@ -579,12 +574,6 @@ export class AppUpdaterController {
       if (this.activeDownloadCancellation?.version === info.version) {
         this.activeDownloadCancellation = undefined;
       }
-      if (this.dismissedVersion !== info.version) return;
-      this.setState({
-        status: "available",
-        progressPercent: undefined,
-        dismissed: true,
-      });
     });
     this.autoUpdater.on("error", (error: Error) => {
       if (this.suppressRecoverableAutoError && isRecoverableFeedMissingError(error)) {
@@ -621,6 +610,19 @@ export class AppUpdaterController {
     return this.state;
   }
 
+  private reportUpToDate(): UpdateState {
+    this.setState({
+      status: "up-to-date",
+      availableVersion: undefined,
+      releaseNotes: undefined,
+      progressPercent: undefined,
+      manualReminder: false,
+      error: undefined,
+      releasesUrl: RELEASES_URL,
+    });
+    return this.state;
+  }
+
   /**
    * Fallback check against our GitHub Releases API when electron-updater's
    * `latest*.yml` metadata is absent (e.g., before the first release or for a
@@ -634,18 +636,7 @@ export class AppUpdaterController {
       },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (response.status === 404) {
-      this.setState({
-        status: "up-to-date",
-        availableVersion: undefined,
-        releaseNotes: undefined,
-        progressPercent: undefined,
-        manualReminder: false,
-        error: undefined,
-        releasesUrl: RELEASES_URL,
-      });
-      return this.state;
-    }
+    if (response.status === 404) return this.reportUpToDate();
     if (!response.ok) {
       throw new Error(`GitHub releases check failed (HTTP ${response.status})`);
     }
@@ -657,18 +648,7 @@ export class AppUpdaterController {
     };
     const tag = typeof payload.tag_name === "string" ? payload.tag_name.trim() : "";
     const latestVersion = tag.replace(/^v/i, "");
-    if (!latestVersion || payload.draft === true) {
-      this.setState({
-        status: "up-to-date",
-        availableVersion: undefined,
-        releaseNotes: undefined,
-        progressPercent: undefined,
-        manualReminder: false,
-        error: undefined,
-        releasesUrl: RELEASES_URL,
-      });
-      return this.state;
-    }
+    if (!latestVersion || payload.draft === true) return this.reportUpToDate();
     if (compareReleaseVersions(latestVersion, this.state.currentVersion) > 0) {
       if (this.dismissedVersion && this.dismissedVersion !== latestVersion) {
         this.dismissedVersion = undefined;
@@ -689,16 +669,7 @@ export class AppUpdaterController {
       });
       return this.state;
     }
-    this.setState({
-      status: "up-to-date",
-      availableVersion: undefined,
-      releaseNotes: undefined,
-      progressPercent: undefined,
-      manualReminder: false,
-      error: undefined,
-      releasesUrl: RELEASES_URL,
-    });
-    return this.state;
+    return this.reportUpToDate();
   }
 
   /** User- or schedule-triggered check. Resolves with the settled state. */
@@ -725,6 +696,15 @@ export class AppUpdaterController {
       : AUTO_CHECK_TIMEOUT_MS;
     this.suppressRecoverableAutoError = this.legacyGitHubFeed;
     try {
+      // Capture intent before waiting so a later dismiss() can revoke it.
+      this.resumeDismissedVersion = options.manual && this.state.mode === "in-app"
+        ? this.dismissedVersion : undefined;
+      if (this.cancelledDownload) {
+        this.setState({ status: "checking", error: undefined });
+        await raceWithTimeout(this.cancelledDownload, timeoutMs, "update cancellation");
+        this.cancelledDownload = undefined;
+        if (this.disposed || this.requiredFloor || this.ignoreStaleDownload) return this.state;
+      }
       // Fire-and-forget relative to boot: callers must not await this from the
       // first-window path. The race only bounds *our* wait; electron-updater
       // may still finish later and emit available/up-to-date.
@@ -772,22 +752,20 @@ export class AppUpdaterController {
       // callers so the invoke rejects and the UI can toast it.
       if (options.manual) throw error;
     } finally {
+      this.resumeDismissedVersion = undefined;
       this.suppressRecoverableAutoError = false;
     }
     return this.state;
   }
 
-  /** Explicit download for in-app installs when a check was manual-only. */
+  /** Revalidate the packaged feed and reuse automatic progress and cancellation. */
   async download(): Promise<UpdateState> {
     if (this.requiredFloor) return this.state;
     if (this.state.mode !== "in-app") {
       throw new Error("in-app download is not supported on this install");
     }
-    if (this.state.status === "downloading" || this.state.status === "downloaded") {
-      return this.state;
-    }
-    await this.autoUpdater.downloadUpdate();
-    return this.state;
+    if (this.state.status !== "available") return this.state;
+    return this.check({ manual: true });
   }
 
   /**
@@ -805,6 +783,7 @@ export class AppUpdaterController {
     if (this.platform !== "win32" || !this.isPackaged || this.distribution !== "installed" || this.env.PORTABLE_EXECUTABLE_FILE) return "unsupported";
     const ready = () => this.state.status === "downloaded" && meetsFloor(this.state.availableVersion, floor);
     this.requiredFloor = floor;
+    this.resumeDismissedVersion = undefined;
     this.ignoreStaleDownload = false;
     this.autoUpdater.autoDownload = false;
     this.autoUpdater.autoInstallOnAppQuit = ready();
@@ -876,6 +855,7 @@ export class AppUpdaterController {
 
   dispose() {
     this.disposed = true;
+    this.resumeDismissedVersion = undefined;
     if (this.initialTimer) clearTimeout(this.initialTimer);
     if (this.intervalTimer) clearInterval(this.intervalTimer);
     this.initialTimer = null;

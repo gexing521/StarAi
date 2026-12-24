@@ -1,6 +1,11 @@
 import { ENTRY_SCREENS, EXIT_SCREENS } from "./transcript-content-window";
 
-type ContentListener = () => void;
+export interface TranscriptViewportMetrics {
+  top: number;
+  height: number;
+}
+
+type ContentListener = (metrics: TranscriptViewportMetrics) => void;
 
 /** Two boundaries per viewport, not two observers per row. Native intersections
  * wake just the shells crossing a boundary, including after an instant jump.
@@ -12,6 +17,7 @@ class TranscriptContentObserver {
   private boundaries: IntersectionObserver[] = [];
   private height = -1;
   private frame: number | null = null;
+  private hadSelectionInViewport = false;
   private readonly viewport: HTMLElement;
 
   constructor(viewport: HTMLElement) {
@@ -31,7 +37,7 @@ class TranscriptContentObserver {
     } else this.updateBoundaries();
     viewport.addEventListener("focusin", this.scheduleAll);
     viewport.addEventListener("focusout", this.scheduleAll);
-    viewport.ownerDocument.addEventListener("selectionchange", this.scheduleAll);
+    viewport.ownerDocument.addEventListener("selectionchange", this.handleSelectionChange);
   }
 
   private updateBoundaries() {
@@ -48,6 +54,27 @@ class TranscriptContentObserver {
     }) : [];
   }
 
+  private readonly handleSelectionChange = () => {
+    const doc = this.viewport.ownerDocument;
+    if (typeof doc?.getSelection !== "function") {
+      this.scheduleAll();
+      return;
+    }
+    const selection = doc.getSelection();
+    const inViewport = Boolean(
+      selection &&
+      !selection.isCollapsed &&
+      ((selection.anchorNode && this.viewport.contains(selection.anchorNode)) ||
+        (selection.focusNode && this.viewport.contains(selection.focusNode))),
+    );
+    // Caret moves inside the composer fire document selectionchange on every
+    // keystroke; wake transcript shells only when a non-collapsed selection
+    // lives in or just left this scroll viewport.
+    if (!inViewport && !this.hadSelectionInViewport) return;
+    this.hadSelectionInViewport = inViewport;
+    this.scheduleAll();
+  };
+
   private readonly scheduleAll = () => {
     for (const element of this.listeners.keys()) this.schedule(element);
   };
@@ -60,7 +87,12 @@ class TranscriptContentObserver {
       this.frame = null;
       const batch = [...this.dirty];
       this.dirty.clear();
-      for (const target of batch) this.listeners.get(target)?.();
+      const viewportHeight = this.viewport.clientHeight ?? 0;
+      const viewportTop = typeof this.viewport.getBoundingClientRect === "function"
+        ? this.viewport.getBoundingClientRect().top
+        : 0;
+      const metrics: TranscriptViewportMetrics = { top: viewportTop, height: viewportHeight };
+      for (const target of batch) this.listeners.get(target)?.(metrics);
     });
   }
 
@@ -80,7 +112,7 @@ class TranscriptContentObserver {
       this.viewport.removeEventListener("scroll", this.scheduleAll);
       this.viewport.removeEventListener("focusin", this.scheduleAll);
       this.viewport.removeEventListener("focusout", this.scheduleAll);
-      this.viewport.ownerDocument.removeEventListener("selectionchange", this.scheduleAll);
+      this.viewport.ownerDocument.removeEventListener("selectionchange", this.handleSelectionChange);
       if (this.frame !== null) cancelAnimationFrame(this.frame);
       observers.delete(this.viewport);
     };

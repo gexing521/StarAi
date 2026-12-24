@@ -28,16 +28,16 @@ export function useTranscriptContentWindow<T extends HTMLElement>(
     const element = ref.current;
     const viewport = element?.closest<HTMLElement>(".thread-scroll");
     if (!enabled || !element || !viewport) return;
-    return observeTranscriptContent(element, () => {
-      if (!element.isConnected || !viewport.clientHeight) return;
+    return observeTranscriptContent(element, (viewportMetrics) => {
+      if (!element.isConnected || !viewportMetrics.height) return;
       const previous = current.current;
       const rect = element.getBoundingClientRect();
-      const top = rect.top - viewport.getBoundingClientRect().top;
+      const top = rect.top - viewportMetrics.top;
       const selection = element.ownerDocument.getSelection();
       // Replacing either tree would destroy an in-progress selection.
       if (selection && !selection.isCollapsed && selection.containsNode(element, true)) return;
       const mounted = shouldMountTranscriptContent({
-        top, bottom: top + rect.height, viewportHeight: viewport.clientHeight,
+        top, bottom: top + rect.height, viewportHeight: viewportMetrics.height,
         width: rect.width, measuredWidth: previous?.width ?? rect.width,
         measuredHeight: previous?.height ?? (rect.height > 0 ? rect.height : null),
         mounted: !previous,

@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.28",
+    highlights: [
+      "Çok sayıda görsel ve video içeren uzun sohbetlerde daha akıcı kaydırma: ekran dışı Markdown blok geri dönüşümü, küçültülmüş satır içi önizlemeler ve duraklatma konumunu koruyan medya yaşam döngüsü.",
+      "Bitişik ve klasör biçimindeki @yol başvuruları etkileşimli etiketler olarak gösterilir; görselleri alıntılarken veya indirirken özgün biçim korunur.",
+      "İş birliği girişleri Star Agent ve Star Team olarak yeniden adlandırıldı, grup görsel sayısı sınırı kaldırıldı ve onay kartları iyileştirildi.",
+      "Bilgisayar denetimine Open Skydive gezinme ve planlama önizlemeleri eklendi; uygulama içi elle güncelleme denetimleri daha önce kapatılan sürümleri yeniden gösterir.",
+    ],
+  },
+  {
     version: "0.0.27",
     highlights: [
       "Bire bir sohbeti geçmişini koruyarak grup sohbetine dönüştürün. Soruları kartlardan yanıtlayın, grup panelinde dosyaları ve etkinlikleri inceleyin.",

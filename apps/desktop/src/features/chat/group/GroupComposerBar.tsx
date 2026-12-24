@@ -54,6 +54,9 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
   const retry = runState?.running && runState.retrying;
   const tokenLimit = runState?.notice === "tokenLimit" && runState.maxRunTokens;
   const compact = tokenLimit ? new Intl.NumberFormat(i18n.resolvedLanguage, { notation: "compact", maximumFractionDigits: 1 }) : null;
+  const pendingAsk = !runState?.running ? runState?.pendingAsk : undefined;
+  const askKey = pendingAsk ? `${session.id}:${runState?.runId ?? ""}:${pendingAsk.employeeId}:${pendingAsk.question}` : null;
+  const showAskCard = Boolean(pendingAsk && askKey !== dismissedAskKey);
   // Only actionable information belongs beside the editor. Group info owns statistics.
   const detail = retry ? t("groupChat.participation.retrying", {
     name: byId.get(retry.employeeId)?.displayName ?? retry.employeeId,
@@ -61,20 +64,17 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
     max: retry.maxAttempts,
   }) : !runState?.running ? [
     skipped,
-    skipped && runState?.notice === "skippedTargets" ? "" : notice,
+    (skipped && runState?.notice === "skippedTargets") || (showAskCard && runState?.notice === "awaitingUser") ? "" : notice,
     compact && tokenLimit ? t("groupChat.participation.tokenProgress", {
       used: compact.format(runState?.tokensUsed ?? 0), max: compact.format(tokenLimit),
     }) : "",
   ].filter(Boolean).join(" · ") : "";
 
-  const pendingAsk = !runState?.running ? runState?.pendingAsk : undefined;
-  const askKey = pendingAsk ? `${runState?.runId ?? ""}:${pendingAsk.employeeId}:${pendingAsk.question}` : null;
-  const showAskCard = Boolean(pendingAsk && askKey !== dismissedAskKey);
-
   return (
     <div className="group-composer-bar" data-testid="group-composer-bar">
       {showAskCard && pendingAsk ? (
         <GroupAskCard
+          key={askKey}
           sessionId={session.id}
           ask={pendingAsk}
           employee={byId.get(pendingAsk.employeeId)}

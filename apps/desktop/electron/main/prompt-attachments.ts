@@ -168,7 +168,12 @@ export async function replayPromptImage(dataRoot: string, sessionId: string, ima
   if (image.kind !== "image" || !/^attachments\/[a-f0-9]{64}$/.test(image.ref) ||
       !IMAGE_MIME_TYPES.has(image.mimeType ?? "") || isSvgAttachment(image.mimeType, image.ref, image.name)) return;
   const source = resolvePromptPath(dataRoot, sessionId, null, image.ref);
-  if (source?.root !== "attachment" || source.absolute !== resolve(dataRoot, image.ref)) return;
+  const attachmentsRoot = canonicalPath(join(dataRoot, "attachments"));
+  if (
+    source?.root !== "attachment" ||
+    !attachmentsRoot ||
+    source.absolute !== join(attachmentsRoot, image.ref.slice("attachments/".length))
+  ) return;
   if (statSync(source.absolute).size > Math.min(budget, MAX_INLINE_IMAGE_BYTES)) return;
   const bytes = await readFile(source.absolute);
   if (!bytes.length || bytes.length > Math.min(budget, MAX_INLINE_IMAGE_BYTES) ||

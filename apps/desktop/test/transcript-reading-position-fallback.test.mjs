@@ -241,3 +241,92 @@ test("an anchor changes only after its full row leaves the intended viewport", (
   assert.equal(isTranscriptReadingAnchorVisible(scroller, content, bookmark({ messageId: undefined })), false);
   assert.equal(isTranscriptReadingAnchorVisible({ ...scroller, clientHeight: 0 }, content, bookmark()), false);
 });
+
+test("captureTranscriptReadingPosition binary-searches large transcripts in O(log N) rect reads", () => {
+  const scroller = fakeScroller({ scrollTop: 32000, top: 0 });
+  let rectReads = 0;
+  const rows = Array.from({ length: 500 }, (_, i) => {
+    const top = i * 100 - 32000;
+    return {
+      dataset: { messageId: `m-${i}` },
+      getBoundingClientRect: () => {
+        rectReads += 1;
+        return { top, bottom: top + 100, height: 100 };
+      },
+    };
+  });
+  const content = {
+    querySelectorAll: selector => (selector === "[data-message-id]" ? rows : []),
+  };
+  const position = captureTranscriptReadingPosition(scroller, content, false, 500);
+  assert.equal(position.messageId, "m-320");
+  assert.equal(position.offset, 0);
+  assert(rectReads <= 20, `expected O(log N) rect reads, got ${rectReads}`);
+});
+
+test("captureTranscriptReadingPosition skips zero-height rows during binary search", () => {
+  const scroller = fakeScroller({ scrollTop: 15000, top: 0 });
+  const rows = Array.from({ length: 200 }, (_, i) => {
+    const hidden = i >= 95 && i <= 151;
+    const top = hidden ? 0 : i * 100 - 15000;
+    const height = hidden ? 0 : 100;
+    return {
+      dataset: { messageId: `m-${i}` },
+      getBoundingClientRect: () => ({ top, bottom: top + height, height }),
+    };
+  });
+  const content = {
+    querySelectorAll: selector => (selector === "[data-message-id]" ? rows : []),
+  };
+  const position = captureTranscriptReadingPosition(scroller, content, false, 200);
+  assert.equal(position.messageId, "m-152");
+  assert.equal(position.offset, 200);
+});
+
+test("captureTranscriptReadingPosition stays exact when an expanded delegation contains non-monotonic scrolled children", () => {
+  const scroller = fakeScroller({ scrollTop: 5000, top: 0 });
+  let topRowRectReads = 0;
+  // Build 100 monotonic top-level minimap turns; turn 50 is visible at y=0..300
+  // and contains an inner scrolled subagent box whose nested messages extend
+  // far below y=2500, followed by turn 51 at y=300..400.
+  const minimapRows = Array.from({ length: 100 }, (_, i) => {
+    const top = (i - 50) * 300;
+    const nested = i === 50
+      ? [
+          {
+            dataset: { messageId: "delegated-above" },
+            getBoundingClientRect: () => ({ top: -400, bottom: -200, height: 200 }),
+          },
+          {
+            dataset: { messageId: "delegated-far-below" },
+            getBoundingClientRect: () => ({ top: 2600, bottom: 2700, height: 100 }),
+          },
+          {
+            dataset: { messageId: "turn-50-reply" },
+            getBoundingClientRect: () => ({ top: 120, bottom: 280, height: 160 }),
+          },
+        ]
+      : [
+          {
+            dataset: { messageId: `reply-${i}` },
+            getBoundingClientRect: () => ({ top: top + 10, bottom: top + 290, height: 280 }),
+          },
+        ];
+    return {
+      dataset: { minimapId: `turn-${i}` },
+      getBoundingClientRect: () => {
+        topRowRectReads += 1;
+        return { top, bottom: top + 300, height: 300 };
+      },
+      querySelectorAll: (sel) => (sel === "[data-message-id]" ? nested : []),
+    };
+  });
+  const content = {
+    querySelectorAll: (selector) => (selector === "[data-minimap-id]" ? minimapRows : []),
+  };
+  const position = captureTranscriptReadingPosition(scroller, content, false, 100);
+  assert.equal(position.messageId, "turn-50-reply");
+  assert.equal(position.anchorTarget, "message");
+  assert.equal(position.offset, 120);
+  assert(topRowRectReads <= 15, `expected O(log N) top-row reads, got ${topRowRectReads}`);
+});

@@ -48,6 +48,7 @@ import {
 } from "@pi-desktop/host-runtime";
 import { openReviewedFile } from "../reviewed-file-open";
 import { readLocalDocument } from "../read-local-document";
+import { downscaleImageDataUrl } from "./image-preview-resize";
 import { openableAttachmentPath } from "../open-attachment-video";
 import { isChatRefOutsideRoots, resolveChatFileRefResult, resolveExternalChatRef } from "../chat-ref-resolve";
 import { rebaseWorktreeRef, type WorktreeRefContext } from "../worktree-ref";
@@ -1007,7 +1008,16 @@ handleWithEvent(
 
   handle(
     IPC.invoke.fsReadImageDataUrl,
-    async (input: { ref?: string; mimeType?: string; sessionId?: string; localReference?: string } = {}) => {
+    async (input: { ref?: string; mimeType?: string; sessionId?: string; localReference?: string; maxEdge?: number } = {}) => {
+      const finalize = <T,>(result: T): T =>
+        typeof input.maxEdge === "number" &&
+          input.maxEdge > 0 &&
+          typeof downscaleImageDataUrl === "function" &&
+          result !== null &&
+          typeof result === "object" &&
+          "kind" in result
+          ? (downscaleImageDataUrl(result as never, input.maxEdge) as T)
+          : result;
       const ref = String(input.ref ?? "").trim();
       if (input.localReference !== undefined) {
         const project = await localReferenceProject(input.sessionId);
@@ -1015,21 +1025,21 @@ handleWithEvent(
         if (file.kind !== "image") return { kind: "notImage", errorCode: "NOT_AN_IMAGE" };
         const bytes = await readComposerSourceImage(file, MAX_IMAGE_BYTES);
         if (!bytes) return { kind: "tooLarge", size: file.size, errorCode: "IMAGE_TOO_LARGE" };
-        return { kind: "image", dataUrl: `data:${file.mimeType};base64,${bytes.toString("base64")}`, size: bytes.length };
+        return finalize({ kind: "image", dataUrl: `data:${file.mimeType};base64,${bytes.toString("base64")}`, size: bytes.length });
       }
-      if (await isLocalStoredFile(ref)) return readOpenableImage(ref, null, localFileStores, input.mimeType);
+      if (await isLocalStoredFile(ref)) return finalize(await readOpenableImage(ref, null, localFileStores, input.mimeType));
       const remote = await remoteFileWorkspace(input.sessionId);
       if (remote) {
-        return readRemoteFiles(remote, "image", ref, input.mimeType);
+        return finalize(await readRemoteFiles(remote, "image", ref, input.mimeType));
       }
       const workspaceRoot = await optionalWorkspaceRoot(input.sessionId);
       const requested = String(input.ref ?? "").trim();
-      return readOpenableImage(
+      return finalize(await readOpenableImage(
         requested,
         workspaceRoot,
         await fsExtraRoots(workspaceRoot),
         input.mimeType,
-      );
+      ));
     },
   );
 

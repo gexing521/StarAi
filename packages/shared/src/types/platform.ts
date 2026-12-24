@@ -80,7 +80,8 @@ export type UpdateState = {
   manual?: boolean;
   /**
    * True when the user dismissed the notice for `availableVersion`. Stays
-   * dismissed across restarts until a newer version is detected (#1317).
+   * dismissed across restarts until a new release or an explicit in-app
+   * request reconfirms the offer (#1317).
    */
   dismissed?: boolean;
   releasesUrl: string;

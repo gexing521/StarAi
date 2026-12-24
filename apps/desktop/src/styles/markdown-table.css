@@ -1,4 +1,4 @@
-.markdown-table { min-width: 0; margin: 0.9em 0; }
+.markdown-table { min-width: 0; margin: 0.9em 0; contain: layout style; }
 .markdown-table-actions { display: flex; justify-content: flex-end; gap: 2px; margin-bottom: 4px; }
 .markdown-table-actions .icon-btn { width: 28px; height: 28px; color: var(--ds-text-secondary); }
 .markdown-table-actions .icon-btn:hover { color: var(--ds-text-primary); background: var(--ds-tile-hover); }

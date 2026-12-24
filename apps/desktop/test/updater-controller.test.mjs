@@ -49,13 +49,13 @@ class FakeUpdater extends EventEmitter {
   quitAndInstall() {}
 }
 
-function createController({ updater, settings = {}, persist = async () => {} }) {
+function createController({ updater, currentVersion = "0.16.0", settings = {}, persist = async () => {} }) {
   const logger = { app: () => {} };
   const sent = [];
   const controller = new AppUpdaterController({
     logger,
     send: (channel, payload) => sent.push({ channel, payload }),
-    currentVersion: "0.16.0",
+    currentVersion,
     platform: "win32",
     isPackaged: true,
     autoUpdater: updater,
@@ -119,4 +119,126 @@ test("a restored dismissal blocks that release and a newer release resumes autom
   assert.equal(controller.getState().dismissed, false);
   assert.deepEqual(persisted, [null]);
   controller.dispose();
+});
+
+test("an explicit check resumes a dismissed release in Automatic and stages it only once", async (t) => {
+  const updater = new FakeUpdater();
+  updater.nextVersion = "0.0.27";
+  const persisted = [];
+  const installs = [];
+  updater.quitAndInstall = (...args) => installs.push(args);
+  const { controller, sent } = createController({
+    updater,
+    currentVersion: "0.0.25",
+    settings: { updatePreference: "automatic", updateDismissedVersion: "0.0.27" },
+    persist: async (version) => persisted.push(version),
+  });
+  t.after(() => controller.dispose());
+
+  const available = await controller.check();
+  assert.equal(available.mode, "in-app");
+  assert.equal(available.status, "available");
+  assert.equal(available.dismissed, true);
+  assert.deepEqual(updater.downloadStarts, []);
+  const state = await controller.check({ manual: true });
+  assert.equal(state.status, "downloading");
+  assert.equal(state.dismissed, false);
+  assert.equal(state.progressPercent, 0);
+  assert.deepEqual(persisted, [null]);
+  assert.equal(updater.autoInstallOnAppQuit, true);
+  updater.emit("download-progress", { percent: 47 });
+  assert.equal(sent.at(-1).payload.progressPercent, 47);
+  await controller.check({ manual: true });
+  updater.emit("update-downloaded", { version: "0.0.27" });
+  assert.equal((await controller.check()).status, "downloaded");
+  assert.deepEqual(updater.downloadStarts, ["0.0.27"]);
+  assert.deepEqual(installs, []);
+  controller.install();
+  assert.deepEqual(installs, [[false, true]]);
+});
+
+test("Download update rechecks the feed, supports another dismissal, and keeps writes ordered", async (t) => {
+  const updater = new FakeUpdater();
+  const persisted = [];
+  const { controller } = createController({
+    updater,
+    persist: async (version) => persisted.push(version),
+  });
+  t.after(() => controller.dispose());
+  await controller.check();
+  await controller.dismiss();
+  await Promise.all([controller.download(), controller.download()]);
+  assert.equal(controller.getState().status, "downloading");
+  assert.deepEqual(updater.downloadStarts, ["0.16.1", "0.16.1"]);
+  await controller.dismiss();
+  assert.deepEqual(updater.cancellations, ["0.16.1", "0.16.1"]);
+  assert.deepEqual(persisted, ["0.16.1", null, "0.16.1"]);
+  assert.equal((await controller.check()).dismissed, true);
+  assert.equal(updater.autoInstallOnAppQuit, false);
+  assert.equal(updater.downloadStarts.length, 2);
+});
+
+test("an explicit check in Manual never resumes a dismissed release", async (t) => {
+  const updater = new FakeUpdater();
+  const persisted = [];
+  const { controller } = createController({
+    updater,
+    settings: { updatePreference: "manual", updateDismissedVersion: updater.nextVersion },
+    persist: async (version) => persisted.push(version),
+  });
+  t.after(() => controller.dispose());
+  const state = await controller.check({ manual: true });
+  assert.equal(state.status, "available");
+  assert.equal(state.dismissed, true);
+  await assert.rejects(controller.download(), /not supported/);
+  assert.deepEqual(persisted, []);
+  assert.deepEqual(updater.downloadStarts, []);
+  assert.equal(updater.autoInstallOnAppQuit, false);
+});
+
+test("a later dismissal wins while an explicit retry waits for cancellation", async (t) => {
+  const updater = new FakeUpdater();
+  const { controller } = createController({ updater });
+  t.after(() => controller.dispose());
+  const cleanup = Promise.withResolvers();
+  const check = updater.checkForUpdates;
+  updater.checkForUpdates = async () => ({
+    ...await check.call(updater), downloadPromise: cleanup.promise,
+  });
+  await controller.check();
+  await controller.dismiss();
+  updater.checkForUpdates = check;
+  const retry = controller.download();
+  await new Promise(setImmediate);
+  assert.equal(controller.getState().status, "checking");
+  await controller.dismiss();
+  cleanup.resolve();
+  assert.equal((await retry).dismissed, true);
+  assert.deepEqual(updater.downloadStarts, [updater.nextVersion]);
+  assert.equal(updater.autoInstallOnAppQuit, false);
+});
+
+test("failed explicit discovery does not authorize a later background download", async (t) => {
+  const updater = new FakeUpdater();
+  const persisted = [];
+  const { controller } = createController({
+    updater,
+    settings: { updateDismissedVersion: updater.nextVersion },
+    persist: async (version) => persisted.push(version),
+  });
+  t.after(() => controller.dispose());
+  await controller.check();
+  const check = updater.checkForUpdates;
+  updater.checkForUpdates = async () => {
+    updater.emit("checking-for-update");
+    const error = new Error("offline");
+    updater.emit("error", error);
+    throw error;
+  };
+  await assert.rejects(controller.check({ manual: true }), /offline/);
+  updater.checkForUpdates = check;
+  assert.equal((await controller.check()).dismissed, true);
+  assert.deepEqual(persisted, []);
+  assert.deepEqual(updater.downloadStarts, []);
+  assert.equal(updater.autoInstallOnAppQuit, false);
 });

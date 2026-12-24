@@ -485,7 +485,11 @@ export function paintLiteralPaths(
   const current = Array.from(editor.querySelectorAll<HTMLElement>(".composer-chip[data-literal]"));
   if (current.length === spans.length && current.every((chip, i) => {
     const { start, end } = spans[i];
-    return chip.dataset.literal === text.slice(start, end);
+    if (chip.dataset.literal !== text.slice(start, end)) return false;
+    const parent = chip.parentNode;
+    if (!parent) return false;
+    const index = Array.prototype.indexOf.call(parent.childNodes, chip);
+    return editorIndexAt(editor, parent, index) === start;
   })) return;
   const focused = document.activeElement === editor;
   const selection = focused ? editorSelectionRange(editor) : null;

@@ -135,10 +135,21 @@ export function useTranscriptReadingPosition({
   useLayoutEffect(() => {
     if (!visible) return;
     const content = contentRef.current;
-    const observer = content && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => remember()) : null;
+    let frame = 0;
+    const scheduleRemember = () => {
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        remember();
+      });
+    };
+    const observer = content && typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleRemember) : null;
     if (content) observer?.observe(content);
     remember();
-    return () => observer?.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+    };
   }, [contentRef, remember, visible]);
 
   return { initialPosition, pendingRef, remember, cancel };

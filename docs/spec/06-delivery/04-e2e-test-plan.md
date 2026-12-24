@@ -347,6 +347,7 @@ identify the platform validation still needed.
 | M6+ (disclosure reading position) | E2E-CHAT-disclosure-toggle-keeps-reading-position |
 | M6+ (capability level move) | E2E-CAPABILITY-move-across-levels |
 | E — Tools & permissions (builtin subagent defaults) | E2E-SUBAGENT-settings-lists-builtin-defaults |
+| E — Tools & permissions (embedded Computer planning and interruption) | E2E-1176 |
 | Quality (builtin subagent defaults) | E2E-SUBAGENT-settings-lists-builtin-defaults |
 | C — Conversation & stream (opaque floating surfaces) | E2E-CHAT-opaque-floating-decision-and-retry-surfaces |
 | Quality (opaque floating surfaces) | E2E-CHAT-opaque-floating-decision-and-retry-surfaces |
@@ -448,3 +449,12 @@ or with only a same-named file in another directory, report the missing link.
 ### StarAI audio discovery and retry limits
 
 In Agent chat with a stub Studio endpoint, request model prices with defaults in all optional fields. Repeat with `none` for both IDs and the prompt/path pairs `listModels`/`no` and `list`/`/dev/null`. Verify each request makes only one bodyless model-list GET. Send two conflicting model lookups with a real generation prompt: no submission, one localized notice, both calls in details, and no further audio declaration until the next user message. Reopen a historical turn with repeated failures and two completed tracks: keep one notice and both players.
+### Group image replay and confirmation layout
+
+Send more than four small images, then a text-only follow-up. Verify all
+eligible image blocks survive without a warning; removing a stored blob
+must still report unavailability. Check that nested report bullets do not
+become answers. At narrow and normal widths verify that long choices wrap
+within the scrollable list, the reply button stays on one line, and the
+waiting notice returns after dismissing the confirmation. Check that an
+option sends its text once without the display number.

@@ -246,6 +246,7 @@
 .thread-scroll {
   /* Promote to own compositing layer for smooth scrolling */
   will-change: scroll-position;
+  isolation: isolate;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -320,6 +321,7 @@
 .thread-content {
   width: min(100%, var(--chat-content-max-width));
   margin: 0 auto;
+  contain: layout style;
   transition: width var(--chat-width-transition);
   /* Reserve exactly the composer's real height (+ a small gap) so the last
    * message sits just above the box instead of far below it. The variable is

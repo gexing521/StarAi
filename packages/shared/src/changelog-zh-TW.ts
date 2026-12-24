@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.28",
+    highlights: [
+      "大幅最佳化長對話與多圖、多影片場景的上下捲動流暢度：離屏內容分塊回收、預覽圖自動縮放、影音按需載入並記住暫停進度與封面幀。",
+      "連續書寫與目錄形式的 @路徑參照會統一呈現為互動標籤；右鍵引用或下載圖片時保留原圖格式。",
+      "協作入口更名為「Star Agent」與「Star Team」，移除群組圖片數量上限並最佳化確認卡片顯示。",
+      "電腦操作內建 Open Skydive 導覽與規劃預覽；在應用程式內手動檢查更新時，可重新接收先前忽略的版本。",
+    ],
+  },
+  {
     version: "0.0.27",
     highlights: [
       "一對一對話可直接轉成群組對話，保留原有紀錄。你可以在卡片上回答成員的問題，在群組資訊中查看交付檔案和操作紀錄。",

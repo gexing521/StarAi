@@ -354,6 +354,13 @@ the next launch rather than changing the NSIS installer or writing into
   replace the extracted copy. Preference and last-reminded version use the
   existing host-owned app settings JSON; neither is included in portable
   configuration sync.
+- Dismissing an ordinary in-app release cancels its download and disables
+  install-on-quit for that version across restarts. Scheduled checks honor
+  the dismissal. In Automatic mode, an explicit check or Download update
+  waits for cancellation to settle and rechecks the packaged feed. Only a
+  fresh offer can clear the dismissal and start a single transfer. A failed
+  check leaves it intact. Manual delivery and required updates retain their
+  separate policies.
 
 ## 7. Remote target topology (post-MVP)
 

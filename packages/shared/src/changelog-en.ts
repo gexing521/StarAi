@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.28",
+    highlights: [
+      "Smoother scrolling in long conversations with images and videos: offscreen Markdown chunk recycling, downscaled inline previews, and viewport-gated audio/video playback that remembers your pause position and frame.",
+      "Adjacent and directory @path references now render as interactive chips, and quoting or downloading images preserves their original format.",
+      "Renamed collaboration entries to Star Agent and Star Team, removed the group image count cap, and improved confirmation cards.",
+      "Embedded Open Skydive navigation and planning previews in Computer Use, and explicit in-app update checks now resume previously dismissed releases.",
+    ],
+  },
+  {
     version: "0.0.27",
     highlights: [
       "Turn a direct chat into a group without losing its history. Answer questions on cards and review files and activity in the group panel.",

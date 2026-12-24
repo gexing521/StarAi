@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.28",
+    highlights: [
+      "Desplazamiento más fluido en conversaciones largas con imágenes y videos: reciclaje de bloques Markdown fuera de pantalla, vistas previas reducidas y reproducción multimedia que recuerda el punto de pausa.",
+      "Las referencias @ruta adyacentes y de directorio ahora se muestran como etiquetas interactivas, y citar o descargar imágenes conserva su formato original.",
+      "Las entradas de colaboración pasan a llamarse Star Agent y Star Team, se eliminó el límite de imágenes en grupos y se mejoraron las tarjetas de confirmación.",
+      "Se integraron vistas previas de navegación y planificación de Open Skydive en el control del equipo, y las comprobaciones manuales de actualización vuelven a mostrar versiones descartadas.",
+    ],
+  },
+  {
     version: "0.0.27",
     highlights: [
       "Convierte un chat individual en uno de grupo sin perder el historial. Responde a las preguntas en tarjetas y consulta los archivos y la actividad del grupo.",

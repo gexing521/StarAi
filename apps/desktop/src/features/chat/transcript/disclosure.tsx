@@ -157,12 +157,16 @@ export function useAutomaticDisclosure(
   );
 
   useEffect(() => {
+    // Collapsed disclosures cannot own focus or a selection inside their
+    // hidden body; keep only open or reading-held disclosures subscribed so
+    // composer keystrokes and clicks do not scan hundreds of closed rows.
+    if (!open && !reading) return;
     installReadingHub();
     readingSyncs.add(syncReading);
     return () => {
       readingSyncs.delete(syncReading);
     };
-  }, [syncReading]);
+  }, [open, reading, syncReading]);
 
   // The claim goes to the level that owns this one, not to the root: reading a
   // row inside a process disclosure has to keep that process open too.

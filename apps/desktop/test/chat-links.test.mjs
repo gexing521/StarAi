@@ -1067,3 +1067,58 @@ test("an absolute Markdown link to an extensionless file still reaches the file 
     (...args) => calls.push(args)), false);
   assert.deepEqual(calls, []);
 });
+
+test("splitChatText turns explicit @directory/ references into directory chips", () => {
+  const dir = "/Users/tal/Desktop/像素MV/同桌的你MV";
+  for (const source of [
+    `@${dir}/ 严格按照提示词开始制作`,
+    `请参考@${dir}/，严格按照提示词开始制作`,
+    `@产品经理，请看@${dir}/`,
+    `（@${dir}/）`,
+  ]) {
+    const targets = splitChatText(source, ROOT).filter((segment) => segment.kind === "target");
+    assert.equal(targets.length, 1, source);
+    assert.equal(targets[0].label, "同桌的你MV", source);
+    assert.deepEqual(targets[0].target, {
+      kind: "file",
+      path: dir,
+      directory: true,
+    }, source);
+  }
+
+  const quoted = splitChatText('@"/Users/tal/Desktop/像素 MV/同桌的你 MV/" 开始', ROOT)
+    .filter((segment) => segment.kind === "target");
+  assert.equal(quoted.length, 1);
+  assert.equal(quoted[0].label, "同桌的你 MV");
+  assert.deepEqual(quoted[0].target, {
+    kind: "file",
+    path: "/Users/tal/Desktop/像素 MV/同桌的你 MV",
+    directory: true,
+  });
+
+  const relative = splitChatText("check @src/components/ now", ROOT)
+    .filter((segment) => segment.kind === "target");
+  assert.equal(relative.length, 1);
+  assert.equal(relative[0].label, "components");
+  assert.deepEqual(relative[0].target, {
+    kind: "file",
+    path: "src/components",
+    directory: true,
+  });
+
+  // Bare directories, root slashes, home paths, escapes, and URLs stay plain text.
+  for (const literal of [
+    `${dir}/`,
+    "src/components/",
+    "@/",
+    "@C:\\",
+    "@~/Downloads/",
+    "@../outside/",
+    "@https://example.com/",
+    "user@host/dir/",
+    "@foo@bar/dir/",
+  ]) {
+    const targets = splitChatText(literal, ROOT).filter((segment) => segment.kind === "target");
+    assert.deepEqual(targets, [], literal);
+  }
+});

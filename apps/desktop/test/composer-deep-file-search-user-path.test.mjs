@@ -44,7 +44,7 @@ import { useComposerSubmit } from "../../apps/desktop/src/features/chat/composer
 import { useComposerCompletions } from "../../apps/desktop/src/features/chat/composer/hooks/useComposerCompletions";
 import { ComposerInput } from "../../apps/desktop/src/features/chat/composer/ComposerInput";
 import { ComposerAutocomplete } from "../../apps/desktop/src/components/ComposerAutocomplete";
-import { editorSelectionRange, insertClipboardText, setEditorCaret } from "../../apps/desktop/src/features/chat/composer/editor";
+import { createFileReference, editorSelectionRange, insertClipboardText, nextChipToken, setEditorCaret } from "../../apps/desktop/src/features/chat/composer/editor";
 import { api } from "../../apps/desktop/src/lib/api";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 
@@ -259,6 +259,29 @@ window.deepFileSearchProbe = async () => {
   editor().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }));
   await until(() => sent, "literal draft was not submitted");
   check(sent.content === expected && sent.snapshot.fileReferences.length === 0, "text path became an attachment");
+
+  // A literal @directory/ immediately after an attachment chip (zero spaces)
+  // must still render as its own compact folder chip and stay editable.
+  const fileToken = nextChipToken();
+  const fileRef = createFileReference(
+    "/Users/tal/Desktop/像素MV/写实+像素.txt",
+    "写实+像素.txt",
+    "s1",
+    { kind: "file", size: 5222, localReference: "local-ref-1", token: fileToken },
+  );
+  const adjacentFolder = "/Users/tal/Desktop/像素MV/同桌的你MV/";
+  const mixedDraft = fileToken + "@" + adjacentFolder + " 严格按照提示词开始制作";
+  draft.applyEditorDraft(mixedDraft, [fileRef], mixedDraft.length);
+  await settle();
+  const chips = [...editor().querySelectorAll(".composer-chip")];
+  check(chips.length === 2, "expected attachment chip and adjacent folder chip");
+  check(chips[0].dataset.token === fileToken && chips[0].querySelector(".composer-chip-name")?.textContent?.includes("写实+像素.txt"),
+    "attachment chip label missing");
+  check(chips[1].dataset.literal === "@" + adjacentFolder && chips[1].dataset.pathKind === "directory",
+    "adjacent folder did not render as a directory chip");
+  check(chips[1].title === adjacentFolder && chips[1].querySelector(".composer-chip-name")?.textContent === "同桌的你MV",
+    "adjacent folder chip label or title mismatch");
+  check(draft.readLiveDraft() === mixedDraft, "adjacent chips altered the draft string");
 
   flushSync(() => rootNode.unmount());
   return { passed: true, queries: searches.map((search) => search.query) };

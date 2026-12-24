@@ -122,3 +122,71 @@ test("Composer handles native drops through the existing file bridge", () => {
   assert.match(styles, /\.composer-shell\.is-drop-target\s*\{[\s\S]*?outline:/);
   assert.match(styles, /outline-offset: 3px/);
 });
+
+test("dropped directory insertion pads boundaries so adjacent chips and subsequent typing stay separate", async () => {
+  const vm = await import("node:vm");
+  const ts = (await import("typescript")).default;
+  const hook = await read("../src/features/chat/composer/hooks/useComposerAttachments.ts");
+  const editor = await read("../src/features/chat/composer/editor.ts");
+  const { formatFileInsert } = await import("@pi-desktop/shared");
+  const extract = (source, name) => {
+    const tree = ts.createSourceFile("module.ts", source, ts.ScriptTarget.Latest, true);
+    let result;
+    const visit = (node) => {
+      if (ts.isFunctionDeclaration(node) && node.name?.text === name) result = node.getText(tree).replace(/^export\s+/, "");
+      if (ts.isVariableDeclaration(node) && node.name.getText(tree) === name) result = node.initializer?.getText(tree);
+      ts.forEachChild(node, visit);
+    };
+    visit(tree);
+    assert.ok(result, name);
+    return result;
+  };
+  const runDrop = async (initialText, selectionStart, items) => {
+    const drafts = [];
+    const env = {
+      module: { exports: {} },
+      isInputBlocked: false,
+      activeSessionId: "s1",
+      draftKey: "s1",
+      HOME_DRAFT_KEY: "home",
+      draft: {
+        ref: { current: { textContent: initialText } },
+        valueRef: { current: initialText },
+        applyEditorDraft: (text, references, caret) => drafts.push({ text, references, caret }),
+      },
+      readEditorValue: (el) => el.textContent,
+      editorSelectionRange: () => ({ start: selectionStart, end: selectionStart }),
+      snapshotReferences: () => [],
+      setPasting() {},
+      materializeDraftSession: async () => "s1",
+      importComposerTransferFiles: async () => [],
+      api: {},
+      nextChipToken: () => "\ue009",
+      createFileReference: (path, name, sessionId, meta) => ({ path, name, sessionId, ...meta }),
+      draftFileReference: (ref) => ref,
+      writeComposerDraft() {},
+      deleteComposerDraft() {},
+      showToast() {},
+      showErrorToast(err) { throw err; },
+      t: (k) => k,
+      useAppStore: { getState: () => ({ activeSessionId: "s1" }) },
+      formatFileInsert,
+    };
+    const code = `${extract(editor, "formatDroppedDirectoryPath")}\nmodule.exports = ${extract(hook, "attachDroppedItems")}`;
+    vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, env);
+    await env.module.exports(items);
+    return drafts[0];
+  };
+
+  const afterChip = await runDrop("\ue001", 1, [{ isDirectory: true, path: "/Users/tal/Desktop/像素MV/同桌的你MV" }]);
+  assert.equal(afterChip.text, "\ue001 @/Users/tal/Desktop/像素MV/同桌的你MV/ ");
+  assert.equal(afterChip.caret, afterChip.text.length);
+
+  const emptyDraft = await runDrop("", 0, [{ isDirectory: true, path: "/Users/tal/Desktop/像素 MV/同桌的你 MV" }]);
+  assert.equal(emptyDraft.text, '@"/Users/tal/Desktop/像素 MV/同桌的你 MV/" ');
+  assert.equal(emptyDraft.caret, emptyDraft.text.length);
+
+  const beforeSpace = await runDrop("请看 严格", 2, [{ isDirectory: true, path: "/tmp/dir" }]);
+  assert.equal(beforeSpace.text, "请看 @/tmp/dir/ 严格");
+  assert.equal(beforeSpace.caret, "请看 @/tmp/dir/".length);
+});

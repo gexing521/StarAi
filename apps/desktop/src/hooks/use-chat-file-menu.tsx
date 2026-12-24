@@ -39,13 +39,19 @@ export type ChatFileMenuTarget = {
   path: string;
   /** Markdown file the reference was read from, for `./` and `../`. */
   baseDir?: string;
-  quoteImage?: { dataUrl: string; name?: string; localReference?: string };
+  quoteImage?: { dataUrl: string; name?: string; mimeType?: string; localReference?: string };
 };
+
+const QUOTE_IMAGE_MIME_RE = /^image\/(?:png|jpeg|webp|gif|avif|bmp|heic|tiff)$/i;
 
 /** Only a successfully resolved, local raster preview may offer its original. */
 function imageQuoteItems(sessionId: string, path: string, image: NonNullable<ChatFileMenuTarget["quoteImage"]>, label: string): ContextMenuItem[] {
-  const mimeType = /^data:(image\/(?:png|jpeg|webp|gif|avif|bmp|heic|tiff));base64,/i.exec(image.dataUrl)?.[1];
-  if (!mimeType || !path.trim() || /^(?:[\\/]{2}|(?:file|blob|data|https?):)/i.test(path.trim())) return [];
+  const previewMime = /^data:(image\/(?:png|jpeg|webp|gif|avif|bmp|heic|tiff));base64,/i.exec(image.dataUrl)?.[1];
+  if (!previewMime || !path.trim() || /^(?:[\\/]{2}|(?:file|blob|data|https?):)/i.test(path.trim())) return [];
+  const originalCandidate = image.mimeType?.trim();
+  const mimeType = originalCandidate && QUOTE_IMAGE_MIME_RE.test(originalCandidate)
+    ? originalCandidate.toLowerCase()
+    : previewMime.toLowerCase();
   const name = image.name || path.split(/[\\/]/).at(-1) || "image";
   const localReference = image.localReference;
   return [{

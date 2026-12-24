@@ -1,4 +1,18 @@
 import { useTranscriptContentWindow } from "../hooks/use-transcript-content-window";
+import { useTranscriptTurnWindow } from "../hooks/use-transcript-turn-window";
+import {
+  MEDIA_PROXIMITY_IMAGE_SCREENS,
+  useTranscriptMediaProximity,
+} from "../lib/transcript-media-lifecycle";
+import {
+  MARKDOWN_LARGE_BLOCK_THRESHOLD,
+  partitionMarkdownBlocks,
+  type MarkdownBlockSlice,
+} from "../lib/transcript-turn-window";
+import {
+  TurnRetentionContext,
+  useRetainTranscriptTurn,
+} from "../lib/turn-retention-context";
 import { useChatSessionCapability } from "../hooks/use-chat-session-capability";
 import {
   createContext,
@@ -69,7 +83,10 @@ import {
   remarkLatexBracketDisplay,
 } from "../lib/latex-math";
 import { useAppStore } from "../stores/app-store";
-import { useReferencedImageDataUrl } from "../lib/use-referenced-image-data-url";
+import {
+  getCachedReferencedImageMimeType,
+  useReferencedImageDataUrl,
+} from "../lib/use-referenced-image-data-url";
 import { absoluteImagePath, remarkLocalImagePaths } from "../lib/markdown-image-paths";
 import { extractMarkdownInlineImages } from "../lib/markdown-inline-images";
 import {
@@ -238,9 +255,16 @@ export function HighlightedCode({ code, lang }: { code: string; lang: string }) 
 function CodeBlock({ code, lang, ...position }: { code: string; lang: string } & SourcePositionProps) {
   const { t } = useTranslation();
   const { copied, copy } = useCopy();
-  const { ref, snapshot } = useTranscriptContentWindow<HTMLDivElement>(code, Boolean(resolveLang(lang)), null);
+  const hasLang = Boolean(resolveLang(lang));
+  const { ref: windowRef, snapshot } = useTranscriptContentWindow<HTMLDivElement>(code, hasLang, null);
+  const { ref: mediaRef, near } = useTranscriptMediaProximity<HTMLDivElement>(MEDIA_PROXIMITY_IMAGE_SCREENS);
+  const setRef = useCallback((node: HTMLDivElement | null) => {
+    windowRef.current = node;
+    mediaRef.current = node;
+  }, [mediaRef, windowRef]);
+  const highlightActive = hasLang && near && !snapshot;
   return (
-    <div className="code-block" ref={ref} {...position}>
+    <div className="code-block" ref={setRef} {...position}>
       <div className="code-block-head">
         <span className="code-block-lang">{lang || "text"}</span>
         <TooltipButton
@@ -252,7 +276,7 @@ function CodeBlock({ code, lang, ...position }: { code: string; lang: string } &
           {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
         </TooltipButton>
       </div>
-      <pre><code>{snapshot ? code : <HighlightedCode code={code} lang={lang} />}</code></pre>
+      <pre><code>{highlightActive ? <HighlightedCode code={code} lang={lang} /> : code}</code></pre>
     </div>
   );
 }
@@ -296,6 +320,7 @@ function MermaidBlock({ code, ...position }: { code: string } & SourcePositionPr
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<"invalid" | "too-large" | null>(null);
   const [showSource, setShowSource] = useState(false);
+  useRetainTranscriptTurn(showSource);
   const { copied, copy } = useCopy();
 
   useEffect(() => {
@@ -695,7 +720,7 @@ function MarkdownImage({
   if (offline && (networkPath || (!inlineDataUrl && !localRef))) return <span {...sourcePositionProps(rest)}>{alt}</span>;
   if (insideLink) {
     const src = inlineDataUrl || (isRemote ? source : dataUrl);
-    return src ? <img {...rest} src={src} alt={alt ?? ""} className={isRemote ? "chat-image-remote" : "chat-image-local"} />
+    return src ? <img {...rest} src={src} alt={alt ?? ""} loading={isRemote ? "lazy" : undefined} decoding="async" className={isRemote ? "chat-image-remote" : "chat-image-local"} />
       : <span {...sourcePositionProps(rest)}>{alt || localRef || source}</span>;
   }
 
@@ -706,7 +731,7 @@ function MarkdownImage({
   const onLocalContextMenu =
     localToolsAllowed && localRef && openFileMenu
       ? (event: React.MouseEvent<HTMLElement>) =>
-          openFileMenu(event, { path: localRef, baseDir, quoteImage: dataUrl && !offline ? { dataUrl } : undefined })
+          openFileMenu(event, { path: localRef, baseDir, quoteImage: dataUrl && !offline ? { dataUrl, mimeType: getCachedReferencedImageMimeType(localRef) } : undefined })
       : undefined;
   if (inlineDataUrl) {
     return (
@@ -714,6 +739,7 @@ function MarkdownImage({
         {...rest}
         src={inlineDataUrl}
         alt={alt ?? ""}
+        decoding="async"
         className="chat-image-local"
       />
     );
@@ -724,6 +750,8 @@ function MarkdownImage({
         {...rest}
         src={source}
         alt={alt ?? ""}
+        loading="lazy"
+        decoding="async"
         className="chat-image-remote"
         title={urlTitle}
         onClick={localToolsAllowed ? () => openHttpUrl(source) : undefined}
@@ -736,6 +764,7 @@ function MarkdownImage({
         {...rest}
         src={dataUrl}
         alt={alt ?? ""}
+        decoding="async"
         className="chat-image-local"
         title={rel ? fileTitle : source}
         onClick={localRef ? () => openFileRef(localRef, baseDir) : undefined}
@@ -758,7 +787,7 @@ function MarkdownImage({
       </button>
     );
   }
-  return <img {...rest} src={source} alt={alt ?? ""} />;
+  return <img {...rest} src={source} alt={alt ?? ""} loading="lazy" decoding="async" />;
 }
 
 function Table({
@@ -918,6 +947,51 @@ const Block = memo(function MarkdownBlock({
   );
 });
 
+const RecyclableMarkdownChunk = memo(function RecyclableMarkdownChunk({
+  items,
+  excerpt,
+  enabled,
+  offsetMapper,
+  renderDiagrams,
+  workspaceRoot,
+  baseDir,
+}: {
+  items: readonly MarkdownBlockSlice[];
+  excerpt: string;
+  enabled: boolean;
+  offsetMapper?: (offset: number) => number;
+  renderDiagrams: boolean;
+  workspaceRoot?: string | null;
+  baseDir?: string;
+}) {
+  const { ref, snapshot } = useTranscriptTurnWindow<HTMLDivElement>(items, enabled, "");
+  return (
+    <div
+      ref={ref}
+      className="markdown-chunk"
+      data-markdown-chunk={snapshot ? "placeholder" : "mounted"}
+      style={snapshot ? { height: snapshot.height, overflow: "clip" } : undefined}
+    >
+      {snapshot ? (
+        excerpt ? <div className="assistant-turn-placeholder-text">{excerpt}</div> : null
+      ) : (
+        items.map((item) => (
+          <Block
+            key={item.index}
+            raw={item.raw}
+            originalRaw={item.originalRaw}
+            sourceOffset={item.start}
+            mapOffset={offsetMapper}
+            renderDiagrams={renderDiagrams}
+            workspaceRoot={workspaceRoot}
+            baseDir={baseDir}
+          />
+        ))
+      )}
+    </div>
+  );
+});
+
 export const Markdown = memo(function Markdown({
   source,
   renderDiagrams = true,
@@ -925,6 +999,7 @@ export const Markdown = memo(function Markdown({
   standalone = baseDir !== undefined,
   streaming = false,
   previewText,
+  recyclableBlocks = false,
   maxSyncCodeUnits = MAX_SYNC_MARKDOWN_CODE_UNITS,
 }: {
   source: string;
@@ -933,6 +1008,8 @@ export const Markdown = memo(function Markdown({
   streaming?: boolean;
   /** Measured transcript shells retain preparation and filename checks, not the rich tree. */
   previewText?: string;
+  /** Enable per-chunk offscreen recycling for long or mixed code/prose messages. */
+  recyclableBlocks?: boolean;
   /** Workspace-relative directory of the source file, for `./` / `../` links. */
   baseDir?: string;
   /** Standalone documents do not initiate chat filename lookups. */
@@ -942,6 +1019,7 @@ export const Markdown = memo(function Markdown({
 }) {
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const offline = useContext(OfflineMarkdown);
+  const turnRetention = useContext(TurnRetentionContext);
   const checks = useMessageFilenameChecks(standalone || offline, workspaceRoot);
 
   /*
@@ -956,6 +1034,7 @@ export const Markdown = memo(function Markdown({
     openContextMenu: openFileMenu,
     closeContextMenu: closeFileMenu,
   } = useContextMenu();
+  useRetainTranscriptTurn(Boolean(fileMenu));
   const openMarkdownFileMenu = useCallback<OpenMarkdownFileMenu>(
     (event, target) => openFileMenu(event, { items: fileMenuItems(target) }),
     [fileMenuItems, openFileMenu],
@@ -986,8 +1065,21 @@ export const Markdown = memo(function Markdown({
     [fullSourceTooLarge, preparedText],
   );
   const blocks = useBlocks(fullSourceTooLarge ? "" : normalizedSource, markdownTailLimit);
+  const partitioned = useMemo(
+    () => (fullSourceTooLarge || streaming ? null : partitionMarkdownBlocks(blocks, preparedText)),
+    [blocks, fullSourceTooLarge, preparedText, streaming],
+  );
   if (previewText !== undefined && !fileMenu) return <>{previewText}</>;
   const offsetMapper = prepared.images.size > 0 ? prepared.mapOffset : undefined;
+  const useChunkedRecycling = Boolean(
+    partitioned &&
+    recyclableBlocks &&
+    !streaming &&
+    !standalone &&
+    !offline &&
+    (blocks.length > MARKDOWN_LARGE_BLOCK_THRESHOLD ||
+      (partitioned.hasStateful && partitioned.groups.some((group) => group.kind === "chunk"))),
+  );
   let sourceOffset = 0;
   const content = (
     <MarkdownFileMenuContext.Provider value={openMarkdownFileMenu}>
@@ -1002,6 +1094,32 @@ export const Markdown = memo(function Markdown({
               <div role="status">{t("chat.markdownPlainTextFallback")}</div>
               <pre>{source}</pre>
             </div>
+          ) : useChunkedRecycling && partitioned ? (
+            partitioned.groups.map((group) =>
+              group.kind === "chunk" ? (
+                <RecyclableMarkdownChunk
+                  key={group.key}
+                  items={group.items}
+                  excerpt={group.excerpt}
+                  enabled={!fileMenu && !turnRetention?.retained}
+                  offsetMapper={offsetMapper}
+                  renderDiagrams={renderDiagrams}
+                  workspaceRoot={workspaceRoot}
+                  baseDir={baseDir}
+                />
+              ) : (
+                <Block
+                  key={group.key}
+                  raw={group.item.raw}
+                  originalRaw={group.item.originalRaw}
+                  sourceOffset={group.item.start}
+                  mapOffset={offsetMapper}
+                  renderDiagrams={renderDiagrams}
+                  workspaceRoot={workspaceRoot}
+                  baseDir={baseDir}
+                />
+              ),
+            )
           ) : blocks.map((raw, i) => {
             const start = sourceOffset;
             sourceOffset = start + raw.length;

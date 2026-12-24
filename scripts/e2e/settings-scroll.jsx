@@ -6,6 +6,7 @@ import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
 import { IPC } from "@pi-desktop/shared";
 import { SettingsPage } from "../../apps/desktop/src/features/settings/SettingsPage";
+import { UpdateBanner } from "../../apps/desktop/src/components/UpdateBanner";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 import { initLanguageSync } from "../../apps/desktop/src/lib/app-language";
 
@@ -30,12 +31,16 @@ let updateState = {
   defaultPreference: "automatic",
   automaticSupported: true,
   manualReminder: false,
-  status: "available",
-  currentVersion: "0.15.8",
-  availableVersion: "0.15.9",
-  releasesUrl: "https://github.com/vastsa/PI-Desktop/releases/latest",
+  status: "idle",
+  currentVersion: "0.0.25",
+  releasesUrl: "https://starlinkaisite.com/download",
 };
 const updateStateListeners = new Set();
+function pushUpdate(patch) {
+  updateState = { ...updateState, ...patch };
+  for (const listener of updateStateListeners) listener(updateState);
+  return updateState;
+}
 window.piDesktop = {
   platform: "darwin",
   on(channel, listener) {
@@ -51,18 +56,26 @@ window.piDesktop = {
         settings = input;
         data = settings;
         if (settings.updatePreference === "automatic" || settings.updatePreference === "manual") {
-          updateState = {
-            ...updateState,
+          pushUpdate({
             preference: settings.updatePreference,
             mode: settings.updatePreference === "automatic" ? "in-app" : "manual",
-          };
-          for (const listener of updateStateListeners) listener(updateState);
+          });
         }
         break;
       case IPC.invoke.providersList: data = { providers: [] }; break;
       case IPC.invoke.sessionList: data = { sessions: [] }; break;
       case IPC.invoke.appGetOnboarding: data = {}; break;
       case IPC.invoke.updatesGetState: data = updateState; break;
+      case IPC.invoke.updatesCheck:
+        data = pushUpdate({ status: "downloading", availableVersion: "0.0.27", progressPercent: 12 });
+        break;
+      case IPC.invoke.updatesDismiss:
+        pushUpdate({ status: "available", dismissed: true, progressPercent: undefined });
+        data = { ok: true };
+        break;
+      case IPC.invoke.updatesDownload:
+        data = pushUpdate({ status: "downloading", dismissed: false, progressPercent: 47 });
+        break;
       case IPC.invoke.configSyncGetState:
         data = {
           configured: false,
@@ -99,7 +112,7 @@ await i18n.use(initReactI18next).init({
 useAppStore.setState({ settings, settingsTab: "chat", page: "settings" });
 initLanguageSync();
 const root = createRoot(document.getElementById("root"));
-flushSync(() => root.render(<SettingsPage />));
+flushSync(() => root.render(<><SettingsPage /><UpdateBanner /></>));
 const frame = () => new Promise(requestAnimationFrame);
 async function settle() { await frame(); await frame(); }
 function assert(value, message) { if (!value) throw new Error(message); }
@@ -188,12 +201,17 @@ async function exerciseUpdatePreference() {
   const trigger = () => document.querySelector('button[aria-label="Update behavior"]');
   assert(trigger() instanceof HTMLButtonElement, "Update behavior selector must render");
   assert(trigger().textContent?.includes("Automatic"), "Installed package defaults to Automatic");
-  const updateActionLabels = [...document.querySelectorAll(".about-update-actions button")]
-    .map((button) => button.textContent?.trim() ?? "");
-  assert(
-    updateActionLabels.some((label) => label.includes("Check for updates")),
-    `Automatic mode keeps the existing update check action: ${updateActionLabels.join(", ")}`,
-  );
+  const action = (key) => [...document.querySelectorAll(".about-update-actions button")]
+    .find((button) => button.textContent?.trim() === i18n.t(`updates.${key}`));
+  assert(action("check"), "Idle Automatic mode must offer Check for updates");
+  flushSync(() => action("check").click());
+  await settle();
+  const dismiss = document.querySelector(".update-notice-dismiss");
+  assert(dismiss, "The automatic download must be dismissible");
+  flushSync(() => dismiss.click());
+  await settle();
+  assert(!document.querySelector(".update-notice"), "Dismissal must hide the notice");
+  assert(action("download"), "A dismissed in-app offer must provide Download update, not another check");
 
   async function choosePreference(label, value) {
     const selectTrigger = trigger();
@@ -212,11 +230,7 @@ async function exerciseUpdatePreference() {
 
   await choosePreference("Manual", "manual");
   assert(trigger().textContent?.includes("Manual"), "Manual must become the selected value");
-  assert(
-    [...document.querySelectorAll(".about-update-actions button")]
-      .some((button) => button.textContent?.includes("View release")),
-    "Manual mode must offer the release page for an available version",
-  );
+  assert(action("viewRelease") && !action("download"), "Manual mode must offer the download page only");
 
   await select("Conversation");
   await select("Info");
@@ -224,6 +238,20 @@ async function exerciseUpdatePreference() {
   assert(trigger().textContent?.includes("Manual"), "Manual preference must survive leaving and reopening Info");
   await choosePreference("Automatic", "automatic");
   assert(trigger().textContent?.includes("Automatic"), "Automatic must be selectable again");
+  await i18n.changeLanguage("zh-CN");
+  await settle();
+  assert(action("download")?.textContent?.trim() === "下载更新", "The available release needs an explicit download action");
+  flushSync(() => action("download").click());
+  await settle();
+  const progress = document.querySelector('.about-update-panel [role="progressbar"]');
+  assert(progress?.getAttribute("aria-valuenow") === "47", "Download update must show fresh progress");
+  assert(document.querySelector('[data-update-status="downloading"]'), "Same-version retry must restore the banner");
+  assert(!action("download") && !action("restart"), "A transfer must not be duplicated or installed early");
+  pushUpdate({ status: "downloaded", progressPercent: 100 });
+  await settle();
+  assert(action("restart") && document.querySelector('[data-update-status="downloaded"]'), "Ready update must offer restart");
+  await i18n.changeLanguage("en");
+  await settle();
   return { updatePreference: settings.updatePreference, updateMode: updateState.mode };
 }
 

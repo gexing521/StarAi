@@ -462,21 +462,26 @@ export function useComposerAttachments({
         };
       });
       let fileIndex = 0;
-      const inserted = items
+      const insertedItems = items
         .map((item) => {
-          if (item.isDirectory) return item.path ? formatDroppedDirectoryPath(item.path) : "";
+          if (item.isDirectory) {
+            const formatted = item.path ? formatDroppedDirectoryPath(item.path) : "";
+            return formatted ? { text: formatted, isDirectory: true } : null;
+          }
           const chip = chips[fileIndex];
           fileIndex += 1;
-          return chip?.token ?? "";
+          return chip?.token ? { text: chip.token, isDirectory: false } : null;
         })
-        .filter(Boolean)
-        .join(" ");
+        .filter((entry): entry is { text: string; isDirectory: boolean } => entry !== null);
+      const inserted = insertedItems.map((entry) => entry.text).join(" ");
       if (!inserted) return;
 
-      const nextText =
-        sourceValue.slice(0, selectionStart) +
-        inserted +
-        sourceValue.slice(selectionEnd);
+      const before = sourceValue.slice(0, selectionStart);
+      const after = sourceValue.slice(selectionEnd);
+      const lead = insertedItems[0].isDirectory && before.length > 0 && !/\s$/.test(before) ? " " : "";
+      const trail = insertedItems[insertedItems.length - 1].isDirectory && !/^\s/.test(after) ? " " : "";
+      const spliced = `${lead}${inserted}${trail}`;
+      const nextText = before + spliced + after;
       const ownerSessionId = sessionId ?? "";
       const nextReferences = [
         ...previousReferences.map((reference) =>
@@ -494,7 +499,7 @@ export function useComposerAttachments({
       });
       const currentSessionId = useAppStore.getState().activeSessionId;
       if (currentSessionId === sessionId) {
-        draft.applyEditorDraft(nextText, nextReferences, selectionStart + inserted.length);
+        draft.applyEditorDraft(nextText, nextReferences, selectionStart + spliced.length);
       } else if (sourceDraftKey === HOME_DRAFT_KEY && sessionId) {
         deleteComposerDraft(HOME_DRAFT_KEY);
       }

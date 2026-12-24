@@ -49,6 +49,28 @@
   margin-bottom: 0 !important;
 }
 
+.prose-chat .markdown-chunk {
+  display: flow-root;
+  contain: layout style;
+}
+
+.prose-chat .markdown-chunk > :first-child {
+  margin-top: 0;
+}
+
+.prose-chat .markdown-chunk > :last-child {
+  margin-bottom: 0;
+}
+
+.prose-chat .markdown-chunk + .markdown-chunk {
+  margin-top: 0.8em;
+}
+
+.prose-chat .markdown-chunk + :not(.markdown-chunk),
+.prose-chat :not(.markdown-chunk) + .markdown-chunk {
+  margin-top: 0.65em;
+}
+
 /* Body rhythm: breathing room between blocks so multi-part answers read as
    distinct thoughts, while consecutive paragraphs stay conversational. */
 .prose-chat p {
@@ -447,6 +469,7 @@
   overflow: hidden;
   box-shadow: none;
   color: #abb2bf;
+  contain: layout style;
 }
 
 /* Shiki one-light plate + ink, the same pair as the bare `pre` fallback. */

@@ -8,11 +8,17 @@ import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { useChatFileMenuItems } from "../../../hooks/use-chat-file-menu";
 import { api } from "../../../lib/api";
 import { useBlockingOverlay } from "../../../lib/blocking-overlay";
+import { useRetainTranscriptTurn } from "../../../lib/turn-retention-context";
 import { portalToBody } from "../../../lib/portal-visibility";
-import { useReferencedImageDataUrl } from "../../../lib/use-referenced-image-data-url";
+import {
+  ImagePreviewOptionsContext,
+  useReferencedImagePreviewState,
+} from "../../../lib/use-referenced-image-data-url";
 import { useAppStore } from "../../../stores/app-store";
 import { generatedImageDownloadName } from "./generated-image-download";
 import { GeneratedImageThumbnail, type GeneratedImageRef } from "./GeneratedImageThumbnail";
+
+const FULL_RES_IMAGE_OPTIONS = {};
 
 export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose, focusReturnRef }: {
   images: GeneratedImageRef[];
@@ -36,7 +42,12 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
   const [manualZoom, setManualZoom] = useState<{ src: string; value: number } | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const selected = images[selectedIndex];
-  const src = useReferencedImageDataUrl(selected?.path, selected?.mimeType);
+  const { dataUrl: src, status, sourceMime } = useReferencedImagePreviewState(
+    selected?.path,
+    selected?.mimeType,
+    undefined,
+    { maxEdge: undefined, enabled: true },
+  );
   const size = selected && src && failedSrc !== src
     ? knownNaturalSizesRef.current.get(selected.path) ?? (natural?.src === src ? natural : null)
     : null;
@@ -44,10 +55,14 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
     ? Math.min(1, viewport.width / size.width, viewport.height / size.height)
     : 1;
   const zoom = manualZoom?.src === src ? manualZoom.value : fit;
-  const downloadName = generatedImageDownloadName(src, selected?.index ?? 0);
+  const originalMime = selected?.mimeType ?? sourceMime;
+  const downloadName =
+    (originalMime ? generatedImageDownloadName(`data:${originalMime};base64,`, selected?.index ?? 0) : null) ??
+    generatedImageDownloadName(src, selected?.index ?? 0);
   const openFile = useOpenChatFileRef();
   const fileMenuItems = useChatFileMenuItems();
   useBlockingOverlay();
+  useRetainTranscriptTurn(true);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -119,10 +134,13 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
     }
   };
   if (!selected) return null;
-  const quote = src && failedSrc !== src ? fileMenuItems({ path: selected.path, quoteImage: { dataUrl: src } })
-    .find(item => item.id === "quote-image") : undefined;
+  const quote = src && failedSrc !== src ? fileMenuItems({
+    path: selected.path,
+    quoteImage: { dataUrl: src, mimeType: originalMime },
+  }).find(item => item.id === "quote-image") : undefined;
 
   return portalToBody(
+    <ImagePreviewOptionsContext.Provider value={FULL_RES_IMAGE_OPTIONS}>
     <dialog
       ref={dialogRef}
       className="generated-image-viewer"
@@ -153,7 +171,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
         {images.length > 1 ? <nav className="generated-image-viewer-thumbs" aria-label={t("chat.imagePreview.title")}>
           {images.map((image, index) => <GeneratedImageThumbnail key={image.path} image={image} selected={index === selectedIndex} onSelect={() => void selectImage(index)} className="generated-image-viewer-thumb" inDialog />)}
         </nav> : null}
-        <div className="generated-image-viewer-viewport" ref={viewportRef}>
+        <div className="generated-image-viewer-viewport" ref={viewportRef} aria-busy={status === "loading" || undefined}>
           {src && failedSrc !== src ? <img
             src={src}
             alt={t("settings.generatedImage", { index: selected.index + 1 })}
@@ -168,7 +186,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
               }
             }}
             onError={() => setFailedSrc(src)}
-          /> : <p role="status">{t("settings.imagePreviewUnavailable")}</p>}
+          /> : status === "loading" || status === "idle" ? null : <p role="status">{t("settings.imagePreviewUnavailable")}</p>}
         </div>
       </div>
       <footer className="generated-image-viewer-footer">
@@ -184,6 +202,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
           <Button type="button" variant="ghost" disabled={!size} onClick={() => setManualZoom(null)}>{t("chat.imagePreview.fit")}</Button>
         </div>
       </footer>
-    </dialog>,
+    </dialog>
+    </ImagePreviewOptionsContext.Provider>,
   );
 }

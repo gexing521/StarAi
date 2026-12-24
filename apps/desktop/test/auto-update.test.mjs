@@ -176,6 +176,7 @@ test("updater gates delivery mode by platform and delivery policy", () => {
 test("renderer exposes the updates API, banner and settings row", () => {
   assert.match(apiSource, /updatesGetState:/);
   assert.match(apiSource, /updatesCheck:/);
+  assert.match(apiSource, /updatesDownload:/);
   assert.match(apiSource, /updatesInstall:/);
   assert.match(bannerSource, /update\.dismissed === true/);
   assert.match(bannerSource, /api\.updatesDismiss\(\)/);
@@ -185,6 +186,7 @@ test("renderer exposes the updates API, banner and settings row", () => {
   assert.match(bannerSource, /updates\.whatsNew/);
   assert.match(bannerSource, /releaseNotes/);
   assert.match(bannerSource, /availableVersion}:\$\{update\.status/);
+  assert.match(settingsSource, /api\.updatesDownload\(\)/);
   assert.match(bannerSource, /className="update-notice"/);
   assert.match(bannerSource, /manualReminder === true/);
   assert.match(bannerSource, /role="progressbar"/);

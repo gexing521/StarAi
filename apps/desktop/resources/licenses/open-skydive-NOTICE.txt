@@ -8,5 +8,18 @@ a read-only check with the conversation model and a bounded retry policy.
 
 StarAI adapts the matchingLabels, resolveLabel and verifyOcrClick logic for
 TypeScript, accessibility names, OS-native OCR and window-scoped validation.
+
+Additional planning code adapted from Open Skydive v0.6.4:
+https://github.com/Valen-Team/open-skydive/blob/803652aff4b231e18d2056546c87d454b7727094/src/local.mjs
+https://github.com/Valen-Team/open-skydive/blob/803652aff4b231e18d2056546c87d454b7727094/src/fast.mjs
+https://github.com/Valen-Team/open-skydive/blob/803652aff4b231e18d2056546c87d454b7727094/src/session.mjs
+https://github.com/Valen-Team/open-skydive/blob/803652aff4b231e18d2056546c87d454b7727094/src/planning-turn.mjs
+https://github.com/Valen-Team/open-skydive/blob/803652aff4b231e18d2056546c87d454b7727094/desktop/action-stream.mjs
+
+StarAI limits local commands to explicit navigation and guarded find-and-type,
+binds continuations to a fresh native inspection, and adapts the streamed
+action scanner to cumulative text and a non-interactive pointer preview.
+Only validated complete plans can request native input from the StarAI host.
+
 The upstream application, Tesseract runner and network services are not bundled.
 Licensed under Apache License 2.0; see open-skydive-Apache-2.0.txt.

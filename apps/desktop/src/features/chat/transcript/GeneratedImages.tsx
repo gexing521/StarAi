@@ -1,7 +1,17 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { UiMessage } from "@pi-desktop/shared";
-import { useReferencedImageDataUrl } from "../../../lib/use-referenced-image-data-url";
+import {
+  getCachedReferencedImageAspectRatio,
+  rememberReferencedImageSize,
+  useReferencedImagePreviewState,
+} from "../../../lib/use-referenced-image-data-url";
+import {
+  MEDIA_PROXIMITY_IMAGE_SCREENS,
+  useTranscriptMediaProximity,
+} from "../../../lib/transcript-media-lifecycle";
+import { api } from "../../../lib/api";
+import { useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
 import { toolResultPayload } from "../../../lib/tool-presentation";
 import { useAppStore } from "../../../stores/app-store";
 import { Button, TooltipButton } from "../../../components/ui";
@@ -11,6 +21,19 @@ import { useChatFileMenu } from "../../../hooks/use-chat-file-menu";
 import { GeneratedImageViewer } from "./GeneratedImageViewer";
 import { GeneratedImageThumbnail, type GeneratedImageRef } from "./GeneratedImageThumbnail";
 import { generatedImageDownloadName } from "./generated-image-download";
+
+const GENERATED_IMAGE_PREVIEW_MAX_EDGE = 960;
+
+function triggerDownload(href: string, filename: string): void {
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = filename;
+  link.rel = "noopener";
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
 
 function ImageResult({
   path,
@@ -24,28 +47,96 @@ function ImageResult({
   onOpen: (trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useTranslation();
-  const dataUrl = useReferencedImageDataUrl(path, mimeType);
-  const downloadName = generatedImageDownloadName(dataUrl, index);
+  const paneSessionId = useSlotSessionId();
+  const sessionId = useAppStore((s) => paneSessionId || s.activeSessionId);
+  const { ref: cardRef, near } = useTranscriptMediaProximity<HTMLElement>(MEDIA_PROXIMITY_IMAGE_SCREENS);
+  const { dataUrl, status, sourceMime } = useReferencedImagePreviewState(path, mimeType, undefined, {
+    maxEdge: GENERATED_IMAGE_PREVIEW_MAX_EDGE,
+    enabled: near,
+  });
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const downloadingRef = useRef(false);
+  const [aspectRatio, setAspectRatio] = useState<number | undefined>(() =>
+    getCachedReferencedImageAspectRatio(path),
+  );
+  useEffect(() => {
+    setAspectRatio(getCachedReferencedImageAspectRatio(path));
+  }, [path, dataUrl]);
+  const originalMime = mimeType ?? sourceMime;
+  const downloadName =
+    (originalMime ? generatedImageDownloadName(`data:${originalMime};base64,`, index) : null) ??
+    generatedImageDownloadName(dataUrl, index);
   const { fileMenu, openFileMenu, closeFileMenu } = useChatFileMenu();
+  const cardStyle = aspectRatio
+    ? ({ "--image-aspect-ratio": String(aspectRatio) } as CSSProperties)
+    : undefined;
+
+  const handleDownload = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (!dataUrl || !downloadName) return;
+    event.preventDefault();
+    if (downloadingRef.current) return;
+    downloadingRef.current = true;
+    void api
+      .fsReadImageDataUrl(path, originalMime, sessionId)
+      .then((result) => {
+        const original = result.kind === "image" && result.dataUrl ? result.dataUrl : dataUrl;
+        const filename = generatedImageDownloadName(original, index) ?? downloadName;
+        triggerDownload(original, filename);
+      })
+      .catch(() => {
+        triggerDownload(dataUrl, downloadName);
+      })
+      .finally(() => {
+        downloadingRef.current = false;
+      });
+  };
+
+  const showPlaceholder = !near || status === "idle" || status === "loading";
+  const imageReady = Boolean(dataUrl) && failedSrc !== dataUrl;
+
   return (
-    <figure className="generated-image-card">
+    <figure ref={cardRef} className="generated-image-card" style={cardStyle}>
       <TooltipButton
         type="button"
         className="generated-image-preview"
         onClick={(event) => onOpen(event.currentTarget)}
-        onContextMenu={dataUrl ? event => openFileMenu(event, { path, quoteImage: { dataUrl, name: downloadName ?? undefined } }) : undefined}
+        onContextMenu={dataUrl && imageReady ? event => openFileMenu(event, {
+          path,
+          quoteImage: { dataUrl, name: downloadName ?? undefined, mimeType: originalMime },
+        }) : undefined}
         tooltip={t("settings.generatedImage", { index: index + 1 })}
       >
-        {dataUrl ? (
-          <img src={dataUrl} alt={t("settings.generatedImage", { index: index + 1 })} />
+        {showPlaceholder ? (
+          <span className="generated-image-placeholder" aria-hidden="true" />
+        ) : imageReady && dataUrl ? (
+          <img
+            src={dataUrl}
+            alt={t("settings.generatedImage", { index: index + 1 })}
+            decoding="async"
+            onLoad={(event) => {
+              const ratio = rememberReferencedImageSize(
+                path,
+                event.currentTarget.naturalWidth,
+                event.currentTarget.naturalHeight,
+              );
+              if (ratio) setAspectRatio(ratio);
+            }}
+            onError={() => setFailedSrc(dataUrl)}
+          />
         ) : (
           <span>{t("settings.imagePreviewUnavailable")}</span>
         )}
       </TooltipButton>
       <ContextMenu state={fileMenu} onClose={closeFileMenu} />
       <figcaption className="generated-image-actions">
-        {downloadName && dataUrl ? (
-          <a href={dataUrl} download={downloadName} aria-label={t("settings.downloadGeneratedImage")} title={t("settings.downloadGeneratedImage")}>
+        {downloadName && dataUrl && imageReady ? (
+          <a
+            href={dataUrl}
+            download={downloadName}
+            onClick={handleDownload}
+            aria-label={t("settings.downloadGeneratedImage")}
+            title={t("settings.downloadGeneratedImage")}
+          >
             <IconDownload size={18} />
           </a>
         ) : null}

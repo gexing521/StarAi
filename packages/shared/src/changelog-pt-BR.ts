@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.28",
+    highlights: [
+      "Rolagem mais fluida em conversas longas com imagens e vídeos: reciclagem de blocos Markdown fora da tela, miniaturas otimizadas e mídia que lembra o ponto e o quadro de pausa.",
+      "Referências @caminho adjacentes e de diretório agora aparecem como etiquetas interativas, e citar ou baixar imagens preserva o formato original.",
+      "As entradas de colaboração foram renomeadas para Star Agent e Star Team, o limite de imagens em grupos foi removido e os cartões de confirmação foram aprimorados.",
+      "Prévias de navegação e planejamento do Open Skydive foram integradas ao controle do computador, e verificações manuais de atualização retomam versões dispensadas anteriormente.",
+    ],
+  },
+  {
     version: "0.0.27",
     highlights: [
       "Transforme uma conversa individual em grupo sem perder o histórico. Responda às perguntas nos cartões e consulte os arquivos e as atividades no painel do grupo.",

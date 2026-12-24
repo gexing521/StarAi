@@ -5,10 +5,11 @@
 
 ## E2E-SIDEBAR-new-group-templates
 
-- Open New group chat from the sidebar and the employee directory. Verify
+- Verify Star Agent and Star Team keep their names across locale changes.
+  Open Star Team from the sidebar and the Star Agent directory. Verify
   the five teams appear in the dialog only, and retry a failed installation
   without opening a partial group. Success closes the dialog.
-- Preselect an employee and open New group chat. Verify manual selection
+- Preselect an agent and open Star Team. Verify manual selection
   opens first, survives switching to templates and back, and the first
   selected employee leads the new group.
 

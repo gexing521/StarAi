@@ -13,6 +13,7 @@ import {
   type TurnChangedFile,
 } from "../../../lib/turn-changed-files";
 import { toolWorkPanelTab } from "../../../lib/work-panel-tabs";
+import { useRetainTranscriptTurn } from "../../../lib/turn-retention-context";
 import { useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
 import { useAppStore } from "../../../stores/app-store";
 import { disclosureKey, useAutomaticDisclosure } from "./disclosure";
@@ -48,6 +49,7 @@ export const TurnChangesCard = memo(function TurnChangesCard({
     undefined,
     disclosureKey("turn-changes", sessionId, tools[0]?.id ?? bodyId),
   );
+  useRetainTranscriptTurn(disclosure.open);
   const { files } = summary;
   if (files.length === 0) return null;
 

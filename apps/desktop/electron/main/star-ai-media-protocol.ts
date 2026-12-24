@@ -142,7 +142,7 @@ export function installGeneratedMediaProtocol(dataDir: string): void {
         "content-length": String(end - start + 1),
         "accept-ranges": "bytes",
         ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),
-        "cache-control": "no-store",
+        "cache-control": "private, max-age=3600",
         "x-content-type-options": "nosniff",
       },
     });
