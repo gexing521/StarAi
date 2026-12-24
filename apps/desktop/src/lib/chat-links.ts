@@ -276,7 +276,7 @@ export function toWorkspaceRel(
 }
 
 export type ChatPreviewTarget =
-  | { kind: "file"; path: string; line?: number; column?: number }
+  | { kind: "file"; path: string; line?: number; column?: number; directory?: boolean }
   | { kind: "url"; url: string }
   | { kind: "session"; sessionId: string };
 
@@ -305,11 +305,24 @@ export function resolvePreviewTarget(
   const clean = token.replace(/[.,!?;:，。！？；：]+$/u, "");
   const located = positionAtEnd(clean);
   const file = explicit ? (located?.path ?? token) : parseFileRef(located?.path ?? token);
-  if (!file || (explicit && !isLikelyFilePath(file))) return null;
+  if (!file) return null;
+  const explicitDirectory =
+    explicit &&
+    !located &&
+    /[\\/]$/.test(file) &&
+    !/^(?:[a-z]:)?[\\/]+$/i.test(file) &&
+    !/^[a-z][\w+.-]*:\/\//i.test(file) &&
+    !file.includes("@");
+  if (explicit && !explicitDirectory && !isLikelyFilePath(file)) return null;
   if (!explicit && !isAbsoluteFilePath(file) && !/^\.{1,2}[\\/]/.test(file) &&
       (PACKAGE_PIN.test(file) || (VERSION_TAIL.test(file) && !KNOWN_EXTS.has(file.slice(file.lastIndexOf(".") + 1).toLowerCase())))) return null;
-  const path = isAbsoluteFilePath(file) ? file : toWorkspaceRel(file, root, baseDir);
-  return path ? { kind: "file", path, ...located?.position } : null;
+  const normalizedFile = explicitDirectory && isAbsoluteFilePath(file)
+    ? file.replace(/[\\/]+$/, "")
+    : file;
+  const path = isAbsoluteFilePath(normalizedFile) ? normalizedFile : toWorkspaceRel(normalizedFile, root, baseDir);
+  return path
+    ? { kind: "file", path, ...located?.position, ...(explicitDirectory ? { directory: true } : {}) }
+    : null;
 }
 
 /** Route a plain click on a local Markdown link through the existing file opener. */

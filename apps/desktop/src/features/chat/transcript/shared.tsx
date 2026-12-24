@@ -421,7 +421,8 @@ export function ToolActionIcon({ action }: { action: ToolAction }) {
 /** Actions whose path/url argument makes sense to preview in the panel. */
 export const PREVIEWABLE_ACTIONS = new Set<ToolAction>(["read", "write", "edit", "fetch"]);
 
-export function fileChipIcon(name: string, kind?: "image" | "file") {
+export function fileChipIcon(name: string, kind?: "image" | "file" | "directory") {
+  if (kind === "directory") return IconFolder;
   if (kind === "image" || /\.(avif|bmp|gif|heic|jpe?g|png|tiff?|webp)$/i.test(name)) {
     return IconImage;
   }
@@ -453,14 +454,14 @@ export function FileRefChip({
 }: {
   name: string;
   path: string;
-  kind?: "image" | "file";
+  kind?: "image" | "file" | "directory";
   mimeType?: string;
   quoteImage?: ChatFileMenuTarget["quoteImage"];
   onOpen: (
     path: string,
     baseDir?: string,
     mimeType?: string,
-    position?: { line?: number; column?: number },
+    position?: { line?: number; column?: number; allowDirectory?: boolean },
   ) => void;
   line?: number;
   column?: number;
@@ -468,16 +469,27 @@ export function FileRefChip({
   const { t } = useTranslation();
   const Icon = fileChipIcon(name, kind);
   const { fileMenu, openFileMenu, closeFileMenu } = useChatFileMenu();
-  const html = isHtmlFilePath(path) || isHtmlFilePath(name);
+  const isDirectory = kind === "directory";
+  const html = !isDirectory && (isHtmlFilePath(path) || isHtmlFilePath(name));
+  const actionTitle = isDirectory
+    ? t("chat.directoryReference")
+    : html
+      ? t("chat.previewUrl")
+      : t("chat.openFile");
   return (
     <>
       <button
         type="button"
         className="composer-chip chat-file-chip"
         {...position}
-        title={`${html ? t("chat.previewUrl") : t("chat.openFile")} — ${path}`}
+        data-path-kind={isDirectory ? "directory" : undefined}
+        title={`${actionTitle} — ${path}`}
         aria-label={`${name} — ${path}`}
-        onClick={() => onOpen(path, undefined, mimeType, { line, column })}
+        onClick={() =>
+          isDirectory
+            ? onOpen(path, undefined, mimeType, { allowDirectory: true })
+            : onOpen(path, undefined, mimeType, { line, column })
+        }
         onContextMenu={(event) => openFileMenu(event, { path, quoteImage })}
       >
         <span className="composer-chip-icon" aria-hidden>
@@ -630,6 +642,7 @@ export function LinkifiedText({
             key={index}
             name={segment.label}
             path={segment.target.path}
+            kind={segment.target.directory ? "directory" : undefined}
             line={segment.target.line}
             column={segment.target.column}
             onOpen={openFileRef}

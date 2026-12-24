@@ -48,6 +48,20 @@ const WHITESPACE = new Set([" ", "\t", "\n", "\r"]);
 /** Characters that end the token scan-back, per pi's autocomplete. */
 const DELIMITERS = new Set([" ", "\t", "\n", "\r", '"', "'", "="]);
 
+function isChipSentinelChar(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return code >= 0xe000 && code <= 0xf8ff;
+}
+
+function isWhitespaceOrChip(ch: string | undefined): boolean {
+  return Boolean(ch && (WHITESPACE.has(ch) || isChipSentinelChar(ch)));
+}
+
+function isDelimiterOrChip(ch: string | undefined): boolean {
+  return Boolean(ch && (DELIMITERS.has(ch) || isChipSentinelChar(ch)));
+}
+
 /** U+3001 IDEOGRAPHIC COMMA — the mark a Chinese IME gives for "/" (D405). */
 export const IDEOGRAPHIC_COMMA = "、";
 
@@ -66,7 +80,7 @@ export function rewriteIdeographicCommaTrigger(value: string): string {
 
 function isBoundary(value: string, index: number): boolean {
   if (index <= 0) return true;
-  return DELIMITERS.has(value[index - 1]);
+  return isDelimiterOrChip(value[index - 1]);
 }
 
 /** Detect the active autocomplete trigger for a draft + cursor, if any. */
@@ -79,11 +93,11 @@ export function detectTrigger(
   // Only the token under the cursor can open the menu. A later slash is a
   // Skill reference, not a second app command.
   let slashStart = cursor;
-  while (slashStart > 0 && !WHITESPACE.has(value[slashStart - 1])) slashStart -= 1;
+  while (slashStart > 0 && !isWhitespaceOrChip(value[slashStart - 1])) slashStart -= 1;
   if (value[slashStart] === "/" && cursor > slashStart) {
     let tokenEnd = cursor;
     if (slashStart > 0) {
-      while (tokenEnd < value.length && !WHITESPACE.has(value[tokenEnd])) tokenEnd += 1;
+      while (tokenEnd < value.length && !isWhitespaceOrChip(value[tokenEnd])) tokenEnd += 1;
     }
     return {
       mode: "slash",
@@ -113,12 +127,12 @@ export function detectTrigger(
       }
       break;
     }
-    if (ch === "\n") break;
+    if (ch === "\n" || isChipSentinelChar(ch)) break;
   }
 
   // File mode, plain token: scan back to the nearest delimiter.
   let start = cursor;
-  while (start > 0 && !DELIMITERS.has(value[start - 1])) start -= 1;
+  while (start > 0 && !isDelimiterOrChip(value[start - 1])) start -= 1;
   const token = value.slice(start, cursor);
   if (token.startsWith("@") && isBoundary(value, start)) {
     return {

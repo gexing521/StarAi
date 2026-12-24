@@ -147,6 +147,18 @@ test("rendered Markdown and file chips map source-only hits to their visible own
     );
     assert.match(chips, /class="composer-chip-name">file.ts<\/span>/);
 
+    const dirText = "请参考 @/Users/tal/Desktop/像素MV/同桌的你MV/ 严格按照提示词开始制作";
+    const dirStart = dirText.indexOf("@");
+    const dirEnd = dirText.indexOf(" 严格");
+    const dirChips = render(LinkifiedText, { text: dirText });
+    assert.match(
+      dirChips,
+      new RegExp(
+        `class="composer-chip chat-file-chip" data-source-start="${dirStart}" data-source-end="${dirEnd}" data-path-kind="directory"`,
+      ),
+    );
+    assert.match(dirChips, /class="composer-chip-name">同桌的你MV<\/span>/);
+
     const focus = { sessionId: "s", messageId: "child", query: "needle", requestId: 1 };
     const child = {
       id: "child",

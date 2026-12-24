@@ -217,6 +217,33 @@ describe("applyCompletion", () => {
     const next = detectTrigger(step1.value, step1.cursor);
     expect(next).toMatchObject({ mode: "file", query: "src/" });
   });
+
+  it("triggers file and skill completion immediately after inline chip sentinels", () => {
+    expect(detectTrigger("\uE001@", 2)).toEqual({
+      mode: "file",
+      query: "",
+      tokenStart: 1,
+      tokenEnd: 2,
+    });
+    expect(detectTrigger("\uE001@src/app", 9)).toEqual({
+      mode: "file",
+      query: "src/app",
+      tokenStart: 1,
+      tokenEnd: 9,
+    });
+    expect(detectTrigger('\uE001@"my dir/mix', 13)).toEqual({
+      mode: "file",
+      query: "my dir/mix",
+      tokenStart: 1,
+      tokenEnd: 13,
+    });
+    expect(detectTrigger("\uE001/skill:demo", 12)).toEqual({
+      mode: "slash",
+      query: "skill:demo",
+      tokenStart: 1,
+      tokenEnd: 12,
+    });
+  });
 });
 
 describe("compact file references", () => {

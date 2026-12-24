@@ -132,6 +132,13 @@ function isHardBoundary(code: number): boolean {
   );
 }
 
+function isClosingCjkBracket(code: number): boolean {
+  return (
+    code === 0xff09 || code === 0x3011 || code === 0x300b ||
+    code === 0x300d || code === 0x300f
+  );
+}
+
 function startsHttpUrl(text: string, index: number): boolean {
   const first = text.charCodeAt(index) | 0x20;
   if (first !== 0x68) return false;
@@ -396,13 +403,14 @@ function scanAtReference<T>(
       const code = text.charCodeAt(end);
       if (code === 0x28) parens += 1;
       if (code === 0x29 && parens > 0) parens -= 1;
-      else if (code === 0x29 || (code >= 0x3000 && isHardBoundary(code))) {
-        // A closing delimiter after a file belongs to the sentence. Keep
-        // punctuation inside names such as @src/图，表.ts and @src/a(b).ts.
+      else if (code === 0x29 || (code >= 0x3000 && (isHardBoundary(code) || isClosingCjkBracket(code)))) {
+        // A closing delimiter after a file or directory belongs to the sentence.
+        // Keep punctuation inside names such as @src/图，表.ts and @src/a(b).ts.
         const length = end - start;
         if (length <= CHAT_LINK_SCAN_LIMITS.maxFileCandidateCodeUnits) {
           if (!spend(budget, stats, length, "window")) return { end, exhausted: true };
-          if (isTerminalFileToken(text.slice(start + 1, end))) break;
+          const candidate = text.slice(start + 1, end);
+          if (isTerminalFileToken(candidate) || /[\\/]$/.test(candidate)) break;
         }
       }
       const width = codePointWidth(text, end);
@@ -557,7 +565,10 @@ export function scanChatLinkCandidates<T>(
             stats.linkCount += 1;
             index = end;
           } else {
-            index = end;
+            // Unspaced CJK prose before an explicit `@path` (e.g. `参考@/dir/`)
+            // can attach to `raw`; step to `@` while still advancing past `start`.
+            const cjkAt = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]@/u.exec(raw);
+            index = cjkAt ? start + cjkAt.index + cjkAt[0].length - 1 : end;
           }
           continue;
         }
