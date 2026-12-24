@@ -427,7 +427,7 @@ export function useTranscriptScroll({
   // restored first: its height can keep changing for several frames, and
   // re-pinning on any one of them is what dragged that title out of view.
   const followScrollNow = useCallback(() => {
-    if (paneVisibleRef.current && restoreHistoryAnchor()) return;
+    if (paneVisibleRef.current && restoreHistoryAnchor(true)) return;
     if (paneVisibleRef.current && restoreDisclosureAnchor()) return;
     if (!paneVisibleRef.current || !pinnedRef.current) return;
     cancelFollowScroll();

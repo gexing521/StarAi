@@ -19,6 +19,9 @@ export type FsImageDataUrlResult = {
   kind: "image" | "missing" | "notImage" | "tooLarge";
   dataUrl?: string;
   size?: number;
+  width?: number;
+  height?: number;
+  downscaled?: boolean;
   errorCode?: string;
 };
 

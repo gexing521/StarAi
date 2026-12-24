@@ -134,3 +134,69 @@ test("scheduleTranscriptContent re-queues one observed shell across frame delive
     stop();
   } finally { Object.assign(globalThis, original); }
 });
+
+test("document selectionchange outside the transcript viewport does not wake transcript shells", () => {
+  const original = {
+    ResizeObserver: globalThis.ResizeObserver,
+    IntersectionObserver: globalThis.IntersectionObserver,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+  };
+  const frames = new Map();
+  let nextFrame = 0;
+  const flush = () => {
+    const queued = [...frames.values()];
+    frames.clear();
+    for (const callback of queued) callback();
+  };
+  globalThis.requestAnimationFrame = callback => { const id = ++nextFrame; frames.set(id, callback); return id; };
+  globalThis.cancelAnimationFrame = id => frames.delete(id);
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
+  try {
+    const composerNode = {};
+    const transcriptNode = {};
+    let currentSelection = { isCollapsed: true, anchorNode: composerNode, focusNode: composerNode };
+    const doc = Object.assign(new EventTarget(), { getSelection: () => currentSelection });
+    const viewport = Object.assign(new EventTarget(), {
+      clientHeight: 600,
+      ownerDocument: doc,
+      contains: node => node === transcriptNode,
+      getBoundingClientRect: () => ({ top: 40 }),
+    });
+    const row = { closest: () => viewport };
+    let calls = 0;
+    let lastMetrics = null;
+    const stop = observeTranscriptContent(row, (metrics) => {
+      calls += 1;
+      lastMetrics = metrics;
+    });
+    flush();
+    assert.equal(calls, 1);
+    assert.deepEqual(lastMetrics, { top: 40, height: 600 });
+
+    // Typing / moving caret in the composer must not wake transcript shells.
+    doc.dispatchEvent(new Event("selectionchange"));
+    assert.equal(frames.size, 0);
+
+    // Selecting text inside the transcript wakes shells, and clearing it wakes once more.
+    currentSelection = { isCollapsed: false, anchorNode: transcriptNode, focusNode: transcriptNode };
+    doc.dispatchEvent(new Event("selectionchange"));
+    assert.equal(frames.size, 1);
+    flush();
+    assert.equal(calls, 2);
+
+    currentSelection = { isCollapsed: true, anchorNode: composerNode, focusNode: composerNode };
+    doc.dispatchEvent(new Event("selectionchange"));
+    assert.equal(frames.size, 1);
+    flush();
+    assert.equal(calls, 3);
+
+    // Subsequent composer caret changes stay quiet again.
+    doc.dispatchEvent(new Event("selectionchange"));
+    assert.equal(frames.size, 0);
+    stop();
+  } finally {
+    Object.assign(globalThis, original);
+  }
+});

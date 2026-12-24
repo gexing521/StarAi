@@ -241,3 +241,44 @@ test("an anchor changes only after its full row leaves the intended viewport", (
   assert.equal(isTranscriptReadingAnchorVisible(scroller, content, bookmark({ messageId: undefined })), false);
   assert.equal(isTranscriptReadingAnchorVisible({ ...scroller, clientHeight: 0 }, content, bookmark()), false);
 });
+
+test("captureTranscriptReadingPosition binary-searches large transcripts in O(log N) rect reads", () => {
+  const scroller = fakeScroller({ scrollTop: 32000, top: 0 });
+  let rectReads = 0;
+  const rows = Array.from({ length: 500 }, (_, i) => {
+    const top = i * 100 - 32000;
+    return {
+      dataset: { messageId: `m-${i}` },
+      getBoundingClientRect: () => {
+        rectReads += 1;
+        return { top, bottom: top + 100, height: 100 };
+      },
+    };
+  });
+  const content = {
+    querySelectorAll: selector => (selector === "[data-message-id]" ? rows : []),
+  };
+  const position = captureTranscriptReadingPosition(scroller, content, false, 500);
+  assert.equal(position.messageId, "m-320");
+  assert.equal(position.offset, 0);
+  assert(rectReads <= 20, `expected O(log N) rect reads, got ${rectReads}`);
+});
+
+test("captureTranscriptReadingPosition skips zero-height rows during binary search", () => {
+  const scroller = fakeScroller({ scrollTop: 15000, top: 0 });
+  const rows = Array.from({ length: 200 }, (_, i) => {
+    const hidden = i >= 95 && i <= 151;
+    const top = hidden ? 0 : i * 100 - 15000;
+    const height = hidden ? 0 : 100;
+    return {
+      dataset: { messageId: `m-${i}` },
+      getBoundingClientRect: () => ({ top, bottom: top + height, height }),
+    };
+  });
+  const content = {
+    querySelectorAll: selector => (selector === "[data-message-id]" ? rows : []),
+  };
+  const position = captureTranscriptReadingPosition(scroller, content, false, 200);
+  assert.equal(position.messageId, "m-152");
+  assert.equal(position.offset, 200);
+});

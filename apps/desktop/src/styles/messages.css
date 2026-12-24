@@ -21,9 +21,11 @@
 }
 
 /* The inner window needs real geometry and readable text even when a
-   disclosure opens outside Chromium's automatic layout band. */
+   disclosure opens outside Chromium's automatic layout band. Keep layout and
+   style containment so updates in one turn never invalidate sibling turns. */
 .message-row.assistant-turn {
   content-visibility: visible;
+  contain: layout style;
 }
 
 .message-row.user {

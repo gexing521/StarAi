@@ -1799,6 +1799,14 @@ export const api = {
       ...(sessionId ? { sessionId } : {}),
       ...(localReference ? { localReference } : {}),
     }),
+  fsReadImagePreview: (ref: string, maxEdge: number, mimeType?: string, sessionId?: string, localReference?: string) =>
+    invoke<FsImageDataUrlResult>(IPC.invoke.fsReadImageDataUrl, {
+      ref,
+      maxEdge,
+      ...(mimeType ? { mimeType } : {}),
+      ...(sessionId ? { sessionId } : {}),
+      ...(localReference ? { localReference } : {}),
+    }),
   fsReveal: (path: string, sessionId?: string) => invoke(IPC.invoke.fsReveal, { path, ...(sessionId ? { sessionId } : {}) }),
   fsRevealDirectory: (path: string, sessionId: string) =>
     invoke(IPC.invoke.fsReveal, { path, sessionId, directory: true }),

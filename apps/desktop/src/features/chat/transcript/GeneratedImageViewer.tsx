@@ -9,10 +9,12 @@ import { useChatFileMenuItems } from "../../../hooks/use-chat-file-menu";
 import { api } from "../../../lib/api";
 import { useBlockingOverlay } from "../../../lib/blocking-overlay";
 import { portalToBody } from "../../../lib/portal-visibility";
-import { useReferencedImageDataUrl } from "../../../lib/use-referenced-image-data-url";
+import { ImagePreviewOptionsContext, useReferencedImageDataUrl } from "../../../lib/use-referenced-image-data-url";
 import { useAppStore } from "../../../stores/app-store";
 import { generatedImageDownloadName } from "./generated-image-download";
 import { GeneratedImageThumbnail, type GeneratedImageRef } from "./GeneratedImageThumbnail";
+
+const FULL_RES_IMAGE_OPTIONS = {};
 
 export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose, focusReturnRef }: {
   images: GeneratedImageRef[];
@@ -123,6 +125,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
     .find(item => item.id === "quote-image") : undefined;
 
   return portalToBody(
+    <ImagePreviewOptionsContext.Provider value={FULL_RES_IMAGE_OPTIONS}>
     <dialog
       ref={dialogRef}
       className="generated-image-viewer"
@@ -184,6 +187,7 @@ export function GeneratedImageViewer({ images, selectedIndex, onSelect, onClose,
           <Button type="button" variant="ghost" disabled={!size} onClick={() => setManualZoom(null)}>{t("chat.imagePreview.fit")}</Button>
         </div>
       </footer>
-    </dialog>,
+    </dialog>
+    </ImagePreviewOptionsContext.Provider>,
   );
 }

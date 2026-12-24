@@ -65,6 +65,64 @@ export function forgetTranscriptReadingState(sessionId: string) {
   readingStates.delete(sessionId);
 }
 
+function findFirstVisibleRow(
+  rows: ArrayLike<HTMLElement>,
+  viewport: { top: number; bottom: number },
+): { row: HTMLElement; rect: DOMRect } | null {
+  const count = rows.length;
+  if (count <= 16) {
+    for (let i = 0; i < count; i += 1) {
+      const row = rows[i];
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom <= viewport.top || rect.top >= viewport.bottom || rect.height === 0) continue;
+      return { row, rect };
+    }
+    return null;
+  }
+  // Transcript rows sit in monotonic vertical flow; binary-search directly to
+  // the viewport band instead of reading rects for hundreds of offscreen rows.
+  let lo = 0;
+  let hi = count - 1;
+  let candidate: { row: HTMLElement; rect: DOMRect } | null = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    let probe = mid;
+    let rect = rows[probe].getBoundingClientRect();
+    if (rect.height === 0) {
+      let found = -1;
+      for (let step = 1; mid - step >= lo || mid + step <= hi; step += 1) {
+        if (mid - step >= lo) {
+          const leftRect = rows[mid - step].getBoundingClientRect();
+          if (leftRect.height > 0) {
+            found = mid - step;
+            rect = leftRect;
+            break;
+          }
+        }
+        if (mid + step <= hi) {
+          const rightRect = rows[mid + step].getBoundingClientRect();
+          if (rightRect.height > 0) {
+            found = mid + step;
+            rect = rightRect;
+            break;
+          }
+        }
+      }
+      if (found === -1) break;
+      probe = found;
+    }
+    if (rect.bottom <= viewport.top) {
+      lo = probe + 1;
+    } else {
+      if (rect.top < viewport.bottom) {
+        candidate = { row: rows[probe], rect };
+      }
+      hi = probe - 1;
+    }
+  }
+  return candidate;
+}
+
 /** Sample only a visible layout; hidden panes must never replace a bookmark. */
 export function captureTranscriptReadingPosition(
   scroller: HTMLElement,
@@ -82,15 +140,14 @@ export function captureTranscriptReadingPosition(
     ["[data-message-id]", "message"],
     ["[data-minimap-id]", "minimap"],
   ] as const) {
-    for (const row of content.querySelectorAll<HTMLElement>(selector)) {
-      const rect = row.getBoundingClientRect();
-      if (rect.bottom <= viewport.top || rect.top >= viewport.bottom || rect.height === 0) continue;
-      const messageId = anchorTarget === "message"
-        ? (row.dataset.messageId ?? row.dataset.minimapId)
-        : (row.dataset.minimapId ?? row.dataset.messageId);
-      if (messageId) return { pinned, messageId, anchorTarget, offset: rect.top - viewport.top,
-        scrollTop: scroller.scrollTop, windowSize };
-    }
+    const match = findFirstVisibleRow(content.querySelectorAll<HTMLElement>(selector), viewport);
+    if (!match) continue;
+    const { row, rect } = match;
+    const messageId = anchorTarget === "message"
+      ? (row.dataset.messageId ?? row.dataset.minimapId)
+      : (row.dataset.minimapId ?? row.dataset.messageId);
+    if (messageId) return { pinned, messageId, anchorTarget, offset: rect.top - viewport.top,
+      scrollTop: scroller.scrollTop, windowSize };
   }
 }
 

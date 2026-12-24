@@ -18,6 +18,7 @@ import { useTranscriptContentWindow } from "../../../hooks/use-transcript-conten
 import { FilenameChecks, useMessageFilenameChecks } from "../../../hooks/use-message-filename-checks";
 import { useSlotEntries, useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
+import { ImagePreviewOptionsContext } from "../../../lib/use-referenced-image-data-url";
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
 import {
@@ -46,12 +47,16 @@ import { getExtraMessageAttachments } from "./extra-attachments";
 import { directionAttr } from "../../../lib/text-direction";
 import { SentMessageQuotes } from "../composer/ChatQuotes";
 
+const USER_ATTACHMENT_IMAGE_OPTIONS = { maxEdge: 640 };
+
 function InlineAttachment({ attachment, onOpen }: {
   attachment: MessageAttachment;
   onOpen: ReturnType<typeof useOpenChatFileRef>;
 }) {
   return attachment.kind === "image" ? (
-    <MessageAttachmentImage attachment={attachment} onOpenFile={onOpen} inline />
+    <ImagePreviewOptionsContext.Provider value={USER_ATTACHMENT_IMAGE_OPTIONS}>
+      <MessageAttachmentImage attachment={attachment} onOpenFile={onOpen} inline />
+    </ImagePreviewOptionsContext.Provider>
   ) : (
     <FileRefChip
       name={attachment.lineRange ? fileLineLabel(attachment.name, attachment.lineRange) : attachment.name}
@@ -236,11 +241,15 @@ export const MessageRow = memo(function MessageRow({
     >
       {extraAttachments.map((attachment) =>
         attachment.kind === "image" ? (
-          <MessageAttachmentImage
+          <ImagePreviewOptionsContext.Provider
             key={`${attachment.ref}:${attachment.name}`}
-            attachment={attachment}
-            onOpenFile={openFileRef}
-          />
+            value={USER_ATTACHMENT_IMAGE_OPTIONS}
+          >
+            <MessageAttachmentImage
+              attachment={attachment}
+              onOpenFile={openFileRef}
+            />
+          </ImagePreviewOptionsContext.Provider>
         ) : (
           <span key={`${attachment.ref}:${attachment.name}`} role="listitem">
             <FileRefChip
@@ -341,7 +350,7 @@ export const MessageRow = memo(function MessageRow({
       ref={ref}
       // Chromium's auto containment reports the intrinsic estimate and empty
       // innerText for skipped rows. Measure the real row before recycling it.
-      style={plainUser ? { contentVisibility: "visible" } : undefined}
+      style={plainUser ? { contentVisibility: "visible", contain: "layout style" } : undefined}
       className={`message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`}
       data-minimap-id={message.id}
       data-message-id={message.id}

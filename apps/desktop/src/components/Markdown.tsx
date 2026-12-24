@@ -695,7 +695,7 @@ function MarkdownImage({
   if (offline && (networkPath || (!inlineDataUrl && !localRef))) return <span {...sourcePositionProps(rest)}>{alt}</span>;
   if (insideLink) {
     const src = inlineDataUrl || (isRemote ? source : dataUrl);
-    return src ? <img {...rest} src={src} alt={alt ?? ""} className={isRemote ? "chat-image-remote" : "chat-image-local"} />
+    return src ? <img {...rest} src={src} alt={alt ?? ""} loading="lazy" decoding="async" className={isRemote ? "chat-image-remote" : "chat-image-local"} />
       : <span {...sourcePositionProps(rest)}>{alt || localRef || source}</span>;
   }
 
@@ -714,6 +714,8 @@ function MarkdownImage({
         {...rest}
         src={inlineDataUrl}
         alt={alt ?? ""}
+        loading="lazy"
+        decoding="async"
         className="chat-image-local"
       />
     );
@@ -724,6 +726,8 @@ function MarkdownImage({
         {...rest}
         src={source}
         alt={alt ?? ""}
+        loading="lazy"
+        decoding="async"
         className="chat-image-remote"
         title={urlTitle}
         onClick={localToolsAllowed ? () => openHttpUrl(source) : undefined}
@@ -736,6 +740,8 @@ function MarkdownImage({
         {...rest}
         src={dataUrl}
         alt={alt ?? ""}
+        loading="lazy"
+        decoding="async"
         className="chat-image-local"
         title={rel ? fileTitle : source}
         onClick={localRef ? () => openFileRef(localRef, baseDir) : undefined}
@@ -758,7 +764,7 @@ function MarkdownImage({
       </button>
     );
   }
-  return <img {...rest} src={source} alt={alt ?? ""} />;
+  return <img {...rest} src={source} alt={alt ?? ""} loading="lazy" decoding="async" />;
 }
 
 function Table({

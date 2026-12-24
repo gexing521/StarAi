@@ -15,7 +15,11 @@ import {
 
 type Hold = {
   position: TranscriptReadingPosition;
+  row?: HTMLElement | null;
+  rowHeight: number;
   point?: TranscriptTextAnchor;
+  pointHeight: number;
+  pointDirty?: boolean;
   settled: boolean;
   stableFrames: number;
   page: boolean;
@@ -28,12 +32,14 @@ type Hold = {
   scroller: HTMLDivElement;
 };
 
+const TEXT_ANCHOR_SETTLE_MS = 90;
+
 const layoutChanged = (held: Hold, sourceHead: string | undefined) =>
   held.height !== held.scroller.scrollHeight || held.viewport !== held.scroller.clientHeight ||
   held.alignedHead !== sourceHead;
 
-function contentPoint(scroller: HTMLElement, content: HTMLElement, position: TranscriptReadingPosition) {
-  return captureTranscriptTextAnchor(scroller, resolveTranscriptReadingRow(content, position));
+function contentPoint(scroller: HTMLElement, content: HTMLElement, position: TranscriptReadingPosition, row?: HTMLElement | null) {
+  return captureTranscriptTextAnchor(scroller, row ?? resolveTranscriptReadingRow(content, position));
 }
 
 /** Single-flight page IO and pre-paint anchoring follow the reader's newest
@@ -54,6 +60,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
   const readingRef = useRef<Hold | null>(null);
   const inFlightRef = useRef(false);
   const frameRef = useRef(0);
+  const pointSettleTimerRef = useRef(0);
   const autoBlockedRef = useRef(false);
   const latencyRef = useRef(250);
   const readLatency = useCallback(() => latencyRef.current, []);
@@ -73,26 +80,71 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     return readingRef.current;
   }, []);
 
+  const clearPointSettleTimer = useCallback(() => {
+    if (pointSettleTimerRef.current) {
+      window.clearTimeout(pointSettleTimerRef.current);
+      pointSettleTimerRef.current = 0;
+    }
+  }, []);
+
+  const scheduleTextAnchorCapture = useCallback(() => {
+    clearPointSettleTimer();
+    pointSettleTimerRef.current = window.setTimeout(() => {
+      pointSettleTimerRef.current = 0;
+      const held = readingHold();
+      const scroller = scrollRef.current;
+      const content = contentRef.current;
+      if (!held || !held.pointDirty || !scroller || !content) return;
+      if (layoutChanged(held, sourceHeadRef.current)) return;
+      const row = held.row?.isConnected ? held.row : resolveTranscriptReadingRow(content, held.position);
+      held.row = row;
+      held.point = contentPoint(scroller, content, held.position, row);
+      held.pointHeight = held.point ? 20 : 0;
+      held.pointDirty = false;
+    }, TEXT_ANCHOR_SETTLE_MS);
+  }, [clearPointSettleTimer, contentRef, readingHold, scrollRef]);
+
   const dropHold = useCallback(() => {
     holdRef.current = null;
     readingRef.current = null;
+    clearPointSettleTimer();
     cancelAnimationFrame(frameRef.current);
     frameRef.current = 0;
-  }, []);
+  }, [clearPointSettleTimer]);
   const cancel = useCallback(() => {
     dropHold();
     setPhase("idle");
   }, [dropHold]);
-  const captureHold = useCallback((windowSize: number, page = false): Hold | null => {
+  const captureHold = useCallback((windowSize: number, page = false, immediatePoint = false): Hold | null => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (!scroller || !content) return null;
     const position = captureTranscriptReadingPosition(scroller, content, false, windowSize)
       ?? { pinned: false, offset: 0, scrollTop: scroller.scrollTop, windowSize };
-    return { position, point: contentPoint(scroller, content, position), settled: false, stableFrames: 0, page, windowSize,
-      sourceHead: sourceHeadRef.current, alignedHead: sourceHeadRef.current,
-      height: scroller.scrollHeight, top: scroller.scrollTop, viewport: scroller.clientHeight, scroller };
-  }, [contentRef, scrollRef]);
+    const row = resolveTranscriptReadingRow(content, position);
+    const rowHeight = row ? row.getBoundingClientRect().height : 0;
+    const point = immediatePoint ? contentPoint(scroller, content, position, row) : undefined;
+    const held: Hold = {
+      position,
+      row,
+      rowHeight,
+      point,
+      pointHeight: point ? 20 : 0,
+      pointDirty: !immediatePoint,
+      settled: false,
+      stableFrames: 0,
+      page,
+      windowSize,
+      sourceHead: sourceHeadRef.current,
+      alignedHead: sourceHeadRef.current,
+      height: scroller.scrollHeight,
+      top: scroller.scrollTop,
+      viewport: scroller.clientHeight,
+      scroller,
+    };
+    if (!immediatePoint) scheduleTextAnchorCapture();
+    return held;
+  }, [contentRef, scheduleTextAnchorCapture, scrollRef]);
   const isHeld = useCallback(() => holdRef.current !== null, []);
   const track = useCallback((windowSize = 0) => {
     let held = readingHold();
@@ -108,70 +160,125 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     const movement = transcriptReaderMovement(held.top, scroller.scrollTop, scroller.scrollHeight, scroller.clientHeight);
     held.position = { ...held.position, offset: held.position.offset - movement, scrollTop: scroller.scrollTop };
     if (held.point) held.point.offset -= movement;
-    if (!layoutChanged(held, sourceHeadRef.current) &&
-      !isTranscriptReadingAnchorVisible(scroller, content, held.position)) {
-      const position = captureTranscriptReadingPosition(scroller, content, false, held.windowSize);
-      if (position) {
-        held.position = position;
-        held.point = contentPoint(scroller, content, position);
+    const changed = layoutChanged(held, sourceHeadRef.current);
+    const paging = holdRef.current !== null;
+    if (!changed) {
+      const rowVisible = held.row?.isConnected && held.rowHeight > 0
+        ? held.position.offset < scroller.clientHeight && held.position.offset + held.rowHeight > 0
+        : isTranscriptReadingAnchorVisible(scroller, content, held.position);
+      if (!rowVisible) {
+        const position = captureTranscriptReadingPosition(scroller, content, false, held.windowSize);
+        if (position) {
+          held.position = position;
+          const nextRow = resolveTranscriptReadingRow(content, position);
+          held.row = nextRow;
+          held.rowHeight = nextRow ? nextRow.getBoundingClientRect().height : 0;
+          if (paging) {
+            held.point = contentPoint(scroller, content, position, nextRow);
+            held.pointHeight = held.point ? 20 : 0;
+            held.pointDirty = false;
+          } else {
+            held.point = undefined;
+            held.pointHeight = 0;
+            held.pointDirty = true;
+            scheduleTextAnchorCapture();
+          }
+        }
+      } else if (paging) {
+        const row = held.row?.isConnected ? held.row : resolveTranscriptReadingRow(content, held.position);
+        const rect = held.point && resolveTranscriptTextAnchor(row, held.point);
+        if (!held.point || (rect &&
+          (held.point.offset >= scroller.clientHeight || held.point.offset + rect.height <= 0))) {
+          held.point = contentPoint(scroller, content, held.position, row);
+          held.pointHeight = held.point ? 20 : 0;
+          held.pointDirty = false;
+        } else if (rect) {
+          held.pointHeight = rect.height;
+        }
+      } else if (
+        !held.point ||
+        held.point.offset >= scroller.clientHeight ||
+        held.point.offset + Math.max(held.pointHeight, 1) <= 0
+      ) {
+        // Avoid walking text nodes and probing character rects on every 120Hz
+        // scroll event; row-level anchoring stays exact during motion and the
+        // character anchor recaptures once scrolling settles.
+        held.point = undefined;
+        held.pointHeight = 0;
+        held.pointDirty = true;
+        scheduleTextAnchorCapture();
       }
-    }
-    const rect = held.point && resolveTranscriptTextAnchor(resolveTranscriptReadingRow(content, held.position), held.point);
-    if (!layoutChanged(held, sourceHeadRef.current) && (!held.point || (rect &&
-      (held.point.offset >= scroller.clientHeight || held.point.offset + rect.height <= 0)))) {
-      held.point = contentPoint(scroller, content, held.position);
     }
     held.top = scroller.scrollTop;
     // Share this sample with the pane bookmark. A pending geometry repair
     // owns an intended offset, not necessarily a visible one yet.
-    return held.position.messageId && !layoutChanged(held, sourceHeadRef.current) ? held.position : undefined;
-  }, [captureHold, contentRef, readingHold, scrollRef]);
-  const restore = useCallback(() => {
+    return held.position.messageId && !changed ? held.position : undefined;
+  }, [captureHold, contentRef, readingHold, scheduleTextAnchorCapture, scrollRef]);
+  const restore = useCallback((force = false) => {
     const held = readingHold();
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (!held || !scroller || !content) return false;
+    const changed = layoutChanged(held, sourceHeadRef.current);
+    // Input handlers call restore() to settle pending geometry clamps before
+    // applying a gesture. When no paging hold is active and layout dimensions
+    // have not changed, skip all DOM reads so wheel/touch stays off the main
+    // thread's layout path.
+    if (!force && !holdRef.current && !changed) return false;
     track();
     const before = scroller.scrollTop;
-    const changed = layoutChanged(held, sourceHeadRef.current);
-    const row = resolveTranscriptReadingRow(content, held.position);
+    const row = held.row?.isConnected ? held.row : resolveTranscriptReadingRow(content, held.position);
+    held.row = row;
+    const scrollerTop = scroller.getBoundingClientRect().top;
+    const rowRect = row ? row.getBoundingClientRect() : null;
     const rect = held.point && resolveTranscriptTextAnchor(row, held.point);
     if (held.point && rect) {
-      const delta = rect.top - scroller.getBoundingClientRect().top - held.point.offset;
+      const delta = rect.top - scrollerTop - held.point.offset;
       const target = scroller.scrollTop + delta;
       if (Math.abs(delta) > 0.5) scroller.scrollTop = target;
       // A physically unreachable text offset must not cause repeated writes.
       if (target < 0 || target > scroller.scrollHeight - scroller.clientHeight) {
         held.point.offset += target - scroller.scrollTop;
       }
+      held.pointHeight = rect.height;
     } else {
       restoreTranscriptReadingPosition(scroller, content, held.position);
-      held.point = contentPoint(scroller, content, held.position);
+      if (holdRef.current) {
+        held.point = contentPoint(scroller, content, held.position, row);
+        held.pointHeight = held.point ? 20 : 0;
+        held.pointDirty = false;
+      } else {
+        held.pointDirty = true;
+        scheduleTextAnchorCapture();
+      }
     }
-    if (row && row.getBoundingClientRect().height > 0) {
+    const appliedDelta = scroller.scrollTop - before;
+    if (rowRect && rowRect.height > 0) {
+      held.rowHeight = rowRect.height;
       held.position = {
         ...held.position,
-        offset: row.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+        offset: rowRect.top - scrollerTop - appliedDelta,
         scrollTop: scroller.scrollTop,
       };
     } else {
+      held.rowHeight = 0;
       held.position = { ...held.position, scrollTop: scroller.scrollTop };
     }
     held.height = scroller.scrollHeight;
     held.viewport = scroller.clientHeight;
     held.alignedHead = sourceHeadRef.current;
     held.top = scroller.scrollTop;
-    const moved = Math.abs(scroller.scrollTop - before) > 0.5;
-    if (Math.abs(scroller.scrollTop - before) > 1) held.stableFrames = 0;
+    const moved = Math.abs(appliedDelta) > 0.5;
+    if (Math.abs(appliedDelta) > 1) held.stableFrames = 0;
     if (moved) callbacks.current.onPosition(scroller.scrollTop);
     return changed || moved;
-  }, [contentRef, readingHold, scrollRef, track]);
+  }, [contentRef, readingHold, scheduleTextAnchorCapture, scrollRef, track]);
 
   const run = useCallback((action: () => void | Promise<void>, windowSize: number, page = false) => {
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (holdRef.current || inFlightRef.current || autoBlockedRef.current || !scroller || !content) return;
-    const hold = captureHold(windowSize, page);
+    const hold = captureHold(windowSize, page, true);
     if (!hold) return;
     holdRef.current = hold; // Synchronous: two scroll events cannot start two pages.
     inFlightRef.current = true;
@@ -204,7 +311,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
   // Correct React commits synchronously, before paint, not on raw source length.
   useLayoutEffect(() => {
     if (!visible) { cancel(); return; }
-    restore();
+    restore(true);
     const hold = holdRef.current;
     if (!hold?.settled) return;
     if (frameRef.current) return;
@@ -214,7 +321,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
       const scroller = scrollRef.current;
       if (!scroller) return;
       const before = scroller.scrollTop;
-      restore();
+      restore(true);
       const changed = Math.abs(scroller.scrollTop - before) > 1;
       hold.stableFrames = hold.settled && !changed ? hold.stableFrames + 1 : 0;
       if (hold.stableFrames >= 3) {
@@ -241,7 +348,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
       const held = readingHold();
       if (!held) return;
       const before = scroller.scrollTop;
-      restore();
+      restore(true);
       if (Math.abs(scroller.scrollTop - before) > 1) held.stableFrames = 0;
     });
     observer.observe(content, { box: "border-box" });
@@ -252,7 +359,7 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
     const selector = "[data-message-id], [data-minimap-id]";
     // Message and minimap anchors never live inside leaf content subtrees;
     // skip streaming Markdown, Shiki spans, and recycled preview churn early.
-    const leafSubtree = ".prose-chat, .code-block, .message-actions, .message-user-text, .mermaid-block, .markdown-table";
+    const leafSubtree = ".prose-chat, .code-block, .message-actions, .message-user-text, .mermaid-block, .markdown-table, .generated-images, .generated-videos, .generated-audios";
     const sync = (node: Node) => {
       if (!(node instanceof HTMLElement)) return;
       const watch = (row: HTMLElement) => {
