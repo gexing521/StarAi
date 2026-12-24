@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
-    version: "0.0.28",
+    version: "0.0.29",
     highlights: [
       "Desplazamiento más fluido en conversaciones largas con imágenes y videos: reciclaje de bloques Markdown fuera de pantalla, vistas previas reducidas y reproducción multimedia que recuerda el punto de pausa.",
       "Las referencias @ruta adyacentes y de directorio ahora se muestran como etiquetas interactivas, y citar o descargar imágenes conserva su formato original.",

@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
-    version: "0.0.28",
+    version: "0.0.29",
     highlights: [
       "Smoother scrolling in long conversations with images and videos: offscreen Markdown chunk recycling, downscaled inline previews, and viewport-gated audio/video playback that remembers your pause position and frame.",
       "Adjacent and directory @path references now render as interactive chips, and quoting or downloading images preserves their original format.",

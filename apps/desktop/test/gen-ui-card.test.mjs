@@ -34,7 +34,7 @@ test("the assistant bubble renders split content and cards; Markdown stays gen-u
   assert.match(bubble, /const genUi = useGenUiSplit\(displayContent, streaming, inlineVisualizations\);/);
   assert.match(bubble, /<TranscriptProse source=\{genUi\.content\} streaming=\{streaming\}(?: messageId=\{message\.id\})? \/>/);
   const prose = await read("../src/features/chat/transcript/TranscriptProse.tsx");
-  assert.match(prose, /<Markdown source=\{source\} streaming=\{streaming\}(?: previewText=\{snapshot\?\.text\})? \/>/);
+  assert.match(prose, /<Markdown[\s\S]*?source=\{source\}[\s\S]*?streaming=\{streaming\}[\s\S]*?\/>/);
   assert.match(bubble, /<GenUiCards references=\{genUi\.references\} sessionId=\{sessionId\} remote=\{remote\} \/>/);
   assert.match(bubble, /const sessionId = useSlotSessionId\(\);/);
   const markdown = await read("../src/components/Markdown.tsx");

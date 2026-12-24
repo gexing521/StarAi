@@ -2,7 +2,7 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
-    version: "0.0.28",
+    version: "0.0.29",
     highlights: [
       "이미지와 동영상이 많은 긴 대화의 스크롤 성능을 크게 개선했습니다. 화면 밖 Markdown 블록 재활용, 미리보기 크기 최적화, 일시 정지 위치와 프레임을 기억하는 미디어 재생을 지원합니다.",
       "붙어 쓰거나 폴더 경로로 입력한 @경로 참조를 대화형 칩으로 표시하며, 이미지 인용 및 다운로드 시 원본 형식을 유지합니다.",

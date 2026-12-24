@@ -49,6 +49,12 @@ function loadComponent(name, extras = {}) {
     "../../../hooks/use-transcript-content-window": {
       useTranscriptContentWindow: () => ({ ref: { current: null }, snapshot: null }),
     },
+    "../../../hooks/use-transcript-turn-window": {
+      useTranscriptTurnWindow: () => ({ ref: { current: null }, snapshot: null }),
+    },
+    "../../../lib/use-referenced-image-data-url": {
+      ImagePreviewOptionsContext: React.createContext({}),
+    },
     "../../../hooks/use-message-filename-checks": {
       FilenameChecks: { Provider: ({ children }) => children },
       useMessageFilenameChecks: () => ({ mode: "standalone", verified: new Set() }),
