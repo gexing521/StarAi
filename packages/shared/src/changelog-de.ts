@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.28",
+    highlights: [
+      "Flüssigeres Scrollen in langen Chats mit vielen Bildern und Videos: Recycling von Markdown-Abschnitten außerhalb des Sichtfelds, skalierte Vorschauen und Medienwiedergabe mit gemerkter Pausenposition.",
+      "Direkt angrenzende sowie Verzeichnis-@Pfadverweise werden als interaktive Chips dargestellt; beim Zitieren oder Herunterladen von Bildern bleibt das Originalformat erhalten.",
+      "Zusammenarbeitsbereiche heißen jetzt Star Agent und Star Team, die Bildbegrenzung in Gruppen wurde aufgehoben und Bestätigungskarten wurden verbessert.",
+      "Open-Skydive-Navigations- und Planungsvorschauen sind jetzt in der Computersteuerung eingebettet, und manuelle Update-Prüfungen zeigen zuvor ausgeblendete Versionen wieder an.",
+    ],
+  },
+  {
     version: "0.0.27",
     highlights: [
       "Einzelchats lassen sich mit ihrem Verlauf in Gruppenchats umwandeln. Fragen können Sie direkt auf Karten beantworten, Dateien und Aktivitäten in der Gruppenansicht prüfen.",
