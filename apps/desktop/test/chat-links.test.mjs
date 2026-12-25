@@ -151,6 +151,22 @@ test("explicit Markdown destinations keep their href without a file extension (i
     assert.deepEqual(dirCalls, [[expectedPath, undefined, undefined, { allowDirectory: true }]], markdown);
   }
 
+  // Current-directory links (`.` / `./`) also route through the opener in
+  // temporary conversations (`root === null`), where main resolves session scratch.
+  for (const tempDirMarkdown of ["[打开当前文件夹](.)", "[打开当前文件夹](./)"]) {
+    const tempMarkup = renderSanitizedMarkdown(tempDirMarkdown, null);
+    const tempHref = tempMarkup.match(/<a href="([^"]+)"/)?.[1];
+    assert.ok(tempHref, tempDirMarkdown);
+    const tempCalls = [];
+    assert.equal(
+      handleMarkdownFileLinkClick({ preventDefault() {} }, tempHref, null, undefined,
+        (...args) => tempCalls.push(args)),
+      true,
+      tempDirMarkdown,
+    );
+    assert.deepEqual(tempCalls, [[".", undefined, undefined, { allowDirectory: true }]], tempDirMarkdown);
+  }
+
   // Bare filesystem roots and bare UNC server prefixes stay inert.
   for (const inert of [
     "[根目录](/)",

@@ -271,12 +271,24 @@ test("a local document click without a project bypasses the project-only manager
   const previous = state.workspace;
   state.workspace = null;
   try {
-    for (const absolutePath of ["C:\\Users\\demo\\报告.DOCX", "C:/Users/demo/报告.docx", "/Users/demo/报告.docx", "/tmp/data.csv", "/tmp/table.tsv", "/tmp/notes.md"]) {
+    for (const absolutePath of [
+      "C:\\Users\\demo\\报告.DOCX",
+      "C:/Users/demo/报告.docx",
+      "/Users/demo/报告.docx",
+      "/tmp/data.csv",
+      "/tmp/table.tsv",
+      "/tmp/notes.md",
+      "C:\\Users\\demo\\片段信息.txt",
+      "/Users/demo/片段信息.txt",
+      "/Users/demo/script.py",
+      "/Users/demo/config.json",
+      "/Users/demo/photo.png",
+    ]) {
       reset({ root: "external", absolutePath, matchedBy: "exact-absolute" });
       await openWithDestination(absolutePath);
-      assert.equal(calls.files[0]?.[0], absolutePath);
-      assert.deepEqual(calls.tabs, []);
-      assert.deepEqual(calls.toasts, []);
+      assert.equal(calls.files[0]?.[0], absolutePath, absolutePath);
+      assert.deepEqual(calls.tabs, [], absolutePath);
+      assert.deepEqual(calls.toasts, [], absolutePath);
     }
   } finally {
     state.workspace = previous;

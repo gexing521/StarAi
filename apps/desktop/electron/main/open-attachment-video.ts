@@ -39,7 +39,16 @@ export async function openableAttachmentPath(
   try {
     await symlink(target, alias, "file");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (process.platform === "win32" && (code === "EPERM" || code === "ENOSYS")) {
+      // Windows machines without Developer Mode or elevated symlink privilege
+      // refuse file symlinks with EPERM; fall back to an isolated private copy.
+      const folder = await mkdtemp(join(directory, "video-"));
+      const copy = join(folder, `${hash.toLowerCase()}.mp4`);
+      await copyFile(target, copy, constants.COPYFILE_EXCL);
+      return copy;
+    }
+    if (code !== "EEXIST") throw error;
     if (!(await lstat(alias)).isSymbolicLink() || (await realpath(alias)) !== target) {
       throw new Error("attachment open path is already occupied");
     }

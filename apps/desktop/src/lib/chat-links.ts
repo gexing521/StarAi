@@ -393,8 +393,7 @@ export function markdownLinkFileTarget(
   }
   if (target.line === undefined && (target.path === "." || target.path === "./" || target.path === ".\\")) {
     const base = (baseDir ?? "").replaceAll("\\", "/").replace(/\/+$/, "");
-    if (base) return { path: base };
-    return root ? { path: "." } : null;
+    return { path: base || "." };
   }
   const path = toWorkspaceRel(target.path, root, baseDir);
   return path ? { ...target, path } : null;

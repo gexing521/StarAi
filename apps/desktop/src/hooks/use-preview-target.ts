@@ -586,8 +586,9 @@ export function useOpenChatFileRef() {
           return;
         }
         const canOpenInFileManager =
-          resolved.inProject ||
-          (resolved.external && !isFileManagerDeniedPath(resolved.absolutePath));
+          Boolean(workspacePath) &&
+          (resolved.inProject ||
+            (resolved.external && !isFileManagerDeniedPath(resolved.absolutePath)));
         if (!current.workspace?.remote && canOpenInFileManager && !hasPosition) {
           if (await ensureFileManagerView(workspacePath)) {
             const latest = useAppStore.getState();

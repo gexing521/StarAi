@@ -18,6 +18,8 @@ const WINDOWS_UNC_PATH_RE = /^\\\\[^\\/\s]+\\/;
 const WINDOWS_RELATIVE_BACKSLASH_PATH_RE = /^\.{1,2}\\(?!\\)/;
 const WINDOWS_PROSE_PATH_RE =
   /(?:[A-Za-z]:\\|\\\\[^\\/\s]+\\|\.{1,2}\\(?!\\))[^\s<>()"`'，。；：！？]+/g;
+const UNPARSED_LOCAL_LINK_RE =
+  /\[([^\]\r\n]+)\]\((?:<((?:[A-Za-z]:\\|\\\\[^\\/\s]+\\)[^<>\r\n]*\\)>|((?:\/(?![/\s)])|[A-Za-z]:[\\/][^\s)]|\\\\[^\\/\s]+[\\/][^\s)])(?:[^()\r\n<>"]|\([^()\r\n<>"]*\))*))\)/g;
 
 function normalizeWrappedHttpDestination(url: string): string | null {
   return WRAPPED_HTTP_DESTINATION.exec(url)?.[1] ?? null;
@@ -193,6 +195,90 @@ function restoreProseWindowsPaths(value: string, rawSlice: string): string {
   return updated;
 }
 
+function repairUnparsedLocalLinksInTextNode(
+  child: MarkdownNode,
+  rawSource: string,
+): MarkdownNode[] | null {
+  if (child.type !== "text" || typeof child.value !== "string") return null;
+  const start = child.position?.start?.offset;
+  const end = child.position?.end?.offset;
+  if (
+    typeof start !== "number" ||
+    typeof end !== "number" ||
+    start < 0 ||
+    end <= start ||
+    end > rawSource.length
+  ) {
+    return null;
+  }
+  const rawSlice = rawSource.slice(start, end);
+  if (!rawSlice.includes("](")) return null;
+
+  UNPARSED_LOCAL_LINK_RE.lastIndex = 0;
+  const nodes: MarkdownNode[] = [];
+  let valueCursor = 0;
+  let rawCursor = 0;
+  let matchedAny = false;
+
+  for (const match of rawSlice.matchAll(UNPARSED_LOCAL_LINK_RE)) {
+    const fullRaw = match[0];
+    const rawIndex = match.index ?? -1;
+    if (rawIndex < rawCursor) continue;
+    const rawLabel = match[1] ?? "";
+    const angleWinDest = match[2];
+    const bareLocalDest = match[3];
+    const rawDest = (angleWinDest ?? bareLocalDest ?? "").trim();
+    if (!rawLabel || !rawDest) continue;
+    if (
+      bareLocalDest !== undefined &&
+      (/\s$/.test(bareLocalDest) || (!/\s/.test(bareLocalDest) && !bareLocalDest.endsWith("\\")))
+    ) {
+      continue;
+    }
+
+    const expectedUnescaped = unescapeCommonMark(fullRaw);
+    const foundIndex = child.value.indexOf(expectedUnescaped, valueCursor);
+    if (foundIndex < 0) continue;
+
+    if (foundIndex > valueCursor) {
+      const beforeValue = restoreProseWindowsPaths(
+        child.value.slice(valueCursor, foundIndex),
+        rawSlice.slice(rawCursor, rawIndex),
+      );
+      nodes.push({ type: "text", value: beforeValue });
+    }
+
+    const normalizedUrl = isWindowsBackslashPath(rawDest)
+      ? normalizeRawWindowsPath(rawDest)
+      : rawDest;
+    const linkStart = start + rawIndex;
+    const linkEnd = linkStart + fullRaw.length;
+    nodes.push({
+      type: "link",
+      url: normalizedUrl,
+      position: {
+        start: { offset: linkStart },
+        end: { offset: linkEnd },
+      },
+      children: [{ type: "text", value: unescapeCommonMark(rawLabel) }],
+    });
+
+    valueCursor = foundIndex + expectedUnescaped.length;
+    rawCursor = rawIndex + fullRaw.length;
+    matchedAny = true;
+  }
+
+  if (!matchedAny) return null;
+  if (valueCursor < child.value.length) {
+    const tailValue = restoreProseWindowsPaths(
+      child.value.slice(valueCursor),
+      rawSlice.slice(rawCursor),
+    );
+    nodes.push({ type: "text", value: tailValue });
+  }
+  return nodes;
+}
+
 function restoreWindowsBackslashes(
   node: unknown,
   rawSource: string,
@@ -250,6 +336,25 @@ function restoreWindowsBackslashes(
     current.type === "link" ||
     current.type === "image" ||
     current.type === "definition";
+
+  if (!nextSkipProse && Array.isArray(current.children)) {
+    const nextChildren: unknown[] = [];
+    for (const child of current.children) {
+      const repaired =
+        child && typeof child === "object"
+          ? repairUnparsedLocalLinksInTextNode(child as MarkdownNode, rawSource)
+          : null;
+      if (repaired) {
+        nextChildren.push(...repaired);
+      } else {
+        restoreWindowsBackslashes(child, rawSource, nextSkipProse);
+        nextChildren.push(child);
+      }
+    }
+    current.children = nextChildren;
+    return;
+  }
+
   restoreWindowsBackslashes(current.children, rawSource, nextSkipProse);
 }
 
@@ -285,14 +390,28 @@ export function remarkNormalizeWrappedMarkdownLinkDestinations() {
  * link/image plugins encode the destination.
  */
 export function remarkPreserveWindowsLinkBackslashes(source?: string) {
-  return (tree: unknown, file?: { value?: unknown }) => {
+  const transform = (tree: unknown, file?: { value?: unknown }) => {
     const rawSource =
       typeof source === "string"
         ? source
         : typeof file?.value === "string"
           ? file.value
           : undefined;
-    if (!rawSource || !rawSource.includes("\\")) return;
+    if (!rawSource || (!rawSource.includes("\\") && !rawSource.includes("]("))) return;
     restoreWindowsBackslashes(tree, rawSource, false);
+  };
+  return function remarkPreserveWindowsLinkBackslashesPlugin(
+    maybeTree?: unknown,
+    maybeFile?: { value?: unknown },
+  ) {
+    if (
+      maybeTree &&
+      typeof maybeTree === "object" &&
+      "type" in (maybeTree as Record<string, unknown>)
+    ) {
+      transform(maybeTree, maybeFile);
+      return;
+    }
+    return transform;
   };
 }
