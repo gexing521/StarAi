@@ -1639,6 +1639,16 @@ gains no affinity header or body key.
 The default desktop assistant introduces itself as StarAI. Agent, Plan and Goal
 share the same persona, including a user-defined replacement from `SYSTEM.md`.
 
+The shipped Agent mode uses execution guidance from the OpenAI Codex
+`rust-v0.180.0` `gpt-6.3-astra` catalog. It directs the model to distinguish
+actual requirements from self-imposed precautions, finish authorized work,
+verify the requested result and select skills by relevance. It does not
+prescribe inspecting Git, logs and configuration before every request.
+Codex Default maps to Agent and optional questions use `asktool`, never an
+approval substitute. This is static prompt text for all providers, not a
+model selection or a change to host permissions. Plan, Goal and explicit
+mode overrides keep their own instructions.
+
 ```text
 [base product prompt in English]
 + [operating-state prompt: agent/plan/goal]

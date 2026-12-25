@@ -3,6 +3,20 @@
 > Part of the [E2E test plan](../04-e2e-test-plan.md). Agent tools, permissions, files, projects, worktrees, browser, and computer use.
 > Scenario template, gates, and traceability live in the plan.
 
+## E2E-AGENT-codex-execution-guidance
+
+- **Preconditions**: Built-in Agent mode, a fixture skill and an offline provider.
+- **Steps**: Submit a prompt, switch to Plan and submit again, then switch back
+  to Agent and send another prompt. Capture each effective model request.
+- **Expected**: Agent carries Codex task guidance without a blanket preflight,
+  retains the skill catalog and uses `asktool` for optional questions. Plan
+  retains its own instructions and `SubmitPlan`. Returning to Agent restores
+  the original prompt. The fixture verifies delivery, not model latency.
+- **Specs linked**: [Agent runtime §7](../../03-runtime/02-agent-runtime.md#7-system-prompt-composition).
+- **Acceptance criterion**: C, E. **Milestone**: M3.
+- **Status**: Automated in `packages/agent-runtime/src/system-transcript-runtime.test.ts`
+  and `packages/agent-runtime/src/mode-prompts.test.ts`.
+
 ## E2E-FILE-offline-document-preview
 
 From `apps/desktop`, run `node --test test/document-preview-electron.test.mjs`

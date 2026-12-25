@@ -58,17 +58,26 @@ describe("mode-specific system prompts", () => {
     expect(composeModeSystemPrompt("reviewer", "base", "Review carefully.")).toBe("base\n\nReview carefully.");
   });
 
-  it("keeps Agent composition separate from Plan composition and guides end-to-end autonomy", () => {
+  it("uses the Codex execution rules instead of a mandatory preflight checklist", () => {
     const prompt = composeModeSystemPrompt("agent", "base instructions");
 
     expect(prompt).toContain("operating in Agent mode");
-    expect(prompt).toContain("Own the user's request end to end");
-    expect(prompt).toContain("Inspect first before acting or asking");
-    expect(prompt).toContain("Work autonomously to completion");
-    expect(prompt).toContain("diagnose the root cause");
-    expect(prompt).toContain("Verify your changes with concrete checks");
-    expect(prompt).toContain("Pause to ask the user only when");
-    expect(prompt).toContain("TodoWrite");
+    expect(prompt).toContain("Do not invent requirements, rules or policies");
+    expect(prompt).toContain("Do not treat a precaution you chose");
+    expect(prompt).toContain("within authorized scope");
+    expect(prompt).toContain("check that your work fully satisfies what the user asked for");
+    expect(prompt).toContain("Do not use a skill based solely on keywords");
+    expect(prompt).not.toContain("Inspect first before acting or asking");
+    expect(prompt).not.toContain("3+ distinct steps");
+  });
+
+  it("maps Codex Default to the desktop's Agent mode and optional question tool", () => {
+    const prompt = composeModeSystemPrompt("agent");
+
+    expect(prompt).toContain("strongly prefer making reasonable assumptions and executing the user's request");
+    expect(prompt).toContain("Never use the `asktool` tool for permission requests");
+    expect(prompt).toContain("potentially destructive or irreversible actions");
+    expect(prompt).not.toMatch(/request_user_input|<collaboration_mode>|Default mode|You are Codex/);
     expect(prompt).not.toContain("Do not use Write, Edit");
     expect(prompt).not.toContain("SubmitGoal");
   });
