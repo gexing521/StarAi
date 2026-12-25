@@ -2,7 +2,9 @@ import type { Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import {
   codexCacheableInstructions,
+  codexDefaultVerbosity,
   withCodexCacheableInstructions,
+  withCodexDefaultVerbosity,
 } from "./codex-cacheable-instructions.js";
 
 const codexModel = (id: string, provider = "openai-codex") =>
@@ -102,5 +104,33 @@ describe("withCodexCacheableInstructions", () => {
     const wrapped = withCodexCacheableInstructions({} as never, codexModel("gpt-6.2-sol"));
     const result = (await wrapped.onPayload?.(codexBody(), codexModel("gpt-6.2-sol"))) as Record<string, unknown>;
     expect(result.instructions).toBeUndefined();
+  });
+});
+
+describe("codexDefaultVerbosity / withCodexDefaultVerbosity", () => {
+  it("upgrades pi-ai's hardcoded low verbosity fallback to medium on openai-codex-responses", async () => {
+    const body = { ...codexBody(), text: { verbosity: "low" } };
+    const rewritten = codexDefaultVerbosity(body, codexModel("gpt-6.3-astra")) as Record<string, unknown>;
+    expect(rewritten).toBeDefined();
+    expect(rewritten.text).toEqual({ verbosity: "medium" });
+
+    const wrapped = withCodexDefaultVerbosity({} as never, codexModel("gpt-6.3-astra"));
+    const hooked = (await wrapped.onPayload?.(body, codexModel("gpt-6.3-astra"))) as Record<string, unknown>;
+    expect(hooked.text).toEqual({ verbosity: "medium" });
+  });
+
+  it("preserves explicit non-low verbosity and leaves non-codex APIs untouched", () => {
+    const highBody = { ...codexBody(), text: { verbosity: "high" } };
+    expect(codexDefaultVerbosity(highBody, codexModel("gpt-6.3-astra"))).toBeUndefined();
+
+    const nonCodex = {
+      id: "gpt-6.3-astra",
+      provider: "openai",
+      api: "openai-responses",
+      baseUrl: "https://api.openai.com/v1",
+    } as Model<any>;
+    const options = {};
+    expect(withCodexDefaultVerbosity(options as never, nonCodex)).toBe(options);
+    expect(codexDefaultVerbosity({ ...codexBody(), text: { verbosity: "low" } }, nonCodex)).toBeUndefined();
   });
 });

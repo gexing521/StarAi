@@ -80,6 +80,7 @@ import {
 import { Type } from "typebox";
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
+  isStarAiProviderId,
   OAUTH_AUTH_KIND,
   type TrustedExtensionCommand,
   type TrustedExtensionDiagnostic,
@@ -312,7 +313,7 @@ import {
   openCodeEndpointFromProvider,
   withOpenCodeSessionHeaders,
 } from "./opencode-session-headers.js";
-import { withCodexCacheableInstructions } from "./codex-cacheable-instructions.js";
+import { withCodexCacheableInstructions, withCodexDefaultVerbosity } from "./codex-cacheable-instructions.js";
 import { withFastModeOptions } from "./fast-mode.js";
 import { withSessionAffinityOptions } from "./session-affinity.js";
 import { withCompactionRequestHeaders } from "./compaction-request.js";
@@ -2306,9 +2307,9 @@ export class DesktopAgentRuntime {
       // Workflow rules.
       "Complete the requested work and relevant checks without expanding scope. Preserve unrelated user changes. Resolve recoverable blockers yourself.",
       // Visibility rules.
-      "Before each tool batch, briefly state its purpose. Keep the user informed during long work. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
+      "Keep progress updates brief and only when starting a major phase or reporting a key finding; do not narrate routine tool calls. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
       "A generated deliverable requires a successful tool result. Verify each file before linking its exact real path. Never invent a file, virtual mount or version. If creation failed, explain the blocker instead of claiming delivery.",
-      "File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets. On Windows, prefer forward slashes in Markdown link targets (e.g. C:/Users/...) so backslashes before punctuation are not parsed as escapes. Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace or session scratch; mention unavailable or other-repository files as code text. For a generated HTML page, use the project directory, or session scratch in a temporary conversation, unless the user specifies another destination. Provide a clickable HTML preview link without a line number; do not direct the user to double-click a Desktop file in Finder or Explorer. When a destination outside preview roots is requested, preserve that deliverable and offer a preview copy in session scratch with its required assets.",
+      `File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets.${this.commandShell.dialect === "powershell" || process.platform === "win32" ? " On Windows, prefer forward slashes in Markdown link targets (e.g. C:/Users/...) so backslashes before punctuation are not parsed as escapes." : ""} Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace or session scratch; mention unavailable or other-repository files as code text. For a generated HTML page, use the project directory (or session scratch in a temporary conversation) and provide a clickable preview link without a line number.`,
       // Delegation steering (ADR 0089).
       ...(this.subagents.length
         ? [
@@ -2377,10 +2378,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         // justified a rebuild does not carry into the next request (issue #234).
         this.providerFetchFailure = undefined;
         this.providerTransportHealth.reset();
+        const useLongResponsesCache =
+          m.api === "openai-responses" &&
+          options?.cacheRetention === undefined &&
+          (m.compat as { supportsLongCacheRetention?: boolean } | undefined)?.supportsLongCacheRetention !== false &&
+          (isStarAiProviderId(this.provider.id) ||
+            this.provider.vendorKey === "openai" ||
+            m.baseUrl.startsWith("https://api.openai.com") ||
+            (m.compat as { supportsLongCacheRetention?: boolean } | undefined)?.supportsLongCacheRetention === true);
         const requestOptions: SimpleStreamOptions = withProviderHeaders(
           withOpenCodeSessionHeaders(
             {
               ...options,
+              ...(useLongResponsesCache ? { cacheRetention: "long" as const } : {}),
               maxRetries: PROVIDER_REQUEST_MAX_RETRIES,
               sessionId: this.sessionId,
               // pi-ai only exposes onResponse after a request succeeds. Capture the
@@ -2428,7 +2438,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         const hookedOptions = withFastModeOptions(
           withSessionAffinityOptions(
             this.withExtensionProviderHooks(
-              withCodexCacheableInstructions(requestOptions, m),
+              withCodexDefaultVerbosity(withCodexCacheableInstructions(requestOptions, m), m),
               m,
             ),
             {
@@ -2711,6 +2721,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private composeSystemPrompt(): string {
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
+    const effectiveWorkspaceRoot = this.workspaceRoot ?? this.projectPath;
+    const environmentPrompt = effectiveWorkspaceRoot
+      ? [
+          "# Environment",
+          `- Workspace root: \`${effectiveWorkspaceRoot}\``,
+          `- Platform: ${process.platform}/${process.arch} (${this.commandShell.dialect})`,
+        ].join("\n")
+      : undefined;
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
     this.composedSections = {
@@ -2725,6 +2743,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       context: composeModeSystemPrompt(this.mode, [
         ...(this.customSystemPrompt?.append ? [this.customSystemPrompt.append] : []),
         ...(projectPrompt ? [projectPrompt] : []),
+        ...(environmentPrompt ? [environmentPrompt] : []),
         ...(this.scratchDir ? [
           `Your scratch directory for this session is \`${formatScratchDirForShell(this.commandShell, this.scratchDir)}\` (in Bash: ${shellScratchVariable(this.commandShell)}).`,
         ] : []),
@@ -3597,7 +3616,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             "`content` is line-numbered (`N:`) under a `[path#TAG]` header; `tag` is the whole-file 4-hex Edit anchor. " +
             "`truncated` is true only when this window was cut short, not merely because the file continues. " +
             "For files beyond the default window, use Grep to locate the target content first, then Read " +
-            "the relevant range with `offset` and `limit`. Activate and use Glob " +
+            "the relevant range with `offset` and `limit`. Use Glob " +
             "when a directory must be listed or the file name is uncertain." +
             `${scratchPathHint}${externalPathHint}`
           );
@@ -3620,7 +3639,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         case "Write":
           return `Create or overwrite a file. Deliverables go into the workspace; temporary/intermediate files go into the scratch directory.${scratchPathHint}${externalPathHint}`;
         case "Edit":
-          return `Replace, insert, or delete lines in an existing file. Names positions and supplies new content only — never old_string. Required: path, tag (4 hex from the latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: replace inclusive lines N–M; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M delete; REM delete the file; MV DEST rename after other ops. Body rows are + plus the final line text. Every PUT with body rows must include the trailing colon, for example PUT 48.=48:; PUT 48.=48 followed by + rows is invalid. A colonless PUT is only for a register paste such as PUT <1 @name. No -old or context rows. Ranges name only the lines being changed. Re-ground on the tag returned by every successful write. After one failed Edit, classify the error: Read the live file for a stale tag or unseen lines (or retry unchanged on a complete EDIT_LINES_UNSEEN reveal), but correct syntax or range errors directly; do not guess. Do not edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
+          return `Replace, insert, or delete lines in an existing file using line numbers and new content only — never old_string. Required: path, tag (4-hex tag from latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: (or PUT N:) replace lines; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M (or CUT N) delete; REM delete file; MV DEST rename. Body rows start with + (e.g. PUT 48.=48:\n+const x = 2;). No -old or context rows. Re-ground on the returned tag after each write. On failure, Read the live file for stale tags or unseen lines, or fix syntax/range directly. Never edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
         case "Bash":
           return `${commandShellToolDescription(this.commandShell, this.scratchDir)} Use Edit or Write instead of apply_patch, git apply, or patch; do not retry a failed shell patch command repeatedly.`;
         case "TodoWrite":
@@ -4057,7 +4076,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           failureKey !== undefined &&
           typeof result.errorCode === "string" &&
           RECOVERABLE_MUTATION_ERROR_CODES.has(result.errorCode)
-            ? `${failureKey} ${result.errorCode}`
+            ? `${failureKey}\u0000${result.errorCode}`
             : undefined;
         const grantedRecoveryGrace =
           graceKey !== undefined && !this.mutationRecoveryGraces.has(graceKey);
@@ -4090,7 +4109,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           if (succeededKey !== undefined) {
             this.mutationFailureCounts.delete(succeededKey);
             for (const key of this.mutationRecoveryGraces) {
-              if (key.startsWith(`${succeededKey} `)) {
+              if (key.startsWith(`${succeededKey}\u0000`)) {
                 this.mutationRecoveryGraces.delete(key);
               }
             }
@@ -8596,6 +8615,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           isSplitTurn: false,
           previousSummary: summary,
           fileOps: last ? preparation.fileOps : emptyFileOps(),
+          activeChecklist: last ? preparation.activeChecklist : undefined,
         },
         signal,
       );

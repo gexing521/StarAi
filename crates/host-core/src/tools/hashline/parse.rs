@@ -130,22 +130,35 @@ pub fn parse_ops(ops: &str) -> Result<ParsedOps, ParseError> {
                         register: None,
                     });
                 } else if register.is_none() {
-                    let next_non_empty = lines[idx..]
-                        .iter()
-                        .find(|line| !line.trim().is_empty())
-                        .copied();
-                    if next_non_empty.is_some_and(|line| line.starts_with('+')) {
+                    // Tolerate an omitted trailing `:` when `+` body rows follow
+                    // directly (unambiguous because register pastes always carry `@name`).
+                    let mut body_start = idx;
+                    while body_start < lines.len() && lines[body_start].trim().is_empty() {
+                        body_start += 1;
+                    }
+                    if body_start < lines.len() && lines[body_start].starts_with('+') {
+                        idx = body_start;
+                        let mut body = Vec::new();
+                        while idx < lines.len() {
+                            let line = lines[idx];
+                            if let Some(rest) = line.strip_prefix('+') {
+                                body.push(rest.to_string());
+                                idx += 1;
+                            } else {
+                                break;
+                            }
+                        }
+                        parsed.push(ParsedOp::Put {
+                            locator,
+                            body,
+                            register: None,
+                        });
+                    } else {
                         return Err(ParseError::new(
                             "EDIT_PARSE_FAILED",
-                            format!(
-                                "PUT header `{raw}` is missing a trailing `:` before + body rows; use `{raw}:`"
-                            ),
+                            "PUT without a body must paste a register (`PUT <1 @name`)",
                         ));
                     }
-                    return Err(ParseError::new(
-                        "EDIT_PARSE_FAILED",
-                        "PUT without a body must paste a register (`PUT <1 @name`)",
-                    ));
                 } else {
                     parsed.push(ParsedOp::Put {
                         locator,
@@ -314,7 +327,11 @@ fn parse_locator(raw: &str) -> Result<Locator, ParseError> {
         let line = parse_line(line_raw)?;
         return Ok(Locator::Block { line });
     }
-    if let Some((start, end)) = raw.split_once(".=") {
+    if let Some((start, end)) = raw
+        .split_once("..=")
+        .or_else(|| raw.split_once(".="))
+        .or_else(|| raw.split_once('-'))
+    {
         let start = parse_line(start)?;
         let end = parse_line(end)?;
         if start > end {
@@ -325,9 +342,13 @@ fn parse_locator(raw: &str) -> Result<Locator, ParseError> {
         }
         return Ok(Locator::Range { start, end });
     }
+    if !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()) {
+        let line = parse_line(raw)?;
+        return Ok(Locator::Range { start: line, end: line });
+    }
     Err(ParseError::new(
         "EDIT_PARSE_FAILED",
-        format!("invalid locator {raw}; expected N.=M, N*, <N, >N, >$, or >N*; {EDIT_OP_GUIDANCE}"),
+        format!("invalid locator {raw}; expected N.=M, N, N*, <N, >N, >$, or >N*; {EDIT_OP_GUIDANCE}"),
     ))
 }
 
@@ -434,13 +455,56 @@ mod tests {
     }
 
     #[test]
-    fn explains_missing_put_body_delimiter() {
-        let error = parse_ops("PUT 48.=48\n+replacement\n").unwrap_err();
-
-        assert_eq!(error.code, "EDIT_PARSE_FAILED");
+    fn tolerates_common_put_and_range_shorthands() {
+        let missing_colon = parse_ops("PUT 48.=48\n+replacement\n").unwrap();
         assert_eq!(
-            error.message,
-            "PUT header `PUT 48.=48` is missing a trailing `:` before + body rows; use `PUT 48.=48:`"
+            missing_colon.ops,
+            vec![ParsedOp::Put {
+                locator: Locator::Range { start: 48, end: 48 },
+                body: vec!["replacement".to_string()],
+                register: None,
+            }]
+        );
+
+        let single_line = parse_ops("PUT 12:\n+updated\nCUT 15\n").unwrap();
+        assert_eq!(
+            single_line.ops,
+            vec![
+                ParsedOp::Put {
+                    locator: Locator::Range { start: 12, end: 12 },
+                    body: vec!["updated".to_string()],
+                    register: None,
+                },
+                ParsedOp::Cut {
+                    locator: Locator::Range { start: 15, end: 15 },
+                    register: None,
+                },
+            ]
+        );
+
+        let range_aliases = parse_ops("PUT 3..=5:\n+a\nCUT 8-10\n").unwrap();
+        assert_eq!(
+            range_aliases.ops,
+            vec![
+                ParsedOp::Put {
+                    locator: Locator::Range { start: 3, end: 5 },
+                    body: vec!["a".to_string()],
+                    register: None,
+                },
+                ParsedOp::Cut {
+                    locator: Locator::Range { start: 8, end: 10 },
+                    register: None,
+                },
+            ]
+        );
+
+        assert_eq!(
+            parse_ops("PUT 10-8:\n+x\n").unwrap_err().code,
+            "EDIT_RANGE_INVALID"
+        );
+        assert_eq!(
+            parse_ops("PUT 0:\n+x\n").unwrap_err().code,
+            "EDIT_PARSE_FAILED"
         );
     }
 
@@ -456,7 +520,7 @@ mod tests {
             ("### Heading\n", "unknown operation ###", "CUT N.=M"),
             ("CUT 2.=2:\n", "CUT N.=M", "PUT N.=M:"),
             ("+orphan\n", "PUT N.=M:", "a lone `+`"),
-            ("PUT 2:\n+new\n", "PUT N.=M:", "CUT N.=M"),
+            ("PUT abc:\n+new\n", "PUT N.=M:", "CUT N.=M"),
         ] {
             let error = parse_ops(ops).unwrap_err();
             assert_eq!(error.code, "EDIT_PARSE_FAILED");

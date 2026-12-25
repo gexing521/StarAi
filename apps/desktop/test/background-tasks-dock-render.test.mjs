@@ -199,7 +199,7 @@ for (const activeTab of ["todo", "tasks"]) {
         sessionTasks: [running],
         activeTab,
         collapsed: false,
-        todos: [{ content: "finish the checklist", status: "completed", priority: "high" }],
+        todos: [{ content: "finish the checklist", status: "in_progress", priority: "high" }],
       });
       assert.match(html, /role="tablist"/);
       assert.match(html, /1 running/, "the shared header still reports live work");
@@ -213,6 +213,30 @@ for (const activeTab of ["todo", "tasks"]) {
     });
   });
 }
+
+test("an idle completed or cancelled checklist hides the dock instead of lingering above the composer", async () => {
+  await withDockRender(({ render }) => {
+    const completed = [
+      { content: "step one", status: "completed", priority: "medium" },
+      { content: "step two", status: "cancelled", priority: "low" },
+    ];
+    assert.equal(
+      render({ tasks: [], sessionTasks: [], todos: completed, sessionRunning: false }),
+      "",
+      "a finished checklist on an idle session should not remain parked above the composer",
+    );
+
+    const running = task("t-running", "running");
+    const withTasks = render({
+      tasks: [running],
+      sessionTasks: [running],
+      todos: completed,
+      sessionRunning: false,
+    });
+    assert.match(withTasks, /class="task-list"/);
+    assert.doesNotMatch(withTasks, /role="tablist"/, "finished todos should not keep a Todo tab alongside running tasks");
+  });
+});
 
 test("the working step sweeps only while its session runs, so an idle window stops repainting", async () => {
   await withDockRender(({ render }) => {

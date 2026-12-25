@@ -75,3 +75,43 @@ export function withCodexCacheableInstructions(
     },
   };
 }
+
+/**
+ * Upgrade pi-ai's hardcoded `"low"` Codex `text.verbosity` fallback to
+ * `"medium"` (unless already set to a non-default value) so Codex responses
+ * preserve concise verification details instead of over-compressing output.
+ */
+export function codexDefaultVerbosity(
+  payload: unknown,
+  model: Model<any>,
+  verbosity: "low" | "medium" | "high" = "medium",
+): unknown | undefined {
+  if (model.api !== "openai-codex-responses") return undefined;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+  const record = payload as Record<string, unknown>;
+  const text = record.text;
+  if (!text || typeof text !== "object" || Array.isArray(text)) return undefined;
+  const textRecord = text as Record<string, unknown>;
+  if (textRecord.verbosity !== "low" || verbosity === "low") return undefined;
+  return {
+    ...record,
+    text: { ...textRecord, verbosity },
+  };
+}
+
+export function withCodexDefaultVerbosity(
+  options: SimpleStreamOptions,
+  model: Model<any>,
+  verbosity: "low" | "medium" | "high" = "medium",
+): SimpleStreamOptions {
+  if (model.api !== "openai-codex-responses" || verbosity === "low") {
+    return options;
+  }
+  return {
+    ...options,
+    onPayload: async (payload, payloadModel) => {
+      const rewritten = await options.onPayload?.(payload, payloadModel);
+      return codexDefaultVerbosity(rewritten ?? payload, payloadModel, verbosity) ?? rewritten ?? payload;
+    },
+  };
+}

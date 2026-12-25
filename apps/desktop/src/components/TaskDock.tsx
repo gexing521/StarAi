@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isModeRunOpen, type SessionTodo } from "@pi-desktop/shared";
 import type { BackgroundTaskOutput, BackgroundTaskSummary } from "../lib/api";
@@ -8,6 +8,14 @@ import { TodoPanel, todoProgress } from "./TodoDock";
 import { useAppStore } from "../stores/app-store";
 import { useBackgroundTasks } from "../features/chat/background-tasks/useBackgroundTasks";
 import { useSessionTodosRecovery } from "../features/chat/todos/useSessionTodosRecovery";
+import {
+  EMPTY_TODO_VISIBILITY,
+  isTodoListFinished,
+  nextTodoExpiryAt,
+  observeTodoVisibility,
+  selectVisibleTodos,
+  type TodoVisibilityState,
+} from "../features/chat/todos/todo-visibility";
 import { useModesStore } from "../features/modes/modes-store";
 
 /**
@@ -48,8 +56,37 @@ function TaskDockPanel({ sessionId }: { sessionId: string }) {
   // way the standalone dock did.
   useSessionTodosRecovery(sessionId);
 
-  const todos = snapshot?.todos ?? [];
+  const [todoVisibility, setTodoVisibility] = useState<TodoVisibilityState>(EMPTY_TODO_VISIBILITY);
+  const [todoClock, setTodoClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    const now = Date.now();
+    setTodoClock(now);
+    setTodoVisibility((current) =>
+      observeTodoVisibility(current, sessionId, snapshot, sessionRunning, now),
+    );
+  }, [sessionId, snapshot, sessionRunning]);
+
+  useEffect(() => {
+    const expiry = nextTodoExpiryAt(todoVisibility, sessionId, snapshot, sessionRunning, todoClock);
+    if (expiry === null) return;
+    const delay = Math.max(0, expiry - todoClock);
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      setTodoClock(now);
+      setTodoVisibility((current) =>
+        observeTodoVisibility(current, sessionId, snapshot, sessionRunning, now),
+      );
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [todoVisibility, sessionId, snapshot, sessionRunning, todoClock]);
+
+  const todos = useMemo(
+    () => selectVisibleTodos(todoVisibility, sessionId, snapshot, sessionRunning, todoClock),
+    [todoVisibility, sessionId, snapshot, sessionRunning, todoClock],
+  );
   const hasTodo = todos.length > 0;
+  const todoFinished = hasTodo && isTodoListFinished(todos);
 
   const progress = useMemo(
     () => (hasTodo ? todoProgress(todos, t) : null),
@@ -86,6 +123,22 @@ function TaskDockPanel({ sessionId }: { sessionId: string }) {
   const hasTasks = tasks.length > 0;
   const running = tasks.filter((task) => task.state === "running").length;
   const showTabs = hasTodo && hasTasks;
+
+  // Auto-collapse an expanded todo panel once when a finished checklist settles
+  // into idle, without fighting the user if they reopen it during the grace window.
+  const autoCollapsedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!todoFinished || sessionRunning || !snapshot) {
+      autoCollapsedKeyRef.current = null;
+      return;
+    }
+    const key = `${sessionId}:${snapshot.revision}`;
+    if (autoCollapsedKeyRef.current === key) return;
+    autoCollapsedKeyRef.current = key;
+    if (!collapsed && activeTab === "todo") {
+      setCollapsed(true);
+    }
+  }, [todoFinished, sessionRunning, sessionId, snapshot, collapsed, activeTab, setCollapsed]);
 
   if (!hasTodo && !hasTasks && !error) return null;
 

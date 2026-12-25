@@ -1659,7 +1659,7 @@ describe("custom system prompt files (issue #542)", () => {
     expect(prompt).not.toContain("You are StarAI");
     // Operational rules from the default prompt must survive the replacement.
     expect(prompt).toContain("Complete the requested work and relevant checks");
-    expect(prompt).toContain("Before each tool batch, briefly state its purpose");
+    expect(prompt).toContain("Keep progress updates brief and only when starting a major phase");
     expect(prompt).toContain("File references: when citing a real local file, use a Markdown link");
     expect(prompt).toContain("do not use ranges or GitHub #L anchors");
     expect(prompt).toContain("Do not wrap links in backticks or use file://, vscode://, or https://");
@@ -1877,8 +1877,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
     expect(edit.description).toContain("same path concurrently");
     expect(edit.description).toContain("PUT N.=M:");
     expect(edit.description).toContain("PUT 48.=48:");
-    expect(edit.description).toContain("followed by + rows is invalid");
-    expect(edit.description).toContain("classify the error");
+    expect(edit.description).toContain("or PUT N:");
+    expect(edit.description).toContain("On failure, Read the live file");
     expect(edit.parameters.properties.ops.description).toContain(
       "PUT 48.=48:",
     );
@@ -1897,7 +1897,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const prompt = (runtime as any).agent.state.systemPrompt as string;
 
     expect(prompt).toContain("Answer in the user's language");
-    expect(prompt).toContain("Keep the user informed during long work");
+    expect(prompt).toContain("Keep progress updates brief");
+    expect(prompt).toContain("do not narrate routine tool calls");
     expect(prompt).toContain(
       "The final response must state the outcome, verification, and remaining blockers",
     );
@@ -4212,8 +4213,9 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     }
   });
 
-  it("orders context subsections from static to volatile (custom prompt before project instructions before on-demand tools)", async () => {
+  it("orders context subsections from static to volatile (custom prompt before project instructions before environment and on-demand tools)", async () => {
     const runtime = createRuntime({
+      projectPath: "/workspace/demo-repo",
       customSystemPrompt: { append: "STATIC_CUSTOM_SECTION" },
       projectInstructions: {
         entries: [{ source: "AGENTS.md", content: "STATIC_PROJECT_INSTRUCTIONS" }],
@@ -4223,10 +4225,17 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       const prompt = (runtime as any).agent.state.systemPrompt as string;
       const customIdx = prompt.indexOf("STATIC_CUSTOM_SECTION");
       const projectIdx = prompt.indexOf("STATIC_PROJECT_INSTRUCTIONS");
+      const envIdx = prompt.indexOf("# Environment");
       const onDemandIdx = prompt.indexOf("# On-demand tools");
       expect(customIdx).toBeGreaterThan(-1);
       expect(projectIdx).toBeGreaterThan(customIdx);
-      expect(onDemandIdx).toBeGreaterThan(projectIdx);
+      expect(envIdx).toBeGreaterThan(projectIdx);
+      expect(prompt).toContain("- Workspace root: `/workspace/demo-repo`");
+      expect(onDemandIdx).toBeGreaterThan(envIdx);
+
+      const readTool = runtimeTool(runtime, "Read");
+      expect(readTool.description).not.toContain("Activate and use Glob");
+      expect(readTool.description).toContain("Use Glob");
     } finally {
       await runtime.dispose();
     }

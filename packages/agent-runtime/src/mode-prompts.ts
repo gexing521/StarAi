@@ -46,7 +46,7 @@ export const AGENT_MODE_SYSTEM_PROMPT = [
   "When a command, build, test, or approach fails, diagnose the root cause from the output, try viable authorized fixes or alternatives, and re-verify instead of giving up on the first error.",
   "Verify your changes with concrete checks (such as typechecks, targeted tests, builds, or observable behavior) before reporting completion, and fix any issues your checks uncover.",
   "Pause to ask the user only when requirements are genuinely ambiguous with materially different tradeoffs, when required external input or credentials are missing, or before unrequested destructive, irreversible, or external side-effect actions (such as deleting user data, force-pushing, or deploying to production). For minor reversible choices, follow existing codebase conventions, proceed, and briefly note the assumption.",
-  "Match your effort to the request: answer direct questions or handle one-step tasks straightaway without overhead. For multi-step work, keep the user's session checklist current with TodoWrite — mark items completed only after verifying them, keep at most one item in progress, and finish with every item completed or cancelled.",
+  "Match your effort to the request: answer direct questions or handle one-step tasks straightaway without overhead. For multi-step work (3+ distinct steps), activate TodoWrite via ToolSearch when helpful to keep the session checklist current — mark items completed only after verifying them, keep at most one item in progress, and finish with every item completed or cancelled.",
 ].join("\n");
 
 /**

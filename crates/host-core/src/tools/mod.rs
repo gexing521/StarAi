@@ -579,6 +579,7 @@ pub async fn run_internal_tool_runner() -> Result<i32> {
 pub enum Direction {
     Head,
     Tail,
+    HeadTail,
 }
 
 /// Per-tool output budget (spec 03-runtime/16).
@@ -605,20 +606,22 @@ pub const BUDGET_SEARCH: OutputBudget = OutputBudget {
     direction: Direction::Head,
 };
 
-/// Bash stdout: a command's output is usually the whole point of the call and
-/// cannot be re-derived by narrowing a pattern, so it keeps a larger share.
+/// Bash stdout: keep both head and tail (eliding the middle) so command setup
+/// context AND trailing test/build failure summaries stay visible without
+/// letting one verbose command consume a huge slice of the context window.
+/// Full output up to `SPILL_MAX_BYTES` still spills to scratch for Grep/Read.
 pub const BUDGET_SHELL: OutputBudget = OutputBudget {
-    max_bytes: 96 * 1024,
-    max_lines: 4000,
-    direction: Direction::Head,
+    max_bytes: 32 * 1024,
+    max_lines: 600,
+    direction: Direction::HeadTail,
 };
 
 /// Bash stderr keeps the tail: when a command fails, the actionable message is
-/// the last thing it printed. Dropping it to retain 96KB of progress noise is
-/// exactly what makes the model retry blindly.
+/// the last thing it printed. Full stderr up to `SPILL_MAX_BYTES` still spills
+/// to scratch when truncated.
 pub const BUDGET_SHELL_ERR: OutputBudget = OutputBudget {
-    max_bytes: 96 * 1024,
-    max_lines: 4000,
+    max_bytes: 32 * 1024,
+    max_lines: 600,
     direction: Direction::Tail,
 };
 
@@ -762,9 +765,88 @@ fn truncate_with_spill(
 
 fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> String {
     let lines: Vec<&str> = text.lines().collect();
+    let hint = match spilled {
+        Some(path) => format!(
+            " Full output saved to {} — Grep it, or Read it with offset/limit.",
+            path.display()
+        ),
+        None => " Narrow the request to see more.".to_string(),
+    };
+
+    if matches!(budget.direction, Direction::HeadTail) {
+        let head_line_limit = (budget.max_lines * 35 / 100).max(1);
+        let head_byte_limit = (budget.max_bytes * 35 / 100).max(1);
+        let mut head_kept: Vec<&str> = Vec::new();
+        let mut head_bytes = 0_usize;
+        for line in lines.iter().take(head_line_limit) {
+            let size = line.len() + usize::from(!head_kept.is_empty());
+            if head_bytes + size > head_byte_limit {
+                break;
+            }
+            head_kept.push(line);
+            head_bytes += size;
+        }
+
+        let remaining_lines = &lines[head_kept.len()..];
+        let tail_line_limit = budget.max_lines.saturating_sub(head_kept.len()).max(1);
+        let tail_byte_limit = budget.max_bytes.saturating_sub(head_bytes);
+        let mut tail_kept: Vec<&str> = Vec::new();
+        let mut tail_bytes = 0_usize;
+        for line in remaining_lines.iter().rev().take(tail_line_limit) {
+            let size = line.len() + usize::from(!tail_kept.is_empty());
+            if tail_bytes + size > tail_byte_limit {
+                break;
+            }
+            tail_kept.push(line);
+            tail_bytes += size;
+        }
+        tail_kept.reverse();
+
+        if head_kept.is_empty() && tail_kept.is_empty() {
+            let first = lines.first().copied().unwrap_or("");
+            let last = lines.last().copied().unwrap_or("");
+            let half = (budget.max_bytes / 2).max(1);
+            let head_clip = clip_head(first, half);
+            let tail_clip = clip_tail(last, budget.max_bytes.saturating_sub(head_clip.len()));
+            let marker = format!(
+                "[truncated: no complete line fits the {}KB limit; kept {} head bytes and {} tail bytes.{hint}]",
+                budget.max_bytes / 1024,
+                head_clip.len(),
+                tail_clip.len(),
+            );
+            return if tail_clip.is_empty() {
+                format!("{head_clip}\n\n{marker}")
+            } else {
+                format!("{head_clip}\n\n{marker}\n\n{tail_clip}")
+            };
+        }
+
+        let omitted = lines
+            .len()
+            .saturating_sub(head_kept.len() + tail_kept.len());
+        let marker = format!(
+            "[truncated: kept first {} and last {} of {} lines ({} omitted); limit {} lines / {}KB.{hint}]",
+            head_kept.len(),
+            tail_kept.len(),
+            lines.len(),
+            omitted,
+            budget.max_lines,
+            budget.max_bytes / 1024,
+        );
+        let head_body = head_kept.join("\n");
+        let tail_body = tail_kept.join("\n");
+        return match (head_body.is_empty(), tail_body.is_empty()) {
+            (false, false) => format!("{head_body}\n\n{marker}\n\n{tail_body}"),
+            (false, true) => format!("{head_body}\n\n{marker}"),
+            (true, false) => format!("{marker}\n\n{tail_body}"),
+            (true, true) => marker,
+        };
+    }
+
     let window: &[&str] = match budget.direction {
         Direction::Head => &lines[..lines.len().min(budget.max_lines)],
         Direction::Tail => &lines[lines.len().saturating_sub(budget.max_lines)..],
+        Direction::HeadTail => unreachable!(),
     };
 
     let mut kept: Vec<&str> = Vec::new();
@@ -792,6 +874,7 @@ fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> Stri
             }
             kept.reverse();
         }
+        Direction::HeadTail => unreachable!(),
     }
 
     // A single line longer than the entire budget (minified bundle, `tr`-style
@@ -801,23 +884,18 @@ fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> Stri
         if let Some(line) = match budget.direction {
             Direction::Head => window.first(),
             Direction::Tail => window.last(),
+            Direction::HeadTail => unreachable!(),
         } {
             let clipped = match budget.direction {
                 Direction::Head => clip_head(line, budget.max_bytes),
                 Direction::Tail => clip_tail(line, budget.max_bytes),
+                Direction::HeadTail => unreachable!(),
             };
             single_line_clip = Some(clipped.len());
             kept.push(clipped);
         }
     }
 
-    let hint = match spilled {
-        Some(path) => format!(
-            " Full output saved to {} — Grep it, or Read it with offset/limit.",
-            path.display()
-        ),
-        None => " Narrow the request to see more.".to_string(),
-    };
     let marker = match single_line_clip {
         Some(bytes) => format!(
             "[truncated: no complete line fits the {}KB limit; kept {} bytes of a single {}-byte line.{}]",
@@ -826,6 +904,7 @@ fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> Stri
             match budget.direction {
                 Direction::Head => window.first(),
                 Direction::Tail => window.last(),
+                Direction::HeadTail => unreachable!(),
             }
             .map(|line| line.len())
             .unwrap_or(0),
@@ -836,6 +915,7 @@ fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> Stri
             match budget.direction {
                 Direction::Head => "first",
                 Direction::Tail => "last",
+                Direction::HeadTail => unreachable!(),
             },
             kept.len(),
             lines.len(),
@@ -849,6 +929,7 @@ fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> Stri
     match budget.direction {
         Direction::Head => format!("{body}\n\n{marker}"),
         Direction::Tail => format!("{marker}\n\n{body}"),
+        Direction::HeadTail => unreachable!(),
     }
 }
 
@@ -3911,16 +3992,17 @@ mod tests {
     #[tokio::test]
     async fn bash_large_output_does_not_deadlock() {
         // >64KB (OS pipe buffer) must not deadlock the child; reader tasks
-        // drain concurrently with wait(). Single line under BUDGET_SHELL so
-        // full drainage is observable in the returned stdout.
+        // drain concurrently with wait(). Full drainage is verified via the
+        // spill file while the returned stdout stays bounded by BUDGET_SHELL.
         let dir = tempfile::tempdir().unwrap();
+        let scratch = dir.path().join("scratch");
         #[cfg(windows)]
         let command = "[Console]::Out.Write('a' * 80000)";
         #[cfg(not(windows))]
         let command = "head -c 80000 /dev/zero | tr '\\0' 'a'";
         let result = execute_tool(
             Some(dir.path()),
-            None,
+            Some(&scratch),
             "Bash",
             &serde_json::json!({ "command": command }),
             15_000,
@@ -3928,8 +4010,15 @@ mod tests {
         .await;
         assert!(result.ok, "bash tool failed: {:?}", result.content);
         let stdout = result.content["stdout"].as_str().unwrap_or_default();
-        assert_eq!(stdout.len(), 80_000, "stdout fully drained");
-        assert_eq!(result.content["truncated"].as_bool(), Some(false));
+        assert_eq!(result.content["truncated"].as_bool(), Some(true));
+        assert!(stdout.len() <= BUDGET_SHELL.max_bytes + 512, "stdout bounded");
+        let spilled: Vec<_> = std::fs::read_dir(scratch.join("tool-output"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert_eq!(spilled.len(), 1);
+        let full = std::fs::read_to_string(spilled[0].path()).unwrap();
+        assert_eq!(full.len(), 80_000, "stdout fully drained to spill");
     }
 
     #[tokio::test]
@@ -3980,6 +4069,11 @@ mod tests {
             stdout.lines().take(2).collect::<Vec<_>>(),
             ["1", "2"],
             "head retained"
+        );
+        assert_eq!(
+            stdout.lines().last(),
+            Some(lines.to_string().as_str()),
+            "tail retained alongside head so trailing failure summaries survive"
         );
         assert!(stdout.contains("[truncated:"), "marker present");
 
