@@ -124,7 +124,8 @@ test("explicit Markdown destinations keep their href without a file extension (i
   assert.deepEqual(calls, [["examples", undefined, undefined, { allowDirectory: true }]]);
 
   // Absolute directory links (with or without a trailing slash), `.` / `./`,
-  // and `file://` directory URLs all route through the directory-aware opener.
+  // and `file://` directory URLs all route through the directory-aware opener
+  // on both macOS/POSIX and Windows.
   for (const [markdown, expectedPath] of [
     ["[打开当前文件夹](/Users/tal/Desktop/经营未来)", "/Users/tal/Desktop/经营未来"],
     ["[打开当前文件夹](/Users/tal/Desktop/经营未来/)", "/Users/tal/Desktop/经营未来"],
@@ -132,6 +133,10 @@ test("explicit Markdown destinations keep their href without a file extension (i
     ["[打开当前文件夹](./)", "."],
     ["[打开当前文件夹](file:///Users/tal/Desktop/经营未来)", "/Users/tal/Desktop/经营未来"],
     ["[打开当前文件夹](file:///Users/tal/Desktop/经营未来/)", "/Users/tal/Desktop/经营未来"],
+    ["[目录](C:/link-demo/输出目录/)", "C:/link-demo/输出目录"],
+    ["[目录](<C:/link-demo/输出目录/>)", "C:/link-demo/输出目录"],
+    ["[目录](file:///C:/link-demo/输出目录/)", "C:/link-demo/输出目录"],
+    ["[共享目录](<//server/share/输出目录/>)", "//server/share/输出目录"],
   ]) {
     const dirMarkup = renderSanitizedMarkdown(markdown);
     const dirHref = dirMarkup.match(/<a href="([^"]+)"/)?.[1];
@@ -146,10 +151,26 @@ test("explicit Markdown destinations keep their href without a file extension (i
     assert.deepEqual(dirCalls, [[expectedPath, undefined, undefined, { allowDirectory: true }]], markdown);
   }
 
-  // A trailing separator keeps today's inert rendering: the click path's own
-  // acceptance still rejects it, so normalization stays in parity.
-  const trailingMarkup = renderSanitizedMarkdown(String.raw`[目录](<C:\link-demo\输出目录\>)`);
-  assert.ok(!/<a href=/i.test(trailingMarkup), trailingMarkup);
+  // Bare filesystem roots and bare UNC server prefixes stay inert.
+  for (const inert of [
+    "[根目录](/)",
+    "[C盘](C:/)",
+    "[UNC主机](<\\\\server\\>)",
+    String.raw`[目录](<C:\link-demo\输出目录\>)`,
+  ]) {
+    const markup = renderSanitizedMarkdown(inert);
+    const href = markup.match(/<a href="([^"]+)"/)?.[1];
+    if (href) {
+      const inertCalls = [];
+      assert.equal(
+        handleMarkdownFileLinkClick({ preventDefault() {} }, href, "C:/project", undefined,
+          (...args) => inertCalls.push(args)),
+        false,
+        inert,
+      );
+      assert.deepEqual(inertCalls, [], inert);
+    }
+  }
 });
 
 test("positioned HTML references preserve source navigation through Markdown sanitization", () => {

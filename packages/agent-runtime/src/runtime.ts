@@ -881,6 +881,44 @@ const AGENT_CORE_TOOL_NAMES = new Set([
 const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 24;
 const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
 
+const LONG_RESPONSES_CACHE_MODEL_RE =
+  /^(?:gpt-4\.1(?=$|-\d{4})|gpt-5\.[1-9]\d*(?:$|[-_])|gpt-[6-9]\d*(?:\.\d+)?(?:$|[-_]))/i;
+const SHORT_CACHE_TIER_SUFFIX_RE = /(?:^|[-_])(?:mini|nano)(?:$|[-_])/i;
+
+/**
+ * Only opt into `cacheRetention: "long"` on OpenAI Responses models known to
+ * accept extended prompt-cache retention (`prompt_cache_retention: "24h"` or
+ * `prompt_cache_options: { ttl: "30m" }`), avoiding HTTP 400 rejections on
+ * older/smaller models (`gpt-4o`, `o3`, `gpt-5-mini`) or non-GPT models.
+ */
+export function supportsLongResponsesCache(
+  model: {
+    id: string;
+    api: string;
+    baseUrl: string;
+    compat?: {
+      supportsLongCacheRetention?: boolean;
+      supportsExplicitPromptCacheMode?: boolean;
+    };
+  },
+  provider: { id?: string; vendorKey?: string },
+): boolean {
+  if (model.api !== "openai-responses") return false;
+  if (model.compat?.supportsLongCacheRetention === false) return false;
+  if (model.compat?.supportsLongCacheRetention === true) return true;
+  const trustedEndpoint =
+    isStarAiProviderId(provider.id) ||
+    provider.vendorKey === "openai" ||
+    model.baseUrl.startsWith("https://api.openai.com");
+  if (!trustedEndpoint) return false;
+  if (model.compat?.supportsExplicitPromptCacheMode === true) return true;
+  const bareId = model.id.trim().split("/").at(-1) ?? "";
+  return (
+    LONG_RESPONSES_CACHE_MODEL_RE.test(bareId) &&
+    !SHORT_CACHE_TIER_SUFFIX_RE.test(bareId)
+  );
+}
+
 
 /** Tools that ask the host to switch this session into a contract mode (D198). */
 const ENTER_TOOL_NAMES: Record<ProposalKind, string> = {
@@ -2309,7 +2347,7 @@ export class DesktopAgentRuntime {
       // Visibility rules.
       "Keep progress updates brief and only when starting a major phase or reporting a key finding; do not narrate routine tool calls. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
       "A generated deliverable requires a successful tool result. Verify each file before linking its exact real path. Never invent a file, virtual mount or version. If creation failed, explain the blocker instead of claiming delivery.",
-      `File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets.${this.commandShell.dialect === "powershell" || process.platform === "win32" ? " On Windows, prefer forward slashes in Markdown link targets (e.g. C:/Users/...) so backslashes before punctuation are not parsed as escapes." : ""} Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace or session scratch; mention unavailable or other-repository files as code text. For a generated HTML page, use the project directory (or session scratch in a temporary conversation) and provide a clickable preview link without a line number.`,
+      `File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets.${this.commandShell.dialect === "powershell" || this.commandShell.dialect === "cmd" || (!this.remoteWorkspace && process.platform === "win32") ? " On Windows, prefer forward slashes in Markdown link targets (e.g. C:/Users/...) so backslashes before punctuation are not parsed as escapes." : ""} Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace or session scratch; mention unavailable or other-repository files as code text. For a generated HTML page, use the project directory (or session scratch in a temporary conversation) and provide a clickable preview link without a line number.`,
       // Delegation steering (ADR 0089).
       ...(this.subagents.length
         ? [
@@ -2379,13 +2417,21 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         this.providerFetchFailure = undefined;
         this.providerTransportHealth.reset();
         const useLongResponsesCache =
-          m.api === "openai-responses" &&
           options?.cacheRetention === undefined &&
-          (m.compat as { supportsLongCacheRetention?: boolean } | undefined)?.supportsLongCacheRetention !== false &&
-          (isStarAiProviderId(this.provider.id) ||
-            this.provider.vendorKey === "openai" ||
-            m.baseUrl.startsWith("https://api.openai.com") ||
-            (m.compat as { supportsLongCacheRetention?: boolean } | undefined)?.supportsLongCacheRetention === true);
+          supportsLongResponsesCache(
+            {
+              id: m.id,
+              api: m.api,
+              baseUrl: m.baseUrl,
+              compat: m.compat as
+                | {
+                    supportsLongCacheRetention?: boolean;
+                    supportsExplicitPromptCacheMode?: boolean;
+                  }
+                | undefined,
+            },
+            this.provider,
+          );
         const requestOptions: SimpleStreamOptions = withProviderHeaders(
           withOpenCodeSessionHeaders(
             {
@@ -2726,7 +2772,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ? [
           "# Environment",
           `- Workspace root: \`${effectiveWorkspaceRoot}\``,
-          `- Platform: ${process.platform}/${process.arch} (${this.commandShell.dialect})`,
+          this.remoteWorkspace
+            ? `- Execution: remote workspace (${this.commandShell.dialect})`
+            : `- Platform: ${process.platform}/${process.arch} (${this.commandShell.dialect})`,
         ].join("\n")
       : undefined;
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);

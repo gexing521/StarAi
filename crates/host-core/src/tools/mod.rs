@@ -821,20 +821,67 @@ fn truncate_to(text: &str, budget: OutputBudget, spilled: Option<&Path>) -> Stri
             };
         }
 
+        // If `head_kept` holds short/blank leading lines while the last
+        // remaining line exceeds `tail_byte_limit` (e.g. a leading newline
+        // before an 80KB single-line JSON error), clip the tail of that final
+        // line instead of silently dropping all trailing content.
+        let clipped_tail =
+            if tail_kept.is_empty() && !remaining_lines.is_empty() && tail_byte_limit > 0 {
+                let last = remaining_lines.last().copied().unwrap_or("");
+                let clip = clip_tail(last, tail_byte_limit);
+                if clip.is_empty() { None } else { Some(clip) }
+            } else {
+                None
+            };
+
         let omitted = lines
             .len()
             .saturating_sub(head_kept.len() + tail_kept.len());
-        let marker = format!(
-            "[truncated: kept first {} and last {} of {} lines ({} omitted); limit {} lines / {}KB.{hint}]",
-            head_kept.len(),
-            tail_kept.len(),
-            lines.len(),
-            omitted,
-            budget.max_lines,
-            budget.max_bytes / 1024,
-        );
         let head_body = head_kept.join("\n");
-        let tail_body = tail_kept.join("\n");
+        let tail_body = match clipped_tail {
+            Some(clip) => clip.to_string(),
+            None => tail_kept.join("\n"),
+        };
+
+        // Windows CRLF (`\r\n`) or trailing-newline overhead can push raw
+        // `text.len()` just past `max_bytes` even though every normalized line
+        // fits. Keep output contiguous instead of splitting intact lines with
+        // a misleading `(0 omitted)` marker in the middle.
+        if omitted == 0 && clipped_tail.is_none() {
+            let full_body = lines.join("\n");
+            let marker = format!(
+                "[truncated: kept all {} normalized lines; raw output exceeded {} lines / {}KB.{hint}]",
+                lines.len(),
+                budget.max_lines,
+                budget.max_bytes / 1024,
+            );
+            return if full_body.is_empty() {
+                marker
+            } else {
+                format!("{full_body}\n\n{marker}")
+            };
+        }
+
+        let marker = if let Some(clip) = clipped_tail {
+            format!(
+                "[truncated: kept first {} lines and last {} bytes of final line ({} lines omitted); limit {} lines / {}KB.{hint}]",
+                head_kept.len(),
+                clip.len(),
+                omitted,
+                budget.max_lines,
+                budget.max_bytes / 1024,
+            )
+        } else {
+            format!(
+                "[truncated: kept first {} and last {} of {} lines ({} omitted); limit {} lines / {}KB.{hint}]",
+                head_kept.len(),
+                tail_kept.len(),
+                lines.len(),
+                omitted,
+                budget.max_lines,
+                budget.max_bytes / 1024,
+            )
+        };
         return match (head_body.is_empty(), tail_body.is_empty()) {
             (false, false) => format!("{head_body}\n\n{marker}\n\n{tail_body}"),
             (false, true) => format!("{head_body}\n\n{marker}"),
@@ -4088,6 +4135,37 @@ mod tests {
         );
         let full = std::fs::read_to_string(&spill_path).unwrap();
         assert_eq!(full.lines().count(), lines, "spill kept every line");
+    }
+
+    #[test]
+    fn head_tail_truncation_handles_crlf_utf8_and_leading_blank_oversized_tail() {
+        // 1. Windows CRLF overhead near the byte ceiling must stay contiguous
+        // rather than splitting intact lines with `(0 omitted)`.
+        let crlf_budget = OutputBudget {
+            max_bytes: 64,
+            max_lines: 20,
+            direction: Direction::HeadTail,
+        };
+        let crlf_text = (1..=10)
+            .map(|i| format!("line{i}\r\n"))
+            .collect::<String>();
+        assert!(crlf_text.len() > crlf_budget.max_bytes);
+        let (out, truncated) = truncate_with_spill(&crlf_text, crlf_budget, None, "stdout");
+        assert!(truncated);
+        assert!(
+            out.starts_with("line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n\n[truncated:"),
+            "contiguous normalized lines expected, got: {out:?}"
+        );
+        assert!(!out.contains("0 omitted"), "must not emit misleading 0 omitted marker: {out:?}");
+
+        // 2. A leading blank line followed by an oversized trailing line must
+        // preserve a UTF-8 safe clipped tail instead of dropping all content.
+        let payload = "中文错误".repeat(50);
+        let leading_blank = format!("\n{payload}");
+        let (out2, truncated2) = truncate_with_spill(&leading_blank, crlf_budget, None, "stdout");
+        assert!(truncated2);
+        assert!(out2.ends_with("中文错误"), "clipped UTF-8 tail lost: {out2:?}");
+        assert!(out2.contains("[truncated:"), "marker present: {out2:?}");
     }
 
     #[tokio::test]

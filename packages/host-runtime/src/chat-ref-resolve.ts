@@ -542,10 +542,14 @@ async function resolveInRoots(
   const rootList = orderedRoots(roots);
   if (rootList.length === 0 && !(roots.containment ?? []).length) return null;
 
-  // Explicit current-directory links (`.` / `./`) resolve to the primary
-  // workspace root (or first available root) when directories are allowed.
+  // Explicit current-directory links (`.` / `./` / `.\`) resolve to the primary
+  // workspace root (or session scratch in a temporary conversation), never to
+  // the internal attachment blob store.
   if (options.allowDirectory && (cleaned === "." || cleaned === "./" || cleaned === ".\\")) {
-    const primary = rootList.find((root) => root.kind === "workspace") ?? rootList[0];
+    const primary =
+      rootList.find((root) => root.kind === "workspace" && root.projectRoot?.primary)
+      ?? rootList.find((root) => root.kind === "workspace")
+      ?? rootList.find((root) => root.sessionScratch === true);
     if (primary && (await isDirectory(primary.path))) {
       return {
         root: primary.kind,

@@ -55,6 +55,10 @@ test("watched checklist stays visible while finishing, gets a brief post-idle gr
   assert.equal(selectVisibleTodos(vis, "s-1", doneSnap, true, 2_000).length, 1);
   assert.equal(nextTodoExpiryAt(vis, "s-1", doneSnap, true, 2_000), null);
 
+  // On the exact render frame when sessionRunning flips true -> false before the
+  // effect stamps finishedIdleAt, the completed checklist stays visible (no 1-frame flicker).
+  assert.equal(selectVisibleTodos(vis, "s-1", doneSnap, false, 3_000).length, 1);
+
   // Session becomes idle: stays visible briefly during grace window.
   vis = observeTodoVisibility(vis, "s-1", doneSnap, false, 3_000);
   assert.equal(selectVisibleTodos(vis, "s-1", doneSnap, false, 3_000).length, 1);

@@ -719,6 +719,20 @@ test("Show in folder and Copy full path resolve directory references", async () 
   assert.deepEqual(calls.resolveOptions, [{ allowDirectory: true }]);
   assert.deepEqual(copied, [dirMatch.absolutePath]);
   assert.deepEqual(calls.toasts.map(([message]) => message), ["chat.copied:"]);
+
+  // Copying relative path on the project root itself yields "." instead of an error.
+  reset({
+    root: "workspace",
+    relativePath: "",
+    absolutePath: "C:/project",
+    matchedBy: "exact-absolute",
+    target: "directory",
+    projectRoot: { primary: true },
+  });
+  copied.length = 0;
+  await copyRef("C:/project", "relative");
+  assert.deepEqual(copied, ["."]);
+  assert.deepEqual(calls.toasts.map(([message]) => message), ["chat.copied:"]);
 });
 
 test("a directory reference without a loadable file manager reports and never opens the file view", async () => {

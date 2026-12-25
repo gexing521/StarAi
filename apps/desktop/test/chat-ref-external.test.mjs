@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { register } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -95,7 +95,7 @@ test("an external directory resolves only when allowDirectory is explicitly requ
   assert.deepEqual(await resolveExternalChatRef(outside, { allowDirectory: true }), {
     match: {
       root: "external",
-      relativePath: outside.split("/").pop(),
+      relativePath: basename(outside),
       absolutePath: outside,
       matchedBy: "exact-absolute",
       target: "directory",

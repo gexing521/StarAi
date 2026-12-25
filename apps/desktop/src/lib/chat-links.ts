@@ -151,8 +151,10 @@ function virtualOutputHref(url: string): string | undefined {
 function stripNonRootTrailingSlash(path: string): string | null {
   if (!/[\\/]$/.test(path)) return path;
   const stripped = path.replace(/[\\/]+$/, "");
-  // Keep bare filesystem roots (`/`, `C:/`, `\\`) inert.
-  if (!stripped || /^[A-Za-z]:$/.test(stripped)) return null;
+  // Keep bare filesystem roots (`/`, `C:/`, `\\`) and bare UNC hosts (`\\server\`) inert.
+  if (!stripped || /^[A-Za-z]:$/.test(stripped) || /^(?:\\\\|\/\/)[^\\/]+$/.test(stripped)) {
+    return null;
+  }
   return stripped;
 }
 

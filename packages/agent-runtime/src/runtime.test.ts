@@ -28,6 +28,7 @@ import {
   isolatedWorkspaceGuidance,
   isProgressOnlyAssistantTurn,
   delegateWorktreeNote,
+  supportsLongResponsesCache,
   looksLikePseudoToolCall,
   toolResultFromUi,
   type CompactionStrategy,
@@ -4239,6 +4240,52 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     } finally {
       await runtime.dispose();
     }
+  });
+
+  it("isolates remote workspace platform and enables Windows Markdown path hints for cmd and PowerShell", async () => {
+    const remote = createRuntime({
+      remoteWorkspace: { hostKey: "prod-ssh", path: "/srv/app" },
+      commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
+    });
+    const cmd = createRuntime({
+      projectPath: "C:\\work\\demo",
+      commandShell: { id: "cmd", label: "Command Prompt", dialect: "cmd", available: true, isDefault: false },
+    });
+    try {
+      const remotePrompt = (remote as any).agent.state.systemPrompt as string;
+      expect(remotePrompt).toContain("- Workspace root: `/srv/app`");
+      expect(remotePrompt).toContain("- Execution: remote workspace (posix)");
+      expect(remotePrompt).not.toContain(`- Platform: ${process.platform}/`);
+      expect(remotePrompt).not.toContain("On Windows, prefer forward slashes");
+
+      const cmdPrompt = (cmd as any).agent.state.systemPrompt as string;
+      expect(cmdPrompt).toContain("On Windows, prefer forward slashes");
+    } finally {
+      await remote.dispose();
+      await cmd.dispose();
+    }
+  });
+
+  it("only enables long cacheRetention on OpenAI Responses models that support it", () => {
+    const openai = { id: "openai-1", vendorKey: "openai" };
+    const starai = { id: "starai-managed-gpt", vendorKey: "custom" };
+    const model = (id: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      api: "openai-responses",
+      baseUrl: "https://starlinkaisite.com/v1",
+      ...extra,
+    });
+    for (const supported of ["gpt-4.1", "gpt-4.1-2025-04-14", "gpt-5.1", "gpt-5.2-pro", "gpt-5.4", "gpt-6-astra", "gpt-6.3-astra", "openai/gpt-6.2-sol"]) {
+      expect(supportsLongResponsesCache(model(supported), starai), supported).toBe(true);
+      expect(supportsLongResponsesCache(model(supported), openai), supported).toBe(true);
+    }
+    for (const unsupported of ["gpt-4o", "gpt-4o-mini", "gpt-4.1-mini", "gpt-4.1-nano", "o1", "o3", "o4-mini", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5.4-mini", "kimi-k3.2-flash", "claude-opus-5-5"]) {
+      expect(supportsLongResponsesCache(model(unsupported), starai), unsupported).toBe(false);
+      expect(supportsLongResponsesCache(model(unsupported), openai), unsupported).toBe(false);
+    }
+    expect(supportsLongResponsesCache(model("gpt-6.3-astra", { compat: { supportsLongCacheRetention: false } }), starai)).toBe(false);
+    expect(supportsLongResponsesCache(model("custom-model", { compat: { supportsLongCacheRetention: true } }), { id: "other" })).toBe(true);
+    expect(supportsLongResponsesCache(model("gpt-daybreak-blue-latest", { compat: { supportsExplicitPromptCacheMode: true } }), openai)).toBe(true);
   });
 
   it("pauses audio only after repeated argument errors until the next user message", async () => {

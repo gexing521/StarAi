@@ -440,6 +440,14 @@ test("project root itself, current-directory shorthands, and scratch root resolv
   assert.equal(scratchRootMatch?.target, "directory");
   assert.equal(scratchRootMatch?.relativePath, "");
   assert.equal(scratchRootMatch?.absolutePath, scratch);
+
+  // Without a project, `.` falls back to the session's scratch directory,
+  // never to the internal content-addressed attachment blob store.
+  const attachments = tempTree("attachments-self-root", []);
+  const scratchOnlyDot = await resolve(".", { scratch, attachments }, { allowDirectory: true });
+  assert.equal(scratchOnlyDot?.root, "scratch");
+  assert.equal(scratchOnlyDot?.absolutePath, scratch);
+  assert.equal(await resolve(".", { attachments }, { allowDirectory: true }), null);
 });
 
 test("a content-addressed attachment blob resolves against the attachment store", async () => {

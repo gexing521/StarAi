@@ -667,5 +667,22 @@ describe("prepareCompaction active checklist preservation", () => {
       throw new Error("expected compaction preparation");
     }
     expect(completedPrepared.value.activeChecklist).toBeUndefined();
+
+    // Explicitly clearing the checklist with an empty array also drops it.
+    const clearedEntries: Entry[] = [
+      ...entries,
+      entry("e-9", 9, toolCallWithArguments("TodoWrite", { todos: [] }, "todo-clear")),
+      entry("e-10", 10, toolResultMessage("todo-clear", false)),
+    ];
+    const clearedPrepared = prepareCompaction(clearedEntries, {
+      enabled: true,
+      reserveTokens: 4_000,
+      keepRecentTokens: 1,
+    });
+    expect(clearedPrepared.ok).toBe(true);
+    if (!clearedPrepared.ok || !clearedPrepared.value) {
+      throw new Error("expected compaction preparation");
+    }
+    expect(clearedPrepared.value.activeChecklist).toBeUndefined();
   });
 });

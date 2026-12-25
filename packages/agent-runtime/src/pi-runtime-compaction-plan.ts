@@ -279,7 +279,7 @@ function parseChecklistItems(raw: unknown): CompactionChecklistItem[] | undefine
       status: record.status as CompactionChecklistItem["status"],
     });
   }
-  return items.length > 0 ? items : undefined;
+  return items;
 }
 
 /**

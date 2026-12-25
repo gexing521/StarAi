@@ -75,7 +75,7 @@ export function useOpenPreviewTarget() {
 
 /** Dot-relative references resolve against the markdown file being viewed. */
 function isDotRelative(path: string): boolean {
-  return path.startsWith("./") || path.startsWith("../");
+  return /^\.{1,2}[\\/]/.test(path);
 }
 
 const FILE_MANAGER_DENY_SEGMENTS = new Set([
@@ -519,7 +519,7 @@ export function useOpenChatFileRef() {
           }
           openTab(
             fileManagerPluginTab(
-              resolved.inProject ? resolved.path : resolved.absolutePath,
+              resolved.inProject && resolved.path ? resolved.path : resolved.absolutePath,
             ),
           );
           return;
@@ -687,7 +687,11 @@ export function useCopyChatFileRef() {
         const resolved = await resolveRef(path, baseDir, { allowDirectory: true });
         if (!resolved) return;
         const value =
-          kind === "absolute" ? resolved.absolutePath : resolved.relativePath;
+          kind === "absolute"
+            ? resolved.absolutePath
+            : resolved.inProject && resolved.relativePath === ""
+              ? "."
+              : resolved.relativePath;
         if (!value) {
           showToast(t("chat.relativePathUnavailable"), { variant: "error" });
           return;

@@ -171,9 +171,12 @@ export function selectVisibleTodos(
   if (!entry || entry.retiredRevision === snapshot.revision) return [];
   if (!entry.sawActive) return [];
   if (sessionRunning) return snapshot.todos;
+  // Keep the list visible across the single render frame after active work
+  // finishes before the effect timestamps `finishedIdleAt`, preventing a
+  // disappear-then-reappear flicker.
+  if (entry.finishedIdleAt === null) return snapshot.todos;
   if (
     entry.finishedRevision === snapshot.revision &&
-    entry.finishedIdleAt !== null &&
     now - entry.finishedIdleAt < TODO_FINISHED_VISIBLE_MS
   ) {
     return snapshot.todos;
