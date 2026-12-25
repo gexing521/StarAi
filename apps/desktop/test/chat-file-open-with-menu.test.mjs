@@ -635,6 +635,35 @@ test("a directory reference browses the file manager instead of the file view (i
   assert.deepEqual(calls.files, []);
   assert.deepEqual(calls.openDirs, []);
 
+  // The project root directory itself (`relativePath === ""`) and external
+  // directories outside the project both open directly in the OS file manager.
+  reset({
+    root: "workspace",
+    relativePath: "",
+    absolutePath: "C:/project",
+    matchedBy: "exact-absolute",
+    target: "directory",
+    projectRoot: { primary: true },
+  });
+  await openWithDestination("C:/project", undefined);
+  assert.deepEqual(calls.openDirs, [["C:/project", "session-1"]]);
+  assert.deepEqual(calls.tabs, []);
+  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.toasts, []);
+
+  reset({
+    root: "external",
+    relativePath: "同桌的你MV",
+    absolutePath: "/Users/tal/Desktop/像素MV/同桌的你MV",
+    matchedBy: "exact-absolute",
+    target: "directory",
+  });
+  await openWithDestination("/Users/tal/Desktop/像素MV/同桌的你MV", undefined);
+  assert.deepEqual(calls.openDirs, [["/Users/tal/Desktop/像素MV/同桌的你MV", "session-1"]]);
+  assert.deepEqual(calls.tabs, []);
+  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.toasts, []);
+
   // A scratch or non-project directory sits outside the bundled tree's project
   // roots, so a direct click opens it in the OS file manager instead.
   reset({

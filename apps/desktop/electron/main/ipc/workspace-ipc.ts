@@ -1169,9 +1169,8 @@ handleWithEvent(
       };
       if (await isChatRefOutsideRoots(ref, roots, options)) {
         // An exact absolute path outside the managed roots opens when it names
-        // an existing regular file (ADR 0339). Directories outside the roots
-        // stay unreachable: the remote transport has no allowDirectory flag
-        // either, so local and remote keep the same file-only contract there.
+        // an existing regular file (ADR 0339), or an existing directory when
+        // the user explicitly clicked a folder link (`allowDirectory: true`).
         return resolveExternalChatRef(ref, options);
       }
       return resolveChatFileRefResult(ref, roots, {

@@ -114,7 +114,7 @@ export function useChatFileMenuItems() {
             id: "open-with-default-application",
             label: t("chat.openFile"),
             icon: <IconExternal size={14} />,
-            onSelect: () => openFileRef(path, baseDir, undefined, { destination: "default-application" }),
+            onSelect: () => openFileRef(path, baseDir, undefined, { destination: "default-application", allowDirectory: true }),
           }]
         : []),
       ...(nativeFilesAllowed

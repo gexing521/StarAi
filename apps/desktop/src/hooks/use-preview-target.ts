@@ -465,16 +465,16 @@ export function useOpenChatFileRef() {
           return;
         }
         if (resolved.target === "directory" && !destination) {
-          // A directory cannot open in the file view: in-project folders browse
-          // in the bundled file manager (issue #2113), while scratch/non-project
-          // folders (such as temporary-session artifact directories) open
-          // directly in the OS file manager because the bundled tree is scoped
-          // to open project folders.
+          // A directory cannot open in the file view: in-project subdirectories
+          // browse in the bundled file manager (issue #2113), while the project
+          // root itself (`relativePath === ""`) and non-project folders (scratch,
+          // external Desktop folders) open directly in the OS file manager so a
+          // click on `[Open folder](/path/to/dir)` always opens cleanly.
           if (current.workspace?.remote) {
             showToast(t("chat.fileManagerOpenFailed"), { variant: "error" });
             return;
           }
-          if (!resolved.inProject) {
+          if (!resolved.inProject || !resolved.relativePath) {
             if (!sessionId) {
               showToast(t("chat.fileRevealFailed"), { variant: "error" });
               return;
@@ -539,6 +539,18 @@ export function useOpenChatFileRef() {
         }
         if (destination === "default-browser" || destination === "default-application") {
           const errorKey = destination === "default-browser" ? "chat.defaultBrowserOpenFailed" : "panel.files.openFailed";
+          if (resolved.target === "directory" && destination === "default-application") {
+            if (current.workspace?.remote || !sessionId) {
+              showToast(t("chat.fileRevealFailed"), { variant: "error" });
+              return;
+            }
+            try {
+              await api.fsOpenDirectory(resolved.absolutePath, sessionId);
+            } catch {
+              showToast(t("chat.fileRevealFailed"), { variant: "error" });
+            }
+            return;
+          }
           const leaf = resolved.absolutePath.split(/[\\/]/).at(-1) ?? "";
           if (current.workspace?.remote || (destination === "default-application" && !safeOutputPath(leaf))) {
             showToast(t(errorKey), { variant: "error" });

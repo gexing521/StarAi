@@ -148,12 +148,20 @@ function virtualOutputHref(url: string): string | undefined {
   return fileTargetHref({ path, ...anchor?.position });
 }
 
+function stripNonRootTrailingSlash(path: string): string | null {
+  if (!/[\\/]$/.test(path)) return path;
+  const stripped = path.replace(/[\\/]+$/, "");
+  // Keep bare filesystem roots (`/`, `C:/`, `\\`) inert.
+  if (!stripped || /^[A-Za-z]:$/.test(stripped)) return null;
+  return stripped;
+}
+
 function normalizeMarkdownFilePath(url: string): string {
   if (markdownSessionId(url)) return encodeURIComponent(url);
   const output = virtualOutputHref(url);
   if (output) return output;
   // Convert file URLs to references before sanitization, never native links.
-  // Main still verifies the resulting path against its allowed roots.
+  // Main still verifies the resulting path on click.
   if (/^file:/i.test(url)) {
     try {
       const file = new URL(url);
@@ -161,8 +169,12 @@ function normalizeMarkdownFilePath(url: string): string {
       if (file.search || (file.hash && positionAtEnd(file.hash)?.path !== "")) return url;
       const pathname = file.pathname.replace(/^\/(?=[A-Za-z]:\/)/, "");
       const target = markdownFileDestination(pathname + file.hash);
-      if (!target || !isAbsoluteFilePath(target.path) || !isLikelyFilePath(target.path)) return url;
-      return fileTargetHref(target);
+      if (!target || !isAbsoluteFilePath(target.path)) return url;
+      const normalized = target.line === undefined
+        ? stripNonRootTrailingSlash(target.path)
+        : target.path;
+      if (!normalized || /[\\/]$/.test(normalized)) return url;
+      return fileTargetHref({ ...target, path: normalized });
     } catch {
       return url;
     }
@@ -170,9 +182,14 @@ function normalizeMarkdownFilePath(url: string): string {
   // A raw drive or filename:line can look like a URI scheme to the
   // sanitizer. Encode the path, not the position, before it reaches rehype.
   const target = markdownFileDestination(url);
-  if (!target || /[\\/]$/.test(target.path)) return url;
-  return target.line !== undefined || /^[A-Za-z]:[\\/]/.test(target.path) || target.path.startsWith("\\\\")
-    ? fileTargetHref(target) : url;
+  if (!target) return url;
+  const normalized = target.line === undefined
+    ? stripNonRootTrailingSlash(target.path)
+    : target.path;
+  if (!normalized || /[\\/]$/.test(normalized)) return url;
+  const normalizedTarget = normalized === target.path ? target : { ...target, path: normalized };
+  return normalizedTarget.line !== undefined || /^[A-Za-z]:[\\/]/.test(normalized) || normalized.startsWith("\\\\")
+    ? fileTargetHref(normalizedTarget) : url;
 }
 
 /**
@@ -365,7 +382,18 @@ export function markdownLinkFileTarget(
 ): MarkdownFileTarget | null {
   const target = markdownFileDestination(href.trim());
   if (!target) return null;
-  if (isAbsoluteFilePath(target.path)) return /[\\/]$/.test(target.path) ? null : target;
+  if (isAbsoluteFilePath(target.path)) {
+    const normalized = target.line === undefined
+      ? stripNonRootTrailingSlash(target.path)
+      : target.path;
+    if (!normalized || /[\\/]$/.test(normalized)) return null;
+    return normalized === target.path ? target : { ...target, path: normalized };
+  }
+  if (target.line === undefined && (target.path === "." || target.path === "./" || target.path === ".\\")) {
+    const base = (baseDir ?? "").replaceAll("\\", "/").replace(/\/+$/, "");
+    if (base) return { path: base };
+    return root ? { path: "." } : null;
+  }
   const path = toWorkspaceRel(target.path, root, baseDir);
   return path ? { ...target, path } : null;
 }
