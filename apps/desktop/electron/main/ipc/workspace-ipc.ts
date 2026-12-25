@@ -1,20 +1,24 @@
 import { registerSidebarPreferencesIpc } from "./sidebar-preferences-ipc";
 import { readComposerClipboardDirectories } from "../composer-clipboard-directories";
 import { REGISTER_DROPPED_FILES } from "../../shared/composer-drop-channel";
-import { composerReferenceProject, pasteComposerClipboardFiles, readComposerSourceImage, resolveComposerFileReference } from "../composer-file-references";
-import { BrowserWindow, clipboard, dialog, shell, type OpenDialogOptions } from "electron";
+import { composerReferenceProject, pasteComposerClipboardFiles, readComposerSourceImage, referenceComposerFiles, resolveComposerFileReference } from "../composer-file-references";
+import { app, BrowserWindow, clipboard, dialog, shell, type OpenDialogOptions } from "electron";
 import { homedir } from "node:os";
 import { existsSync, statSync } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
+import { copyFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
   ErrorCodes,
   IPC,
+  documentFormat,
   safeOutputPath,
   type ChatRefLookup,
   type ComposerPasteFile,
+  type FsAddToChatResult,
   type FsChatRefProjectRoot,
   type FsChatRefResolveResult,
+  type FsReadMediaUrlResult,
+  type FsSaveAsResult,
   type ProjectGroupRecord,
   type RemoteWorkspace,
   type WorkspaceFilesRequest,
@@ -50,6 +54,11 @@ import { openReviewedFile } from "../reviewed-file-open";
 import { readLocalDocument } from "../read-local-document";
 import { downscaleImageDataUrl } from "./image-preview-resize";
 import { openableAttachmentPath } from "../open-attachment-video";
+import {
+  PREVIEW_MEDIA_MAX_BYTES,
+  registerPreviewMediaTarget,
+  resolvePreviewMediaMime,
+} from "../star-ai-media-protocol";
 import { isChatRefOutsideRoots, resolveChatFileRefResult, resolveExternalChatRef } from "../chat-ref-resolve";
 import { rebaseWorktreeRef, type WorktreeRefContext } from "../worktree-ref";
 import { getWorkspaceFileIndex, searchWorkspaceFiles } from "../fs-index";
@@ -980,6 +989,46 @@ handleWithEvent(
     return readLocalDocument(input, { remoteFileWorkspace, optionalWorkspaceRoot, fsExtraRoots, localFileStores });
   });
 
+  handleWithEvent(
+    IPC.invoke.fsReadMediaUrl,
+    async (
+      event,
+      input: { path?: string; mimeType?: string; sessionId?: string } = {},
+    ): Promise<FsReadMediaUrlResult> => {
+      assertMainWindowSender(event);
+      const requested = String(input.path ?? "").trim();
+      const stored = await isLocalStoredFile(requested);
+      const remote = await remoteFileWorkspace(input.sessionId);
+      if (remote && !stored) {
+        throw Object.assign(new Error("remote media previews are unavailable"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const target = stored
+        ? await resolveRealOpenablePath(requested, null, localFileStores)
+        : await resolveUserOpenablePath(
+            requested,
+            await optionalWorkspaceRoot(input.sessionId),
+            await fsExtraRoots(await optionalWorkspaceRoot(input.sessionId)),
+          );
+      if (!target) return { kind: "unsupported" };
+      const info = await stat(target);
+      if (!info.isFile()) return { kind: "unsupported" };
+      const media = resolvePreviewMediaMime(target, input.mimeType);
+      if (!media) return { kind: "unsupported" };
+      if (info.size > PREVIEW_MEDIA_MAX_BYTES) {
+        return { kind: "tooLarge", size: info.size };
+      }
+      return {
+        kind: "media",
+        url: registerPreviewMediaTarget(target, media.mimeType),
+        mimeType: media.mimeType,
+        mediaKind: media.mediaKind,
+        size: info.size,
+      };
+    },
+  );
+
   handle(
     IPC.invoke.fsRead,
     async (input: { path?: string; mimeType?: string; sessionId?: string } = {}) => {
@@ -1106,6 +1155,124 @@ handleWithEvent(
     if (openError) throw new Error(openError);
     return { ok: true };
   });
+
+  handleWithEvent(
+    IPC.invoke.fsSaveAs,
+    async (
+      event,
+      input: { path?: string; mimeType?: string; sessionId?: string } = {},
+    ): Promise<FsSaveAsResult> => {
+      assertMainWindowSender(event);
+      const requested = String(input.path ?? "").trim();
+      const stored = await isLocalStoredFile(requested);
+      const remote = await remoteFileWorkspace(input.sessionId);
+      if (remote && !stored) {
+        throw Object.assign(new Error("remote paths cannot be downloaded directly"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const workspaceRoot = stored ? null : await optionalWorkspaceRoot(input.sessionId);
+      const target = stored
+        ? await resolveRealOpenablePath(requested, null, localFileStores)
+        : await resolveUserOpenablePath(requested, workspaceRoot, await fsExtraRoots(workspaceRoot));
+      if (!target || !(await stat(target)).isFile()) {
+        throw Object.assign(new Error("path is not downloadable"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      let defaultName = basename(target);
+      if (/^[0-9a-f]{64}$/i.test(defaultName)) {
+        const docExt = documentFormat(target, input.mimeType);
+        const rawMime = typeof input.mimeType === "string"
+          ? input.mimeType.split(";", 1)[0].trim().toLowerCase()
+          : "";
+        const mimeExtMap: Record<string, string> = {
+          "image/png": "png",
+          "image/jpeg": "jpg",
+          "image/webp": "webp",
+          "image/gif": "gif",
+          "image/svg+xml": "svg",
+          "video/mp4": "mp4",
+          "video/webm": "webm",
+          "video/quicktime": "mov",
+          "audio/mpeg": "mp3",
+          "audio/wav": "wav",
+          "audio/mp4": "m4a",
+          "audio/ogg": "ogg",
+          "audio/flac": "flac",
+          "text/plain": "txt",
+          "text/csv": "csv",
+          "application/json": "json",
+          "application/pdf": "pdf",
+        };
+        const inferredExt = docExt ?? mimeExtMap[rawMime];
+        defaultName = inferredExt ? `attachment.${inferredExt}` : "attachment";
+      }
+      let downloadsDir: string;
+      try {
+        downloadsDir = app.getPath("downloads");
+      } catch {
+        downloadsDir = homedir();
+      }
+      const saveOptions = { defaultPath: join(downloadsDir, defaultName) };
+      const win = getMainWindow();
+      const picked = win
+        ? await dialog.showSaveDialog(win, saveOptions)
+        : await dialog.showSaveDialog(saveOptions);
+      if (picked.canceled || !picked.filePath) return { canceled: true };
+      const destReal = await realpath(picked.filePath).catch(() => null);
+      if (destReal !== target) {
+        await copyFile(target, picked.filePath);
+      }
+      return {
+        canceled: false,
+        savedPath: picked.filePath,
+        fileName: basename(picked.filePath),
+      };
+    },
+  );
+
+  handleWithEvent(
+    IPC.invoke.fsAddToChat,
+    async (
+      event,
+      input: { path?: string; sessionId?: string; allowDirectory?: boolean } = {},
+    ): Promise<FsAddToChatResult> => {
+      assertMainWindowSender(event);
+      const sessionId = String(input.sessionId ?? "").trim();
+      const requested = String(input.path ?? "").trim();
+      if (!sessionId || !requested || sessionId.startsWith("remote:") || sessionId.startsWith("native-pi:")) {
+        throw Object.assign(new Error("A local session and file path are required"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const project = await localReferenceProject(sessionId);
+      if (project === undefined) {
+        throw Object.assign(new Error("Remote sessions cannot attach local files"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      const stored = await isLocalStoredFile(requested);
+      const workspaceRoot = stored ? null : await optionalWorkspaceRoot(sessionId);
+      const extraRoots = stored ? localFileStores : await fsExtraRoots(workspaceRoot);
+      const target = stored
+        ? await resolveRealOpenablePath(requested, null, localFileStores)
+        : await resolveUserOpenablePath(requested, workspaceRoot, extraRoots);
+      if (target && (await stat(target)).isFile()) {
+        const [file] = await referenceComposerFiles(dataDir, sessionId, project, [target]);
+        return { kind: "file", file };
+      }
+      if (input.allowDirectory && isAbsolute(requested)) {
+        const real = await realpath(requested);
+        if ((await stat(real)).isDirectory()) {
+          return { kind: "directory", path: real };
+        }
+      }
+      throw Object.assign(new Error("Path is not attachable"), {
+        errorCode: ErrorCodes.NOT_FOUND,
+      });
+    },
+  );
 
   handle(IPC.invoke.fsIndex, async (input: { sessionId?: string } = {}) => {
     const remote = await remoteFileWorkspace(input.sessionId);

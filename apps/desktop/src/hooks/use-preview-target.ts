@@ -10,6 +10,7 @@ import { api } from "../lib/api";
 import { isHtmlFilePath, toWorkspaceRel, type ChatPreviewTarget } from "../lib/chat-links";
 import type { TurnFiles } from "../lib/turn-files";
 import { openHttpUrl } from "../lib/open-http-url";
+import { requestChatQuote } from "../lib/chat-quote";
 import {
   BROWSER_PLUGIN_TAB,
   FILE_MANAGER_PLUGIN_TAB,
@@ -163,6 +164,7 @@ export type ResolvedChatFileRef = {
 };
 
 export type ChatFileOpenDestination =
+  | "preview-panel"
   | "file-manager"
   | "built-in-browser"
   | "default-application"
@@ -500,6 +502,22 @@ export function useOpenChatFileRef() {
           showToast(t("chat.fileManagerUnavailable"), { variant: "error" });
           return;
         }
+        if (destination === "preview-panel") {
+          if (resolved.target === "directory") {
+            if (current.workspace?.remote || !sessionId) {
+              showToast(t("chat.fileRevealFailed"), { variant: "error" });
+              return;
+            }
+            try {
+              await api.fsOpenDirectory(resolved.absolutePath, sessionId);
+            } catch {
+              showToast(t("chat.fileRevealFailed"), { variant: "error" });
+            }
+            return;
+          }
+          openFile(resolved.path, mimeType, { line, column });
+          return;
+        }
         if (destination === "file-manager") {
           if (current.workspace?.remote) {
             showToast(t("chat.fileManagerOpenFailed"), { variant: "error" });
@@ -577,18 +595,22 @@ export function useOpenChatFileRef() {
           openUrl(resolved.absolutePath);
           return;
         }
-        // The manager needs a project. Keep editable text there when available,
-        // but never send a local Office/PDF click to its binary placeholder.
+        // External files (e.g. ~/Downloads/report.csv), scratch/attachment
+        // outputs, Office/PDF documents, and positioned path:line refs open
+        // directly in dedicated multi-tab host preview tabs with breadcrumb
+        // navigation, Table/Preview/Tree/Source view switchers, search, and
+        // download actions. In-project editable files keep the bundled File
+        // Manager unless the user chooses "Open in preview tab".
         const format = documentFormat(resolved.path, mimeType);
-        if (!current.workspace?.remote && format &&
-            (!workspacePath || (format !== "md" && format !== "csv" && format !== "tsv"))) {
+        if (!current.workspace?.remote && (
+          resolved.external ||
+          (format && (!workspacePath || (format !== "md" && format !== "csv" && format !== "tsv")))
+        )) {
           openFile(resolved.path, mimeType, { line, column });
           return;
         }
         const canOpenInFileManager =
-          Boolean(workspacePath) &&
-          (resolved.inProject ||
-            (resolved.external && !isFileManagerDeniedPath(resolved.absolutePath)));
+          Boolean(workspacePath) && resolved.inProject && !isFileManagerDeniedPath(resolved.absolutePath);
         if (!current.workspace?.remote && canOpenInFileManager && !hasPosition) {
           if (await ensureFileManagerView(workspacePath)) {
             const latest = useAppStore.getState();
@@ -706,5 +728,104 @@ export function useCopyChatFileRef() {
       })();
     },
     [resolveRef, showToast, t],
+  );
+}
+
+/**
+ * Add any resolved local file or directory to the active chat composer as an
+ * inline reference chip (or `@dir/` token), granting scoped local access when
+ * the file lives outside the primary project root.
+ */
+export function useAddChatFileRef() {
+  const { t } = useTranslation();
+  const resolveRef = useResolveChatFileRef();
+  const paneSessionId = useSlotSessionId();
+  const sessionId = useAppStore((s) => paneSessionId || s.activeSessionId);
+  const showToast = useAppStore((s) => s.showToast);
+
+  return useCallback(
+    (path: string, baseDir?: string) => {
+      void (async () => {
+        if (!sessionId || sessionId.startsWith("remote:") || sessionId.startsWith("native-pi:")) {
+          showToast(t("chat.addToChatFailed"), { variant: "error" });
+          return;
+        }
+        const resolved = await resolveRef(path, baseDir, { allowDirectory: true });
+        if (!resolved) return;
+        const current = useAppStore.getState();
+        if (current.workspace?.remote || current.activeSessionId !== sessionId) return;
+        if (resolved.target === "directory") {
+          const dirPath =
+            resolved.inProject && resolved.primary && resolved.relativePath
+              ? resolved.relativePath
+              : resolved.absolutePath;
+          requestChatQuote(sessionId, { kind: "directory", path: dirPath });
+          return;
+        }
+        if (resolved.inProject && resolved.primary && resolved.relativePath) {
+          const name = resolved.relativePath.split(/[\\/]/).at(-1) || resolved.relativePath;
+          requestChatQuote(sessionId, {
+            kind: "file",
+            path: resolved.relativePath,
+            name,
+          });
+          return;
+        }
+        try {
+          const attached = await api.fsAddToChat(resolved.absolutePath, sessionId, true);
+          if (attached.kind === "directory") {
+            requestChatQuote(sessionId, { kind: "directory", path: attached.path });
+          } else {
+            requestChatQuote(sessionId, {
+              kind: "file",
+              path: attached.file.path,
+              name: attached.file.name,
+              mimeType: attached.file.mimeType,
+              size: attached.file.size,
+              localReference: attached.file.localReference,
+              isImage: attached.file.kind === "image",
+            });
+          }
+        } catch {
+          showToast(t("chat.addToChatFailed"), { variant: "error" });
+        }
+      })();
+    },
+    [resolveRef, sessionId, showToast, t],
+  );
+}
+
+/**
+ * Save a copy of any resolved local file to a user-selected location via the
+ * native OS Save dialog.
+ */
+export function useDownloadChatFileRef() {
+  const { t } = useTranslation();
+  const resolveRef = useResolveChatFileRef();
+  const paneSessionId = useSlotSessionId();
+  const sessionId = useAppStore((s) => paneSessionId || s.activeSessionId);
+  const showToast = useAppStore((s) => s.showToast);
+
+  return useCallback(
+    (path: string, baseDir?: string, mimeType?: string) => {
+      void (async () => {
+        const resolved = await resolveRef(path, baseDir);
+        if (!resolved || resolved.target === "directory") return;
+        const current = useAppStore.getState();
+        if (current.workspace?.remote && !resolved.scratch) {
+          showToast(t("chat.fileDownloadFailed"), { variant: "error" });
+          return;
+        }
+        try {
+          const result = await api.fsSaveAs(resolved.absolutePath, mimeType, sessionId ?? undefined);
+          if (!result.canceled) {
+            showToast(t("chat.fileDownloaded", { name: result.fileName }), { variant: "success" });
+          }
+        } catch {
+          showToast(t("chat.fileDownloadFailed"), { variant: "error" });
+        }
+      })();
+    },
+    [resolveRef, sessionId, showToast, t],
   );
 }

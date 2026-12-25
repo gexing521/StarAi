@@ -1,4 +1,6 @@
 /** Shared public types grouped by the owning application domain. */
+import type { ComposerPastedFile } from "./composer.js";
+
 export type FsEntry = {
   name: string;
   kind: "dir" | "file";
@@ -13,6 +15,25 @@ export type FsReadResult = {
   dataUrl?: string;
   size: number;
 };
+
+export type FsSaveAsResult =
+  | { canceled: true }
+  | { canceled: false; savedPath: string; fileName: string };
+
+export type FsAddToChatResult =
+  | { kind: "file"; file: ComposerPastedFile }
+  | { kind: "directory"; path: string };
+
+export type FsReadMediaUrlResult =
+  | {
+      kind: "media";
+      url: string;
+      mimeType: string;
+      mediaKind: "audio" | "video";
+      size: number;
+    }
+  | { kind: "tooLarge"; size: number }
+  | { kind: "unsupported" };
 
 /** Bounded in-chat image read. Non-images never include file bytes. */
 export type FsImageDataUrlResult = {

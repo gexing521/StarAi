@@ -50,12 +50,15 @@ import type {
   ComposerSuggestionAnswer,
   ComposerSuggestionMessage,
   ChatRefLookup,
+  FsAddToChatResult,
   FsChatRefResolveResult,
   FsEntry,
   FsImageDataUrlResult,
   FsIndexResult,
   DocumentRead,
+  FsReadMediaUrlResult,
   FsReadResult,
+  FsSaveAsResult,
   HostHealth,
   HostStatusEvent,
   MarketSource,
@@ -1792,6 +1795,8 @@ export const api = {
     invoke<FsReadResult>(IPC.invoke.fsRead, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
   fsReadDocument: (path: string, mimeType?: string, sessionId?: string) =>
     invoke<DocumentRead>(IPC.invoke.fsReadDocument, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
+  fsReadMediaUrl: (path: string, mimeType?: string, sessionId?: string) =>
+    invoke<FsReadMediaUrlResult>(IPC.invoke.fsReadMediaUrl, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
   fsReadImageDataUrl: (ref: string, mimeType?: string, sessionId?: string, localReference?: string) =>
     invoke<FsImageDataUrlResult>(IPC.invoke.fsReadImageDataUrl, {
       ref,
@@ -1814,6 +1819,10 @@ export const api = {
     invoke(IPC.invoke.fsReveal, { path, sessionId, directory: true, open: true }),
   fsOpen: (path: string, mimeType?: string, sessionId?: string) =>
     invoke(IPC.invoke.fsOpen, { path, mimeType, ...(sessionId ? { sessionId } : {}) }),
+  fsSaveAs: (path: string, mimeType?: string, sessionId?: string) =>
+    invoke<FsSaveAsResult>(IPC.invoke.fsSaveAs, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
+  fsAddToChat: (path: string, sessionId: string, allowDirectory = true) =>
+    invoke<FsAddToChatResult>(IPC.invoke.fsAddToChat, { path, sessionId, allowDirectory }),
   fsIndex: (sessionId?: string) => invoke<FsIndexResult>(IPC.invoke.fsIndex, { ...(sessionId ? { sessionId } : {}) }),
   fsSearch: (sessionId: string | undefined, query: string) =>
     invoke<FsIndexResult>(IPC.invoke.fsSearch, { ...(sessionId ? { sessionId } : {}), query }),

@@ -55,6 +55,9 @@ const calls = {
   reveals: [],
   revealDirs: [],
   openDirs: [],
+  quotes: [],
+  addedToChat: [],
+  savedAs: [],
 };
 
 let revealFails = false;
@@ -118,6 +121,24 @@ const previewTarget = loadModule("../src/hooks/use-preview-target.ts", {
       listPlugins: async () => ({ plugins: [] }),
       fsOpen: async (path, mimeType, sessionId) =>
         calls.defaultBrowsers.push([path, mimeType, sessionId]),
+      fsSaveAs: async (path, mimeType, sessionId) => {
+        calls.savedAs.push([path, mimeType, sessionId]);
+        return { canceled: false, savedPath: `/Downloads/${path.split(/[\\/]/).at(-1)}`, fileName: path.split(/[\\/]/).at(-1) };
+      },
+      fsAddToChat: async (path, sessionId, allowDirectory) => {
+        calls.addedToChat.push([path, sessionId, allowDirectory]);
+        return {
+          kind: "file",
+          file: {
+            path,
+            name: path.split(/[\\/]/).at(-1) || "file",
+            kind: "file",
+            mimeType: "text/csv",
+            size: 128,
+            localReference: "00000000-0000-4000-8000-000000000099",
+          },
+        };
+      },
       fsReveal: async (path, sessionId) => {
         if (revealFails) throw new Error("reveal refused");
         calls.reveals.push([path, sessionId]);
@@ -146,6 +167,7 @@ const previewTarget = loadModule("../src/hooks/use-preview-target.ts", {
     "./render-diagnostics.ts": { beginRenderDiagnostic: () => () => {} },
   }),
   "../lib/open-http-url": { openHttpUrl: (...args) => calls.urls.push(args) },
+  "../lib/chat-quote": { requestChatQuote: (...args) => calls.quotes.push(args) },
   "../lib/work-panel-tabs": loadModule("../src/lib/work-panel-tabs.ts", {}),
 });
 
@@ -163,8 +185,11 @@ const { useChatFileMenu, useChatFileMenuItems } = loadModule(
     "react-i18next": { useTranslation: translate },
     "../components/icons": {
       IconBrowser: () => null,
+      IconChat: () => null,
       IconCopy: () => null,
+      IconDownload: () => null,
       IconExternal: () => null,
+      IconFileText: () => null,
       IconFolderOpen: () => null,
       IconGlobe: () => null,
       IconImage: () => null,
@@ -314,7 +339,7 @@ test("Office and PDF project clicks use the host tab unless a destination is spe
   }
 });
 
-test("the HTML menu exposes three open destinations as one submenu", () => {
+test("the HTML menu exposes preview and browser open destinations alongside Add to Chat and Download", () => {
   reset(projectMatch());
   let openFileMenu = null;
   function Harness() {
@@ -325,15 +350,18 @@ test("the HTML menu exposes three open destinations as one submenu", () => {
   openFileMenu({}, { path: "src/dir/a.html" });
   const menu = calls.menus[0].items;
   assert.deepEqual(menu.map((item) => item.id), [
+    "add-to-chat",
     "open-with",
     "reveal-in-folder",
     "copy-full-path",
     "copy-relative-path",
+    "download-file",
   ]);
-  assert.equal(menu[0].label, "chat.openWith:");
+  assert.equal(menu[1].label, "chat.openWith:");
   assert.deepEqual(
-    menu[0].submenu.map((item) => [item.id, item.label]),
+    menu[1].submenu.map((item) => [item.id, item.label]),
     [
+      ["open-with-preview-panel", "chat.openWithPreviewPanel:"],
       ["open-with-file-manager", "chat.openWithFileManager:"],
       ["open-with-built-in-browser", "chat.openWithBuiltInBrowser:"],
       ["open-with-default-browser", "chat.openWithDefaultBrowser:"],
@@ -341,7 +369,7 @@ test("the HTML menu exposes three open destinations as one submenu", () => {
   );
 });
 
-test("only supported non-executable deliveries offer the default application action", () => {
+test("every file type exposes Add to Chat, Open File, Reveal, Copy Path and Download; only safe deliverables offer default application", () => {
   reset(projectMatch());
   let openFileMenu = null;
   function Harness() {
@@ -351,15 +379,60 @@ test("only supported non-executable deliveries offer the default application act
   renderToStaticMarkup(React.createElement(Harness));
   openFileMenu({}, { path: "docs/案 例.pdf" });
   assert.deepEqual(calls.menus[0].items.map((item) => item.id), [
+    "add-to-chat",
+    "open-in-panel",
     "open-with-default-application",
     "reveal-in-folder",
     "copy-full-path",
     "copy-relative-path",
+    "download-file",
   ]);
   for (const path of ["src/script.sh", "cmd.exe", "src/a.ts", "project/dir"]) {
     openFileMenu({}, { path });
-    assert.deepEqual(calls.menus.at(-1).items.map(item => item.id), ["reveal-in-folder", "copy-full-path", "copy-relative-path"]);
+    assert.deepEqual(calls.menus.at(-1).items.map(item => item.id), [
+      "add-to-chat",
+      "open-in-panel",
+      "reveal-in-folder",
+      "copy-full-path",
+      "copy-relative-path",
+      "download-file",
+    ]);
   }
+});
+
+test("Add to Chat attaches project files directly and mints scoped references for external files, while Download calls fsSaveAs", async () => {
+  let itemsFor = null;
+  function Harness() {
+    itemsFor = useChatFileMenuItems();
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Harness));
+
+  // Project file: quotes workspace-relative chip directly.
+  reset(projectMatch({ relativePath: "data/orders.csv", absolutePath: "C:/project/data/orders.csv" }));
+  itemsFor({ path: "data/orders.csv" }).find((i) => i.id === "add-to-chat").onSelect();
+  await flush();
+  assert.deepEqual(calls.addedToChat, []);
+  assert.deepEqual(calls.quotes, [["session-1", { kind: "file", path: "data/orders.csv", name: "orders.csv" }]]);
+
+  // External file (e.g. Downloads CSV): calls fsAddToChat to grant scoped localReference.
+  reset({
+    root: "external",
+    relativePath: "overdue_gift.csv",
+    absolutePath: "/Users/tal/Downloads/overdue_gift.csv",
+    matchedBy: "exact-absolute",
+  });
+  itemsFor({ path: "/Users/tal/Downloads/overdue_gift.csv" }).find((i) => i.id === "add-to-chat").onSelect();
+  await flush();
+  assert.deepEqual(calls.addedToChat, [["/Users/tal/Downloads/overdue_gift.csv", "session-1", true]]);
+  assert.equal(calls.quotes[0][0], "session-1");
+  assert.equal(calls.quotes[0][1].localReference, "00000000-0000-4000-8000-000000000099");
+
+  // Download invokes fsSaveAs on the resolved path and confirms via toast.
+  itemsFor({ path: "/Users/tal/Downloads/overdue_gift.csv" }).find((i) => i.id === "download-file").onSelect();
+  await flush();
+  assert.deepEqual(calls.savedAs, [["/Users/tal/Downloads/overdue_gift.csv", undefined, "session-1"]]);
+  assert.deepEqual(calls.toasts.map(([message]) => message), ["chat.fileDownloaded:overdue_gift.csv"]);
 });
 
 test("the File Manager opens the resolved project or scratch path", async () => {

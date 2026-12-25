@@ -31,12 +31,17 @@ import {
 import { beginRenderDiagnostic } from "./render-diagnostics.ts";
 
 const KNOWN_EXTS = new Set([
-  "ts", "tsx", "js", "jsx", "mjs", "cjs", "json", "css", "scss", "less",
-  "html", "htm", "md", "mdx", "txt", "rs", "py", "go", "rb", "sh", "zsh",
-  "bash", "yml", "yaml", "toml", "sql", "swift", "kt", "java", "c", "h",
-  "cpp", "hpp", "cs", "php", "vue", "svelte", "xml", "ini", "cfg", "conf",
-  "env", "lock", "svg", "png", "jpg", "jpeg", "gif", "webp", "ico", "pdf",
-  "csv", "tsv", "log",
+  "ts", "tsx", "js", "jsx", "mjs", "cjs", "json", "jsonc", "json5", "jsonl", "ndjson",
+  "css", "scss", "sass", "less", "html", "htm", "xhtml", "md", "mdx", "markdown",
+  "txt", "log", "rs", "py", "go", "rb", "sh", "zsh", "bash", "ps1", "bat",
+  "yml", "yaml", "toml", "sql", "swift", "kt", "java", "c", "h", "cpp", "hpp",
+  "cs", "php", "lua", "r", "vue", "svelte", "astro", "prisma", "graphql", "gql",
+  "proto", "diff", "patch", "tex", "xml", "ini", "cfg", "conf", "env", "lock",
+  "properties", "plist",
+  "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "heic", "tif", "tiff",
+  "mp4", "m4v", "mov", "webm", "mkv", "avi", "mp3", "wav", "m4a", "flac", "ogg", "aac", "opus",
+  "pdf", "csv", "tsv", "xlsx", "xls", "ods", "docx", "doc", "pptx", "ppt", "rtf",
+  "db", "sqlite", "sqlite3", "zip", "tar", "gz",
 ]);
 
 const FILE_TOKEN_RE =
