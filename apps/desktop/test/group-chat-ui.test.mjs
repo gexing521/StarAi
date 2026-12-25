@@ -270,6 +270,18 @@ test("a review pause names its reason in every locale and keeps the generic noti
     store.groupRunStates = { group: runState };
     return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(GroupComposerBar, { session })));
   };
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    const language = await instance(locale);
+    for (const reviewOutcome of ["approved", "changes_requested", "blocked"]) {
+      const approved = reviewOutcome === "approved";
+      const tasks = [{ id: "final_review", goalReview: true, kind: "review", assigneeId: "lead", title: "Internal title",
+        outputs: [], dependsOn: [], status: approved ? "done" : "blocked", note: approved ? undefined : "failed", reviewOutcome }];
+      const markup = render(paused({ tasks, resumable: false }), language);
+      assert.ok(markup.includes(catalog.groupChat.goal.reviewTitle), locale);
+      assert.ok(markup.includes(catalog.groupChat.goal.verdict[reviewOutcome]), locale);
+      assert.ok(!markup.includes("Internal title") && !markup.includes(catalog.groupChat.taskBoard.notes.failed));
+    }
+  }
   const enText = catalogs.en.groupChat.participation;
   for (const issue of issues) {
     const html = render(paused({ notice: "reviewPending", reviewIssue: issue }));

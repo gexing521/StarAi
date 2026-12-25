@@ -261,6 +261,27 @@ const ask = f => new Promise(resolve => {
 });
 const pending = f => f.host.call("permissions.pending", { sessionId: f.sessionId }).then(r => r.requests);
 
+test("a goal runs the first worker with project tools and keeps its independent reviewer read-only", options, async t => {
+  const f = await fixture(t, [tools(write("draft", "costs.csv")), text("Costs saved."),
+    tools(tool("verify", "Read", { path: "costs.csv" })), text("Checked the comparison.\nREVIEW: approved")]);
+  const { host, sessionId, orchestrator } = f;
+  const { session } = await host.call("session.get", { id: sessionId });
+  await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...session.groupConfig, continuousHandoff: false } });
+  const goalPlan = { leaderId: presets[0].id, tasks: [
+    { id: "costs", title: "Compare costs", assignee: presets[1].id, dependsOn: [], outputs: ["costs.csv"] },
+  ] };
+  await orchestrator.sendAndWait({ sessionId, text: "Export a CSV comparing costs", goalPlan });
+  const messages = (await host.call("session.get", { id: sessionId })).session.messages;
+  assert.deepEqual(f.executed.map(e => e.toolName), ["Write", "Read"]);
+  assert.equal(await readFile(join(f.projectPath, "costs.csv"), "utf8"), "fixture");
+  assertReadOnly(f.seen.at(-1));
+  assert.equal(messages.at(-1).content, "Checked the comparison.");
+  assert.equal(messages.at(-1).routeMeta.returnReview, true);
+  const { run } = await host.call("groupRuns.get", { sessionId });
+  assert.equal(run.status, "completed");
+  assert.equal(run.state.tasks.at(-1).reviewOutcome, "approved");
+});
+
 test("a direct request for visual confirmation pauses before any design handoff", options, async t => {
   const f = await fixture(t, [text("请确认视觉"), text("Unexpected design work")], "auto", ["产品总监", "体验设计师"]);
   const messages = await f.send("按方向 A 做一个页面");

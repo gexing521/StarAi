@@ -1,4 +1,4 @@
-import { employeesEn } from "../employees-catalog.js";
+import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const fr = {
@@ -3381,9 +3381,8 @@ sklm: {
     }
   },
   ...employeesEn,
-  // The group chat slice is still English in this locale; localize only the review pause reasons.
   groupChat: {
-    ...employeesEn.groupChat,
+    ...employeesLocaleSlice("fr").groupChat,
     participation: {
       ...employeesEn.groupChat.participation,
       reviewIssues: {

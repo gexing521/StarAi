@@ -1,10 +1,22 @@
 # 08. Component Spec
 
-**Starter teams.** Star Team opens on team templates from the sidebar
-and the Star Agent header. The agent directory does not list templates.
-Preselected employees open the manual picker instead. Switching between
-templates and the picker retains the manual draft until the dialog closes.
-Each of the five templates includes one full-stack developer.
+**Star Command.** Open on a single goal from the sidebar or Star Atlas.
+Start automatically or preview the proposed work, dependencies and outputs,
+change individual owners and choose a separate reviewer before starting.
+Planning does not create a group. Invalidate late results after a goal or
+project change, cancellation or dismissal. Keep drafts across tab changes.
+Use the existing group board for live progress, Stop, Continue and new
+instructions. Show review outcomes separately from work completion.
+
+**Star Atlas.** Keep every stored profile and permission. Project unchanged
+legacy starter categories into specialties, separating direction, visual
+design and production from writing. Fold repeated roles in a specialty,
+preferring enabled profiles. Keep selected profiles visible; allow expansion
+and search across all matches, including skills and localized specialties.
+
+**Starter teams.** Templates remain a tab in Star Command, not directory
+entries. Preselected employees open the manual picker instead. Four templates
+include engineering; the decision council uses research, architecture and product.
 Pixel MV Studio hands off from direction to sound, pixel art and engineering.
 AI Drama & Motion Comics uses direction, writing, video production and engineering.
 Product, release and decision teams have three members each. Keep saved group
@@ -38,9 +50,9 @@ Never show raw reasoning, redacted blocks, signatures or heartbeat data. Keep
 real tool progress available without a summary. Failed drafts do not survive a
 retry. Reopening an accepted reply restores its summary; Copy uses only the answer.
 
-**Group workspace.** Star Team is a peer of Star Agent in the sidebar
-and shares its visibility setting. The employee page keeps its selection and
-export actions. Both creation paths open the same dialog: search and choose
+**Group workspace.** Star Command precedes Star Atlas in the sidebar and
+shares its visibility setting. The directory keeps selection and export.
+Both creation paths open the same dialog. In manual mode search and choose
 2–12 members, first selected leads, choose one of four collaboration modes,
 optionally name the group and upload or generate a photo. With too few employees, offer a
 route to manage them. Use the group name for the default glyph and tone, or a

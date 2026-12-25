@@ -1,13 +1,20 @@
-const STAR_AGENT = "Star Agent";
-const STAR_TEAM = "Star Team";
+import { isAppLocale } from "../locale-info.js";
+import { groupGoal } from "./group-goal.js";
+
+const ATLAS = "Star Atlas";
+const COMMAND = "Star Command";
+const ATLAS_CN = "群星 · 专家库";
+const COMMAND_CN = "天枢 · 指挥台";
+const ATLAS_TW = "群星 · 專家庫";
+const COMMAND_TW = "天樞 · 指揮台";
 
 export const employeesEn = {
   employees: {
-    title: STAR_AGENT,
-    subtitle: "Give each agent a role, knowledge, memory, and a model. Combine their skills in Star Team.",
+    title: ATLAS,
+    subtitle: `Find a specialist for a direct chat, or let ${COMMAND} assemble a team for your goal.`,
     defaultTeamName: "StarAI Team",
     actions: {
-      newEmployee: "Create agent",
+      newEmployee: "Create expert",
       importBundle: "Import bundle",
       directChat: "Chat",
       exportSingle: "Export agent (.starai-team.zip)",
@@ -21,17 +28,19 @@ export const employeesEn = {
       startGroup: "Create team",
     },
     directory: {
-      title: "Your agents",
+      title: "Your experts",
       searchPlaceholder: "Search by name, role, or specialty…",
-      emptyTitle: "No agents yet",
-      emptyDesc: "Create your first agent or choose a template in Star Team.",
+      emptyTitle: "No experts yet",
+      emptyDesc: `Create an expert or choose a template in ${COMMAND}.`,
+      noMatches: "No matching experts. Try another specialty or clear the filters.",
+      reset: "Clear filters", similar: "Show {{count}} similar profiles", collapse: "Hide similar profiles",
     },
     categories: {
       all: "All",
       product: "Product",
       engineering: "Engineering",
       design: "Design",
-      writing: "Writing",
+      writing: "Writing", direction: "Direction", visual: "Visual arts", production: "Video & audio",
       research: "Research",
       operations: "Operations",
       general: "General",
@@ -126,7 +135,7 @@ export const employeesEn = {
       confirmDelete: "Click again to confirm delete",
     },
     import: {
-      title: "Import Star Agent bundle",
+      title: `Import a bundle into ${ATLAS}`,
       subtitle: "{{employees}} agents · {{files}} bundled knowledge files",
       elevatedWarningTitle: "Elevated permissions requested",
       elevatedWarningDesc: "Unchecked agents will be downgraded to Read-only advisor on import.",
@@ -157,6 +166,7 @@ export const employeesEn = {
     },
   },
   groupChat: {
+    goal: groupGoal.en,
     scopeCode: "Software implementation is outside my role. Please assign it to an engineer.",
     scopeNext: "Next up: @{{name}}.",
     scopeStory: "Writing plots and dialogue is outside my role. Please assign this to a screenwriter.",
@@ -190,10 +200,10 @@ export const employeesEn = {
     },
     skipped: "Did not speak: {{names}}",
     create: {
-      title: STAR_TEAM, guide: "Select {{min}}–{{max}} agents. The first one you select leads the team.",
+      title: COMMAND, guide: "Select {{min}}–{{max}} experts. The first one you select leads the team.",
       manual: "Select members",
       name: "Team name", optional: "Use member names by default", selected: "{{count}} selected", submit: "Create team",
-      missing: "A team needs at least two agents.", manage: "Open Star Agent", failed: "Could not create the team. Please try again.",
+      missing: "A team needs at least two experts.", manage: `Open ${ATLAS}`, failed: "Could not create the team. Please try again.",
       upload: "Upload team photo", replace: "Change photo", reset: "Reset", avatarError: "Could not save the photo. Use a PNG, JPEG or WebP up to 5 MB.",
       generate: "Generate with AI", generating: "Generating…",
       generateHint: "Uses the team name. Image generation may incur charges.",
@@ -352,9 +362,9 @@ export const employeesEn = {
       allEmployees: "All members",
     },
     upgrade: {
-      buttonLabel: "Switch to Star Team",
+      buttonLabel: "Create a team",
       buttonTooltip: "Invite agents to work together and keep the conversation history",
-      title: "Switch to Star Team",
+      title: `Create a team in ${COMMAND}`,
       hint: "Existing messages, attachments, and workspace context will be preserved.",
       groupName: "Team name",
       groupNamePlaceholder: "Optional team name",
@@ -363,7 +373,7 @@ export const employeesEn = {
       selectedCount: "Selected {{count}} (min {{min}})",
       confirm: "Create team",
       upgrading: "Creating team…",
-      successToast: "Switched to Star Team",
+      successToast: "Team created",
     },
     composer: {
       placeholder: "Message the team, or type @ to mention specific members…",
@@ -423,7 +433,7 @@ export const employeesEn = {
       targetMissing: "The target conversation was deleted. Edit this task to choose a new group before you resume it.",
       targetLabel: "Target group",
       chooseGroup: "Choose a group",
-      noGroups: "Create a team in Star Team first",
+      noGroups: `Create a team in ${COMMAND} first`,
       rebindHint: "Saving a new target keeps this task paused. Resume it when you’re ready.",
       summaryInterval: "Every {{minutes}} min",
       summaryDaily: "Daily at {{time}}",
@@ -482,11 +492,11 @@ export type EmployeesCatalog = DeepStringify<typeof employeesEn>;
 
 export const employeesZhCN: EmployeesCatalog = {
   employees: {
-    title: STAR_AGENT,
-    subtitle: "为智能体配置角色、知识库、记忆和模型，在 Star Team 中组队协作。",
+    title: ATLAS_CN,
+    subtitle: "按专长找人，直接对话。也可以把目标交给天枢，自动组队。",
     defaultTeamName: "StarAI 协作团队",
     actions: {
-      newEmployee: "创建智能体",
+      newEmployee: "创建专家",
       importBundle: "导入智能体包",
       directChat: "发消息",
       exportSingle: "导出智能体 (.starai-team.zip)",
@@ -500,17 +510,19 @@ export const employeesZhCN: EmployeesCatalog = {
       startGroup: "组建团队",
     },
     directory: {
-      title: "我的智能体",
+      title: "我的专家",
       searchPlaceholder: "搜索名称、岗位或专长…",
-      emptyTitle: "还没有智能体",
-      emptyDesc: "创建第一个智能体，或在「Star Team」中选择团队模板。",
+      emptyTitle: "还没有专家",
+      emptyDesc: `创建第一位专家，或在「${COMMAND_CN}」中选择团队模板。`,
+      noMatches: "没有匹配的专家，换个关键词或清除筛选试试。",
+      reset: "清除筛选", similar: "展开 {{count}} 位相似专家", collapse: "收起相似专家",
     },
     categories: {
       all: "全部",
       product: "产品",
       engineering: "研发",
       design: "设计",
-      writing: "文案",
+      writing: "写作", direction: "导演", visual: "美术与分镜", production: "影音制作",
       research: "调研",
       operations: "运营",
       general: "通用",
@@ -605,7 +617,7 @@ export const employeesZhCN: EmployeesCatalog = {
       confirmDelete: "再次点击确认删除",
     },
     import: {
-      title: "导入 Star Agent 分享包",
+      title: "导入专家分享包",
       subtitle: "包含 {{employees}} 个智能体 · {{files}} 份打包知识文件",
       elevatedWarningTitle: "检测到写文件 / 命令执行权限请求",
       elevatedWarningDesc: "未勾选授权的智能体在导入时将自动降级为「只读顾问」。",
@@ -636,6 +648,7 @@ export const employeesZhCN: EmployeesCatalog = {
     },
   },
   groupChat: {
+    goal: groupGoal["zh-CN"],
     scopeCode: "我不负责写代码或运行脚本，请把实现任务交给工程师。",
     scopeNext: "下一步由 @{{name}} 接手。",
     scopeStory: "我不负责创作剧情和对白，请把这项任务交给编剧。",
@@ -669,10 +682,10 @@ export const employeesZhCN: EmployeesCatalog = {
     },
     skipped: "未发言：{{names}}",
     create: {
-      title: STAR_TEAM, guide: "选择 {{min}}–{{max}} 个智能体，首位选中的成员将担任团队负责人。",
+      title: COMMAND_CN, guide: "选择 {{min}}–{{max}} 位专家，首位选中的成员将担任团队负责人。",
       manual: "选择成员",
       name: "团队名称", optional: "留空则使用成员名称", selected: "已选 {{count}} 人", submit: "组建团队",
-      missing: "至少需要两个智能体才能组建团队。", manage: "打开 Star Agent", failed: "未能组建团队，请重试。",
+      missing: "至少需要两位专家才能组建团队。", manage: `打开「${ATLAS_CN}」`, failed: "未能组建团队，请重试。",
       upload: "上传团队头像", replace: "更换头像", reset: "恢复默认", avatarError: "头像保存失败，请使用 5 MB 以内的 PNG、JPEG 或 WebP 图片。",
       generate: "AI 生成", generating: "生成中…",
       generateHint: "根据团队名称生成头像，可能产生生图费用。",
@@ -832,8 +845,8 @@ export const employeesZhCN: EmployeesCatalog = {
     },
     upgrade: {
       buttonLabel: "转为团队协作",
-      buttonTooltip: "邀请智能体加入 Star Team，保留当前对话的完整上下文",
-      title: "转为 Star Team",
+      buttonTooltip: "邀请专家加入团队，保留当前对话的完整上下文",
+      title: "在天枢中组建团队",
       hint: "当前对话的历史消息、附件与项目目录将完整保留，选定成员后即可开始多角色协作。",
       groupName: "团队名称",
       groupNamePlaceholder: "可选，默认沿用当前会话标题",
@@ -902,7 +915,7 @@ export const employeesZhCN: EmployeesCatalog = {
       targetMissing: "目标会话已删除，任务已暂停。请编辑任务，选择新群聊后再恢复。",
       targetLabel: "目标群聊",
       chooseGroup: "选择群聊",
-      noGroups: "请先在 Star Team 中组建团队",
+      noGroups: `请先在「${COMMAND_CN}」中组建团队`,
       rebindHint: "保存新群聊后任务仍会暂停，需要时请手动恢复。",
       summaryInterval: "每 {{minutes}} 分钟",
       summaryDaily: "每天 {{time}}",
@@ -969,10 +982,10 @@ export const employeesZhTW: EmployeesCatalog = {
       modelClear: "還原預設選擇",
       permissionHint: "新建的智慧體預設使用最高工具權限，可在這裡調低。對話核准設定仍然生效。",
     },
-    title: STAR_AGENT,
-    subtitle: "為智慧體設定角色、知識庫、記憶和模型，在 Star Team 中組隊協作。",
+    title: ATLAS_TW,
+    subtitle: "按專長找人，直接對話。也可以把目標交給天樞，自動組隊。",
     actions: {
-      newEmployee: "建立智慧體",
+      newEmployee: "建立專家",
       importBundle: "匯入智慧體套件",
       directChat: "傳訊息",
       exportSingle: "匯出智慧體 (.starai-team.zip)",
@@ -986,17 +999,19 @@ export const employeesZhTW: EmployeesCatalog = {
       startGroup: "建立團隊",
     },
     directory: {
-      title: "我的智慧體",
+      title: "我的專家",
       searchPlaceholder: "搜尋名稱、職位或專長…",
-      emptyTitle: "還沒有智慧體",
-      emptyDesc: "建立第一個智慧體，或在「Star Team」中選擇團隊範本。",
+      emptyTitle: "還沒有專家",
+      emptyDesc: `建立第一位專家，或在「${COMMAND_TW}」中選擇團隊範本。`,
+      noMatches: "找不到符合的專家，請換個關鍵字或清除篩選。",
+      reset: "清除篩選", similar: "展開 {{count}} 位相似專家", collapse: "收起相似專家",
     },
     categories: {
       all: "全部",
       product: "產品",
       engineering: "研發",
       design: "設計",
-      writing: "文案",
+      writing: "寫作", direction: "導演", visual: "美術與分鏡", production: "影音製作",
       research: "調研",
       operations: "營運",
       general: "通用",
@@ -1024,7 +1039,7 @@ export const employeesZhTW: EmployeesCatalog = {
       ...employeesZhCN.employees.import,
       subtitle: "包含 {{employees}} 個智慧體 · {{files}} 份打包知識檔案",
       createGroupCheck: "匯入後立即建立團隊「{{name}}」",
-      title: "匯入 Star Agent 分享套件",
+      title: "匯入專家分享套件",
       importing: "正在匯入…",
       confirm: "確認匯入",
       successToast: "已匯入 {{count}} 個智慧體",
@@ -1040,6 +1055,7 @@ export const employeesZhTW: EmployeesCatalog = {
   },
   groupChat: {
     ...employeesZhCN.groupChat,
+    goal: groupGoal["zh-TW"],
     scopeCode: "我不負責寫程式或執行指令碼，請把實作任務交給工程師。",
     scopeNext: "下一步由 @{{name}} 接手。",
     modeHints: { ...employeesZhCN.groupChat.modeHints, handoff: "交給合適的成員接力，任務完成即結束" },
@@ -1074,10 +1090,10 @@ export const employeesZhTW: EmployeesCatalog = {
     },
     skipped: "未發言：{{names}}",
     create: {
-      title: STAR_TEAM, guide: "選擇 {{min}}–{{max}} 個智慧體，第一位選取的成員將擔任團隊負責人。",
+      title: COMMAND_TW, guide: "選擇 {{min}}–{{max}} 位專家，第一位選取的成員將擔任團隊負責人。",
       manual: "選擇成員",
       name: "團隊名稱", optional: "留空則使用成員名稱", selected: "已選 {{count}} 人", submit: "建立團隊",
-      missing: "至少需要兩個智慧體才能建立團隊。", manage: "開啟 Star Agent", failed: "無法建立團隊，請再試一次。",
+      missing: "至少需要兩位專家才能建立團隊。", manage: `開啟「${ATLAS_TW}」`, failed: "無法建立團隊，請再試一次。",
       upload: "上傳團隊頭像", replace: "更換頭像", reset: "還原預設", avatarError: "頭像儲存失敗，請使用 5 MB 以內的 PNG、JPEG 或 WebP 圖片。",
       generate: "AI 生成", generating: "生成中…",
       generateHint: "依團隊名稱生成頭像，可能產生圖片生成費用。",
@@ -1203,8 +1219,8 @@ export const employeesZhTW: EmployeesCatalog = {
     },
     upgrade: {
       buttonLabel: "轉為團隊協作",
-      buttonTooltip: "邀請智慧體加入 Star Team，保留目前對話的完整上下文",
-      title: "轉為 Star Team",
+      buttonTooltip: "邀請專家加入團隊，保留目前對話的完整上下文",
+      title: "在天樞中建立團隊",
       hint: "目前對話的歷史訊息、附件與專案目錄將完整保留，選定成員後即可開始多角色協作。",
       groupName: "團隊名稱",
       groupNamePlaceholder: "可選，預設沿用目前對話標題",
@@ -1261,7 +1277,7 @@ export const employeesZhTW: EmployeesCatalog = {
       targetMissing: "目標對話已刪除，任務已暫停。請編輯任務，選擇新群組聊天後再恢復。",
       targetLabel: "目標群組聊天",
       chooseGroup: "選擇群組聊天",
-      noGroups: "請先在 Star Team 中建立團隊",
+      noGroups: `請先在「${COMMAND_TW}」中建立團隊`,
       rebindHint: "儲存新群組聊天後任務仍會暫停，需要時請手動恢復。",
       summaryInterval: "每 {{minutes}} 分鐘",
       summaryDaily: "每天 {{time}}",
@@ -1313,19 +1329,20 @@ export const employeesZhTW: EmployeesCatalog = {
 };
 
 export const EMPLOYEES_NAV_LABEL: Record<string, string> = {
-  en: STAR_AGENT,
-  "zh-CN": STAR_AGENT,
-  "zh-TW": STAR_AGENT,
-  de: STAR_AGENT,
-  es: STAR_AGENT,
-  fr: STAR_AGENT,
-  ko: STAR_AGENT,
-  "pt-BR": STAR_AGENT,
-  tr: STAR_AGENT,
+  en: ATLAS,
+  "zh-CN": ATLAS_CN,
+  "zh-TW": ATLAS_TW,
+  de: ATLAS,
+  es: ATLAS,
+  fr: ATLAS,
+  ko: ATLAS,
+  "pt-BR": ATLAS,
+  tr: ATLAS,
 };
 
 export function employeesLocaleSlice(locale: string): EmployeesCatalog {
   if (locale === "zh-CN") return employeesZhCN;
   if (locale === "zh-TW") return employeesZhTW;
-  return employeesEn;
+  if (!isAppLocale(locale) || locale === "en") return employeesEn;
+  return { ...employeesEn, groupChat: { ...employeesEn.groupChat, goal: groupGoal[locale] } };
 }

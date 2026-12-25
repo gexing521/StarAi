@@ -12,7 +12,11 @@ import { portalToBody } from "../../../lib/portal-visibility";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { GroupAvatarPicker } from "./GroupAvatarPicker";
+import { GroupGoalActions, GroupGoalPanel } from "./GroupGoalPanel";
+import { useGroupGoal } from "./useGroupGoal";
 import { StarterTeamGrid } from "./StarterTeamGrid";
+
+type CreateView = "goal" | "templates" | "manual";
 
 export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "", initialMode = "discuss" }: {
   onClose: () => void;
@@ -26,7 +30,8 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   const employees = useEmployeesStore((s) => s.employees);
   const loaded = useEmployeesStore((s) => s.loaded);
   const loading = useEmployeesStore((s) => s.loading);
-  const [view, setView] = useState<"templates" | "manual">(initialIds.length ? "manual" : "templates");
+  const [view, setView] = useState<CreateView>(initialIds.length ? "manual" : "goal");
+  const goal = useGroupGoal(onClose);
   const [ids, setIds] = useState(initialIds);
   const [query, setQuery] = useState("");
   const [title, setTitle] = useState(initialTitle);
@@ -39,6 +44,7 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
+    el.querySelector("textarea")?.focus();
     const store = useEmployeesStore.getState();
     if (!store.loaded && !store.loading) void store.ensureLoaded();
     return () => el.close();
@@ -51,8 +57,19 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   const matches = employees.filter((e) => `${e.displayName} ${e.role ?? ""} ${e.id}`.toLowerCase().includes(filter));
   const valid = loaded && !avatarBusy && selected.length >= MIN_GROUP_MEMBERS && selected.length <= MAX_GROUP_MEMBERS;
 
-  const canInstall = view === "templates" && loaded &&
+  const canInstall = loaded &&
     EMPLOYEE_STARTER_PRESETS.some((p) => !employees.some((e) => e.id === p.id));
+  const launching = goal.phase === "launching";
+  function dismiss() {
+    if (submitting.current || launching) return;
+    goal.cancelPlanning();
+    onClose();
+  }
+
+  function manage() {
+    dismiss();
+    useAppStore.getState().setPage("employees");
+  }
 
   async function submit(action: "manual" | "install" | StarterEmployeeTeam) {
     if (submitting.current || avatarBusy || (action === "manual" && !valid)) return;
@@ -63,7 +80,8 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
     try {
       if (action === "install") {
         await store.ensureStarterEmployees(EMPLOYEE_STARTER_PRESETS.map((p) => p.id));
-        useAppStore.getState().showToast(t("employees.toast.startersInstalled"), { variant: "info" });
+        if (view === "goal") goal.editGoal(goal.goal);
+        useAppStore.getState().showToast(t("groupChat.goal.installed"), { variant: "info" });
         return;
       }
       const id = action === "manual"
@@ -72,6 +90,10 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
       if (id) onClose();
       else setError(t("groupChat.create.failed"));
     } catch (err) {
+      if (view === "goal") {
+        setError(t("groupChat.goal.installFailed"));
+        return;
+      }
       setError(t("groupChat.create.failed"));
       if (action !== "manual") {
         useAppStore.getState().showToast(err instanceof Error ? err.message : String(err), { variant: "error" });
@@ -84,18 +106,31 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
 
   return portalToBody(
     <dialog ref={dialog} className="group-create-dialog no-drag" data-view={view} aria-labelledby="group-create-title"
-      onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
-      <form onSubmit={(event) => { event.preventDefault(); if (view === "manual") void submit("manual"); }}>
+      onCancel={(event) => { event.preventDefault(); dismiss(); }}>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (view === "manual") void submit("manual");
+        if (view === "goal" && !submitting.current) void goal.run("launch");
+      }}>
         <header>
           <h2 id="group-create-title">{t("groupChat.create.title")}</h2>
-          <SegmentedControl<"templates" | "manual"> label={t("groupChat.create.title")} role="group"
-            value={view} disabled={busy || avatarBusy} onChange={(next) => { setView(next); setError(""); }}
+          <SegmentedControl<CreateView> label={t("groupChat.create.title")} role="group"
+            value={view} disabled={busy || avatarBusy || goal.locked} onChange={(next) => {
+              if (view === next) return;
+              goal.cancelPlanning();
+              setView(next);
+              setError("");
+            }}
             options={[
-              { value: "templates", label: t("employees.starterTeams.title") },
-              { value: "manual", label: t("groupChat.create.manual") },
+              { value: "goal", label: t("groupChat.goal.tab") },
+              { value: "templates", label: t("groupChat.goal.templates") },
+              { value: "manual", label: t("groupChat.goal.manual") },
             ]} />
         </header>
-        {view === "templates" ? (
+        {view === "goal" ? (
+          <GroupGoalPanel goal={goal} busy={busy} onManage={manage}
+            onInstall={canInstall ? () => void submit("install") : undefined} />
+        ) : view === "templates" ? (
           <div className="group-create-body" key="templates">
             <StarterTeamGrid disabled={busy || loading} onStart={(team) => void submit(team)} />
           </div>
@@ -125,7 +160,7 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
           )) : employees.length < MIN_GROUP_MEMBERS ? (
             <>
               <p>{t("groupChat.create.missing")}</p>
-              <Button type="button" onClick={() => { onClose(); useAppStore.getState().setPage("employees"); }}>
+              <Button type="button" onClick={manage}>
                 {t("groupChat.create.manage")}
               </Button>
             </>
@@ -152,13 +187,20 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
         )}
         <footer>
           {error && <span role="alert">{error}</span>}
-          {canInstall && (
+          {view === "goal" && goal.issue && (goal.issue !== "missing" || goal.retrySend) && (
+            <span role="alert">{t(`groupChat.goal.${goal.issue}`)}</span>
+          )}
+          {view === "goal" && goal.phase !== "idle" && <span role="status">{t(`groupChat.goal.${goal.phase}`)}</span>}
+          {view === "templates" && canInstall && (
             <Button type="button" className="group-install-starters" disabled={busy || loading} onClick={() => void submit("install")}>
               <Sparkles size={13} />{t("employees.starterTeams.installAll")}
             </Button>
           )}
           {view === "manual" && <span role="status">{t("groupChat.create.selected", { count: selected.length })}</span>}
-          <Button type="button" disabled={busy} onClick={onClose}>{t("common.cancel")}</Button>
+          <Button type="button" className="group-create-cancel" disabled={busy || launching} onClick={dismiss}>
+            {goal.retrySend ? t("common.close") : t("common.cancel")}
+          </Button>
+          {view === "goal" && <GroupGoalActions goal={goal} busy={busy} />}
           {view === "manual" && (
             <Button type="submit" variant="primary" disabled={!valid || busy}>{t("groupChat.create.submit")}</Button>
           )}

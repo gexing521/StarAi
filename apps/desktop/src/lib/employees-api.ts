@@ -6,6 +6,7 @@ import {
   type EmployeeBundleTeamTemplate,
   type EmployeeKnowledgeSource,
   type GroupChatConfig,
+  type GroupGoalPlan,
   type GroupKnowledgeCitation,
   type GroupRunState,
   type Result,
@@ -222,9 +223,16 @@ export const employeesApi = {
       { sessionId, proposal },
     ),
 
+  planGroupGoal: (payload: { goal: string; projectPath?: string; requestId: string }) =>
+    invokeResult<{ plan: GroupGoalPlan; eligibleIds: string[] }>(IPC.invoke.groupPlanGoal, payload),
+
+  cancelGroupGoal: (requestId: string) =>
+    invokeResult<{ ok: true }>(IPC.invoke.groupCancelGoal, { requestId }),
+
   sendGroupMessage: (payload: {
     sessionId: string;
     text: string;
+    goalPlan?: GroupGoalPlan;
     mentionedEmployeeIds?: string[];
     truncateFromMessageId?: string;
     attachments?: AgentPromptAttachment[];

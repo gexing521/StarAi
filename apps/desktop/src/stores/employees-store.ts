@@ -38,8 +38,11 @@ type EmployeesStoreState = {
     leaderId?: string;
     mode?: GroupCollaborationMode;
     maxRounds?: number;
+    continuousHandoff?: boolean;
     topic?: string;
     sharedKnowledgePaths?: string[];
+    /** Goal creation must retain the session ID before any fallible navigation or first send. */
+    deferOpen?: boolean;
   }) => Promise<string | null>;
   createStarterTeamGroup: (team: StarterEmployeeTeam) => Promise<string | null>;
   updateGroupConfig: (sessionId: string, config: GroupChatConfig) => Promise<GroupChatConfig>;
@@ -233,6 +236,7 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
       leaderId: params.leaderId ?? params.memberIds[0],
       mode: params.mode ?? "discuss",
       maxRounds: params.maxRounds ?? 4,
+      continuousHandoff: params.continuousHandoff,
       topic: params.topic,
       sharedKnowledgePaths: params.sharedKnowledgePaths,
     });
@@ -245,6 +249,7 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
     });
     const sessionId = res?.session?.id;
     if (!sessionId) return null;
+    if (params.deferOpen) return sessionId;
     await app.refreshSessions();
     await app.selectSession(sessionId);
     return sessionId;

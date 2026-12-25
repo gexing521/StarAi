@@ -118,6 +118,8 @@ export class GroupTaskBoard {
 
   hasFinalReview() { return terminalReview(this.tasks, this.lead.id); }
 
+  get isGoal() { return this.tasks.at(-1)?.goalReview === true; }
+
   /** Capture the machine-readable footer only for a scheduled reviewer, never for a peer in the same batch. */
   reviewText(owner: string) {
     const task = this.task(this.planned.get(owner) ?? "");
@@ -222,13 +224,13 @@ export class GroupTaskBoard {
       for (const task of batch) task.status = "running";
       return {
         speakers: batch.flatMap((t) => this.roster.filter((m) => m.id === t.assigneeId)),
-        routeKind: "handoff", parallel: batch.length > 1, doneAfterRound: false,
+        routeKind: "handoff", parallel: batch.length > 1, doneAfterRound: !!batch[0].goalReview,
         reviewerIds: batch.filter(t => t.kind === "review").map(t => t.assigneeId),
         instruction: "Complete your assigned task from the coordinator's board.",
         instructions: Object.fromEntries(batch.map((t) => [t.assigneeId, this.taskInstruction(t)])),
       };
     }
-    if (this.reviewed || !width || this.hasFinalReview()) return { speakers: [], routeKind: "handoff", parallel: false, doneAfterRound: true };
+    if (this.isGoal || this.reviewed || !width || this.hasFinalReview()) return { speakers: [], routeKind: "handoff", parallel: false, doneAfterRound: true };
     this.reviewed = true;
     return { speakers: [this.lead], routeKind: "summary", parallel: false, doneAfterRound: true, instruction: this.reviewInstruction() };
   }
@@ -274,6 +276,7 @@ export class GroupTaskBoard {
     return [
       `You own task ${task.id} on the coordinator's board: ${task.title}.`,
       task.kind === "review" ? REVIEW_INSTRUCTION : "",
+      task.goalReview ? "Your reply is the final delivery. Synthesize the actual contributions in the user's language, check them against the original goal and cite verified outputs. If anything is missing, say what remains and do not approve." : "",
       task.dependsOn.some(id => this.task(id)?.reviewOutcome === "changes_requested")
         ? "Address the review findings before delivery. Internal review is not permission to publish, pay or repeat an earlier operation." : "",
       inputs.length ? `Its inputs are done: ${inputs.join(", ")}. Build on their actual replies and files above.` : "",

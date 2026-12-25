@@ -24,6 +24,7 @@ import { scopeTransfer, settleHandoff } from "./group-handoff.ts";
 import { isNamedHandoffTask, relayCue, requestsRelayReview, retryRelayCue } from "./group-relay-cue.ts";
 import { relayHistory, relayRoute, splitRelayTargets } from "./group-return-review.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
+import { goalCoordination } from "./group-goal.ts";
 import { isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
 import { groupRunFailed, GroupRunLedgerStore } from "./group-ledger.ts";
 import { groupTokenBudget } from "./group-usage.ts";
@@ -92,6 +93,7 @@ export class GroupOrchestrator {
     // Only an explicit Stop says "Discussion stopped"; an interjection or a
     // revision is followed by its own run straight away.
     const next: GroupRunState = { ...active.state, running: false, activeSpeakerIds: [], queuedSpeakerIds: [] };
+    if (next.tasks) next.tasks = next.tasks.map(task => task.status === "running" ? { ...task, status: "pending" } : task);
     delete next.notice;
     delete next.retrying;
     if (reason === "stop") next.notice = "stopped";
@@ -126,6 +128,8 @@ export class GroupOrchestrator {
     const sessionId = String(input.sessionId ?? "").trim();
     const text = String(input.text ?? "").trim();
     if (!sessionId || (!text && !input.attachments?.length)) throw new Error("A sessionId and message text or attachments are required");
+    if (input.goalPlan !== undefined && (this.isRunning(sessionId) || input.routine || input.attachments?.length ||
+        input.mentionedEmployeeIds?.length || input.truncateFromMessageId)) throw invalidArgument("A goal requires a new idle group");
     const host = this.deps.getHost();
     if (!host) throw new Error("Host process is unavailable");
 
@@ -141,7 +145,7 @@ export class GroupOrchestrator {
     // A Stop or interjection can arrive during session/attachment preparation.
     const earlier = this.preparations.get(sessionId);
     // A new message answers itself; an older request can no longer be continued.
-    if (!input.routine) {
+    if (!input.routine && input.goalPlan === undefined) {
       this.resumes.delete(sessionId);
       this.stop(sessionId, input.truncateFromMessageId?.trim() ? "truncate" : "send");
     }
@@ -169,15 +173,15 @@ export class GroupOrchestrator {
   private async start(input: GroupSendInput, sessionId: string, text: string, host: KnowledgeHostClient, controller: AbortController) {
     let session = await loadGroupSession(host, sessionId);
     controller.signal.throwIfAborted();
+    const goal = input.goalPlan !== undefined;
+    if (goal && (session.messages.length || session.messageCount || session.hasMoreBefore || session.hasMoreAfter)) throw invalidArgument("This group already started");
     // Validate and snapshot the sources before truncating any previous revision.
     const prepared = await preparePromptAttachments(
       this.deps.dataDir, sessionId, composerReferenceProject(session), input.attachments ?? [], "mixed", text,
     );
     controller.signal.throwIfAborted();
 
-    let revisionMeta:
-      | { rootUserId: string; revisionCount: number; activeRevision: number }
-      | undefined;
+    let revisionMeta: Awaited<ReturnType<typeof truncateGroupRevision>>["revisionMeta"];
     const truncateFromMessageId = input.truncateFromMessageId?.trim();
     if (truncateFromMessageId) {
       const truncated = await truncateGroupRevision(host, sessionId, truncateFromMessageId, controller.signal);
@@ -186,11 +190,8 @@ export class GroupOrchestrator {
     }
 
     const config = normalizeGroupChatConfig(session.groupConfig);
-    // Load member profiles and SOUL bodies from host-core.
-    const loadedMembers = await loadGroupMembers(host, config.memberIds);
-    if (loadedMembers.length === 0) {
-      throw new Error("No valid AI employees found in this group");
-    }
+    const loadedMembers = await loadGroupMembers(host, config.memberIds, goal ? session : undefined);
+    if (!goal && !loadedMembers.length) throw new Error("No valid AI employees found in this group");
 
     const runId = `group-run:${randomUUID()}`;
     const userMessageId = `msg-user:${randomUUID()}`;
@@ -208,7 +209,8 @@ export class GroupOrchestrator {
     const userText = groupRoutingText(userMessage);
     const mentionedEmployeeIds = input.mentionedEmployeeIds ?? [];
     const profiles = loadedMembers.map((m) => m.profile);
-    const coordination = planCoordination({ config, members: profiles, userText, mentionedEmployeeIds });
+    const coordination = goal ? goalCoordination(input.goalPlan, config, profiles, text, session.projectPath)
+      : planCoordination({ config, members: profiles, userText, mentionedEmployeeIds });
     const maxRounds = plannedRounds(config, coordination, profiles);
     const references = await resolveSessionReferences({ host, sessionId, projectPath: session.projectPath, content: userText });
     if (references.length) userMessage.attachments = [...(userMessage.attachments ?? []), ...references];
@@ -233,6 +235,7 @@ export class GroupOrchestrator {
       participation.pending = { askerId: wait.owner, directed: true };
     }
     const initialState = initialRunState(sessionId, config, maxRounds);
+    if (coordination?.board) initialState.tasks = coordination.board.snapshot();
     const activeRun: ActiveGroupRun = {
       runId, seq: 0, controller, state: initialState, tools: new GroupToolRun(this.toolQueue), keepPartial: true,
       onFinished: input.routine?.onFinished,
@@ -431,7 +434,7 @@ export class GroupOrchestrator {
       const session = await loadRelaySession(host, sessionId, controller.signal);
       const { messages } = session;
       const config = normalizeGroupChatConfig(session.groupConfig);
-      const loadedMembers = await loadGroupMembers(host, config.memberIds);
+      const loadedMembers = await loadGroupMembers(host, config.memberIds, resume.tasks?.at(-1)?.goalReview ? session : undefined);
       controller.signal.throwIfAborted();
       const profiles = loadedMembers.map(m => m.profile);
       const valid = await this.ledger.matchesWait(host, session, profiles, resume);
@@ -598,13 +601,14 @@ export class GroupOrchestrator {
           (admitted.length === remainingTurns && !plan.doneAfterRound && round < maxRounds);
         this.updateRunState(activeRun, {
           round, routeKind: plan.routeKind, queuedSpeakerIds: admitted.map((s) => s.id),
+          ...(coordination?.board ? { tasks: coordination.board.snapshot() } : {}),
           notice: limited ? "turnLimit" : plan.notice,
         });
 
         const roundInput = input ??= await prepareGroupInput(host, this.deps.dataDir, session, history,
           params.userMessage, params.prepared, userText, signal);
         const roundReferences = references ??= await groupReferences(host, sessionId, config, userText);
-        const check = continuous && coordination?.board ? await productionOutputCheck(session.projectPath, coordination.board.snapshot()) : undefined;
+        const check = coordination?.board && (continuous || coordination.board.isGoal) ? await productionOutputCheck(session.projectPath, coordination.board.snapshot()) : undefined;
         if (signal.aborted) break;
         const cueStart = !!cue && round === 1 && plan.routeKind === "mention" && admitted.length === 1 && admitted[0].id === cue.owner;
         const namedStart = namedTask && round === 1 && plan.routeKind === "mention" && admitted.length === 1;
@@ -640,7 +644,7 @@ export class GroupOrchestrator {
             protocolTools: { handoff: allowHandoff, askUser: true, taskPlan: Boolean(coordination && !coordination.board && round === 1) },
             onProtocolSignals: (sig) => { roundSignals.set(emp.id, sig); },
             run: { ...this.speakerRun(activeRun, emp.id), spend, overTokenBudget,
-              recover: replace || config.mode !== "handoff" ? undefined : failure => supervisor.interrupt({ round, remainingTurns,
+              recover: replace || coordination?.board?.isGoal || config.mode !== "handoff" ? undefined : failure => supervisor.interrupt({ round, remainingTurns,
                 replies: replies(), interrupted: { owner: emp.id, failure }, tasks: coordination?.board?.snapshot() }),
             },
           });
@@ -704,7 +708,14 @@ export class GroupOrchestrator {
           break;
         }
         this.persistRun(activeRun);
-        if (config.mode === "handoff") {
+        if (coordination?.board?.isGoal && board) {
+          if (board.tasks.every(t => t.status !== "pending" && t.status !== "running")) {
+            cursor.exhausted = true;
+            intended.clear();
+            this.updateRunState(activeRun, { notice: coordination.board.hasFinalReview() ? undefined : "runFailed" });
+            break;
+          }
+        } else if (config.mode === "handoff") {
           const summary = continuous && !!coordination && (plan.routeKind === "summary" || !!coordination.board?.hasFinalReview());
           if (continuous && (roundResults.some(m => m?.status === "error") ||
               (summary && board?.tasks.some(t => t.status !== "done" || t.note)))) {

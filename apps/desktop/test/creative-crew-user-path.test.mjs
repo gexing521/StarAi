@@ -56,14 +56,18 @@ window.probe = async () => {
   const app = createRoot(document.querySelector("#root"));
   flushSync(() => app.render(<EmployeesPage />));
   await paint();
-  check(document.querySelector(".employees-title")?.textContent === "Star Agent", "agent page title");
+  check(document.querySelector(".employees-title")?.textContent === "群星 · 专家库", "expert directory title");
   check(!all(".starter-team-card").length, "templates in employee directory");
   const openGroup = async () => {
     const trigger = document.querySelector('.employees-header [aria-haspopup="dialog"]');
-    check(trigger?.textContent.trim() === "Star Team", "team creation action");
+    check(trigger?.textContent.trim() === "天枢 · 指挥台", "command action");
     trigger.click();
     await paint();
-    check(document.querySelector("dialog[open] #group-create-title")?.textContent === "Star Team", "team dialog title");
+    check(document.querySelector("dialog[open] #group-create-title")?.textContent === "天枢 · 指挥台", "command dialog title");
+    if (document.querySelector('dialog[data-view="goal"]')) {
+      all("dialog .settings-segment button").find(b => b.textContent === "团队模板").click();
+      await paint();
+    }
   };
   await openGroup();
   check(all("dialog[open] .starter-team-card").length === 5, "missing group templates");
@@ -85,7 +89,7 @@ window.probe = async () => {
       check(el.scrollWidth <= el.clientWidth, "overflow: " + team.name);
       const people = [...el.querySelectorAll(".starter-team-member")];
       check(people.map(p => p.dataset.employeeId).join() === team.memberPresetIds.join(), "displayed order");
-      check(people.filter(p => p.dataset.employeeId === "chenmo-engineer").length === 1, "missing developer on card");
+      check(new Set(people.map(p => p.dataset.employeeId)).size === people.length, "duplicate on card");
       check(people.every(p => p.querySelector(".starter-team-member-role").textContent), "missing role");
       check(el.querySelector(".starter-team-meta").textContent.includes(people.length + " 人"), "member count");
     }
@@ -105,7 +109,7 @@ window.probe = async () => {
     check(groups[i]?.title === team.name && config.mode === team.mode && config.leaderId === team.leaderPresetId &&
       config.memberIds.join() === team.memberPresetIds.join() && config.maxTurns >= config.memberIds.length, "incomplete roster");
     if (team.mode === "handoff") check(config.continuousHandoff === true, "starter handoff was capped");
-    check(config.memberIds.filter(id => id === "chenmo-engineer").length === 1, "missing developer in group");
+    check(!config.memberIds.includes("chenmo-engineer") === (team.id === "decision-council"), "developer scope");
     check(records.size === new Set(teams.slice(0, i + 1).flatMap(t => t.memberPresetIds)).size, "shared members");
     await openGroup();
   }
@@ -120,6 +124,27 @@ window.probe = async () => {
     await paint();
   };
   await cancel();
+  const filter = async name => {
+    all(".emp-filter-pill").find(b => b.textContent.startsWith(name)).click();
+    await paint();
+    return all(".employee-card").map(el => el.dataset.employeeId).sort();
+  };
+  check((await filter("写作")).join() === "wenxi-copywriter,xiazhi-writer", "unrelated creative roles in writing");
+  check((await filter("导演")).join() === "luoyin-mv,shenyan-director", "direction filter");
+  check((await filter("影音制作")).length === 4, "production filter");
+  check((await filter("设计")).join() === "linche-designer", "design filter");
+  await filter("全部");
+  const twin = { ...records.get("wenxi-copywriter"), id: "copy-twin", displayName: "另一位文案" };
+  records.set(twin.id, twin);
+  await useEmployeesStore.getState().refreshEmployees();
+  await paint();
+  check(all(".employee-card").length === 16, "similar role not folded");
+  document.querySelector(".employees-similar").click();
+  await paint();
+  check(all(".employee-card").length === 17, "similar profile not reachable");
+  records.delete(twin.id);
+  await useEmployeesStore.getState().refreshEmployees();
+  await paint();
   const pick = all(".employee-card-select")[0];
   pick.click();
   await paint();

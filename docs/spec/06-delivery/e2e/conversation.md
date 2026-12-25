@@ -2,7 +2,7 @@
 
 ## E2E-EMPLOYEES-creative-crews
 
-Boot a fresh isolated profile offline without visiting Star Agent. Verify
+Boot a fresh isolated profile offline without visiting Star Atlas. Verify
 all sixteen staff are already available with no install action on opening
 the page. Upgrade a partial roster, preserving disabled and customized staff
 and unrecognized same-name files. Remove a starter, restart, verify it stays
@@ -15,8 +15,8 @@ with missing staff and simulate a persistent write failure. Verify starter card
 images decode. Fail one member installation: show the error, create no group,
 then retry without overwriting existing staff. Create all five teams. Verify
 the displayed names, roles and counts correspond to the created rosters in
-order (4, 4, 3, 3, 3), with the configured leader and mode. Verify one developer
-on each card and in each created group, last in handoffs. Check narrow and
+order (4, 4, 3, 3, 3), with the configured leader and mode. Verify the decision
+council needs no developer and production handoffs end in engineering. Check narrow and
 wide layout. Install the remaining presets and check sixteen portraits.
 Verify a missing personal photo falls back to the starter portrait on the
 employee card. Preserve a custom prompt; upgrade only untouched old text.
@@ -74,9 +74,26 @@ reviewed scope, preserves activation and rejects an intervening edit or a
 same-name creation. Coverage: `group-image-ipc.test.mjs`,
 `group-orchestrator.test.mjs`, `group-learning.test.mjs` and Host tests.
 
+## E2E-GROUP-goal-delivery
+
+In an isolated profile, enter a goal from Star Command. Simulate a tool-free
+planner. Check that planning alone creates no session; cancel, edit the goal
+and change projects while it is pending. Reject late responses. Preview the
+steps, dependencies and file outputs, reassign two steps to the same specialist
+and choose another reviewer. Block self-review. Retry a failed send without
+creating another group. Also launch directly from a goal without previewing.
+
+Run a scripted group. Verify the original goal, visible running tasks, no
+second planning pass and a single independent read-only synthesis. Reject
+unavailable assignments and duplicate starts. Stop and continue without
+repeating finished work. Do not approve a missing or unchanged output or
+silently turn a rejection into delivery. Existing manual groups still work.
+Coverage: `group-workspace.test.mjs`, `group-goal.test.mjs`,
+`group-image-ipc.test.mjs`, `group-task-board.test.mjs`.
+
 ## E2E-GROUP-workspace
 
-Open Star Team next to Star Agent. Check the member guidance, minimum
+Open Star Command next to Star Atlas. Choose manual setup. Check the member guidance, minimum
 selection, first-member leadership, default title and optional avatar. Create
 the group and verify one identity across the session badge, header and empty
 view. Change the photo and restore the default in settings. Also check the

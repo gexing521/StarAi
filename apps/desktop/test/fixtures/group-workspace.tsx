@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
+import { IPC, MAX_GROUP_GOAL_LENGTH, type GroupGoalPlan } from "@pi-desktop/shared";
+import { GroupCreateDialog } from "../../src/features/chat/group/GroupCreateDialog";
 import { ChatSurface } from "../../src/components/ChatSurface";
 import { SidebarPrimaryNav } from "../../src/components/SidebarNavigation";
 import { SessionIdentityBadge } from "../../src/components/employees/EmployeeAvatar";
@@ -59,13 +61,169 @@ async function checkCompletions() {
   await typeDraft("");
 }
 
+const newGroup = '[data-nav="new-group"]';
+const launch = 'dialog [type="submit"]';
+const preview = 'dialog .group-goal-preview';
+const cancel = 'dialog .group-create-cancel';
+const switchTo = (view: "goal" | "templates" | "manual") =>
+  click(`dialog .settings-segment button:nth-child(${["goal", "templates", "manual"].indexOf(view) + 1})`);
+
+async function typeGoal(text: string) {
+  const field = hit('dialog[data-view="goal"] textarea');
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await paint();
+}
+
+async function checkGoalCreation() {
+  const goal = "Compare three services.\nRecommend one for a small team.";
+  const plan: GroupGoalPlan = { leaderId: "member-0", tasks: [
+    { id: "t1", title: "Research options", assignee: "member-1", dependsOn: [], outputs: ["notes.md"] },
+    { id: "t2", title: "Compare services", assignee: "member-2", dependsOn: ["t1"], outputs: [] },
+  ] };
+  const proposal = { plan, eligibleIds: ["member-0", "member-1", "member-2", "member-3"] };
+  const plans: Array<{ goal: string; projectPath?: string; requestId: string }> = [];
+  const cancelled: string[] = [];
+  const sent: Array<{ sessionId: string; text: string; goalPlan: GroupGoalPlan }> = [];
+  const created: Parameters<typeof api.createSession>[0][] = [];
+  const originalCreate = api.createSession;
+  const originalInvoke = window.piDesktop.invoke;
+  let finishPlan: (errorCode?: string) => void;
+  let failCreate = false;
+  let failSend = false;
+  api.createSession = async (params) => {
+    if (failCreate) throw new Error("Private storage error");
+    created.push(params);
+    return originalCreate(params);
+  };
+  Object.assign(window.piDesktop, { invoke: async (channel: string, payload: typeof plans[number] & typeof sent[number]) => {
+    if (channel === IPC.invoke.groupPlanGoal) {
+      plans.push(payload);
+      return new Promise(resolve => {
+        finishPlan = (code) => resolve(code ? { ok: false, error: { code, message: "Private planner error" } }
+          : { ok: true, data: proposal });
+      });
+    }
+    if (channel === IPC.invoke.groupCancelGoal) {
+      cancelled.push(payload.requestId);
+      return { ok: true, data: { ok: true } };
+    }
+    if (channel === IPC.invoke.groupSend) {
+      sent.push(payload);
+      return failSend ? { ok: false, error: { code: "UNAVAILABLE", message: "Private send error" } }
+        : { ok: true, data: { ok: true, runId: "mock", userMessageId: "first" } };
+    }
+    return originalInvoke(channel, payload);
+  } });
+  const employees = useEmployeesStore.getState().employees;
+  useEmployeesStore.setState({ employees: employees.slice(0, 1) });
+  useAppStore.setState({ activeProjectPath: "/demo" });
+  await click(newGroup);
+  check(find('dialog[data-view="goal"] textarea') && !find("dialog .starter-team-card"), "goal first");
+  check(find("dialog [role=alert]") && hit("dialog .group-install-starters") && !plans.length, "starter recovery before planning");
+  useEmployeesStore.setState({ employees });
+  await paint();
+  check(find(launch).matches(":disabled") && find(preview).matches(":disabled") &&
+    (find("dialog textarea") as HTMLTextAreaElement).maxLength === MAX_GROUP_GOAL_LENGTH, "bounded empty goal");
+  await typeGoal(goal);
+  await click(launch);
+  (find("dialog form") as HTMLFormElement).requestSubmit();
+  check(plans.length === 1 && plans[0].goal === goal && plans[0].projectPath === "/demo" &&
+    /^[a-f0-9-]{36}$/.test(plans[0].requestId) && !created.length, "one project-bound planning request");
+  await click(cancel);
+  finishPlan();
+  await paint();
+  check(!find("dialog") && cancelled.join() === plans[0].requestId && !created.length && !sent.length, "cancel discards late launch");
+
+  await click(newGroup);
+  await typeGoal(goal);
+  await click(launch);
+  const finishStale = finishPlan;
+  await typeGoal("Different goal");
+  await click(preview);
+  finishStale();
+  await paint();
+  check(cancelled.at(-1) === plans[1].requestId && !created.length && !find(".group-goal-plan"), "stale goal ignored");
+  useAppStore.setState({ activeProjectPath: "/other" });
+  finishPlan();
+  await paint();
+  check(cancelled.at(-1) === plans[2].requestId && !find(".group-goal-plan"), "project switch cancels planning");
+  for (const code of ["INVALID_ARGUMENT", "NOT_FOUND"]) {
+    await click(preview);
+    finishPlan(code);
+    await paint();
+    const alert = find("dialog [role=alert]");
+    check(alert && !/Private|groupChat\./.test(alert.innerText) && !created.length, `localized ${code}`);
+  }
+  hit("dialog .group-install-starters");
+  await typeGoal(goal);
+  await click(preview);
+  finishPlan();
+  await paint();
+  check(!created.length && !sent.length && find(".group-goal-plan").innerText.includes("notes.md") &&
+    find(".group-goal-plan").innerText.includes(i18n.t("groupChat.goal.after", { steps: "1" })), "preview shows dependencies and outputs only");
+  useAppStore.setState({ activeProjectPath: "/demo" });
+  await paint();
+  check(!find(".group-goal-plan"), "old project preview discarded");
+  await click(preview);
+  finishPlan();
+  await paint();
+  for (const locale of Object.keys(catalogs)) {
+    await i18n.changeLanguage(locale);
+    await paint();
+    const body = find(".group-create-body");
+    check(!find("dialog").innerText.includes("groupChat.") && body.scrollWidth <= body.clientWidth && hit(launch), `preview layout ${locale}`);
+  }
+  await i18n.changeLanguage("zh-CN");
+  await paint();
+  const selects = [...document.querySelectorAll<HTMLSelectElement>(".group-goal-plan select")];
+  check(selects.length === 3 && selects.every(el => !el.querySelector('[value="member-4"]')), "only eligible experts");
+  async function choose(index: number, id: string) {
+    selects[index].value = id;
+    selects[index].dispatchEvent(new Event("change", { bubbles: true }));
+    await paint();
+  }
+  await choose(0, "member-2");
+  await choose(2, "member-2");
+  check(find(launch).matches(":disabled") && find("dialog [role=alert]"), "self-review blocked");
+  await choose(2, "member-3");
+  const count = plans.length;
+  failCreate = true;
+  await click(launch);
+  check(find("dialog [role=alert]") && !created.length && !sent.length, "failed creation retains the edited plan");
+  failCreate = false;
+  failSend = true;
+  hit(launch).click();
+  (find("dialog form") as HTMLFormElement).requestSubmit();
+  await paint();
+  check(created.length === 1 && sent.length === 1 && !find("dialog [role=alert]").innerText.includes("Private"), "failed send after a single creation");
+  failSend = false;
+  await click(launch);
+  const config = created[0].groupConfig;
+  check(!find("dialog") && plans.length === count && created.length === 1 && sent.length === 2 &&
+    sent.every(s => s.sessionId === "test-group" && s.text === goal && s.goalPlan.leaderId === "member-3" &&
+      s.goalPlan.tasks.length === 2 && s.goalPlan.tasks[0].assignee === "member-2"), "retry sends the edited proposal to the same team");
+  check(created[0].projectPath === "/demo" && config?.mode === "handoff" && config.maxRounds === 6 && config.continuousHandoff === false &&
+    config.leaderId === "member-3" && config.memberIds.join() === "member-3,member-2", "bounded roster follows assignments");
+  await click(newGroup);
+  await typeGoal(goal);
+  await click(launch);
+  finishPlan();
+  await paint();
+  check(!find("dialog") && created.length === 2 && sent.length === 3 && sent[2].goalPlan.leaderId === "member-0" &&
+    new Set(plans.map(p => p.requestId)).size === plans.length, "direct start uses a fresh proposal");
+  api.createSession = originalCreate;
+  Object.assign(window.piDesktop, { invoke: originalInvoke });
+  useAppStore.setState({ activeProjectPath: undefined, activeSessionId: undefined, sessions: [], retainedSessionIds: [] });
+}
+
 async function run() {
   await i18n.use(initReactI18next).init({ lng: "zh-CN", keySeparator: false,
-    resources: Object.fromEntries((["en", "zh-CN", "zh-TW"] as const).map((locale) =>
-      [locale, { translation: flattenCatalog(catalogs[locale]) }])) });
+    resources: Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) =>
+      [locale, { translation: flattenCatalog(catalog) }])) });
   Object.assign(window, { piDesktop: { invoke: async () => ({ ok: true, data: { sessionId: "test-group", revision: 0, todos: [], tasks: [], plans: [] } }), on: () => () => {} } });
   const employees = Array.from({ length: 12 }, (_, i) => ({ id: `member-${i}`, displayName: `Member ${i}`,
-    name: `member-${i}`, avatarTone: "indigo", avatarGlyph: "M", role: "Designer", knowledgeSources: [] }));
+    name: `member-${i}`, enabled: true, avatarTone: "indigo", avatarGlyph: "M", role: "Designer", knowledgeSources: [] }));
   useEmployeesStore.setState({ loaded: true, employees });
   const root = createRoot(find("#root"), { onUncaughtError: (error, info) => {
     document.body.innerText = String(error) + info.componentStack;
@@ -95,15 +253,23 @@ async function run() {
   flushSync(() => root.render(<SidebarPrimaryNav onNewTask={() => {}} />));
   await paint();
   check(find('[data-nav="employees"]').parentElement === find('[data-nav="new-group"]').parentElement, "not a peer");
-  await click('[data-nav="new-group"]');
-  check(find("dialog .starter-team-card") && !find("dialog .group-create-roster"), "expected starter teams first");
-  const switchTo = (index: number) => click(`dialog .settings-segment button:nth-child(${index})`);
-  await switchTo(2);
+  await checkGoalCreation();
+  created = undefined;
+  flushSync(() => root.render(<GroupCreateDialog initialIds={["member-1"]} initialTitle="Draft" onClose={() => {}} />));
+  await paint();
+  check(find('dialog[data-view="manual"] .group-create-roster label:nth-child(2) :checked'), "directory preselection opens manual");
+  flushSync(() => root.render(<SidebarPrimaryNav onNewTask={() => {}} />));
+  await paint();
+  await click(newGroup);
+  await typeGoal("Goal draft");
+  await switchTo("manual");
   check(find("dialog").innerText.includes("团队负责人"), "missing guidance");
   await click(".group-create-roster label:first-child");
-  await switchTo(1);
+  await switchTo("templates");
   check(find("dialog .starter-team-card"), "missing templates after switching");
-  await switchTo(2);
+  await switchTo("goal");
+  check((find("dialog textarea") as HTMLTextAreaElement).value === "Goal draft", "lost goal draft");
+  await switchTo("manual");
   check(find(".group-create-roster label:first-child :checked"), "lost manual selection");
   check(find('dialog [type="submit"]').matches(":disabled"), "one member accepted");
   await click(".group-create-roster label:nth-child(2)");

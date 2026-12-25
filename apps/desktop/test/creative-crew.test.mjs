@@ -9,10 +9,10 @@ const { builtinSkills, loadBuiltinSkillBody, assertBuiltinSkillEnabled } = await
 const presets = shared.EMPLOYEE_STARTER_PRESETS;
 const { planGroupRound } = await import("../electron/main/services/group-router.ts");
 
-test("every compact starter team includes one developer with a valid lead", () => {
+test("compact templates use distinct specialists and reserve development for production teams", () => {
   for (const team of shared.STARTER_EMPLOYEE_TEAMS) {
     assert.ok(team.memberPresetIds.length >= 2 && team.memberPresetIds.length <= 4, team.id);
-    assert.equal(team.memberPresetIds.filter(id => id === "chenmo-engineer").length, 1, team.id);
+    assert.equal(new Set(team.memberPresetIds).size, team.memberPresetIds.length, team.id);
     assert.ok(team.memberPresetIds.includes(team.leaderPresetId), team.id);
   }
   assert.deepEqual(shared.STARTER_EMPLOYEE_TEAMS.map(t => t.memberPresetIds), [
@@ -20,7 +20,7 @@ test("every compact starter team includes one developer with a valid lead", () =
     ["shenyan-director", "xiazhi-writer", "yinxing-video", "chenmo-engineer"],
     ["suhe-pm", "linche-designer", "chenmo-engineer"],
     ["suhe-pm", "chenmo-engineer", "wenxi-copywriter"],
-    ["zhouyan-researcher", "chenmo-engineer", "suhe-pm"],
+    ["zhouyan-researcher", "luming-architect", "suhe-pm"],
   ]);
 });
 

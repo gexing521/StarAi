@@ -276,6 +276,17 @@ export type GroupRunState = {
 
 /** Tasks one coordinator plan may hold; a longer plan falls back to the fixed crew schedule. */
 export const MAX_GROUP_TASKS = 12;
+export const MAX_GROUP_GOAL_LENGTH = 3000;
+
+/** Editable proposals contain work only. The host owns status, review and delivery. */
+export type GroupGoalPlan = {
+  leaderId: string;
+  tasks: Array<{ id: string; title: string; assignee: string; dependsOn: string[]; outputs: string[] }>;
+};
+
+export function goalMemberIds(plan: GroupGoalPlan): string[] {
+  return [...new Set([plan.leaderId, ...plan.tasks.map(task => task.assignee)])];
+}
 /** Declared outputs per task the coordinator checks before dependents start. */
 export const MAX_GROUP_TASK_OUTPUTS = 8;
 
@@ -290,6 +301,8 @@ export type GroupTaskNote = "failed" | "missingOutput" | "upstream" | "awaitingU
 export type GroupTask = {
   /** Absent on earlier boards. A review never authorizes production tools. */
   kind?: "work" | "review";
+  /** Set by the host for the final, independent goal review, never by a model. */
+  goalReview?: true;
   reviewOutcome?: "approved" | "changes_requested" | "blocked";
   id: string;
   title: string;

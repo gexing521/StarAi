@@ -26,7 +26,7 @@ function project(t) {
   return dir;
 }
 
-function harness({ projectPath, completeTurn, maxTurns }) {
+function harness({ projectPath, completeTurn, maxTurns, members = roster }) {
   const persisted = [];
   const events = [];
   const states = [];
@@ -45,7 +45,7 @@ function harness({ projectPath, completeTurn, maxTurns }) {
         return { ok: true };
       }
       if (method === "agents.read") {
-        const record = roster.find((m) => m.id === params.id);
+        const record = members.find((m) => m.id === params.id);
         return record ? { subagent: record, body: "" } : { subagent: null };
       }
       if (method === "employee.knowledgeIndex") return { entries: [] };
@@ -62,7 +62,7 @@ function harness({ projectPath, completeTurn, maxTurns }) {
     }),
     completeTurn, retryDelaysMs: [],
   });
-  return { orchestrator, persisted, events, states };
+  return { orchestrator, persisted, events, states, session };
 }
 
 const speaker = (context) => NAMES.find((name) => context.systemPrompt.includes(`姓名：${name}`));
@@ -277,4 +277,87 @@ test("without a valid plan the coordinator keeps the fixed crew schedule", async
   assert.equal(h.states.at(-1).tasks, undefined);
   // An invalid plan block is still hidden from the stored brief.
   assert.doesNotMatch(replies(h.persisted)[0].content, /group-tasks/);
+});
+
+test("a goal launches the approved board directly, then a read-only lead delivers the reviewed result", async t => {
+  const seen = [];
+  const h = harness({ projectPath: project(t), completeTurn: async (_provider, context) => {
+    seen.push(context);
+    return { text: JSON.stringify(context).includes("REVIEW: approved") ? "Verified delivery.\nREVIEW: approved" : "Research complete." };
+  } });
+  h.session.groupConfig = { memberIds: ["member-0", "member-1"], leaderId: "member-0", mode: "handoff", continuousHandoff: false };
+  const goalPlan = { leaderId: "member-0", tasks: [{ id: "t1", title: "Compare pricing", assignee: "member-1", dependsOn: [], outputs: [] }] };
+  await h.orchestrator.sendAndWait({ sessionId: groupId, text: "Compare pricing", goalPlan });
+  assert.deepEqual(replies(h.persisted).map(m => m.senderEmployeeId), ["member-1", "member-0"]);
+  assert.equal(replies(h.persisted).at(-1).routeMeta.returnReview, true);
+  assert.equal(replies(h.persisted).at(-1).content, "Verified delivery.");
+  assert.match(JSON.stringify(seen[1]), /Research complete/);
+  assert.equal(h.persisted[0].content, "Compare pricing");
+  assert.ok(h.states.some(s => s.tasks?.[0].status === "running"));
+  assert.equal(h.states.at(-1).tasks[1].reviewOutcome, "approved");
+  await assert.rejects(h.orchestrator.send({ sessionId: groupId, text: "Repeat", goalPlan }), { errorCode: "INVALID_ARGUMENT" });
+  assert.equal(h.persisted.length, 3);
+});
+
+const goalConfig = { memberIds: ["member-0", "member-1"], leaderId: "member-0", mode: "handoff", continuousHandoff: false };
+const goalTask = { id: "t1", title: "Compare pricing", assignee: "member-1", dependsOn: [], outputs: [] };
+const launch = (tasks = [goalTask]) => ({ sessionId: groupId, text: "Compare pricing", goalPlan: { leaderId: "member-0", tasks } });
+
+test("a stopped goal continues its pending review without repeating work or accepting another launch", { timeout: 8000 }, async t => {
+  const reviewing = Promise.withResolvers();
+  let work = 0;
+  let reviews = 0;
+  const h = harness({ projectPath: project(t), completeTurn: async (_provider, context, _level, { signal }) => {
+    if (taskOf(context)) { work++; return { text: "Price A: 1. Price B: 2." }; }
+    if (++reviews > 1) return { text: "A is cheaper.\nREVIEW: approved" };
+    reviewing.resolve();
+    return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  } });
+  h.session.groupConfig = goalConfig;
+  const first = h.orchestrator.send(launch());
+  await assert.rejects(h.orchestrator.send(launch()), { errorCode: "INVALID_ARGUMENT" });
+  await first;
+  await reviewing.promise;
+  await assert.rejects(h.orchestrator.send(launch()), { errorCode: "INVALID_ARGUMENT" });
+  assert.equal(h.orchestrator.stop(groupId), true);
+  await settled(h.orchestrator);
+  assert.equal(h.states.at(-1).resumable, true);
+  assert.deepEqual(h.states.at(-1).tasks.map(t => t.status), ["done", "pending"]);
+  await assert.rejects(h.orchestrator.send(launch()), { errorCode: "INVALID_ARGUMENT" });
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.equal(work, 1);
+  assert.equal(reviews, 2);
+  assert.equal(h.states.at(-1).tasks.at(-1).reviewOutcome, "approved");
+  assert.equal(h.persisted.filter(m => m.role === "user").length, 1);
+});
+
+test("a rejected goal review is terminal, never followed by a success summary", async t => {
+  for (const footer of ["REVIEW: changes_requested", "REVIEW: blocked", ""]) {
+    const h = harness({ projectPath: project(t), completeTurn: async (_provider, context) =>
+      ({ text: taskOf(context) ? "Price A: 1." : `Missing price B.\n${footer}` }) });
+    h.session.groupConfig = goalConfig;
+    await h.orchestrator.sendAndWait(launch());
+    assert.equal(h.states.at(-1).notice, "runFailed");
+    assert.equal(h.states.at(-1).tasks.at(-1).status, "blocked");
+    assert.equal(replies(h.persisted).length, 2);
+    assert.equal(replies(h.persisted).at(-1).content, "Missing price B.");
+  }
+});
+
+test("changed activation or forged assignments cannot append a goal, and a pre-existing file does not count", async t => {
+  const dir = project(t);
+  const members = [roster[0], { ...roster[1], role: "Research Analyst", permissionPreset: "edit", tools: ["Read", "Write"],
+    scope: { mode: "projects", projects: [join(dir, "elsewhere")] } }];
+  const h = harness({ projectPath: dir, members, completeTurn: async () => ({ text: "Claimed delivery" }) });
+  h.session.groupConfig = goalConfig;
+  await assert.rejects(h.orchestrator.send(launch()), { errorCode: "INVALID_ARGUMENT" });
+  members[1].scope.projects = [dir];
+  await assert.rejects(h.orchestrator.send(launch([{ ...goalTask, status: "done" }])), { errorCode: "INVALID_ARGUMENT" });
+  assert.equal(h.persisted.length, 0);
+  writeFileSync(join(dir, "table.csv"), "old price");
+  await h.orchestrator.sendAndWait(launch([{ ...goalTask, outputs: ["table.csv"] }]));
+  assert.deepEqual(h.states.at(-1).tasks.map(t => t.note), ["missingOutput", "upstream"]);
+  assert.equal(h.states.at(-1).notice, "runFailed");
+  assert.equal(replies(h.persisted).length, 1);
 });

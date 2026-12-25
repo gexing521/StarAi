@@ -228,7 +228,7 @@ export const STARTER_EMPLOYEE_TEAMS: readonly StarterEmployeeTeam[] = [
     description: "竞品调研、技术评估与产品决策",
     descriptionEn: "Competitor research, technical feasibility and product decisions",
     mode: "debate",
-    memberPresetIds: ["zhouyan-researcher", "chenmo-engineer", "suhe-pm"],
+    memberPresetIds: ["zhouyan-researcher", "luming-architect", "suhe-pm"],
     leaderPresetId: "suhe-pm",
   },
 ];

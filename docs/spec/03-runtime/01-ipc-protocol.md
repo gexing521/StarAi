@@ -1,5 +1,29 @@
 # 01. IPC Protocol
 
+### Goal-first group creation
+
+- `pi-desktop/group/plan-goal` takes `{requestId, goal, projectPath?}` and
+  returns `{plan, eligibleIds}`. A goal is at most 3,000 characters. Main
+  filters `agents.list` by activation and project, then uses the configured
+  default chat account for one tool-free JSON completion (thinking off,
+  2,000 output tokens, 45-second deadline). Only the redacted goal, a
+  workspace flag and short role, ID and file capability data are needed.
+  No profile bodies, credentials, memory or workspace paths are attached.
+  Planning neither creates a session nor dispatches work.
+- `pi-desktop/group/cancel-goal` takes `{requestId}` and returns `{ok: true}`.
+  Only the matching pending request is aborted. Upgrade admission applies to
+  planning, not cancellation. Quit also cancels outstanding requests.
+- `pi-desktop/group/send` accepts optional `goalPlan: {leaderId, tasks}` for
+  the first text-only send of an idle, bounded handoff group. Each of 1–11
+  work items has exactly `{id, title, assignee, dependsOn, outputs}`. Main
+  checks the current scoped roster, assignments, disciplines, dependency graph
+  and output claims again, including user-edited plans. Reject explicit
+  recipient restrictions, self-review, repeated launches and malformed plans
+  before appending the prompt; never fall through to ordinary routing.
+  A host-owned `goalReview` task depends on all work, uses read-only tools
+  and records the final verdict. Reuse the existing state event, task ledger,
+  Stop and Continue. Existing sends and saved groups need no migration.
+
 ### Private native window snapping
 
 `window.enableNativeSnap` is Main-to-Host only: `{nativeHandle: string, ownerPid: number}`

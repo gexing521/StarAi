@@ -1,4 +1,4 @@
-import { employeeProfileFromSubagentRecord, type SessionDetail, type UserSubagentRecord } from "@pi-desktop/shared";
+import { employeeProfileFromSubagentRecord, isActiveInProject, type SessionDetail, type UserSubagentRecord } from "@pi-desktop/shared";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import type { LoadedEmployee } from "./group-employee-turn.ts";
 
@@ -95,10 +95,11 @@ export async function truncateGroupRevision(
 }
 
 /** Read member profiles and bodies in member order. A deleted or unreadable member is skipped. */
-export async function loadGroupMembers(host: KnowledgeHostClient, memberIds: readonly string[]): Promise<LoadedEmployee[]> {
+export async function loadGroupMembers(host: KnowledgeHostClient, memberIds: readonly string[], scope?: { projectPath?: string }): Promise<LoadedEmployee[]> {
   const rows = await Promise.all(memberIds.map(async (id): Promise<LoadedEmployee | null> => {
     try {
       const res = await host.call<{ subagent?: UserSubagentRecord | null; body?: string }>("agents.read", { id });
+      if (scope && (!res?.subagent || res.subagent.id !== id || !isActiveInProject(res.subagent, scope.projectPath))) return null;
       return res?.subagent ? { profile: employeeProfileFromSubagentRecord(res.subagent), body: res.body ?? "" } : null;
     } catch {
       return null;

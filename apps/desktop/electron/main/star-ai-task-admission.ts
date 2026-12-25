@@ -5,7 +5,7 @@ import { IPC } from "@pi-desktop/shared";
 const taskStarts = new Set<string>([
   IPC.invoke.agentPrompt, IPC.invoke.agentQueuePush, IPC.invoke.agentSteer,
   IPC.invoke.agentCompact, IPC.invoke.groupSend, IPC.invoke.groupRegenerate, IPC.invoke.groupContinue,
-  IPC.invoke.employeesGenerateAvatar,
+  IPC.invoke.employeesGenerateAvatar, IPC.invoke.groupPlanGoal,
   IPC.invoke.scheduledExecute, IPC.invoke.scheduledRun, IPC.invoke.liveVoicePrepare,
   IPC.invoke.liveVoiceConnect,
 ]);

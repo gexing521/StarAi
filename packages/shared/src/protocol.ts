@@ -474,6 +474,8 @@ export const IPC = {
     groupActivity: "pi-desktop/group/activity",
     groupProposeLearning: "pi-desktop/group/learning/propose",
     groupApplyLearning: "pi-desktop/group/learning/apply",
+    groupPlanGoal: "pi-desktop/group/plan-goal",
+    groupCancelGoal: "pi-desktop/group/cancel-goal",
     groupSend: "pi-desktop/group/send",
     groupStop: "pi-desktop/group/stop",
     groupRegenerate: "pi-desktop/group/regenerate",

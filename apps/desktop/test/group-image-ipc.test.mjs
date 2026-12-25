@@ -106,3 +106,37 @@ test("upgrading a running chat is rejected under the session lease, then succeed
   assert.equal(writes, 1);
   assert.equal(locked, false);
 });
+
+test("goal IPC cancels only its own planning request, rejects duplicate IDs and forwards work, not authority", async () => {
+  const handlers = new Map();
+  const subagents = ["lead", "writer"].map(id => ({ id, name: id, role: "Copywriter", enabled: true, tools: ["Read"] }));
+  const goalPlan = { leaderId: "lead", tasks: [{ id: "t1", assignee: "writer", title: "Draft a name", dependsOn: [], outputs: [] }] };
+  const started = Promise.withResolvers();
+  let quit;
+  registerEmployeesIpc({
+    registrar: { handle: (name, handler) => handlers.set(name, handler) }, onQuit: fn => { quit = fn; },
+    getHost: () => ({ call: async method => { assert.equal(method, "agents.list"); return { subagents }; } }),
+    goalPlanner: { resolveProvider: async () => ({}), completeTurn: async (_p, _c, _t, { signal }) => {
+      started.resolve(signal);
+      await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+      return { text: JSON.stringify(goalPlan) };
+    } },
+  });
+  const plan = handlers.get(IPC.invoke.groupPlanGoal);
+  const cancel = handlers.get(IPC.invoke.groupCancelGoal);
+  const request = { goal: "Suggest a name", requestId: "one" };
+  await assert.rejects(plan({ ...request, requestId: "" }), { errorCode: "INVALID_ARGUMENT" });
+  const pending = plan(request);
+  const signal = await started.promise;
+  await assert.rejects(plan(request), { errorCode: "INVALID_ARGUMENT" });
+  await cancel({ requestId: "two" });
+  assert.equal(signal.aborted, false);
+  await cancel({ requestId: "one" });
+  await assert.rejects(pending, { errorCode: "GROUP_SUPERSEDED" });
+  const next = plan(request);
+  quit();
+  await assert.rejects(next, { errorCode: "GROUP_SUPERSEDED" });
+  const result = await groupHandler()({ sessionId: "new", text: request.goal, goalPlan, routine: { isCurrent: true } });
+  assert.deepEqual(result.goalPlan, goalPlan);
+  assert.equal(result.routine, undefined);
+});
