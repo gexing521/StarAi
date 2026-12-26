@@ -3982,20 +3982,18 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Preconditions**: A session where `Edit` on one path fails with a
   non-recoverable code every time.
 - **Steps**:
-  1. Emit three failing `Edit` calls on the same path within one prompt.
-  2. Observe the transcript after the agent loop stops.
-  3. Send a follow-up prompt in the same session.
-  4. Repeat with three failing `apply_patch` shell commands instead of `Edit`.
-- **Expected**: The third call carries the termination hint and the loop stops,
-  but the turn does not merely complete: the transcript ends on an assistant
-  error row with `MUTATION_RETRY_BUDGET_EXHAUSTED`, marked retriable, naming the
-  path and the next action, and the same code arrives as an error event. When the
-  last error is `EDIT_PARSE_FAILED`, the row's recovery hint explains the syntax
-  correction — for example, a body-bearing `PUT 48.=48` must be written as
-  `PUT 48.=48:` — and does not tell the agent to re-read solely to repair the
-  malformed payload. The turn is recorded as failed rather than completed with
-  no final message. Step 3 proceeds normally — the guard's counters are per
-  prompt. Step 4 produces the same row with `details.kind` of `patch-command`.
+  1. Emit three failing Edits on the same path from one prompt. Read the
+     file again and submit an empty `ops` plus a valid unique replacement.
+  2. In a fresh turn, submit six counted failures with no successful write.
+  3. Continue the task. Repeat exhaustion with shell patch commands.
+- **Expected**: Step 1 completes without another prompt or turn error. The
+  third failure includes a change of strategy. The sixth counted failure in
+  step 2 terminates the batch, marks the turn retriable, and emits a matching
+  `MUTATION_RETRY_BUDGET_EXHAUSTED` event. The paused card initially hides
+  technical details. Expand for the code, path and recovery hint. Continue
+  starts a new budget. Patch failures retain `details.kind` of `patch-command`.
+- **Automation**: `node scripts/e2e-edit-recovery.mjs`, runtime tests and
+  `apps/desktop/test/document-preview-electron.test.mjs`.
 - **Specs linked**: `03-runtime/18-line-anchored-edit-contract.md` §9.3,
   `03-runtime/03-tools-and-permissions.md` §4d,
   `03-runtime/08-error-codes.md` §3.3, ADR 0087

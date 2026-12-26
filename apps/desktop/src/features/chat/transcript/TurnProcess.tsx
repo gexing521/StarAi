@@ -1,5 +1,6 @@
 import { useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { CirclePause } from "lucide-react";
 import type { AgentActivity } from "@pi-desktop/shared";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { formatToolDuration } from "../../../lib/tool-display";
@@ -123,11 +124,14 @@ export function TurnProcess({
   // a lie there, so the duration is dropped instead.
   const hasTiming = startedAt !== undefined && seconds > 0;
   const phase = turnProcessPhase({ parts: turnParts, isActive, failed, stopped, activity });
+  const lastError = phase.kind === "failed"
+    ? turnParts.findLast(part => part.kind === "message" && !!part.message.error) : undefined;
+  const editPaused = lastError?.kind === "message" && lastError.message.error?.code === "MUTATION_RETRY_BUDGET_EXHAUSTED";
   // The header's label is the status alone. Duration and tool count are separate
   // values so each can be omitted independently, and the caret can follow the
   // last one instead of being pushed to the far edge of the band.
   const label = (() => {
-    if (phase.kind === "failed") return t("chat.processFailed");
+    if (phase.kind === "failed") return t(editPaused ? "chat.processEditPaused" : "chat.processFailed");
     if (phase.kind === "stopped") return t("chat.processStopped");
     if (phase.kind === "unsettled") return t("chat.processUnsettled");
     if (phase.kind === "completed") {
@@ -156,7 +160,7 @@ export function TurnProcess({
         onClick={disclosure.toggle}
       >
         <span className="tool-activity-icon" aria-hidden>
-          {phase.kind === "failed" ? <IconCircleAlert size={14} /> : <IconSparkles size={14} />}
+          {editPaused ? <CirclePause size={14} /> : phase.kind === "failed" ? <IconCircleAlert size={14} /> : <IconSparkles size={14} />}
         </span>
         <span className={`tool-activity-label${isActive ? " running" : ""}`}>
           {label}

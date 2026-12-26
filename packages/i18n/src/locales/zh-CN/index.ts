@@ -724,6 +724,7 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
     processStoppedFor: "已停止，{{time}}",
     processUnsettled: "结果未知",
     processFailed: "失败",
+    processEditPaused: "修改已暂停",
     processFailedFor: "失败，{{time}}",
     waitingForModel: "等待模型响应",
     startingTurn: "正在开始…",
@@ -3486,7 +3487,7 @@ sklm: {
       "模型未返回有效输出（可能是思考过程耗尽输出上限或空响应）。可点击继续重试，或适当调低推理档位。",
     MODEL_REFUSAL: "模型因内容策略拒绝回答。",
     MUTATION_RETRY_BUDGET_EXHAUSTED:
-      "同一处修改连续失败三次，本轮已停止，不再盲目重试。再说一次即可继续。",
+      "自动重试后仍未能完成这处修改。可从这里继续。",
     CONTEXT_TOO_LARGE: "上下文恢复后对话仍然过长。请缩短消息内容或新开对话。",
     CONTEXT_COMPACTION_FAILED: "无法压缩当前对话的模型上下文。",
     SUBAGENT_CONTEXT_OVERFLOW:

@@ -1168,8 +1168,9 @@ journeys cover successful reads, saves and directory browsing.
   - The non-zero Bash command is marked failed while retaining its exit code,
     stdout, and stderr for the agent and diagnostics.
   - The retry performs one fresh read and operates on the current file; once
-    that path has spent its recovery graces, the third counted same-path failure
-    — or a third failed shell patch command — returns a terminating tool result
+    that path has spent its recovery graces the third counted failure requests
+    a different strategy. Six counted failures on one path or the shell patch
+    key return a terminating tool result
     plus a visible `MUTATION_RETRY_BUDGET_EXHAUSTED` row, stops the mutation
     workflow, and does not repeatedly modify an old patch artifact or its hunk
     headers.
@@ -2570,7 +2571,7 @@ are withdrawn with ADR 0165.
 ## Delegate mutation recovery isolation
 
 - Start two Task delegates editing the same file. Delegate A produces text and
-  fails three Edits; B fails twice and then completes. A is failed with
+  fails six Edits. B fails twice and then completes. A is failed with
   `MUTATION_RETRY_BUDGET_EXHAUSTED`, B completes, and the parent has no mutation
   error. Resume A with a corrected task and verify successful completion.
 - Run the same flow with failing shell patch commands. Repeat with one delegate
@@ -2584,8 +2585,8 @@ are withdrawn with ADR 0165.
 ## Mutation recovery file aliases
 
 - Retry a failing Edit using relative, absolute, `.`/`..`, directory-link and
-  Windows case-alias spellings of the same existing file. The third counted
-  failure terminates; changing spelling does not grant another recoverable-code
+  Windows case-alias spellings of the same existing file. The sixth counted
+  failure terminates and changing spelling does not grant another recoverable-code
   grace. Distinct files retain independent budgets.
 - Successfully Edit or Write through an alias and retry: the count and grace
   reset. Removing the file through a linked path clears its pre-mutation identity.

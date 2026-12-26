@@ -1869,12 +1869,12 @@ describe("DesktopAgentRuntime configuration matching", () => {
     expect(prompt).toContain("hand-edited unified-diff files");
     expect(prompt).toContain("Do not use shell apply_patch, git apply, patch");
     expect(prompt).toContain("Never modify the same path concurrently");
-    expect(prompt).toContain("After three failed edit attempts on the same path");
+    expect(prompt).toContain("change strategy in the same turn");
 
     const edit = (runtime as any).agent.state.tools.find(
       (tool: any) => tool.name === "Edit",
     );
-    expect(edit.description).toContain("never old_string");
+    expect(edit.description).toContain("unique exact old_string/new_string pair instead of ops");
     expect(edit.description).toContain("same path concurrently");
     expect(edit.description).toContain("PUT N.=M:");
     expect(edit.description).toContain("PUT 48.=48:");
@@ -2028,7 +2028,36 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
-  it("terminates a repeated Edit mismatch on the third failed attempt", async () => {
+  it("keeps the turn alive after three failed edits and guides an automatic correction", async () => {
+    const onEvent = vi.fn();
+    let calls = 0;
+    const host = { call: vi.fn(async (method: string) => {
+      if (method !== "tools.execute") return;
+      return ++calls <= 3
+        ? { ok: false, isError: true, errorCode: "EDIT_PARSE_FAILED", content: { error: "ops is empty" } }
+        : { ok: true, content: { tag: "CDEF" } };
+    }) };
+    const runtime = createRuntime({ host, onEvent });
+    const edit = runtimeTool(runtime, "Edit");
+    const args = { path: "src/example.ts", tag: "ABCD", ops: "" };
+    try {
+      for (let i = 1; i <= 3; i++) {
+        const result = await edit.execute(`bad-${i}`, args);
+        expect(result.isError).toBe(true);
+        expect(result.details).toEqual({ error: "ops is empty" });
+        expect(result.terminate).toBeUndefined();
+        expect(JSON.stringify(result.content)).toContain(i === 3 ? "Change strategy" : "PUT");
+      }
+      const corrected = await edit.execute("fixed", { ...args, ops: "PUT 1:\n+changed" });
+      expect(corrected.isError).toBe(false);
+      expect(calls).toBe(4);
+      expect(onEvent.mock.calls.some(([envelope]) => envelope.event.type === "error")).toBe(false);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("terminates a repeated Edit mismatch after a bounded recovery cycle", async () => {
     const host = {
       call: vi
         .fn()
@@ -2061,10 +2090,13 @@ describe("DesktopAgentRuntime configuration matching", () => {
       agent.afterToolCall({ toolCall: { id: "edit-2" } }),
     ).resolves.toEqual({ isError: true });
 
-    const third = await edit.execute("edit-3", args);
-    expect(third.terminate).toBe(true);
+    for (let i = 3; i <= 5; i++) {
+      expect((await edit.execute(`edit-${i}`, args)).terminate).toBeUndefined();
+    }
+    const final = await edit.execute("edit-6", args);
+    expect(final.terminate).toBe(true);
     await expect(
-      agent.afterToolCall({ toolCall: { id: "edit-3" } }),
+      agent.afterToolCall({ toolCall: { id: "edit-6" } }),
     ).resolves.toEqual({ isError: true, terminate: true });
 
     await runtime.dispose();
@@ -2088,9 +2120,10 @@ describe("DesktopAgentRuntime configuration matching", () => {
       const runtime = createRuntime({ host, projectPath: root });
       const edit = runtimeTool(runtime, "Edit");
       try {
+        aliases = [...aliases, ...aliases];
         for (const [index, path] of aliases.entries()) {
           const result = await edit.execute(`alias-${index}`, { path, tag: "ABCD", ops: "bad ops" });
-          expect(result.terminate).toBe(index === 2 ? true : undefined);
+          expect(result.terminate).toBe(index === 5 ? true : undefined);
         }
         // Bookkeeping must not rewrite arguments or replace Host authority.
         expect(host.call.mock.calls.filter(([method]) => method === "tools.execute").map(([, params]) => (params as { args: { path: string } }).args.path)).toEqual(aliases);
@@ -2110,10 +2143,10 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const runtime = createRuntime({ host, projectPath: root });
     const edit = runtimeTool(runtime, "Edit");
     try {
-      const aliases = ["example.ts", "./example.ts", join(root, "example.ts"), "sub/../example.ts"];
+      const aliases = ["example.ts", "./example.ts", join(root, "example.ts"), "sub/../example.ts", "example.ts", "./example.ts", join(root, "example.ts")];
       for (const [index, path] of aliases.entries()) {
         const result = await edit.execute(`grace-${index}`, { path, tag: "ABCD", ops: "PUT 1.=1:\n+fresh" });
-        expect(result.terminate).toBe(index === 3 ? true : undefined);
+        expect(result.terminate).toBe(index === 6 ? true : undefined);
       }
     } finally {
       await runtime.dispose();
@@ -2138,9 +2171,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
       const args = { path: "example.ts", tag: "ABCD", ops: "PUT 1.=1:\n+fresh", content: "fresh" };
       for (let i = 0; i < 3; i++) expect((await edit.execute(`before-${i}`, args)).terminate).toBeUndefined();
       expect((await succeedingTool.execute("success", { ...args, path: join(root, "example.ts") })).isError).toBe(false);
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 7; i++) {
         const result = await edit.execute(`after-${i}`, args);
-        expect(result.terminate).toBe(i === 3 ? true : undefined);
+        expect(result.terminate).toBe(i === 6 ? true : undefined);
       }
     } finally {
       await runtime.dispose();
@@ -2158,9 +2191,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const runtime = createRuntime({ host, projectPath: root });
     const edit = runtimeTool(runtime, "Edit");
     try {
-      for (const [index, path] of ["a.ts", "./a.ts", "b.ts", join(root, "a.ts")].entries()) {
+      for (const [index, path] of ["a.ts", "./a.ts", "b.ts", "a.ts", "./a.ts", "a.ts", join(root, "a.ts")].entries()) {
         const result = await edit.execute(`independent-${index}`, { path, tag: "ABCD", ops: "bad ops" });
-        expect(result.terminate).toBe(index === 3 ? true : undefined);
+        expect(result.terminate).toBe(index === 6 ? true : undefined);
       }
     } finally {
       await runtime.dispose();
@@ -2177,9 +2210,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const runtime = createRuntime({ host, scratchDir: root });
     const edit = runtimeTool(runtime, "Edit");
     try {
-      for (const [index, path] of ["example.ts", join(root, "example.ts"), "./example.ts"].entries()) {
+      for (const [index, path] of ["example.ts", join(root, "example.ts"), "./example.ts", "example.ts", "./example.ts", "example.ts"].entries()) {
         const result = await edit.execute(`scratch-${index}`, { path, tag: "ABCD", ops: "bad ops" });
-        expect(result.terminate).toBe(index === 2 ? true : undefined);
+        expect(result.terminate).toBe(index === 5 ? true : undefined);
       }
     } finally {
       await runtime.dispose();
@@ -2244,10 +2277,15 @@ describe("DesktopAgentRuntime configuration matching", () => {
       agent.afterToolCall({ toolCall: { id: "patch-2" } }),
     ).resolves.toEqual({ isError: true });
 
-    const third = await bash.execute("patch-3", secondArgs);
-    expect(third.terminate).toBe(true);
+    for (let i = 3; i <= 5; i++) {
+      const recovery = await bash.execute(`patch-${i}`, secondArgs);
+      expect(recovery.terminate).toBeUndefined();
+      expect(recovery.content[0].text).toContain("targeted Edit");
+    }
+    const last = await bash.execute("patch-6", secondArgs);
+    expect(last.terminate).toBe(true);
     await expect(
-      agent.afterToolCall({ toolCall: { id: "patch-3" } }),
+      agent.afterToolCall({ toolCall: { id: "patch-6" } }),
     ).resolves.toEqual({ isError: true, terminate: true });
 
     await runtime.dispose();
@@ -2273,11 +2311,11 @@ describe("DesktopAgentRuntime configuration matching", () => {
       command: 'git -C "/tmp/my project" apply --check /tmp/change.patch',
     };
 
-    for (const [index, id] of ["quoted-patch-1", "quoted-patch-2", "quoted-patch-3"].entries()) {
+    for (const [index, id] of Array.from({ length: 6 }, (_, i) => `quoted-patch-${i + 1}`).entries()) {
       const result = await bash.execute(id, quotedArgs);
-      const expected = index === 2 ? { isError: true, terminate: true } : { isError: true };
+      const expected = index === 5 ? { isError: true, terminate: true } : { isError: true };
       await expect(agent.afterToolCall({ toolCall: { id } })).resolves.toEqual(expected);
-      expect(result.terminate).toBe(index === 2 ? true : undefined);
+      expect(result.terminate).toBe(index === 5 ? true : undefined);
     }
 
     await runtime.dispose();
@@ -2303,7 +2341,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       { command: 'printf "%s" x # ; patch notes' },
     ];
     for (const [index, args] of inertArgs.entries()) {
-      for (let attempt = 1; attempt <= 5; attempt += 1) {
+      for (let attempt = 1; attempt <= 7; attempt += 1) {
         const id = `inert-${index}-${attempt}`;
         const result = await bash.execute(id, args);
         await expect(agent.afterToolCall({ toolCall: { id } })).resolves.toEqual({
@@ -2343,7 +2381,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       { command: 'cat <<""\npatch notes' },
     ];
     for (const [index, args] of payloadOnly.entries()) {
-      for (let attempt = 1; attempt <= 5; attempt += 1) {
+      for (let attempt = 1; attempt <= 7; attempt += 1) {
         const id = `looks-closed-${index}-${attempt}`;
         const result = await bash.execute(id, args);
         await expect(agent.afterToolCall({ toolCall: { id } })).resolves.toEqual({
@@ -2373,12 +2411,12 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const bash = agent.state.tools.find((tool: any) => tool.name === "Bash");
     const args = { command: "cat <<EOF; git apply p.diff\nbody\nEOF" };
 
-    for (const [index, id] of ["opening-patch-1", "opening-patch-2", "opening-patch-3"].entries()) {
+    for (const [index, id] of Array.from({ length: 6 }, (_, i) => `opening-patch-${i + 1}`).entries()) {
       const result = await bash.execute(id, args);
       await expect(agent.afterToolCall({ toolCall: { id } })).resolves.toEqual(
-        index === 2 ? { isError: true, terminate: true } : { isError: true },
+        index === 5 ? { isError: true, terminate: true } : { isError: true },
       );
-      expect(result.terminate).toBe(index === 2 ? true : undefined);
+      expect(result.terminate).toBe(index === 5 ? true : undefined);
     }
 
     await runtime.dispose();
@@ -2400,12 +2438,12 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const bash = agent.state.tools.find((tool: any) => tool.name === "Bash");
     const args = { command: 'git -C "" apply --check /tmp/change.patch' };
 
-    for (const [index, id] of ["empty-c-1", "empty-c-2", "empty-c-3"].entries()) {
+    for (const [index, id] of Array.from({ length: 6 }, (_, i) => `empty-c-${i + 1}`).entries()) {
       const result = await bash.execute(id, args);
       await expect(agent.afterToolCall({ toolCall: { id } })).resolves.toEqual(
-        index === 2 ? { isError: true, terminate: true } : { isError: true },
+        index === 5 ? { isError: true, terminate: true } : { isError: true },
       );
-      expect(result.terminate).toBe(index === 2 ? true : undefined);
+      expect(result.terminate).toBe(index === 5 ? true : undefined);
     }
 
     await runtime.dispose();
@@ -2416,6 +2454,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
       "EDIT_TAG_MISMATCH",
       "EDIT_TAG_UNKNOWN",
       "EDIT_LINES_UNSEEN",
+      "EDIT_TAG_MISMATCH",
+      "EDIT_TAG_MISMATCH",
+      "EDIT_TAG_MISMATCH",
       "EDIT_TAG_MISMATCH",
       "EDIT_TAG_MISMATCH",
       "EDIT_TAG_MISMATCH",
@@ -2451,7 +2492,10 @@ describe("DesktopAgentRuntime configuration matching", () => {
     expect(repeat.terminate).toBeUndefined();
     const stillRecovering = await edit.execute("edit-5", args);
     expect(stillRecovering.terminate).toBeUndefined();
-    const exhausted = await edit.execute("edit-6", args);
+    for (let i = 6; i <= 8; i++) {
+      expect((await edit.execute(`edit-${i}`, args)).terminate).toBeUndefined();
+    }
+    const exhausted = await edit.execute("edit-9", args);
     expect(exhausted.terminate).toBe(true);
 
     await runtime.dispose();
@@ -2482,11 +2526,17 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect(await delegate.execute("child-2", args)).not.toHaveProperty("terminate", true);
       expect(await edit.execute("parent-1", args)).not.toHaveProperty("terminate", true);
       internal.resetRunRecoveryState();
-      expect(await delegate.execute("child-3", args)).toHaveProperty("terminate", true);
+      for (let i = 3; i <= 5; i++) {
+        expect(await delegate.execute(`child-${i}`, args)).not.toHaveProperty("terminate", true);
+      }
+      expect(await delegate.execute("child-6", args)).toHaveProperty("terminate", true);
       expect(internal.pendingMutationTermination).toBeUndefined();
       expect(await edit.execute("parent-2", args)).not.toHaveProperty("terminate", true);
       expect(await edit.execute("parent-3", args)).not.toHaveProperty("terminate", true);
-      expect(await edit.execute("parent-4", args)).toHaveProperty("terminate", true);
+      for (let i = 4; i <= 6; i++) {
+        expect(await edit.execute(`parent-${i}`, args)).not.toHaveProperty("terminate", true);
+      }
+      expect(await edit.execute("parent-7", args)).toHaveProperty("terminate", true);
     } finally {
       await runtime.dispose();
     }
@@ -2504,7 +2554,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const host = {
       call: vi.fn(async (method: string) => {
         if (method !== "tools.execute") return undefined;
-        return results[editCall++];
+        return results[editCall++] ?? results.at(-1);
       }),
     };
     const runtime = createRuntime({ host });
@@ -2517,11 +2567,14 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const landed = await edit.execute("edit-2", args);
     expect(landed.isError).toBe(false);
 
-    // Without the reset this failure would be strike three and end the turn.
+    // The successful edit grants a fresh correction cycle.
     const afterSuccess = await edit.execute("edit-3", args);
     expect(afterSuccess.terminate).toBeUndefined();
     expect((await edit.execute("edit-4", args)).terminate).toBeUndefined();
-    expect((await edit.execute("edit-5", args)).terminate).toBe(true);
+    for (let i = 5; i <= 7; i++) {
+      expect((await edit.execute(`edit-${i}`, args)).terminate).toBeUndefined();
+    }
+    expect((await edit.execute("edit-8", args)).terminate).toBe(true);
 
     await runtime.dispose();
   });
@@ -2581,8 +2634,11 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await edit.execute("edit-1", args);
     const second = await edit.execute("edit-2", args);
     expect(second.terminate).toBeUndefined();
-    const third = await edit.execute("edit-3", args);
-    expect(third.terminate).toBe(true);
+    for (let i = 3; i <= 5; i++) {
+      expect((await edit.execute(`edit-${i}`, args)).terminate).toBeUndefined();
+    }
+    const final = await edit.execute("edit-6", args);
+    expect(final.terminate).toBe(true);
     // pi-agent-core stops the loop on a terminating batch, so agent_end is the
     // last chance to say why instead of completing the turn in silence.
     await handleAgentEvent({ type: "agent_end", messages: [] });
@@ -2611,7 +2667,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         message: expect.objectContaining({
           error: expect.objectContaining({
             message: expect.stringContaining(
-              "A PUT with body rows must end its header with `:`",
+              "Use one PUT header",
             ),
             details: expect.objectContaining({
               recovery: expect.stringContaining("PUT 48.=48:"),

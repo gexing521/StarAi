@@ -27,6 +27,8 @@ use crate::workspace::{
 };
 
 #[cfg(test)]
+mod edit_input_tests;
+#[cfg(test)]
 mod file_lease_tests;
 mod grep_rg;
 pub mod hashline;
@@ -2007,51 +2009,6 @@ fn scoped_io_error(path: &str, operation: &str, error: io::Error) -> hashline::T
     }
 }
 
-/// Lower a legacy `old_string`/`new_string` replacement to one line-anchored op.
-///
-/// The match may start or end mid-line (#1106), so the op is derived from the
-/// full substring result and anchors only the lines that actually differ;
-/// returns `None` when the replacement changes nothing.
-fn legacy_replace_ops(text: &str, start: usize, old: &str, new: &str) -> Option<String> {
-    let replaced = format!("{}{new}{}", &text[..start], &text[start + old.len()..]);
-    let old_lines = hashline::split_lines(text);
-    let new_lines = hashline::split_lines(&replaced);
-    let prefix = old_lines
-        .iter()
-        .zip(&new_lines)
-        .take_while(|(old, new)| old == new)
-        .count();
-    let suffix = old_lines[prefix..]
-        .iter()
-        .rev()
-        .zip(new_lines[prefix..].iter().rev())
-        .take_while(|(old, new)| old == new)
-        .count();
-    let old_end = old_lines.len() - suffix;
-    let new_span = &new_lines[prefix..new_lines.len() - suffix];
-    let first = prefix + 1;
-    let mut ops = if prefix == old_end {
-        if new_span.is_empty() {
-            return None;
-        }
-        if prefix == 0 {
-            "PUT <1:\n".to_string()
-        } else {
-            format!("PUT >{prefix}:\n")
-        }
-    } else if new_span.is_empty() {
-        return Some(format!("CUT {first}.={old_end}\n"));
-    } else {
-        format!("PUT {first}.={old_end}:\n")
-    };
-    for line in new_span {
-        ops.push('+');
-        ops.push_str(line);
-        ops.push('\n');
-    }
-    Some(ops)
-}
-
 fn tool_edit(
     workspace: Option<&Path>,
     roots: &ContainedRoots,
@@ -2081,58 +2038,7 @@ fn tool_edit(
         None => std::fs::read(&resolved),
     }
     .map_err(|e| scoped_io_error(path, "read", e))?;
-    let legacy_old = args.get("old_string").and_then(Value::as_str);
-    let legacy_new = args.get("new_string").and_then(Value::as_str);
-    let (tag, ops) = match (
-        args.get("tag").and_then(Value::as_str),
-        args.get("ops").and_then(Value::as_str),
-        legacy_old,
-        legacy_new,
-    ) {
-        (Some(tag), Some(ops), _, _) => (tag.to_string(), ops.to_string()),
-        (None, None, Some(old), Some(new)) => {
-            let file = hashline::normalize_file(&live);
-            let tag = hashline::tag_of_lf_text(&file.text);
-            let matches: Vec<_> = file
-                .text
-                .match_indices(old)
-                .map(|(start, _)| start)
-                .collect();
-            if matches.is_empty() {
-                return Err(hashline::ToolError::new(
-                    "EDIT_LEGACY_MATCH_FAILED",
-                    format!(
-                        "old_string not found in {path}; re-read the file to verify the content"
-                    ),
-                ));
-            }
-            if matches.len() > 1 {
-                return Err(hashline::ToolError::new(
-                    "EDIT_LEGACY_MATCH_FAILED",
-                    format!(
-                        "old_string must match exactly once; found {} matches in {path}",
-                        matches.len()
-                    ),
-                ));
-            }
-            let ops = legacy_replace_ops(&file.text, matches[0], old, new).ok_or_else(|| {
-                hashline::ToolError::new(
-                    "EDIT_NO_CHANGE",
-                    "new_string is identical to old_string; nothing to change",
-                )
-            })?;
-            (tag, ops)
-        }
-        (None, _, _, _) => {
-            return Err(hashline::ToolError::new(
-                "EDIT_TAG_REQUIRED",
-                "tag required; pass the 4-hex tag from the latest Read, Grep, Write, or Edit",
-            ));
-        }
-        (_, None, _, _) => {
-            return Err(hashline::ToolError::new("INVALID_ARGUMENT", "ops required"));
-        }
-    };
+    let (tag, ops) = hashline::edit_input(args, path, &live)?;
     let display = display_tool_path(root_kind, root, &resolved);
     let canonical = hashline::canonical_key(&resolved);
     let (file, success) = hashline::apply_edit(

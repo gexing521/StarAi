@@ -12,6 +12,7 @@ const {
   buildToolPresentation,
   hasToolDetails,
   langForPath,
+  failedCommandExitCode,
   runOutcome,
   toolResultChips,
   toolResultPayload,
@@ -157,10 +158,8 @@ test("Bash keeps its channels apart and leaves the command to the head", () => {
   assert.deepEqual(roles(blocks), ["stdout", "stderr"]);
   assert.equal(byRole(blocks, "stderr").tone, "error");
   assert.equal(byRole(blocks, "stdout").tone, undefined);
-  assert.deepEqual(toolResultChips(message), [
-    { role: "exit", count: 1 },
-    { role: "truncated" },
-  ]);
+  assert.equal(failedCommandExitCode(message), 1);
+  assert.deepEqual(toolResultChips(message), [{ role: "truncated" }]);
   // A permission card has no head of its own, so it still shows the command.
   const asked = buildToolPresentation(message);
   assert.deepEqual(roles(asked), ["command", "stdout", "stderr"]);

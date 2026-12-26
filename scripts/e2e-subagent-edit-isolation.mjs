@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DesktopAgentRuntime } from "../packages/agent-runtime/dist/runtime.js";
 
@@ -51,7 +52,7 @@ const server = createServer(async (req, res) => {
       const label = labelFor(body);
       const count = state.editCalls.get(label) ?? 0;
       if (label === "B" && count >= 2) {
-        await bounded(aStopped.promise, "delegate A's third Edit");
+        await bounded(aStopped.promise, "delegate A's final mutation");
         reply(res, body.model, null, "Delegate B continued after A stopped.");
       } else {
         state.editCalls.set(label, count + 1);
@@ -85,9 +86,7 @@ const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
 const provider = (modelId) => ({ id: "fixture", name: "Fixture", modelId, baseUrl,
   apiKey: "", authKind: "none", apiStyle: "openai-chat", supportsReasoning: false,
   supportedThinkingLevels: ["off"] });
-const artifactRoot = join(process.cwd(), ".artifacts");
-mkdirSync(artifactRoot, { recursive: true });
-const projectPath = mkdtempSync(join(artifactRoot, "subagent-edit-isolation-"));
+const projectPath = mkdtempSync(join(tmpdir(), "subagent-edit-isolation-"));
 const runtime = new DesktopAgentRuntime({
   sessionId: "fixture-edit-isolation", mode: "agent", provider: provider("parent"), thinkingLevel: "off", projectPath,
   commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
@@ -104,7 +103,7 @@ const runtime = new DesktopAgentRuntime({
   } },
   onEvent: ({ event, parentToolCallId }) => {
     if (parentToolCallId) {
-      if (event.type === "tool_end" && event.toolCallId === "edit_A_3" && event.result?.terminate) {
+      if (event.type === "tool_end" && event.toolCallId === "edit_A_6" && event.result?.terminate) {
         state.aTerminated = true;
         aStopped.resolve();
       }
@@ -126,7 +125,7 @@ try {
   console.log(JSON.stringify({ phase: "initial", editCalls: Object.fromEntries(state.editCalls),
     results: Object.fromEntries([...state.taskResults].map(([id, result]) => [id, { status: result.status, error: result.error }])),
     parentErrors: state.parentErrors.map((error) => error.code) }));
-  assert.equal(state.editCalls.get("A"), 3, "delegate A reaches its own third failure");
+  assert.equal(state.editCalls.get("A"), 6, "delegate A reaches its own recovery limit");
   assert.equal(state.aTerminated, true);
   assert.equal(state.taskResults.get("task_A")?.status, "failed", "delegate A reports its exhausted budget as a failure");
   assert.equal(state.taskResults.get("task_A")?.error?.code, "MUTATION_RETRY_BUDGET_EXHAUSTED");
@@ -145,5 +144,5 @@ try {
   await runtime.dispose();
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
-  // Keep the isolated fixture directory for post-run inspection.
+  rmSync(projectPath, { recursive: true, force: true });
 }

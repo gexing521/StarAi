@@ -1,10 +1,10 @@
 import { appendLocalFileReferenceContext } from "@pi-desktop/shared";
 import { buildJobTools } from "./background-job-tools.js";
 import {
-  MAX_MUTATION_RECOVERY_FAILURES, BASH_PATCH_FAILURE_KEY,
-  RECOVERABLE_MUTATION_ERROR_CODES, mutationFailureKey, isPatchCommand,
+  mutationFailureKey, isPatchCommand,
   mutationTerminationAdvice, mutationTerminationMessage,
 } from "./mutation-recovery.js";
+import { MutationGuard, type MutationTermination } from "./mutation-guard.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { concreteResponseModel } from "./response-model.js";
@@ -2210,16 +2210,8 @@ export class DesktopAgentRuntime {
   /** Host failures need to reach pi-agent-core's tool error channel without
    * discarding the structured diagnostics returned in `details`. */
   private failedHostToolCalls = new Set<string>();
-  /** Per-prompt mutation failures provide one recovery attempt, then stop. */
-  private mutationFailureCounts = new Map<string, number>();
-  /** `<failure key> <error code>` pairs that already spent their free retry. */
-  private mutationRecoveryGraces = new Set<string>();
-  /** Why the recovery guard ended the turn, pending its visible error row. */
-  private pendingMutationTermination?: {
-    kind: "edit" | "patch-command";
-    target: string;
-    lastErrorCode?: string;
-  };
+  private readonly mutationGuard = new MutationGuard();
+  private pendingMutationTermination?: MutationTermination;
   private terminatingToolCalls = new Set<string>();
   private delegateMutationTerminations = new Map<string, { code: string; message: string }>();
   private fullEntries: MessageEntry[];
@@ -2363,7 +2355,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           ]
         : []),
       // Editing workflow.
-      `Editing workflow: inside the advertised workspace, use Edit for small, uniquely anchored changes and Write for new files or intentional whole-file rewrites. Never modify the same path concurrently. Do not use shell apply_patch, git apply, patch, or hand-edited unified-diff files. On failure, diagnose the cause, refresh content or anchors with Read or a complete tool-provided reveal when needed, and correct the payload before retrying. After three failed edit attempts on the same path in one user turn, stop editing that path, report the exact error, and continue unblocked work. For an authorized worktree outside the advertised workspace, use a guarded, deterministic Bash edit that aborts on unexpected content, then verify the diff.`,
+      `Editing workflow: inside the advertised workspace, use Edit for small, uniquely anchored changes and Write for new files or intentional whole-file rewrites. Never modify the same path concurrently. Do not use shell apply_patch, git apply, patch, or hand-edited unified-diff files. On failure, diagnose the cause, refresh content or anchors with Read or a complete tool-provided reveal when needed, and correct the payload before retrying. After repeated failures, change strategy in the same turn. Check the live target, isolate the smallest change, and verify the result. Continue unblocked work without asking the user to retry. Respect permission denials and stop requests. For an authorized worktree outside the advertised workspace, use a guarded, deterministic Bash edit that aborts on unexpected content, then verify the diff.`,
       // Shell dialect and scratch variable are selected by host-core.
       commandShellGuidance(this.commandShell),
       // Session scratch directory (D114).
@@ -3687,7 +3679,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         case "Write":
           return `Create or overwrite a file. Deliverables go into the workspace; temporary/intermediate files go into the scratch directory.${scratchPathHint}${externalPathHint}`;
         case "Edit":
-          return `Replace, insert, or delete lines in an existing file using line numbers and new content only — never old_string. Required: path, tag (4-hex tag from latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: (or PUT N:) replace lines; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M (or CUT N) delete; REM delete file; MV DEST rename. Body rows start with + (e.g. PUT 48.=48:\n+const x = 2;). No -old or context rows. Re-ground on the returned tag after each write. On failure, Read the live file for stale tags or unseen lines, or fix syntax/range directly. Never edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
+          return `Replace, insert, or delete lines in an existing file with path, tag (4 hex from latest Read/Grep/Write/Edit), and ops. Prefer line numbers and new content. Ops: PUT N.=M: (or PUT N:) replace lines; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M (or CUT N) delete; REM delete file; MV DEST rename. Body rows start with + (e.g. PUT 48.=48:\n+const x = 2;). No -old or context rows. Re-ground on the returned tag after each write. On failure, Read the live file for stale tags or unseen lines, or fix syntax/range directly. If line syntax repeatedly fails, use a unique exact old_string/new_string pair instead of ops. Never edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
         case "Bash":
           return `${commandShellToolDescription(this.commandShell, this.scratchDir)} Use Edit or Write instead of apply_patch, git apply, or patch; do not retry a failed shell patch command repeatedly.`;
         case "TodoWrite":
@@ -3782,7 +3774,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         ops: Type.Optional(
           Type.String({
             description:
-              "One or more operation headers with + body rows, newline separated. A PUT with body rows must end its header with `:` (for example, `PUT 48.=48:`); `PUT 48.=48` followed by + rows is invalid. A colonless PUT is only for a register paste such as `PUT <1 @name`. Required unless legacy old_string/new_string is used.",
+              "One or more operation headers with + body rows, newline separated. Use `PUT 48.=48:` on a line followed by +TEXT for every replacement row. A lone + writes a blank line. Use CUT to delete. Required unless legacy old_string/new_string is used.",
           }),
         ),
         old_string: Type.Optional(
@@ -4091,100 +4083,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         if (fileLineRead && (result.denied || result.errorCode === "PERMISSION_DENIED")) {
           fileLineRead.blocked = true;
         }
-        const failedToolExecution = !result.ok && result.denied !== true;
-        const failedEditPath =
-          toolName === "Edit" &&
-          failedToolExecution &&
-          typeof recordParams?.path === "string"
-            ? recordParams.path
-            : undefined;
-        const failedPatchCommand =
-          toolName === "Bash" &&
-          failedToolExecution &&
-          isPatchCommand(recordParams?.command);
-        const mutationOwner = delegate?.owner;
-        const targetKey = failedEditPath
-          ? mutationPath
-          : failedPatchCommand
-            ? BASH_PATCH_FAILURE_KEY
-            : undefined;
-        const failureKey = targetKey
-          ? `${mutationOwner ?? "parent"}\0${targetKey}`
-          : undefined;
-        const mutationFailureKind = failedEditPath
-          ? "edit"
-          : failedPatchCommand
-            ? "patch-command"
-            : undefined;
-        // A recoverable code is forgiven once per path, not once per call: a
-        // stale tag followed by unseen lines is two different honest failures,
-        // while the same code twice on the same path is a model that ignored
-        // what the first error told it.
-        const graceKey =
-          failureKey !== undefined &&
-          typeof result.errorCode === "string" &&
-          RECOVERABLE_MUTATION_ERROR_CODES.has(result.errorCode)
-            ? `${failureKey}\u0000${result.errorCode}`
-            : undefined;
-        const grantedRecoveryGrace =
-          graceKey !== undefined && !this.mutationRecoveryGraces.has(graceKey);
-        if (graceKey !== undefined && grantedRecoveryGrace) {
-          this.mutationRecoveryGraces.add(graceKey);
-        }
-        const mutationFailureAttempt =
-          failureKey && !grantedRecoveryGrace
-            ? (this.mutationFailureCounts.get(failureKey) ?? 0) + 1
-            : undefined;
-        const terminateAfterMutationFailure =
-          mutationFailureAttempt !== undefined &&
-          mutationFailureAttempt >= MAX_MUTATION_RECOVERY_FAILURES;
-        if (failureKey && mutationFailureAttempt !== undefined) {
-          this.mutationFailureCounts.set(failureKey, mutationFailureAttempt);
-        }
-        // The guard counts consecutive failures. A write that landed is
-        // progress, so it clears that path's history instead of leaving one
-        // stale strike to terminate the next unrelated failure.
-        if (!failureKey && result.ok) {
-          const succeededTarget =
-            PATH_MUTATING_TOOLS.has(toolName) && typeof recordParams?.path === "string"
-              ? mutationPath
-              : toolName === "Bash" && isPatchCommand(recordParams?.command)
-                ? BASH_PATCH_FAILURE_KEY
-                : undefined;
-          const succeededKey = succeededTarget
-            ? `${mutationOwner ?? "parent"}\0${succeededTarget}`
-            : undefined;
-          if (succeededKey !== undefined) {
-            this.mutationFailureCounts.delete(succeededKey);
-            for (const key of this.mutationRecoveryGraces) {
-              if (key.startsWith(`${succeededKey}\u0000`)) {
-                this.mutationRecoveryGraces.delete(key);
-              }
-            }
-          }
-        }
-        if (terminateAfterMutationFailure) {
+        const recovery = this.mutationGuard.observe(toolName, recordParams, mutationPath, result, delegate?.owner);
+        if (recovery?.termination) {
           this.terminatingToolCalls.add(toolCallId);
-          // The loop stops after this batch, so nothing downstream would
-          // explain why. Hold the reason for agent_end to turn into a visible
-          // row instead of a turn that just ends.
-          if (!mutationOwner) {
-            this.pendingMutationTermination = {
-              kind: mutationFailureKind ?? "edit",
-              target: failedEditPath ?? "the patch command",
-              ...(typeof result.errorCode === "string"
-                ? { lastErrorCode: result.errorCode }
-                : {}),
-            };
+          const { kind, target, lastErrorCode } = recovery.termination;
+          if (!delegate) {
+            this.pendingMutationTermination = recovery.termination;
           } else {
-            const kind = mutationFailureKind ?? "edit";
             this.delegateMutationTerminations.set(toolCallId, {
               code: "MUTATION_RETRY_BUDGET_EXHAUSTED",
-              message: mutationTerminationMessage(
-                kind,
-                failedEditPath ?? "the patch command",
-                result.errorCode,
-              ),
+              message: mutationTerminationMessage(kind, target, lastErrorCode),
             });
           }
         }
@@ -4282,6 +4190,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             : undefined;
           text = JSON.stringify(receipt ?? rawContent, null, 2);
         }
+        if (recovery?.hint) text += `\n\n${recovery.hint}`;
         if (!result.ok) this.failedHostToolCalls.add(toolCallId);
         // A visualization fragment gets one cheap static check in its Write
         // result, so a broken card is fixed in one Edit instead of left blank.
@@ -4297,7 +4206,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         return {
           content: [{ type: "text", text }, ...imageBlocks],
           details,
-          ...(terminateAfterMutationFailure ? { terminate: true } : {}),
+          ...(recovery?.termination ? { terminate: true } : {}),
           isError: result.isError === true || result.ok === false,
         };
       };
@@ -5899,7 +5808,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         `[agent-runtime] delegation settlement side effect failed (session=${this.sessionId} delegation=${record.delegationId})\n`,
       );
     } finally {
-      this.clearMutationRecovery(record.delegationId);
+      this.mutationGuard.clear(record.delegationId);
       this.refreshDelegationWait();
       // The settlement reaches `TaskList` on its next read; nothing here may
       // touch the system prompt, which would invalidate the provider's prompt
@@ -7313,16 +7222,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  private clearMutationRecovery(owner: string): void {
-    const prefix = `${owner}\0`;
-    for (const key of this.mutationFailureCounts.keys()) {
-      if (key.startsWith(prefix)) this.mutationFailureCounts.delete(key);
-    }
-    for (const key of this.mutationRecoveryGraces) {
-      if (key.startsWith(prefix)) this.mutationRecoveryGraces.delete(key);
-    }
-  }
-
   /**
    * Clear the per-run recovery state that every entry point driving the agent
    * loop must start from. Each recovery arms itself mid-run by setting a
@@ -7359,7 +7258,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.recoveringFileDelivery = false;
     this.providerRetryAbort?.abort();
     this.providerRetryAbort = undefined;
-    this.clearMutationRecovery("parent");
+    this.mutationGuard.clear("parent");
     this.pendingMutationTermination = undefined;
     this.turnHadError = false;
   }
@@ -10437,8 +10336,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.delegationWaitTargets = undefined;
     this.pathInstructionClaims.clear();
     this.failedHostToolCalls.clear();
-    this.mutationFailureCounts.clear();
-    this.mutationRecoveryGraces.clear();
+    this.mutationGuard.clear();
     this.delegateMutationTerminations.clear();
     this.pendingMutationTermination = undefined;
     this.terminatingToolCalls.clear();

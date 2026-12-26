@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 
-export const MAX_MUTATION_RECOVERY_FAILURES = 3;
+export const MAX_MUTATION_RECOVERY_FAILURES = 6;
 export const BASH_PATCH_FAILURE_KEY = "__bash_patch_command__";
 /**
  * Edit failures the line-anchored contract expects and already answers: each
@@ -25,13 +25,16 @@ export function mutationTerminationAdvice(
     return "Use Edit on the specific lines instead of repeating a shell patch command.";
   }
   if (errorCode === "EDIT_PARSE_FAILED") {
-    return "Fix the Edit ops syntax and retry with a corrected payload; do not repeat the same ops. A PUT with body rows must end its header with `:`, for example `PUT 48.=48:`.";
+    return "Use one PUT header such as `PUT 48.=48:` followed by a newline and a + prefix on every new line, including blank lines. Use CUT alone for deletion. Do not repeat malformed ops.";
+  }
+  if (errorCode === "EDIT_LEGACY_MATCH_FAILED") {
+    return "Read the target again. Include enough unchanged surrounding text to make old_string unique, or use the latest tag and a single PUT range.";
   }
   if (errorCode === "EDIT_RANGE_INVALID") {
-    return "Correct the Edit range or operation overlap before retrying; re-reading is not needed unless the file changed.";
+    return "Use a single PUT range for replacement. Never CUT and PUT the same lines. Re-read the current range if line numbers changed.";
   }
   if (errorCode === "EDIT_NO_CHANGE") {
-    return "Send only changed body rows, or use CUT when the intended result is deletion.";
+    return "Check whether the change is already present. If it is, continue with verification. Otherwise edit only the differing lines.";
   }
   if (RECOVERABLE_MUTATION_ERROR_CODES.has(errorCode ?? "")) {
     return errorCode === "EDIT_LINES_UNSEEN"

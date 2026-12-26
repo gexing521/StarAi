@@ -2975,13 +2975,12 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
 - The visible label is a natural-language action (`Read`, `Ran`, `Searched`),
   not the raw function name. Running actions use the progressive form.
 - The primary argument is a clamped single-line monospace hint.
-- Result chips follow the hint: exit code (error hue), match/file counts,
+- Result chips following the hint include match/file counts,
   replacement count, Write byte size, Read line count plus its 1-based closed
   line range (`{lineCount},L{offset+1}-L{offset+lineCount}`), `truncated`, and
   `scratch`. Read uses `offset` and `lineCount` from the returned window rather
   than `fileBytes`; if those fields are unavailable, it omits the read-size
-  chip instead of presenting the whole-file size as the amount read. A
-  successful exit earns no chip — the row status already says so. The
+  chip instead of presenting the whole-file size as the amount read. Exit codes appear in expanded command details. The
   `truncated` chip follows `details.truncated` and therefore appears only when
   this result was cut short, not when a Read window of a longer file was filled
   (D306).
@@ -2989,10 +2988,11 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
   dedicated runtime indicator; no additional status capsule is rendered.
   Long paths remain in the row summary and are ellipsized.
 - The disclosure chevron is quiet until hover/focus or expansion.
-- A `run` row's head carries two more controls than the others, because its
-  command lives only there (D226, §9.10): the outcome with a toned dot, and a
-  copy control beside the chevron. That outcome comes from the exit code the
-  shell reported, not from the status of the call that carried it (D227).
+- A run row keeps the command, copy action and outcome in its header.
+  A failed command or edit has one muted issue icon with an accessible name
+  and a tooltip. Preserve the real failure in history. The expanded body
+  includes the exit code even when stdout and stderr are empty. A final
+  mutation pause keeps Continue visible and diagnostics collapsed initially.
 
 ### 9.3 Expanded blocks
 
@@ -3029,7 +3029,7 @@ twice.
   start and do not add a second horizontal inset. The collapse rail remains
   available beside the expanded body. Thinking disclosures and subagent
   topology nodes retain their dedicated hierarchy insets.
-- Chips: monospace `--text-2xs`, `--ds-tile-deep` fill (no border, D297), error hue for exit codes
+- Chips: monospace `--text-2xs`, `--ds-tile-deep` fill (no border, D297)
 - Code, file list, match list and field blocks: `font-mono text-sm`,
   independently copyable, capped at 260px with internal scrolling
 - File-list paths are block-level, start-aligned rows (same box as Grep path
@@ -3356,21 +3356,15 @@ things the body no longer offers move up into the head.
   tool call around it came back fine, and a killed shell that reports no code at
   all is `Failed` too. Tools that report no exit code fall back to the call's
   status; a row with neither states nothing rather than claiming `Done`.
-- **The outcome is stated, success included**: a toned dot plus `Done`,
-  `Failed`, `Denied`, or `Working…`. A `run` row shows no spinner; the running
-  dot pulses instead, and holds still under `prefers-reduced-motion`. The label
-  carries the meaning, so the dot's hue is never the only signal. A failing
-  command opens its own row, whichever layer noticed the failure.
-- Both new controls follow the chevron's quiet-until-needed rule: hidden at
-  rest, revealed on row hover, on focus, and while the row is open. The status
-  label is always visible — it is the outcome, not an affordance.
+- Working, Done and Denied retain their labels. The running dot respects
+  reduced motion. A failure stays collapsed until the reader opens it. Use
+  one muted icon with a localized accessible name. The copy action and
+  disclosure remain available on hover and keyboard focus.
 - The head is a flex row of three controls, so the hover fill belongs to the
   head rather than to the disclosure button inside it; a row that cannot expand
   takes no fill at all.
 - The chevron is a pointer target beside the copy control and stays out of the
-  reading order, because the head itself is already the keyboard disclosure. The
-  visible status label doubles as the row's live region, so the outcome is
-  announced once rather than twice.
+  reading order, because the head itself is already the keyboard disclosure. The working status has a single live region.
 
 ---
 

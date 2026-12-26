@@ -600,12 +600,13 @@ keeps only the ordering and loop-guard rules. The agent mutation workflow is:
    deterministic syntax or range error such as `EDIT_PARSE_FAILED`, correct the
    operation payload directly; another `Read` does not repair malformed syntax.
    A body-bearing replacement must use a header such as `PUT 48.=48:`. After three
-   counted failures on one path in a prompt (18-line-anchored-edit-contract §9.3),
-   the third counted failed `Edit` for that path — or the third failed shell patch
-   command (`apply_patch`, `git apply`, or `patch`) — returns a terminating tool
-   result with an error-specific recovery hint, so the agent stops after reporting
-   the exact mismatch. Do not hand-edit old unified-diff hunk headers or continue a
-   repair loop.
+   counted failures on one path, change strategy within the same turn. Read
+   the current target, check for applied work and use a smaller Edit or a
+   unique exact replacement. After a shell patch failure, inspect the working
+   tree before another edit. The sixth counted failure on one path or the
+   shared shell patch key returns a terminating result with a specific hint
+   (18-line-anchored-edit-contract §9.3). Never replay a partially applied
+   command without checking its effects.
 4. Recovery counters are scoped to the parent turn or the individual delegate
    run. One delegate's failed mutation cannot terminate another delegate or the
    parent. A delegate that exhausts its budget returns a failed, resumable Task

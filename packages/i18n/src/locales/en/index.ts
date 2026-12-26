@@ -731,6 +731,7 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     processStoppedFor: "Stopped after {{time}}",
     processUnsettled: "Outcome unknown",
     processFailed: "Failed",
+    processEditPaused: "Editing paused",
     processFailedFor: "Failed after {{time}}",
     waitingForModel: "Waiting for model",
     startingTurn: "Starting…",
@@ -3555,7 +3556,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "The model finished its turn without saying anything, twice in a row. Try again, or rephrase your request.",
     MODEL_REFUSAL: "The model refused to answer due to content policy.",
     MUTATION_RETRY_BUDGET_EXHAUSTED:
-      "The same edit failed three times, so this turn stopped instead of retrying blind. Ask again to continue.",
+      "Editing paused after several attempts. You can continue from here.",
     CONTEXT_TOO_LARGE: "This chat is still too long after context recovery. Shorten your message or start a new chat.",
     CONTEXT_COMPACTION_FAILED: "Couldn't compact this conversation's model context.",
     SUBAGENT_CONTEXT_OVERFLOW:

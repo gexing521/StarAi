@@ -222,7 +222,8 @@ export function MessageMeta({
 
 export function AssistantErrorMessage({ message }: { message: UiMessage }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(true);
+  const pausedEdit = message.error?.code === "MUTATION_RETRY_BUDGET_EXHAUSTED";
+  const [open, setOpen] = useState(!pausedEdit);
   const detailsToggleRef = useRef<HTMLButtonElement | null>(null);
   const notifyDisclosureAnchor = useDisclosureAnchorNotifier();
   const detailsId = useId();
@@ -254,14 +255,14 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
   const configurationError = presentation.configurationError;
 
   return (
-    <section className="message-error" aria-label={t("chat.responseError")}>
+    <section className={pausedEdit ? "message-error is-paused-edit" : "message-error"} aria-label={t("chat.responseError")}>
       <div className="message-error-heading">
         <span className="message-error-icon" aria-hidden>
           <IconCircleAlert size={16} />
         </span>
         <div className="message-error-copy">
           <strong>{summary}</strong>
-          <code>{presentation.badgeText}</code>
+          {!pausedEdit && <code>{presentation.badgeText}</code>}
         </div>
         <div className="message-error-actions">
           <button
@@ -319,6 +320,7 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
         className={`message-error-details ${open ? "open" : ""}`}
         hidden={!open}
       >
+        {pausedEdit && <code>{presentation.badgeText}</code>}
         <dl>
           {message.providerId ? (
             <>

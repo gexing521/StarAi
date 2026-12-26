@@ -74,7 +74,7 @@ warning, and a no-op apply is an error.
 ## Consequences
 
 - The model stops retyping existing code and unread-anchored edits become
-  impossible; the §4d loop guard allows three counted failures per path before a
+  impossible; the §4d loop guard allows six counted failures per path before a
   visible `MUTATION_RETRY_BUDGET_EXHAUSTED` end of turn.
 - `Read` output grows by a line-number prefix and is no longer byte-faithful, so
   consumers must strip prefixes and the renderer's Edit diff must come from the

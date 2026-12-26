@@ -24,7 +24,7 @@ Three properties are enforced, in this order, before any byte is written:
 | Topic | Decision |
 |---|---|
 | `Edit` parameters | `path`, `tag`, `ops` |
-| Removed | `old_string`, `new_string`, and any mode switch between contracts |
+| Compatibility input | A unique `old_string` and its `new_string` lower to one anchored operation (§11) |
 | Tag | 4 uppercase hex, derived from the whole normalized file |
 | Tag minted by | `Read`, `Grep`, `Write`, and every successful `Edit` |
 | Anchor unit | 1-indexed original line numbers of the tagged snapshot |
@@ -213,8 +213,10 @@ diff.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Existing regular file, workspace-relative or an approved absolute path. `Edit` never creates files; use `Write`. |
-| `tag` | string | yes | 4 uppercase hex from the most recent `Read` / `Grep` / `Write` / `Edit` result for this path. |
-| `ops` | string | yes | One or more operation headers with their body rows, newline separated. |
+| `tag` | string | anchored edits | 4 uppercase hex from the most recent `Read` / `Grep` / `Write` / `Edit` result for this path. |
+| `ops` | string | anchored edits | One or more operation headers with their body rows, newline separated. |
+| `old_string` | string | exact replacements | Nonempty text found exactly once in the current file (§11). |
+| `new_string` | string | exact replacements | Replacement text, including an empty string for deletion. |
 
 `ops` may optionally begin with a `[path#TAG]` header line. When present it must
 agree with `path` and `tag`; a disagreement is `INVALID_ARGUMENT` rather than a
@@ -480,7 +482,8 @@ occurrence, because repeating one of those means the model is guessing.
 |---|---|
 | `EDIT_TAG_MISMATCH`, then `EDIT_LINES_UNSEEN` | Neither counts: two different honest failures, each with its own grace |
 | `EDIT_TAG_MISMATCH` twice | The second counts as attempt 1 |
-| `EDIT_PARSE_FAILED` three times | Attempt 3 — the turn stops |
+| `EDIT_PARSE_FAILED` three times | Request a new strategy in the same turn |
+| Six counted failures | End the executing agent's batch and retain a retriable diagnostic |
 | A failure, then a successful `Edit`, then a failure | Attempt 1 — a write that landed clears that path's history |
 
 Counting a grace is per code, not per call, so a stale tag followed by unseen
@@ -505,7 +508,13 @@ run. Parallel delegates working on the same path do not share failures or
 successful-write resets. A new parent prompt resets only the parent's recovery
 state; still-running delegates retain theirs until they settle.
 
-When the count does reach the limit the tool result carries `terminate: true`
+The first two counted failures carry targeted repair guidance. From the
+third, inspect the current file and any applied work, narrow the edit, or
+use a unique exact replacement. Check for partial shell patch changes before
+switching to Edit. Denials and cancellations consume no budget. No shell
+command is automatically replayed.
+
+When the count reaches six the tool result carries `terminate: true`
 and the agent loop stops after that batch. Stopping there must not leave a turn
 that merely ends: the runtime finalizes the assistant row with
 `MUTATION_RETRY_BUDGET_EXHAUSTED` — retriable, `details.kind` of `edit` or
@@ -576,9 +585,10 @@ All of these are `Edit`-scoped and additive to
 unchanged; `Edit` no longer reports version or provenance problems as the generic
 `TOOL_FAILED`, because both are recoverable with a specific next action.
 
-A legacy `old_string` / `new_string` call without `tag` and `ops` is a
-compatibility input, not a second contract. Host core requires `old_string` to
-match exactly once in the normalized file (`EDIT_LEGACY_MATCH_FAILED`
+A complete `old_string` / `new_string` pair can be used with omitted, null
+or whitespace-only `ops`. A nonempty `ops` always follows the anchored parser.
+A supplied nonempty tag must be valid and match the live file. Host core
+requires a nonempty `old_string` to match exactly once in the normalized file (`EDIT_LEGACY_MATCH_FAILED`
 otherwise) and replaces exactly the matched text: text before the match on its
 first line and after the match on its last line is kept. The substring result
 is lowered to one line-anchored op over only the lines that change and applied
@@ -688,7 +698,7 @@ Each phase is independently shippable and leaves the contract coherent.
 | Phase | Contents | Exit criterion |
 |---|---|---|
 | 1 | Snapshot store, `session_id` threaded into `execute_tool_with_path_access`, tags on `Read`/`Grep`/`Write`, line-numbered `Read` | **Shipped.** tags round-trip |
-| 2 | Ranges and gaps (`PUT N.=M:`, `PUT <N:`, `PUT >N:`, `PUT >$:`, `CUT N.=M`), tag validation, provenance gate, `REM`/`MV` | **Shipped.** `old_string` removed; §9 branches A/B/D live |
+| 2 | Ranges and gaps (`PUT N.=M:`, `PUT <N:`, `PUT >N:`, `PUT >$:`, `CUT N.=M`), tag validation, provenance gate, `REM`/`MV` | **Shipped.** Exact replacements lower to anchored operations. §9 branches A/B/D live |
 | 3 | Drift recovery (§10) and path recovery (§9.2) | branch C live |
 | 4 | tree-sitter block ops (`N*`, `>N*`) with resolution echo | block ops decline cleanly on unsupported languages (`EDIT_BLOCK_UNRESOLVED` today) |
 | 5 | Registers (§7.5) and boundary repair (§8.4) | named `CUT`/`PUT @name` capture; boundary-repair ties reject |

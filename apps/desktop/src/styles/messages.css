@@ -2199,6 +2199,19 @@
   color: var(--ds-text-primary);
 }
 
+.message-error.is-paused-edit {
+  background: var(--ds-bg-hover);
+}
+
+.message-error.is-paused-edit .message-error-icon,
+.message-error.is-paused-edit .message-error-details > code {
+  color: var(--ds-text-muted);
+}
+
+.message-error.is-paused-edit .message-error-heading {
+  flex-wrap: wrap;
+}
+
 .message-error-heading,
 .message-error-actions {
   display: flex;
@@ -3037,8 +3050,19 @@
   white-space: nowrap;
 }
 
-.tool-row-state.is-error {
-  color: var(--ds-error);
+.tool-row-issue {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+  padding-inline: 4px;
+  color: var(--ds-text-muted);
+}
+
+.tool-row-exit {
+  text-align: end;
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
 }
 
 .tool-row-state-dot {
@@ -3051,10 +3075,6 @@
 
 .tool-row-state.is-done .tool-row-state-dot {
   background: var(--ds-success);
-}
-
-.tool-row-state.is-error .tool-row-state-dot {
-  background: var(--ds-error);
 }
 
 .tool-row-state.is-running .tool-row-state-dot {
@@ -3173,10 +3193,6 @@
   margin-left: auto;
   font-size: var(--text-xs);
   color: var(--ds-text-muted);
-}
-
-.tool-row-status.error {
-  color: var(--ds-error);
 }
 
 .tool-spinner {
@@ -3355,7 +3371,7 @@
   font-size: var(--text-sm-plus);
 }
 
-/* Collapsed-row outcome badges: exit code, hit counts, truncation. */
+/* Collapsed-row result badges for counts, sizes and truncation. */
 .tool-row-chips {
   display: inline-flex;
   flex: none;
@@ -3374,11 +3390,6 @@
   font-size: var(--text-2xs);
   line-height: var(--leading-row);
   white-space: nowrap;
-}
-
-.tool-chip.is-error {
-  background: color-mix(in oklab, var(--ds-error) 12%, transparent);
-  color: var(--ds-error);
 }
 
 .tool-block + .tool-block {

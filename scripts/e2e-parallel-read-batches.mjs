@@ -63,7 +63,7 @@ const events = [];
 const returnedReads = [];
 let releaseReads;
 let barrier = new Promise(resolve => { releaseReads = resolve; });
-let barrierTimeout = setTimeout(releaseReads, 10_000);
+let barrierTimeout;
 /** Host dispatch timeline and results of every tools.execute, by call id. */
 const dispatch = [];
 const hostResults = new Map();
@@ -101,6 +101,8 @@ try {
     dispatch.push(`${args.toolCallId}:end`);
     hostResults.set(args.toolCallId, result);
     if (["read-a", "read-b"].includes(args.toolCallId)) {
+      // Measure dispatch overlap independently of cold Host and model startup.
+      if (!returnedReads.length) barrierTimeout = setTimeout(releaseReads, 10_000);
       returnedReads.push(args.toolCallId);
       if (returnedReads.length === 2) releaseReads();
       await barrier;
@@ -138,7 +140,6 @@ try {
   returnedReads.length = 0;
   clearTimeout(barrierTimeout);
   barrier = new Promise(resolve => { releaseReads = resolve; });
-  barrierTimeout = setTimeout(releaseReads, 10_000);
   const definition = { name: "reader", description: "Read", tools: ["Read", "Glob", "Grep"], prompt: "Read", source: "builtin" };
   const names = new Set(definition.tools);
   const tools = [...runtime.toolCatalog.values()].filter(tool => names.has(tool.name));

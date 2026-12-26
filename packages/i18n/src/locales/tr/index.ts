@@ -728,6 +728,7 @@ export const tr = {
     processStoppedFor: "{{time}} sonra durduruldu",
     processUnsettled: "Sonuç bilinmiyor",
     processFailed: "Başarısız",
+    processEditPaused: "Düzenleme duraklatıldı",
     processFailedFor: "{{time}} sonra başarısız",
     waitingForModel: "Model bekleniyor",
     startingTurn: "Başlatılıyor…",
@@ -3426,7 +3427,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "Model iki tur üst üste hiçbir şey söylemeden bitirdi. Yeniden deneyin veya isteği başka türlü sorun.",
     MODEL_REFUSAL: "Model, içerik politikası nedeniyle yanıt vermeyi reddetti.",
     MUTATION_RETRY_BUDGET_EXHAUSTED:
-      "Aynı düzenleme üç kez başarısız oldu, bu yüzden körü körüne yeniden denemek yerine tur durdu. Devam etmek için yeniden sorun.",
+      "Düzenleme birkaç denemeden sonra duraklatıldı. Buradan devam edebilirsiniz.",
     CONTEXT_TOO_LARGE: "Bağlam kurtarmadan sonra bu sohbet hâlâ çok uzun. İletinizi kısaltın veya yeni sohbet açın.",
     CONTEXT_COMPACTION_FAILED: "Bu sohbetin model bağlamı sıkıştırılamadı.",
     SUBAGENT_CONTEXT_OVERFLOW:
