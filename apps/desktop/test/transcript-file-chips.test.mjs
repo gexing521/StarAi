@@ -16,6 +16,7 @@ const [
   toolDetails,
   toolRow,
   filesTab,
+  fileSource,
   markdown,
 ] = await Promise.all([
   readTranscriptSource(),
@@ -25,6 +26,7 @@ const [
   read("../src/components/ToolDetails.tsx"),
   readTranscriptModule("ToolRow.tsx"),
   read("../src/components/workpanel/FilesTab.tsx"),
+  read("../src/components/workpanel/FileSourceView.tsx"),
   read("../src/components/Markdown.tsx"),
 ]);
 
@@ -80,9 +82,10 @@ test("a file chip is routed by where the reference resolved, never optimisticall
   assert.match(hook, /!hasPosition[\s\S]*?isHtmlFilePath/);
   assert.match(hook, /!hasPosition[\s\S]*?ensureFileManagerView/);
   assert.match(hook, /fileManagerPluginTab\(resolved\.path\)/);
-  assert.match(filesTab, /data-line=\{i \+ 1\}/);
+  assert.match(fileSource, /const lineNo = first \+ i \+ 1/);
+  assert.match(fileSource, /data-line=\{lineNo\}/);
   assert.match(filesTab, /viewerBodyRef\.current\?\.querySelector/);
-  assert.match(filesTab, /if \(file\?\.kind !== "text" \|\| selectedLine == null\) return/);
+  assert.match(filesTab, /if \(file\?\.kind !== "text" \|\| selectedLine == null \|\| activeMatch\) return/);
   assert.match(filesTab, /data-line="\$\{selectedLine\}"/);
   assert.match(filesTab, /return \(\) => cancelAnimationFrame\(frame\)/);
   assert.match(filesTab, /file-viewer-mode-toggle/);

@@ -22,11 +22,21 @@ const png = Buffer.from(
 const largePng = Buffer.concat([png, Buffer.alloc(6 * 1024 * 1024, 0x5a)]);
 const LARGE_PROMPT = "large upscale";
 let requests = 0;
+const sizes = [];
 const server = createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   requests++;
-  const image = Buffer.concat(chunks).includes(LARGE_PROMPT) ? largePng : png;
+  const body = Buffer.concat(chunks);
+  if (request.url.endsWith("/edits")) {
+    const form = await new Request("http://localhost", { method: "POST", body,
+      headers: { "content-type": request.headers["content-type"] } }).formData();
+    sizes.push(form.get("size"));
+  } else {
+    const { size } = JSON.parse(body.toString());
+    if (size) sizes.push(size);
+  }
+  const image = body.includes(LARGE_PROMPT) ? largePng : png;
   response.setHeader("Content-Type", "application/json");
   response.end(JSON.stringify({ data: [{ b64_json: image.toString("base64") }] }));
 });
@@ -81,11 +91,13 @@ try {
         args: { items },
       },
     });
-  const generated = await execute(session.id, [{ prompt: "cover", count: 2 }, { prompt: "icon" }]);
+  const generated = await execute(session.id, [{ prompt: "cover", count: 2 }, { prompt: "icon", resolution: "4K", aspectRatio: "16:9" }]);
   assert.equal(generated.ok, true, JSON.stringify(generated));
   assert.equal(generated.content.results.length, 3);
   const source = generated.content.results[0].path;
-  const edited = await execute(session.id, [{ prompt: "green background", images: [source] }]);
+  assert.equal(generated.content.results[2].requestedResolution, "4K");
+  assert.equal(generated.content.results[2].width, 1, "report the fixture's actual size, independently of its requested tier");
+  const edited = await execute(session.id, [{ prompt: "green background", images: [source], resolution: "4K", aspectRatio: "9:16" }]);
   assert.equal(edited.ok, true, JSON.stringify(edited));
   assert.notEqual(edited.content.results[0].path, source);
   const large = await execute(session.id, [{ prompt: LARGE_PROMPT }]);
@@ -112,6 +124,7 @@ try {
   const denied = await execute(plan.id, [{ prompt: "must not run" }]);
   assert.equal(denied.ok, false);
   assert.equal(requests, 5);
+  assert.deepEqual(sizes, ["3840x2160", "2160x3840"]);
   await host.restart();
   const restored = await host.call("settings.get");
   assert.deepEqual(restored.imageGeneration, binding);
@@ -132,6 +145,7 @@ try {
       scenarios: [
         "batch-generation",
         "edit-result",
+        "4K-generation-and-edit",
         "large-image-result",
         "host-plan-denial",
         "settings-and-transcript-restart",

@@ -117,6 +117,7 @@ const { useOpenPreviewTarget } = loadModule("../src/hooks/use-preview-target.ts"
     "./render-diagnostics.ts": { beginRenderDiagnostic: () => () => {} },
   }),
   "../lib/open-http-url": { openHttpUrl: (...args) => calls.urls.push(args) },
+  "../lib/chat-quote": { requestChatQuote: () => {} },
   "../lib/work-panel-tabs": workPanelTabs,
   "./use-chat-session-capability": { useChatSessionCapability: () => true },
   "../lib/remote-session-safety": { isRemoteSession, safeSessionSummary, sessionAllows },
@@ -313,7 +314,7 @@ test("a scratch or attachment file a tool surface names opens on the host file t
   assert.equal(calls.files[0][0], "C:/data/scratch/session-1/notes.md");
 });
 
-test("an unpositioned ordinary external file opens in the bundled file view, while positioned or credential external files stay on the host file tab", async () => {
+test("external files open in dedicated host multi-tab previews, including positioned and credential paths", async () => {
   reset({ pluginView: true });
   nextMatch = {
     root: "external",
@@ -322,15 +323,8 @@ test("an unpositioned ordinary external file opens in the bundled file view, whi
     matchedBy: "exact-absolute",
   };
   await click({ kind: "file", path: "/Users/demo/Downloads/spec.md" });
-  assert.deepEqual(calls.tabs, [
-    {
-      id: "plugin:pi.file-manager/manager",
-      kind: "plugin",
-      resource: "pi.file-manager/manager",
-      location: "/Users/demo/Downloads/spec.md",
-    },
-  ]);
-  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.tabs, []);
+  assert.equal(calls.files[0][0], "/Users/demo/Downloads/spec.md");
 
   // Positioned external references keep using the host file tab for line navigation.
   reset({ pluginView: true });

@@ -222,6 +222,9 @@ export function useReferencedImagePreviewState(
             sourceMime,
           });
         }
+      } else if (current && result?.kind === "tooLarge" && result.previewUrl?.startsWith("pi-media://preview/")) {
+        // Opaque stream grants are session scoped and can expire. Never keep one in the data URL cache.
+        setResolved({ key: requestedKey, dataUrl: result.previewUrl, status: "ready", sourceMime: result.sourceMime });
       } else if (current) {
         setResolved({ key: requestedKey, dataUrl: null, status: "error" });
       }

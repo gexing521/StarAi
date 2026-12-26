@@ -16,6 +16,7 @@ import { addSummaryUsage } from "./compaction-summary-input.js";
 import { convertToLlm, serializeConversation, textFromContent } from "./pi-runtime-messages.js";
 import type {
   CompactResult,
+  CompactionChecklistItem,
   CompactionPreparation,
   Result,
   RuntimeThinkingLevel,
@@ -49,6 +50,9 @@ Use this EXACT format:
 
 ## Key Decisions
 - **[Decision]**: [Brief rationale]
+
+## Verification
+- [Commands/tests/checks already run and their pass/fail status, plus edits not yet verified]
 
 ## Next Steps
 1. [Ordered list of next steps]
@@ -89,6 +93,9 @@ Use this EXACT format:
 
 ## Key Decisions
 - **[Decision]**: [Brief rationale] (preserve all previous, add new)
+
+## Verification
+- [Preserve latest check results; note which modified files still need verification]
 
 ## Next Steps
 1. [Update based on current state]
@@ -268,6 +275,22 @@ function formatFileOperations(readFiles: string[], modifiedFiles: string[]): str
   return sections.length ? `\n\n${sections.join("\n\n")}` : "";
 }
 
+function formatActiveChecklist(items?: readonly CompactionChecklistItem[]): string {
+  if (!items || items.length === 0) return "";
+  const lines = items.map((item) => {
+    const marker =
+      item.status === "completed"
+        ? "[x]"
+        : item.status === "in_progress"
+          ? "[~]"
+          : item.status === "cancelled"
+            ? "[-]"
+            : "[ ]";
+    return `- ${marker} ${item.content}`;
+  });
+  return `\n\n<active-checklist>\n${lines.join("\n")}\n</active-checklist>`;
+}
+
 export async function compact(
   preparation: CompactionPreparation,
   models: Models,
@@ -341,6 +364,7 @@ export async function compact(
   }
   const { readFiles, modifiedFiles } = compactFileOperations(preparation.fileOps);
   summary += formatFileOperations(readFiles, modifiedFiles);
+  summary += formatActiveChecklist(preparation.activeChecklist);
   return {
     ok: true,
     value: {
@@ -348,7 +372,11 @@ export async function compact(
       tokensBefore: preparation.tokensBefore,
       ...(usage ? { usage } : {}),
       retainedTail: preparation.retainedTail,
-      details: { readFiles, modifiedFiles },
+      details: {
+        readFiles,
+        modifiedFiles,
+        ...(preparation.activeChecklist ? { activeChecklist: preparation.activeChecklist } : {}),
+      },
     },
   };
 }

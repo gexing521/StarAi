@@ -6,7 +6,15 @@ import { TooltipButton } from "../../../components/ui";
 import { receiveChatQuotes, type ChatQuote } from "../../../lib/chat-quote";
 import { sessionAllows } from "../../../lib/remote-session-safety";
 import { useAppStore } from "../../../stores/app-store";
-import { createFileReference, setEditorCaret } from "./editor";
+import {
+  createFileReference,
+  editorSelectionRange,
+  formatDroppedDirectoryPath,
+  isImageFilePath,
+  nextChipToken,
+  readEditorValue,
+  setEditorCaret,
+} from "./editor";
 import type { ComposerDraftController } from "./hooks/useComposerDraft";
 import "../../../styles/chat-quotes.css";
 
@@ -52,6 +60,40 @@ export function ChatQuotes({ draft, blocked, onEdit }: {
       }
     } else if (session.remoteWorkspace || !sessionAllows(session, "canUseLocalTools") ||
         !quote.path.trim() || /^(?:https?|data|blob|file):/i.test(quote.path.trim())) return;
+
+    if (quote.kind === "file" || quote.kind === "directory") {
+      const source = readEditorValue(editor);
+      const focused = document.activeElement === editor;
+      const { start, end } = focused
+        ? editorSelectionRange(editor)
+        : { start: source.length, end: source.length };
+      const prefix = start > 0 && !/\s$/.test(source.slice(0, start)) ? " " : "";
+      const suffix = end < source.length && !/^\s/.test(source.slice(end)) ? " " : " ";
+      if (quote.kind === "directory") {
+        const inserted = `${prefix}${formatDroppedDirectoryPath(quote.path)}${suffix}`;
+        const nextText = source.slice(0, start) + inserted + source.slice(end);
+        const caret = start + inserted.length;
+        onEdit();
+        draft.applyEditorDraft(nextText, draft.fileReferencesRef.current, caret, true);
+        return;
+      }
+      const token = nextChipToken();
+      const chip = createFileReference(quote.path, quote.name, sessionId, {
+        kind: quote.isImage || isImageFilePath(quote.path) ? "image" : "file",
+        mimeType: quote.mimeType,
+        size: quote.size,
+        localReference: quote.localReference,
+        token,
+      });
+      const inserted = `${prefix}${token}${suffix}`;
+      const nextText = source.slice(0, start) + inserted + source.slice(end);
+      const nextRefs = [...draft.fileReferencesRef.current, chip];
+      const caret = start + inserted.length;
+      onEdit();
+      draft.applyEditorDraft(nextText, nextRefs, caret, true);
+      return;
+    }
+
     const next = quote.kind === "text"
       ? createFileReference("", "Quote", sessionId, { kind: "quote", text: quote.text })
       : createFileReference(quote.path, quote.name, sessionId, { ...quote, quoted: true });

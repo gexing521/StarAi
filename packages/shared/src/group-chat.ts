@@ -196,6 +196,8 @@ export type GroupActivitySnapshot = {
   sessionId: string;
   artifacts: GroupArtifactEntry[];
   activity: GroupActivityEntry[];
+  /** Relative outputs of the latest fully reviewed goal, including after a reload. */
+  approvedOutputs?: string[];
 };
 
 export type GroupLearningKind = "skill" | "employee-instruction";
@@ -276,6 +278,22 @@ export type GroupRunState = {
 
 /** Tasks one coordinator plan may hold; a longer plan falls back to the fixed crew schedule. */
 export const MAX_GROUP_TASKS = 12;
+export const MAX_GROUP_GOAL_LENGTH = 3000;
+/** The planner has no session yet. It receives only these categories, never source names or bytes. */
+export const GROUP_GOAL_INPUT_TYPES = [
+  "image", "video", "audio", "pdf", "document", "spreadsheet", "presentation", "text", "archive", "file",
+] as const;
+export type GroupGoalInputType = (typeof GROUP_GOAL_INPUT_TYPES)[number];
+
+/** Editable proposals contain work only. The host owns status, review and delivery. */
+export type GroupGoalPlan = {
+  leaderId: string;
+  tasks: Array<{ id: string; title: string; assignee: string; dependsOn: string[]; outputs: string[] }>;
+};
+
+export function goalMemberIds(plan: GroupGoalPlan): string[] {
+  return [...new Set([plan.leaderId, ...plan.tasks.map(task => task.assignee)])];
+}
 /** Declared outputs per task the coordinator checks before dependents start. */
 export const MAX_GROUP_TASK_OUTPUTS = 8;
 
@@ -290,18 +308,34 @@ export type GroupTaskNote = "failed" | "missingOutput" | "upstream" | "awaitingU
 export type GroupTask = {
   /** Absent on earlier boards. A review never authorizes production tools. */
   kind?: "work" | "review";
+  /** Set by the host for the final, independent goal review, never by a model. */
+  goalReview?: true;
   reviewOutcome?: "approved" | "changes_requested" | "blocked";
   id: string;
   title: string;
   assigneeId: string;
   /** Task ids that must be done before this one starts. */
   dependsOn: string[];
-  /** Paths the owner must produce, relative to the project or absolute inside it. */
+  /** Paths the owner must produce, relative to the session's working directory. */
   outputs: string[];
   status: GroupTaskStatus;
   note?: GroupTaskNote;
   missingOutputs?: string[];
 };
+
+/** Tool history alone is never a final delivery. Only the host adds a goal review. */
+export function approvedGoalOutputs(state?: GroupRunState): string[] {
+  const tasks = state?.tasks;
+  if (!state || state.running || state.resumable || state.notice || !Array.isArray(tasks) || !tasks.length) return [];
+  const review = tasks.at(-1);
+  if (!review?.goalReview || review.kind !== "review" || review.reviewOutcome !== "approved" ||
+      !Array.isArray(review.dependsOn) || tasks.some(task => task?.status !== "done" || task.note || task.missingOutputs?.length)) return [];
+  const work = tasks.slice(0, -1);
+  if (work.some(task => task.kind === "review" || task.assigneeId === review.assigneeId ||
+      !review.dependsOn.includes(task.id) || !Array.isArray(task.outputs))) return [];
+  return [...new Set(work.flatMap(task => task.outputs).filter(path => typeof path === "string" && path.length > 0 &&
+    !/[:\u0000-\u001f]/u.test(path) && !path.split(/[/\\]/u).some(segment => !segment || segment === "." || segment === "..")))];
+}
 
 export type ProjectedHistoryMessage = {
   role: "user" | "assistant";

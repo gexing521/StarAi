@@ -1,4 +1,4 @@
-import { employeesEn } from "../employees-catalog.js";
+import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const es = {
@@ -508,9 +508,18 @@ export const es = {
     "fileRefLookupFailed": "No se pudo comprobar esta referencia de archivo.",
     "fileManagerUnavailable": "El administrador de archivos no está disponible. El archivo se abrió en el visor integrado.",
     "openWith": "Abrir con",
+    "openWithPreviewPanel": "Pestaña de vista previa",
     "openWithFileManager": "Administrador de archivos",
     "openWithBuiltInBrowser": "Navegador integrado",
     "openWithDefaultBrowser": "Navegador predeterminado",
+    "openFileInPanel": "Abrir archivo",
+    "addToChat": "Añadir al chat",
+    "addToChatFailed": "No se pudo añadir este archivo al chat.",
+    "revealInFinder": "Mostrar en Finder",
+    "revealInExplorer": "Mostrar en el Explorador de archivos",
+    "downloadFile": "Descargar",
+    "fileDownloaded": "{{name}} guardado",
+    "fileDownloadFailed": "No se pudo guardar este archivo.",
     "fileManagerOpenFailed": "No se pudo abrir el archivo en el administrador de archivos.",
     "builtInBrowserUnavailable": "El navegador integrado no está disponible.",
     "defaultBrowserOpenFailed": "No se pudo abrir el archivo en el navegador predeterminado.",
@@ -710,6 +719,7 @@ export const es = {
     "processStoppedFor": "Detenido tras {{time}}",
     "processUnsettled": "Resultado desconocido",
     "processFailed": "Fallido",
+    "processEditPaused": "Edición en pausa",
     "processFailedFor": "Fallido tras {{time}}",
     "waitingForModel": "Esperando modelo",
     "startingTurn": "Iniciando…",
@@ -2526,8 +2536,32 @@ sklm: {
       "sheet": "Hoja de cálculo",
       "readingView": "Modo de lectura · Diseño simplificado",
       "markdownView": "Vista Markdown",
+      "viewMode": "Modo de vista",
       "preview": "Vista previa",
-      "source": "Código fuente"
+      "source": "Código fuente",
+      "table": "Tabla",
+      "tree": "Árbol",
+      "tableStats": "{{rows}} filas · {{cols}} columnas",
+      "tableFilteredStats": "{{matched}} / {{total}} filas · {{cols}} columnas",
+      "findInFile": "Buscar en el archivo",
+      "findPlaceholder": "Buscar en el archivo…",
+      "noMatches": "Sin coincidencias",
+      "previousMatch": "Coincidencia anterior",
+      "nextMatch": "Siguiente coincidencia",
+      "toggleTree": "Mostrar u ocultar archivos del espacio",
+      "enableWordWrap": "Activar ajuste de línea",
+      "disableWordWrap": "Desactivar ajuste de línea",
+      "zoomIn": "Acercar",
+      "zoomOut": "Alejar",
+      "zoomFit": "Ajustar",
+      "mediaPlaybackFailed": "Este formato multimedia no se puede reproducir aquí.",
+      "jsonParseError": "No se pudo analizar la estructura JSON",
+      "jsonlRecords": "{{count}} registros JSONL",
+      "jsonArrayCount": "Matriz · {{count}} elementos",
+      "jsonObjectCount": "Objeto · {{count}} claves",
+      "expandAll": "Expandir todo",
+      "collapseAll": "Contraer todo",
+      "showMoreItems": "Mostrar más ({{count}} restantes)"
     }
   },
   "palette": {
@@ -3359,7 +3393,7 @@ sklm: {
     "TOOL_CALL_NOT_EXECUTED": "El modelo escribió una llamada de herramienta como texto. Esa llamada no se ejecutó.",
     "EMPTY_MODEL_RESPONSE": "El modelo terminó su turno sin decir nada, dos veces seguidas. Inténtelo de nuevo o reformule su solicitud.",
     "MODEL_REFUSAL": "El modelo se negó a responder debido a la política de contenido.",
-    "MUTATION_RETRY_BUDGET_EXHAUSTED": "La misma edición falló tres veces, por lo que este turno se detuvo en lugar de volver a intentarlo a ciegas. Pregunta nuevamente para continuar.",
+    "MUTATION_RETRY_BUDGET_EXHAUSTED": "La edición se pausó tras varios intentos. Puedes continuar desde aquí.",
     "CONTEXT_TOO_LARGE": "Este chat aún dura demasiado después de la recuperación del contexto. Acorta tu mensaje o inicia un nuevo chat.",
     "CONTEXT_COMPACTION_FAILED": "No se pudo compactar el contexto del modelo de esta conversación.",
     "SUBAGENT_CONTEXT_OVERFLOW": "La tarea de un subagente superó el límite de contexto de su modelo. Reduce el alcance de la tarea, dale al subagente un modelo con una ventana de contexto más grande o haz que lea menos a la vez.",
@@ -3381,9 +3415,8 @@ sklm: {
     }
   },
   ...employeesEn,
-  // The group chat slice is still English in this locale; localize only the review pause reasons.
   groupChat: {
-    ...employeesEn.groupChat,
+    ...employeesLocaleSlice("es").groupChat,
     participation: {
       ...employeesEn.groupChat.participation,
       reviewIssues: {

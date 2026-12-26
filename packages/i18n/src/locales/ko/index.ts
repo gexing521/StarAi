@@ -1,4 +1,4 @@
-import { employeesEn } from "../employees-catalog.js";
+import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const ko = {
@@ -520,9 +520,18 @@ export const ko = {
     fileRefLookupFailed: "이 파일 참조를 확인할 수 없습니다.",
     fileManagerUnavailable: "파일 관리자를 사용할 수 없어 내장 파일 보기에서 열었습니다.",
     openWith: "다음으로 열기",
+    openWithPreviewPanel: "미리보기 탭",
     openWithFileManager: "파일 관리자",
     openWithBuiltInBrowser: "내장 브라우저",
     openWithDefaultBrowser: "기본 브라우저",
+    openFileInPanel: "파일 열기",
+    addToChat: "채팅에 추가",
+    addToChatFailed: "이 파일을 채팅에 추가할 수 없습니다.",
+    revealInFinder: "Finder에서 보기",
+    revealInExplorer: "파일 탐색기에서 보기",
+    downloadFile: "다운로드",
+    fileDownloaded: "{{name}} 저장됨",
+    fileDownloadFailed: "이 파일을 저장할 수 없습니다.",
     fileManagerOpenFailed: "파일 관리자에서 파일을 열 수 없습니다.",
     builtInBrowserUnavailable: "내장 브라우저를 사용할 수 없습니다.",
     defaultBrowserOpenFailed: "기본 브라우저에서 파일을 열 수 없습니다.",
@@ -719,6 +728,7 @@ export const ko = {
     processStoppedFor: "중지됨, {{time}}",
     processUnsettled: "결과 미확인",
     processFailed: "실패",
+    processEditPaused: "편집 일시 중지",
     processFailedFor: "실패, {{time}}",
     waitingForModel: "모델 대기 중",
     startingTurn: "시작하는 중…",
@@ -2542,8 +2552,32 @@ sklm: {
       sheet: "워크시트",
       readingView: "읽기 보기 · 간소화된 레이아웃",
       markdownView: "Markdown 보기",
+      viewMode: "보기 모드",
       preview: "미리보기",
       source: "원본",
+      table: "표",
+      tree: "트리",
+      tableStats: "{{rows}}행 · {{cols}}열",
+      tableFilteredStats: "{{matched}} / {{total}}행 · {{cols}}열",
+      findInFile: "파일에서 찾기",
+      findPlaceholder: "파일에서 찾기…",
+      noMatches: "일치 항목 없음",
+      previousMatch: "이전 일치 항목",
+      nextMatch: "다음 일치 항목",
+      toggleTree: "워크스페이스 파일 전환",
+      enableWordWrap: "줄 바꿈 켜기",
+      disableWordWrap: "줄 바꿈 끄기",
+      zoomIn: "확대",
+      zoomOut: "축소",
+      zoomFit: "맞춤",
+      mediaPlaybackFailed: "이 미디어 형식은 여기서 재생할 수 없습니다.",
+      jsonParseError: "JSON 구조를 구문 분석할 수 없습니다",
+      jsonlRecords: "JSONL 레코드 {{count}}개",
+      jsonArrayCount: "배열 · {{count}}개 항목",
+      jsonObjectCount: "객체 · {{count}}개 키",
+      expandAll: "모두 펼치기",
+      collapseAll: "모두 접기",
+      showMoreItems: "더 보기 ({{count}}개 남음)",
     },
   },
   palette: {
@@ -3400,7 +3434,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       "모델이 두 번 연속 아무 말 없이 턴을 완료했습니다. 다시 시도하거나 요청을 바꿔 표현하세요.",
     MODEL_REFUSAL: "콘텐츠 정책으로 인해 모델이 답변을 거부했습니다.",
     MUTATION_RETRY_BUDGET_EXHAUSTED:
-      "같은 편집이 세 번 실패하여 무작정 재시도하지 않고 이 턴을 중지했습니다. 계속하려면 다시 요청하세요.",
+      "여러 번 시도한 후 편집이 일시 중지되었어요. 여기서 계속할 수 있어요.",
     CONTEXT_TOO_LARGE: "컨텍스트를 복구한 후에도 이 채팅이 너무 깁니다. 메시지를 줄이거나 새 채팅을 시작하세요.",
     CONTEXT_COMPACTION_FAILED: "이 대화의 모델 컨텍스트를 압축할 수 없습니다.",
     SUBAGENT_CONTEXT_OVERFLOW:
@@ -3423,9 +3457,8 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
     },
   },
   ...employeesEn,
-  // The group chat slice is still English in this locale; localize only the review pause reasons.
   groupChat: {
-    ...employeesEn.groupChat,
+    ...employeesLocaleSlice("ko").groupChat,
     participation: {
       ...employeesEn.groupChat.participation,
       reviewIssues: {

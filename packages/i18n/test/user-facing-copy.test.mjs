@@ -8,13 +8,20 @@ const traditional = flattenCatalog(zhTW);
 const korean = flattenCatalog(ko);
 const turkish = flattenCatalog(tr);
 
-test("Star Agent and Star Team keep their brand names in every locale", () => {
+test("the expert directory and command center stay consistent in every locale", () => {
   for (const [locale, catalog] of Object.entries(catalogs)) {
-    assert.equal(catalog.nav.employees, "Star Agent", locale);
-    assert.equal(catalog.settings.sidebarModule.employees, "Star Agent", locale);
-    assert.equal(catalog.employees.title, "Star Agent", locale);
-    assert.equal(catalog.groupChat.create.title, "Star Team", locale);
-    assert.match(catalog.employees.directory.emptyDesc, /Star Team/, locale);
+    const [atlas, command] = locale === "zh-CN" ? ["群星 · 专家库", "天枢 · 指挥台"]
+      : locale === "zh-TW" ? ["群星 · 專家庫", "天樞 · 指揮台"] : ["Star Atlas", "Star Command"];
+    assert.equal(catalog.nav.employees, atlas, locale);
+    assert.equal(catalog.settings.sidebarModule.employees, atlas, locale);
+    assert.equal(catalog.employees.title, atlas, locale);
+    assert.equal(catalog.groupChat.create.title, command, locale);
+    if (locale !== "en") {
+      assert.notEqual(catalog.groupChat.goal.preview, en.groupChat.goal.preview, locale);
+      assert.notEqual(catalog.groupChat.goal.reviewTitle, en.groupChat.goal.reviewTitle, locale);
+    }
+    assert.ok(catalog.employees.directory.emptyDesc.includes(command), locale);
+    assert.doesNotMatch(JSON.stringify([catalog.employees, catalog.groupChat]), /Star (Team|Agent)\b/, locale);
   }
 });
 
@@ -52,11 +59,11 @@ test("failed turns expose a localized continuation prompt", () => {
   );
   assert.equal(
     english["errors.MUTATION_RETRY_BUDGET_EXHAUSTED"],
-    "The same edit failed three times, so this turn stopped instead of retrying blind. Ask again to continue.",
+    "Editing paused after several attempts. You can continue from here.",
   );
   assert.equal(
     chinese["errors.MUTATION_RETRY_BUDGET_EXHAUSTED"],
-    "同一处修改连续失败三次，本轮已停止，不再盲目重试。再说一次即可继续。",
+    "自动重试后仍未能完成这处修改。可从这里继续。",
   );
 });
 

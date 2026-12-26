@@ -32,20 +32,34 @@ function currentSystemMessage(messages: readonly AgentMessage[]): SystemMessage 
   };
 }
 
-/** Desktop-owned sections retain their order ahead of extension sections. */
+/**
+ * Desktop-owned sections retain a static-to-volatile order ahead of extension
+ * sections so dynamic tool activation updates (`tool_activation`) never
+ * invalidate the static `runtime`, `skills`, and `context` prompt-cache prefix.
+ */
 export const CONTEXT_BUDGET_SECTION = "context_budget";
 
 function desktopSectionNames(sections: Record<string, unknown>): string[] {
-  return ["runtime", TOOL_ACTIVATION_SECTION, "skills", ...Object.keys(sections)
-    .filter((name) => name.startsWith(SKILL_SECTION_PREFIX))
-    .sort((a, b) => a.localeCompare(b)), "context"];
+  return [
+    "runtime",
+    "skills",
+    ...Object.keys(sections)
+      .filter((name) => name.startsWith(SKILL_SECTION_PREFIX))
+      .sort((a, b) => a.localeCompare(b)),
+    "context",
+    TOOL_ACTIVATION_SECTION,
+  ];
+}
+
+export function joinDesktopSections(sections: Record<string, string | undefined>): string {
+  return desktopSectionNames(sections).map((name) => sections[name]).filter(Boolean).join("\n\n");
 }
 
 export function systemPromptContent(messages: readonly AgentMessage[]): string {
   const current = getCurrentSystemMessage(messages);
   const sections = current?.sections;
   if (sections && desktopSectionNames(sections).some((name) => name in sections)) {
-    return desktopSectionNames(sections).map((name) => sections[name]).filter(Boolean).join("\n\n");
+    return joinDesktopSections(sections as Record<string, string | undefined>);
   }
   return contentText(current?.content ?? "");
 }

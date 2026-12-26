@@ -3,6 +3,24 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isPatchCommand, mutationFailureKey } from "./mutation-recovery.js";
+import { MutationGuard } from "./mutation-guard.js";
+
+describe("mutation recovery boundaries", () => {
+  it("never advises retrying a denial or cancellation and keeps the remaining budget intact", () => {
+    const guard = new MutationGuard();
+    const args = { path: "project.txt" };
+    const bad = { ok: false, errorCode: "EDIT_PARSE_FAILED" };
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      expect(guard.observe("Edit", args, args.path, bad)?.hint).toBeTruthy();
+    }
+    for (const errorCode of ["TOOL_DENIED", "PERMISSION_DENIED", "TOOL_ABORTED", "TURN_ABORTED"]) {
+      expect(guard.observe("Edit", args, args.path, { ok: false, errorCode })).toBeUndefined();
+      expect(guard.observe("Bash", { command: "git apply change.patch" }, undefined, { ok: false, errorCode })).toBeUndefined();
+    }
+    expect(guard.observe("Edit", args, args.path, { ok: false, denied: true })).toBeUndefined();
+    expect(guard.observe("Edit", args, args.path, bad)?.termination?.target).toBe(args.path);
+  });
+});
 
 describe("mutationFailureKey", () => {
   it("uses a stable lexical identity when the target does not exist", async () => {

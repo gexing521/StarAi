@@ -579,3 +579,110 @@ describe("collectMessageFileOperations", () => {
     expect([...ops.read]).toEqual([]);
   });
 });
+
+describe("prepareCompaction active checklist preservation", () => {
+  const entry = (id: string, seq: number, message: AgentMessage): Entry => ({
+    type: "message",
+    id,
+    parentId: seq === 1 ? null : `e-${seq - 1}`,
+    seq,
+    timestamp: seq * 1000,
+    message,
+  });
+
+  it("preserves the latest unfinished executed TodoWrite checklist and omits finished ones", () => {
+    const userMsg = (text: string): AgentMessage => ({ role: "user", content: text, timestamp: 1 });
+    const entries: Entry[] = [
+      entry("e-1", 1, userMsg("Implement feature X")),
+      entry(
+        "e-2",
+        2,
+        toolCallWithArguments(
+          "TodoWrite",
+          {
+            todos: [
+              { content: "Inspect runtime", status: "completed" },
+              { content: "Write regression tests", status: "in_progress" },
+              { content: "Run full build", status: "pending" },
+            ],
+          },
+          "todo-1",
+        ),
+      ),
+      entry("e-3", 3, toolResultMessage("todo-1", false)),
+      // A failed TodoWrite call must not overwrite the last valid checklist.
+      entry(
+        "e-4",
+        4,
+        toolCallWithArguments(
+          "TodoWrite",
+          { todos: [{ content: "Invalid", status: "completed" }] },
+          "todo-failed",
+        ),
+      ),
+      entry("e-5", 5, toolResultMessage("todo-failed", true)),
+      entry("e-6", 6, userMsg("Keep going")),
+    ];
+
+    const prepared = prepareCompaction(entries, {
+      enabled: true,
+      reserveTokens: 4_000,
+      keepRecentTokens: 1,
+    });
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok || !prepared.value) throw new Error("expected compaction preparation");
+    expect(prepared.value.activeChecklist).toEqual([
+      { content: "Inspect runtime", status: "completed" },
+      { content: "Write regression tests", status: "in_progress" },
+      { content: "Run full build", status: "pending" },
+    ]);
+
+    // Once all items complete, compaction drops the finished checklist.
+    const completedEntries: Entry[] = [
+      ...entries,
+      entry(
+        "e-7",
+        7,
+        toolCallWithArguments(
+          "TodoWrite",
+          {
+            todos: [
+              { content: "Inspect runtime", status: "completed" },
+              { content: "Write regression tests", status: "completed" },
+              { content: "Run full build", status: "cancelled" },
+            ],
+          },
+          "todo-2",
+        ),
+      ),
+      entry("e-8", 8, toolResultMessage("todo-2", false)),
+    ];
+    const completedPrepared = prepareCompaction(completedEntries, {
+      enabled: true,
+      reserveTokens: 4_000,
+      keepRecentTokens: 1,
+    });
+    expect(completedPrepared.ok).toBe(true);
+    if (!completedPrepared.ok || !completedPrepared.value) {
+      throw new Error("expected compaction preparation");
+    }
+    expect(completedPrepared.value.activeChecklist).toBeUndefined();
+
+    // Explicitly clearing the checklist with an empty array also drops it.
+    const clearedEntries: Entry[] = [
+      ...entries,
+      entry("e-9", 9, toolCallWithArguments("TodoWrite", { todos: [] }, "todo-clear")),
+      entry("e-10", 10, toolResultMessage("todo-clear", false)),
+    ];
+    const clearedPrepared = prepareCompaction(clearedEntries, {
+      enabled: true,
+      reserveTokens: 4_000,
+      keepRecentTokens: 1,
+    });
+    expect(clearedPrepared.ok).toBe(true);
+    if (!clearedPrepared.ok || !clearedPrepared.value) {
+      throw new Error("expected compaction preparation");
+    }
+    expect(clearedPrepared.value.activeChecklist).toBeUndefined();
+  });
+});

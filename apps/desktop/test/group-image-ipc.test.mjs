@@ -106,3 +106,94 @@ test("upgrading a running chat is rejected under the session lease, then succeed
   assert.equal(writes, 1);
   assert.equal(locked, false);
 });
+
+test("goal IPC cancels only its own planning request, rejects duplicate IDs and forwards work, not authority", async () => {
+  const handlers = new Map();
+  const subagents = ["lead", "writer"].map(id => ({ id, name: id, role: "Copywriter", enabled: true, tools: ["Read"] }));
+  const goalPlan = { leaderId: "lead", tasks: [{ id: "t1", assignee: "writer", title: "Draft a name", dependsOn: [], outputs: [] }] };
+  const started = Promise.withResolvers();
+  let quit;
+  registerEmployeesIpc({
+    registrar: { handle: (name, handler) => handlers.set(name, handler) }, onQuit: fn => { quit = fn; },
+    getHost: () => ({ call: async method => { assert.equal(method, "agents.list"); return { subagents }; } }),
+    goalPlanner: { resolveProvider: async () => ({}), completeTurn: async (_p, _c, _t, { signal }) => {
+      started.resolve(signal);
+      await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+      return { text: JSON.stringify(goalPlan) };
+    } },
+  });
+  const plan = handlers.get(IPC.invoke.groupPlanGoal);
+  const cancel = handlers.get(IPC.invoke.groupCancelGoal);
+  const request = { goal: "Suggest a name", requestId: "one" };
+  await assert.rejects(plan({ ...request, requestId: "" }), { errorCode: "INVALID_ARGUMENT" });
+  const pending = plan(request);
+  const signal = await started.promise;
+  await assert.rejects(plan(request), { errorCode: "INVALID_ARGUMENT" });
+  await cancel({ requestId: "two" });
+  assert.equal(signal.aborted, false);
+  await cancel({ requestId: "one" });
+  await assert.rejects(pending, { errorCode: "GROUP_SUPERSEDED" });
+  const next = plan(request);
+  quit();
+  await assert.rejects(next, { errorCode: "GROUP_SUPERSEDED" });
+  const result = await groupHandler()({ sessionId: "new", text: request.goal, goalPlan, routine: { isCurrent: true } });
+  assert.deepEqual(result.goalPlan, goalPlan);
+  assert.equal(result.routine, undefined);
+});
+
+test("goal planning accepts only bounded file categories and never forwards names, paths or file bodies", async () => {
+  const handlers = new Map();
+  const subagents = ["lead", "writer"].map(id => ({ id, name: id, role: "Copywriter", enabled: true, tools: ["Read"] }));
+  const calls = [];
+  registerEmployeesIpc({
+    registrar: { handle: (name, handler) => handlers.set(name, handler) },
+    getHost: () => ({ call: async () => ({ subagents }) }),
+    goalPlanner: { resolveProvider: async () => ({}), completeTurn: async (_provider, context) => {
+      calls.push(context);
+      return { text: JSON.stringify({ leaderId: "lead", tasks: [
+        { id: "t1", title: "Compare options", assignee: "writer", dependsOn: [], outputs: [] },
+      ] }) };
+    } },
+  });
+  const plan = handlers.get(IPC.invoke.groupPlanGoal);
+  const input = { requestId: "plan-with-files", goal: "Compare options" };
+  for (const inputTypes of [["/private/file.pdf"], ["image", null], { name: "private" }, ["bogus"], Array(21).fill("file")]) {
+    await assert.rejects(plan({ ...input, inputTypes }), { errorCode: "INVALID_ARGUMENT" });
+  }
+  assert.equal(calls.length, 0);
+  const inputTypes = ["pdf", "image", "video", "document", "audio", "spreadsheet", "file"];
+  await plan({ ...input, inputTypes, attachments: [{ name: "private.txt", path: "/private/file", data: "secret" }] });
+  assert.equal(calls.length, 1);
+  const payload = JSON.parse(calls[0].messages[0].content);
+  assert.deepEqual(payload.inputTypes, inputTypes);
+  assert.equal(payload.outputRoot, "session");
+  assert.doesNotMatch(JSON.stringify(calls), /private|secret/i);
+  assert.equal(calls[0].tools, undefined);
+});
+
+test("goal IPC reports stable categories and bounded diagnostics, never provider messages or private paths", async () => {
+  const handlers = new Map();
+  const failures = [];
+  const subagents = ["lead", "writer"].map(id => ({ id, name: id, role: "Copywriter", enabled: true, tools: ["Read"] }));
+  const failure = Object.assign(new Error("Private provider response"), {
+    data: { errorCode: "PROVIDER_RATE_LIMITED", providerStatus: 429, phase: "request", body: "Private body" },
+  });
+  registerEmployeesIpc({
+    registrar: { handle: (name, handler) => handlers.set(name, handler) },
+    getHost: () => ({ call: async () => ({ subagents }) }),
+    goalPlanner: { resolveProvider: async () => ({}), completeTurn: async () => { throw failure; },
+      onFailure: detail => failures.push(detail) },
+  });
+  const plan = handlers.get(IPC.invoke.groupPlanGoal);
+  const input = { requestId: "one", goal: "Private task", projectPath: "/private/project" };
+  await assert.rejects(plan(input), error => error.errorCode === "PROVIDER_RATE_LIMITED" &&
+    !error.data && !error.message.includes("Private"));
+  failure.data.errorCode = "unknown_private_token";
+  await assert.rejects(plan(input), { errorCode: "INTERNAL" });
+  await assert.rejects(plan({ requestId: "one", goal: "Create an HTML page" }), { errorCode: "GROUP_GOAL_NEEDS_ENGINEER" });
+  assert.deepEqual(failures, [
+    { code: "PROVIDER_RATE_LIMITED", providerStatus: 429, phase: "request" },
+    { code: "INTERNAL", providerStatus: 429, phase: "request" },
+    { code: "GROUP_GOAL_NEEDS_ENGINEER" },
+  ]);
+});

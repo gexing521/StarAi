@@ -1,10 +1,11 @@
 import { usageFromPi } from "../agent-messages.js";
 import { nativeCostStatus, requestUsageIdentity } from "../request-usage.js";
-import { IMAGE_GENERATION_TIMEOUT_MS, imageGenerationItems, type GeneratedImageResult, type MessageUsage } from "@pi-desktop/shared";
+import { IMAGE_GENERATION_TIMEOUT_MS, imageGenerationItems, probeImageDimensions, type GeneratedImageResult, type MessageUsage } from "@pi-desktop/shared";
 import { boundedBytes, generatedImageType, imageError, MAX_IMAGE_BYTES, type ImageDownloadOptions } from "./download.js";
 import { decodeImageBase64, safeImageError } from "./openai-images.js";
 import { createImageBinding, type ImageBinding, type ImageEndpoint } from "./binding.js";
-export { generatedImageType, MAX_IMAGE_BYTES } from "./download.js";
+import { imageSizing } from "./image-sizing.js";
+export { generatedImageByteLimit, generatedImageType, MAX_IMAGE_BYTES } from "./download.js";
 export { createImageBinding, type ImageBinding, type ImageEndpoint } from "./binding.js";
 
 export type ImageEditInput = { bytes: Uint8Array; mimeType: string; extension: string };
@@ -57,6 +58,7 @@ export async function generateImageBatch(options: {
       let transportError: string | undefined;
       try {
         const item = prompts[index];
+        const sizing = imageSizing(binding, item);
         if (item.images && !options.loadImages) throw imageError("IMAGE_EDIT_UNAVAILABLE");
         const images = item.images ? await options.loadImages!(item.images) : [];
         signal.throwIfAborted();
@@ -66,7 +68,7 @@ export async function generateImageBatch(options: {
             type: "image" as const, data: Buffer.from(image.bytes).toString("base64"), mimeType: image.mimeType,
           }))],
         }, {
-          signal, maxRetries: 0, timeoutMs: IMAGE_GENERATION_TIMEOUT_MS,
+          ...sizing.options, signal, maxRetries: 0, timeoutMs: IMAGE_GENERATION_TIMEOUT_MS,
           // Host request policy, not a competing implementation of the native wire protocol.
           fetch: async (url, init) => {
             try {
@@ -104,10 +106,12 @@ export async function generateImageBatch(options: {
           if (part.type !== "image") continue;
           signal.throwIfAborted();
           try {
-            const bytes = decodeImageBase64(part.data);
-            const image = { bytes, ...generatedImageType(bytes) };
+            const bytes = decodeImageBase64(part.data, sizing.resolution);
+            const image = { bytes, ...generatedImageType(bytes, sizing.resolution) };
             const path = await options.save(image, index);
-            output.push({ index, status: "succeeded", path, mimeType: image.mimeType });
+            output.push({ index, status: "succeeded", path, mimeType: image.mimeType,
+              ...(sizing.resolution ? { requestedResolution: sizing.resolution, modelId: binding.model.id, ...probeImageDimensions(bytes) } : {}),
+            });
           } catch (error) {
             output.push({ index, status: "failed", errorCode: safeImageError(error) });
           }

@@ -1,4 +1,4 @@
-import { employeesEn } from "../employees-catalog.js";
+import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const tr = {
@@ -520,9 +520,18 @@ export const tr = {
     fileRefLookupFailed: "Bu dosya başvurusu denetlenemedi.",
     fileManagerUnavailable: "Dosya yöneticisi kullanılamıyor. Dosya yerleşik görüntüleyicide açıldı.",
     openWith: "Birlikte aç",
+    openWithPreviewPanel: "Önizleme sekmesi",
     openWithFileManager: "Dosya yöneticisi",
     openWithBuiltInBrowser: "Yerleşik tarayıcı",
     openWithDefaultBrowser: "Varsayılan tarayıcı",
+    openFileInPanel: "Dosyayı aç",
+    addToChat: "Sohbete ekle",
+    addToChatFailed: "Bu dosya sohbete eklenemedi.",
+    revealInFinder: "Finder'da göster",
+    revealInExplorer: "Dosya Gezgini'nde göster",
+    downloadFile: "İndir",
+    fileDownloaded: "{{name}} kaydedildi",
+    fileDownloadFailed: "Bu dosya kaydedilemedi.",
     fileManagerOpenFailed: "Dosya, dosya yöneticisinde açılamadı.",
     builtInBrowserUnavailable: "Yerleşik tarayıcı kullanılamıyor.",
     defaultBrowserOpenFailed: "Dosya varsayılan tarayıcıda açılamadı.",
@@ -719,6 +728,7 @@ export const tr = {
     processStoppedFor: "{{time}} sonra durduruldu",
     processUnsettled: "Sonuç bilinmiyor",
     processFailed: "Başarısız",
+    processEditPaused: "Düzenleme duraklatıldı",
     processFailedFor: "{{time}} sonra başarısız",
     waitingForModel: "Model bekleniyor",
     startingTurn: "Başlatılıyor…",
@@ -2536,8 +2546,32 @@ sklm: {
       sheet: "Çalışma sayfası",
       readingView: "Okuma görünümü · Basit düzen",
       markdownView: "Markdown görünümü",
+      viewMode: "Görünüm modu",
       preview: "Önizleme",
       source: "Kaynak",
+      table: "Tablo",
+      tree: "Ağaç",
+      tableStats: "{{rows}} satır · {{cols}} sütun",
+      tableFilteredStats: "{{matched}} / {{total}} satır · {{cols}} sütun",
+      findInFile: "Dosyada bul",
+      findPlaceholder: "Dosyada bul…",
+      noMatches: "Eşleşme yok",
+      previousMatch: "Önceki eşleşme",
+      nextMatch: "Sonraki eşleşme",
+      toggleTree: "Çalışma alanı dosyalarını aç/kapat",
+      enableWordWrap: "Sözcük kaydırmayı aç",
+      disableWordWrap: "Sözcük kaydırmayı kapat",
+      zoomIn: "Yakınlaştır",
+      zoomOut: "Uzaklaştır",
+      zoomFit: "Sığdır",
+      mediaPlaybackFailed: "Bu medya biçimi burada oynatılamıyor.",
+      jsonParseError: "JSON yapısı ayrıştırılamadı",
+      jsonlRecords: "{{count}} JSONL kaydı",
+      jsonArrayCount: "Dizi · {{count}} öğe",
+      jsonObjectCount: "Nesne · {{count}} anahtar",
+      expandAll: "Tümünü genişlet",
+      collapseAll: "Tümünü daralt",
+      showMoreItems: "Daha fazla göster ({{count}} kaldı)",
     },
   },
   palette: {
@@ -3393,7 +3427,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "Model iki tur üst üste hiçbir şey söylemeden bitirdi. Yeniden deneyin veya isteği başka türlü sorun.",
     MODEL_REFUSAL: "Model, içerik politikası nedeniyle yanıt vermeyi reddetti.",
     MUTATION_RETRY_BUDGET_EXHAUSTED:
-      "Aynı düzenleme üç kez başarısız oldu, bu yüzden körü körüne yeniden denemek yerine tur durdu. Devam etmek için yeniden sorun.",
+      "Düzenleme birkaç denemeden sonra duraklatıldı. Buradan devam edebilirsiniz.",
     CONTEXT_TOO_LARGE: "Bağlam kurtarmadan sonra bu sohbet hâlâ çok uzun. İletinizi kısaltın veya yeni sohbet açın.",
     CONTEXT_COMPACTION_FAILED: "Bu sohbetin model bağlamı sıkıştırılamadı.",
     SUBAGENT_CONTEXT_OVERFLOW:
@@ -3416,9 +3450,8 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     },
   },
   ...employeesEn,
-  // The group chat slice is still English in this locale; localize only the review pause reasons.
   groupChat: {
-    ...employeesEn.groupChat,
+    ...employeesLocaleSlice("tr").groupChat,
     participation: {
       ...employeesEn.groupChat.participation,
       reviewIssues: {

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { EMPLOYEE_STARTER_PRESETS, asksGroupUser, formatPromptPathText } from "@pi-desktop/shared";
+import { EMPLOYEE_STARTER_PRESETS, PREVIOUS_EMPLOYEE_STARTER_PRESETS, asksGroupUser, formatPromptPathText } from "@pi-desktop/shared";
 import { completeOneShot, genericModelConfig, modelConfigWithBinding } from "@pi-desktop/agent-runtime";
 import { createFauxCore, fauxAssistantMessage, normalizeContext } from "@earendil-works/pi-ai";
 import { referenceComposerFiles } from "../electron/main/composer-file-references.ts";
@@ -258,7 +258,7 @@ test("an existing seven-person MV crew still coordinates LRC and MP3 work throug
   const team = { leaderPresetId: "luoyin-mv", memberPresetIds: ["luoyin-mv", "jianglv-sound", "tangli-pixel",
     "guchuan-board", "qifan-motion", "yinxing-video", "luzhou-editor"] };
   const members = team.memberPresetIds.map(id => {
-    const p = EMPLOYEE_STARTER_PRESETS.find(row => row.id === id);
+    const p = PREVIOUS_EMPLOYEE_STARTER_PRESETS.find(row => row.id === id);
     return { record: makeSubagent(p), body: p.body };
   });
   const { dataDir } = screenshot(t);

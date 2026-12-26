@@ -1,35 +1,54 @@
 # 08. Component Spec
 
-**Starter teams.** Star Team opens on team templates from the sidebar
-and the Star Agent header. The agent directory does not list templates.
-Preselected employees open the manual picker instead. Switching between
-templates and the picker retains the manual draft until the dialog closes.
-Each of the five templates includes one full-stack developer.
-Pixel MV Studio hands off from direction to sound, pixel art and engineering.
-AI Drama & Motion Comics uses direction, writing, video production and engineering.
-Product, release and decision teams have three members each. Keep saved group
-rosters unchanged. Show every member and role, headcount,
-leader and collaboration mode. Reuse staff by ID and install only missing profiles;
-never open a partial team on installation failure. Desktop startup installs
-all sixteen presets locally without a click. Seed each ID once, preserving
-customizations and disabled state, retrying failed creations on next boot.
-Only canonical unmodified starters matching the previous preset, including
-its prior effort, migrate once from `xhigh` or earlier defaults to `max`.
-The effort migration does not reapply previously migrated permissions.
-New employees and presets default to `max` and the highest tool preset
-(`auto`); a separate one-time migration upgrades
-unchanged previous starter permissions. Keep manual pins, custom tools,
-import downgrades and user edits. Never reset subsequent changes.
-Later deletion sticks. Offer manual restore only for missing staff after the
-roster loads. Staff request `max`, clamped to the model's highest supported
-level. Resolve automatic labels and launches from the same chat grants:
-GPT top, stable Gemini Neon (specifically `Gemini稳定分组-高缓` for the seven
-former M4 roles), or the highest effective multiplier for the research model. Manual pins win;
-missing preferred grants inherit the session default. Never persist account
-routes as employee defaults. The sixteen presets have versioned
-offline portraits available before installation. Personal portraits take
-precedence. Only unchanged legacy instructions receive new delivery rules
-at prompt assembly; opening the app must not rewrite personal profiles.
+**Star Command.** Open on a single goal from the sidebar or Star Atlas.
+Start automatically or preview the proposed work, dependencies and outputs,
+change individual owners and choose a separate reviewer before starting.
+Planning does not create a group. Invalidate late results after a goal or
+project change, cancellation or dismissal. Keep drafts across tab changes.
+Use the existing group board for live progress, Stop, Continue and new
+instructions. Show review outcomes separately from work completion.
+
+Offer only qualified owners for each step. Correct an invalid model proposal
+once without interrupting the user. Explain missing engineering capability,
+a rejected correction and unavailable storage separately. For temporary
+file deliveries, explain how to keep a copy before launch and on completion.
+Keep file preview and download actions visible beside the collapsed board
+after independent approval. Restore the latest approved files when the team
+reopens. Use the side browser for HTML and the existing file viewers for
+other formats. A missing path must never open an unrelated same-name file.
+
+**Star Atlas.** Preserve user-created profiles and their permissions. Project unchanged
+legacy starter categories into specialties, separating direction, visual
+design and production from writing. Fold repeated roles in a specialty,
+preferring enabled profiles. Keep selected profiles visible; allow expansion
+and search across all matches, including skills and localized specialties.
+
+**Starter teams.** Templates remain a tab in Star Command, not directory
+entries. Preselected employees open the manual picker instead. Three of the four
+templates include engineering; the decision council uses research, architecture
+and product. Pixel MV Studio hands off to the retained director, sound, visual
+art and engineering specialists. AI Drama & Motion Comics uses direction,
+writing, video production and engineering. Keep saved group rosters unchanged.
+Show every member and role, headcount, leader and collaboration mode. Reuse staff
+by ID and install only missing profiles; never open a partial team on failure.
+Desktop startup installs twelve presets locally without a click. The four
+retired overlapping defaults are not created or listed in new-team templates;
+keep their records, portraits, IDs and saved rosters. The default directory
+folds them away and search can still find them. The first launch of an app
+version refreshes owned active starters once, including edited instructions,
+identity, model and fallback defaults, effort, tool policy and enabled state.
+A legacy receipt alone cannot claim a same-name user document. Require the
+stored starter portrait plus a receipt, or a matching canonical profile and
+shipped instructions. Use Host revision and body checks during replacement.
+Retry incomplete upgrades on restart. Later edits survive same-version boots.
+Deletion sticks; offer manual restore for missing staff only after the roster
+loads. Request `max`, clamped to the model's highest supported level. Resolve
+automatic labels and launches from the exact, live chat grant: `gpt-6.3-astra`
+from `gpt顶级渠道`, then `[推荐]` or `-高速` variants. Reject lookalikes and
+never replace an explicit binding. Account routes are transient launch data,
+not employee defaults. Keep all sixteen current and historical portraits
+bundled. Prompt assembly can also recognize canonical instructions from earlier
+installs. Personal profiles remain independent.
 
 **Group reply process.** Show the member identity while waiting and while only
 a public summary is present. Stream provider-published summaries in the existing
@@ -38,9 +57,27 @@ Never show raw reasoning, redacted blocks, signatures or heartbeat data. Keep
 real tool progress available without a summary. Failed drafts do not survive a
 retry. Reopening an accepted reply restores its summary; Copy uses only the answer.
 
-**Group workspace.** Star Team is a peer of Star Agent in the sidebar
-and shares its visibility setting. The employee page keeps its selection and
-export actions. Both creation paths open the same dialog: search and choose
+**Group workspace.** Star Command precedes Star Atlas in the sidebar and
+shares its visibility setting. The directory keeps selection and export.
+Both creation paths open the same dialog. Goals, templates and manual setup
+share a project picker initialized to the current local project. Offer open,
+unarchived local projects, a local folder picker and a temporary conversation.
+Changing this selection does not activate a workspace. Preserve the goal but
+cancel pending planning and discard any proposal on a project change. Once
+created, a team's first-send retry is bound to the same session and project.
+
+The goal field supports file drops, file paste and a multi-file picker.
+Show drag feedback and removable file chips in selection order. Keep normal
+text paste editable. Accept up to 20 files and direct folders to the project
+picker. Disk-backed inputs use the same live references as the composer.
+Clipboard bytes use its existing per-file and aggregate budgets. Hold the
+selection in the dialog until launch. Adding or removing a file invalidates
+the pending preview. Plan previews use only input categories and create no
+session or file grants. At launch, bind files to the new group before sending.
+Allow replacement after import failure. Keep the usable references when
+retrying a failed send to that group.
+
+In manual mode search and choose
 2–12 members, first selected leads, choose one of four collaboration modes,
 optionally name the group and upload or generate a photo. With too few employees, offer a
 route to manage them. Use the group name for the default glyph and tone, or a
@@ -1603,10 +1640,27 @@ entirely inside the plugin's isolated page:
   CSV/TSV tables with paging and sorting, a JSON tree, and read-only SQLite
   browsing with a SQL query box. The editor's CodeMirror find/replace fields
   and buttons use the plugin theme surfaces and foreground in both light and
-  dark appearances. Binaries report that they cannot be previewed rather than
-  being decoded, and every viewer names its own bound — 2 MiB for text, 8 MiB
-  for images, 24 MiB for media, none for databases, whose bytes stay out of
-  the page.
+  dark appearances. The inline editable text and
+  raster data budgets are 20 MiB each. For large local media or raster images,
+  the bundled view uses an opaque URL scoped to its own partition and the
+  current project. The existing plugin permission gate checks every range.
+  Database bytes stay out of the page.
+
+### Host preview and chat media
+
+- Explicit audio/video links, media image syntax, attachments and sanitized
+  HTML media can play inline when their source is authorized. Prepare nearby
+  media only. Use native controls, never autoplay, and keep one active chat
+  player. An unsupported codec leaves a file action available.
+- Default clicks on local media and large project files open the host viewer
+  after reference resolution. Explicit destinations still take priority.
+  Text above the inline budget uses UTF-8-safe 128 KiB pages. Source pages keep
+  original line numbers and follow search navigation. JSON filters before
+  paginating. PDF and Office workers read ranges on demand, subject to their
+  own render and decompression budgets. Unknown binary formats retain Reveal.
+
+### File Manager actions
+
 - The local Git sidebar shows changes, diffs and history. Repository setup,
   staging, commits, fetch, pull and push are explicit user actions; force push
   requires confirmation and a lease for the reviewed remote commit. Remote SSH
@@ -2357,9 +2411,12 @@ Single message render — either user (plaintext) or assistant (markdown streami
   chips matching the composer node (icon + ellipsized name; canonical path in
   the tooltip and accessible name). An image the draft named inline (`inlinePath`
   on the attachment) renders as the same compact image chip at that position in
-  the body, so a sent message keeps the order the Composer showed. An image
-  attachment without a recorded position continues the message text instead of
-  heading it on a line of its own. Hovering or focusing the chip reveals the
+  the body, so a sent message keeps the order the Composer showed. For legacy
+  messages without recorded positions, a unique explicit scratch paste marker
+  can place its matching stored image there. Preview and open the stored copy.
+  Keep attachments with missing or ambiguous placement after the body. A
+  filename in a different folder does not establish an image's identity.
+  Hovering or focusing the chip reveals the
   bounded data URL
   (`fs/readImageDataUrl`) in a read-only preview card above it (below it when
   the chip sits at the top), and an unresolved load leaves the chip alone. A
@@ -2963,13 +3020,12 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
 - The visible label is a natural-language action (`Read`, `Ran`, `Searched`),
   not the raw function name. Running actions use the progressive form.
 - The primary argument is a clamped single-line monospace hint.
-- Result chips follow the hint: exit code (error hue), match/file counts,
+- Result chips following the hint include match/file counts,
   replacement count, Write byte size, Read line count plus its 1-based closed
   line range (`{lineCount},L{offset+1}-L{offset+lineCount}`), `truncated`, and
   `scratch`. Read uses `offset` and `lineCount` from the returned window rather
   than `fileBytes`; if those fields are unavailable, it omits the read-size
-  chip instead of presenting the whole-file size as the amount read. A
-  successful exit earns no chip — the row status already says so. The
+  chip instead of presenting the whole-file size as the amount read. Exit codes appear in expanded command details. The
   `truncated` chip follows `details.truncated` and therefore appears only when
   this result was cut short, not when a Read window of a longer file was filled
   (D306).
@@ -2977,10 +3033,11 @@ seconds when non-zero) from one hour onward. Zero-value units are omitted, so
   dedicated runtime indicator; no additional status capsule is rendered.
   Long paths remain in the row summary and are ellipsized.
 - The disclosure chevron is quiet until hover/focus or expansion.
-- A `run` row's head carries two more controls than the others, because its
-  command lives only there (D226, §9.10): the outcome with a toned dot, and a
-  copy control beside the chevron. That outcome comes from the exit code the
-  shell reported, not from the status of the call that carried it (D227).
+- A run row keeps the command, copy action and outcome in its header.
+  A failed command or edit has one muted issue icon with an accessible name
+  and a tooltip. Preserve the real failure in history. The expanded body
+  includes the exit code even when stdout and stderr are empty. A final
+  mutation pause keeps Continue visible and diagnostics collapsed initially.
 
 ### 9.3 Expanded blocks
 
@@ -3017,7 +3074,7 @@ twice.
   start and do not add a second horizontal inset. The collapse rail remains
   available beside the expanded body. Thinking disclosures and subagent
   topology nodes retain their dedicated hierarchy insets.
-- Chips: monospace `--text-2xs`, `--ds-tile-deep` fill (no border, D297), error hue for exit codes
+- Chips: monospace `--text-2xs`, `--ds-tile-deep` fill (no border, D297)
 - Code, file list, match list and field blocks: `font-mono text-sm`,
   independently copyable, capped at 260px with internal scrolling
 - File-list paths are block-level, start-aligned rows (same box as Grep path
@@ -3344,21 +3401,15 @@ things the body no longer offers move up into the head.
   tool call around it came back fine, and a killed shell that reports no code at
   all is `Failed` too. Tools that report no exit code fall back to the call's
   status; a row with neither states nothing rather than claiming `Done`.
-- **The outcome is stated, success included**: a toned dot plus `Done`,
-  `Failed`, `Denied`, or `Working…`. A `run` row shows no spinner; the running
-  dot pulses instead, and holds still under `prefers-reduced-motion`. The label
-  carries the meaning, so the dot's hue is never the only signal. A failing
-  command opens its own row, whichever layer noticed the failure.
-- Both new controls follow the chevron's quiet-until-needed rule: hidden at
-  rest, revealed on row hover, on focus, and while the row is open. The status
-  label is always visible — it is the outcome, not an affordance.
+- Working, Done and Denied retain their labels. The running dot respects
+  reduced motion. A failure stays collapsed until the reader opens it. Use
+  one muted icon with a localized accessible name. The copy action and
+  disclosure remain available on hover and keyboard focus.
 - The head is a flex row of three controls, so the hover fill belongs to the
   head rather than to the disclosure button inside it; a row that cannot expand
   takes no fill at all.
 - The chevron is a pointer target beside the copy control and stays out of the
-  reading order, because the head itself is already the keyboard disclosure. The
-  visible status label doubles as the row's live region, so the outcome is
-  announced once rather than twice.
+  reading order, because the head itself is already the keyboard disclosure. The working status has a single live region.
 
 ---
 

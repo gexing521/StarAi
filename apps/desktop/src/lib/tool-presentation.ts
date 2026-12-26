@@ -42,7 +42,7 @@ export type ToolPresentationMessage = {
 };
 
 export type ToolChip =
-  | { role: "exit" | "matches" | "files" | "replacements"; count: number }
+  | { role: "matches" | "files" | "replacements"; count: number }
   | { role: "truncated" | "scratch" }
   | { role: "lines"; text: string }
   | { role: "size"; text: string };
@@ -494,18 +494,18 @@ export function runOutcome(
   return "unknown";
 }
 
+/** Keep diagnostics available in expanded output even when the command printed nothing. */
+export function failedCommandExitCode(message: ToolPresentationMessage): number | null {
+  const code = numberAt(asRecord(toolResultPayload(message)), "exitCode");
+  return code !== 0 ? code : null;
+}
+
 /** Cheap outcome badges for the collapsed row: no stringify, property reads. */
 export function toolResultChips(message: ToolPresentationMessage): ToolChip[] {
   const details = asRecord(toolResultPayload(message));
   if (!details) return [];
   const action = getToolAction(message.toolName);
   const chips: ToolChip[] = [];
-  const exitCode = numberAt(details, "exitCode");
-  // A successful exit is already implied by the row status; only failures earn
-  // a badge.
-  if (exitCode !== null && exitCode !== 0) {
-    chips.push({ role: "exit", count: exitCode });
-  }
   const count = numberAt(details, "count");
   const counted =
     Array.isArray(details.matches) ||

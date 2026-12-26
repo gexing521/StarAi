@@ -8,7 +8,9 @@ description: Generate or edit raster images, illustrations, photos, posters, ico
 Use the built-in `GenerateImages` tool directly whenever the user asks to draw, design, generate, or edit an image.
 
 - When signed in to StarAI, `GenerateImages` works automatically with no manual key setup and defaults to **`gpt-image-2.6-sunburst`** (at `2K`).
-- Optional per-item fields: `aspectRatio` (`1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `5:4`, `4:5`, `21:9`), `resolution` (`1K`/`2K`/`4K`, `gpt-image-2.6-sunburst` uses `2K`), and `model` (other StarAI image models include `gpt-image-2.6-flare`, `gpt-image-2.5-sunburst`, `gpt-image-2`, `gemini-3-pro-image-preview`, `gemini-3.1-flash-image-preview`).
+- Every StarAI image model accepts 4K for text generation and reference edits. When the user requests 4K, set `resolution: "4K"` on each affected item. Preserve the selected model and composition. Without an explicit resolution, omit the field for the 2K default. Only GPT Image 2 and the two Gemini image models also accept 1K.
+- Set `aspectRatio` separately (`1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `5:4`, `4:5`, `21:9`). Use `model` only for a requested StarAI model. For a 4K landscape, send `{"items":[{"prompt":"A mountain lake at dawn","aspectRatio":"16:9","resolution":"4K"}]}`.
+- The requested resolution is a generation parameter. Report actual pixel dimensions only when verified. Never upscale or resubmit to compensate for a smaller result.
 - Do not install an SDK, run curl/API scripts, ask the user for an API key, or refuse image generation when `GenerateImages` is available.
 
 ## Prepare the request

@@ -30,7 +30,7 @@ an obsolete patch instead of taking a fresh snapshot of the target file.
 5. Mutation instructions select `Edit` for one small unique replacement and
    `Write` for a coherent whole-file rewrite; after a mismatch the agent follows
    the line-anchored contract's fresh-read or complete-reveal recovery, and the
-   third counted failed `Edit` or shell patch command returns pi-agent-core's
+   sixth counted failed `Edit` or shell patch command returns pi-agent-core's
    terminating tool hint with the exact mismatch.
 
 ## Consequences

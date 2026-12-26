@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 import { unreadAutomationNotificationCount } from "../lib/session-origin";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
 import { useAppStore } from "../stores/app-store";
-import { MessageSquarePlus, Users } from "lucide-react";
+import { Orbit, Telescope } from "lucide-react";
 import { GroupCreateDialog } from "../features/chat/group/GroupCreateDialog";
 import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
 import { StarAiBalanceControl } from "./StarAiBalanceControl";
@@ -70,6 +70,13 @@ export function SidebarPrimaryNav({
         </button>
       )}
       {showEmployees && (
+        <Button type="button" variant="ghost" className="sidebar-primary-item" data-nav="new-group"
+          aria-haspopup="dialog" onClick={() => { onBeforeNavigate?.(); setCreatingGroup(true); }}>
+          <Orbit size={15} aria-hidden />
+          <span className="sidebar-primary-label">{t("groupChat.create.title")}</span>
+        </Button>
+      )}
+      {showEmployees && (
         <button
           type="button"
           className={cx("sidebar-primary-item", page === "employees" && "active")}
@@ -80,16 +87,9 @@ export function SidebarPrimaryNav({
             setPage("employees");
           }}
         >
-          <Users size={15} aria-hidden />
+          <Telescope size={15} aria-hidden />
           <span className="sidebar-primary-label">{t("nav.employees")}</span>
         </button>
-      )}
-      {showEmployees && (
-        <Button type="button" variant="ghost" className="sidebar-primary-item" data-nav="new-group"
-          aria-haspopup="dialog" onClick={() => { onBeforeNavigate?.(); setCreatingGroup(true); }}>
-          <MessageSquarePlus size={15} aria-hidden />
-          <span className="sidebar-primary-label">{t("groupChat.create.title")}</span>
-        </Button>
       )}
       {creatingGroup && <GroupCreateDialog onClose={() => setCreatingGroup(false)} />}
       {showScheduled && (

@@ -3,7 +3,7 @@ import { validateToolArguments, type Context, type Message, type Tool, type Tool
 import { addUsage, groupTextCost, type MessageUsage, type ThinkingLevel } from "@pi-desktop/shared";
 import { Type } from "typebox";
 import { assistantContent } from "./agent-messages.js";
-import { imageGenerationParameters } from "./image-generation/tool.js";
+import { imageGenerationDescription, imageGenerationParameters } from "./image-generation/tool.js";
 import { videoGenerationParameters, videoGenerationDescription } from "./video-generation/tool.js";
 import { audioGenerationParameters, audioGenerationDescription } from "./audio-generation/tool.js";
 import { computerUseDescription, computerUseParameters } from "./computer-use/tool.js";
@@ -32,7 +32,7 @@ const catalog: Tool[] = [
       outputFiles: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 512 }), { maxItems: 16,
         description: "Declare exact project-relative deliverable filenames created by this command. Never repeat work just to obtain receipts." })) }) },
   { name: "BrowserPreview", description: "Open an existing local page in the project or session scratch area for the user.", parameters: Type.Object({ path }) },
-  { name: "GenerateImages", description: "Generate or edit requested images. Paid, up to ten outputs. Use returned local paths. Never retry automatically.",
+  { name: "GenerateImages", description: imageGenerationDescription,
     parameters: Type.Object(imageGenerationParameters) },
   { name: "GenerateVideo", description: videoGenerationDescription, parameters: Type.Object(videoGenerationParameters) },
   { name: "GenerateAudio", description: audioGenerationDescription, parameters: Type.Object(audioGenerationParameters) },

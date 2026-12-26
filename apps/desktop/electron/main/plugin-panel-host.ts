@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain, Menu, session, systemPreferences } from "electron";
+import { fileManagerPreview, installFileManagerStreams, isFileManagerStream } from "./file-manager-stream";
 import { pathToFileURL } from "node:url";
 import { join, resolve } from "node:path";
 import { catalogs, resolveLocale } from "@pi-desktop/i18n";
@@ -120,6 +121,7 @@ export function applyPluginEgressPolicy(
     onBlockedRequest?: PluginPanelBlockedRequest;
   },
 ): void {
+  if (input.pluginId === "pi.file-manager" && ses !== session.defaultSession) installFileManagerStreams(ses);
   const domains = input.netDomains ?? [];
   const grant = { domains, anyHost: input.netAnyHost === true };
   ses.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, callback) => {
@@ -131,7 +133,7 @@ export function applyPluginEgressPolicy(
       callback({ cancel: true });
       return;
     }
-    if (PANEL_LOCAL_SCHEMES.has(scheme)) {
+    if (PANEL_LOCAL_SCHEMES.has(scheme) || isFileManagerStream(input.pluginId, details.url)) {
       callback({ cancel: false });
       return;
     }
@@ -256,7 +258,12 @@ export class PluginPanelHost {
           channel === "fs.registerDropped"
             ? this.consumeDroppedPath(event.sender.id, payload?.path)
             : undefined;
-        return this.bridge(pluginId, channel, payload, { senderId: event.sender.id, ...(droppedPath ? { droppedPath } : {}) });
+        const context = { senderId: event.sender.id, ...(droppedPath ? { droppedPath } : {}) };
+        const result = await this.bridge(pluginId, channel, payload, context);
+        if (channel !== "fm.read" || pluginId !== "pi.file-manager" || event.sender.isDestroyed() ||
+            event.sender.session === session.defaultSession) return result;
+        return fileManagerPreview(event.sender, result, payload, (next, args) =>
+          this.bridge(pluginId, next, args, context));
       },
     );
 

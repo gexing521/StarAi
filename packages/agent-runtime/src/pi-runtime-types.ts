@@ -61,6 +61,11 @@ export type FileOperations = {
   edited: Set<string>;
 };
 
+export type CompactionChecklistItem = {
+  content: string;
+  status: "pending" | "in_progress" | "completed" | "cancelled";
+};
+
 export type CompactionPreparation = {
   messagesToSummarize: AgentMessage[];
   turnPrefixMessages: AgentMessage[];
@@ -69,6 +74,8 @@ export type CompactionPreparation = {
   tokensBefore: number;
   previousSummary?: string;
   fileOps: FileOperations;
+  /** Latest unfinished session checklist (from TodoWrite), if any items remain open. */
+  activeChecklist?: CompactionChecklistItem[];
   settings: CompactionSettings;
 };
 

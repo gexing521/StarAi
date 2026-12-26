@@ -8,6 +8,10 @@ import {
 import { Agent, fetch as fetchPinned } from "undici";
 
 export const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+/** Studio retains 4K results up to 64 MiB. Reference inputs keep their own cap. */
+export function generatedImageByteLimit(resolution?: string): number {
+  return resolution === "4K" ? 64 * 1024 * 1024 : MAX_IMAGE_BYTES;
+}
 export type ImageDownloadOptions = {
   /** Explicitly permits router/TUN benchmark fake-IP answers. */
   allowFakeIp?: boolean;
@@ -83,6 +87,7 @@ export async function downloadGeneratedImage(
   raw: string,
   signal: AbortSignal,
   options: ImageDownloadOptions = {},
+  resolution?: string,
 ): Promise<Uint8Array> {
   let url: URL;
   try {
@@ -114,7 +119,7 @@ export async function downloadGeneratedImage(
       redirect: "error",
     });
     if (!response.ok) throw imageError("IMAGE_DOWNLOAD_FAILED");
-    return await boundedBytes(response, MAX_IMAGE_BYTES);
+    return await boundedBytes(response, generatedImageByteLimit(resolution));
   }
   const address = answers[0];
   const dispatcher = new Agent({
@@ -128,7 +133,7 @@ export async function downloadGeneratedImage(
   try {
     const response = await fetchPinned(url, { signal, redirect: "error", dispatcher });
     if (!response.ok) throw imageError("IMAGE_DOWNLOAD_FAILED");
-    return await boundedBytes(response as unknown as Response, MAX_IMAGE_BYTES);
+    return await boundedBytes(response as unknown as Response, generatedImageByteLimit(resolution));
   } finally {
     await dispatcher.destroy();
   }
@@ -138,9 +143,9 @@ function hasFakeIpAddress(address: string): boolean {
   return isProxyFakeIpAddress(classifyIpLiteral(address));
 }
 
-export function generatedImageType(bytes: Uint8Array): { mimeType: string; extension: string } {
-  const data = Buffer.from(bytes);
-  if (data.length > MAX_IMAGE_BYTES) throw imageError("IMAGE_TOO_LARGE");
+export function generatedImageType(bytes: Uint8Array, resolution?: string): { mimeType: string; extension: string } {
+  if (bytes.byteLength > generatedImageByteLimit(resolution)) throw imageError("IMAGE_TOO_LARGE");
+  const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (
     data.length >= 24 &&
     data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&

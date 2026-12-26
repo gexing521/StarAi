@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   EMPLOYEE_AVATAR_TONES,
   EMPLOYEE_STARTER_PRESETS,
+  PREVIOUS_EMPLOYEE_STARTER_PRESETS,
   STARTER_EMPLOYEE_TEAMS,
+  PREVIOUS_STARTER_EMPLOYEE_TEAMS,
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
   deriveEmployeePermissionPreset,
@@ -107,14 +109,17 @@ mcpServers:
     );
     expect(employeeAvatarUrl("../evil.png")).toBeUndefined();
 
-    const presetIds = new Set(EMPLOYEE_STARTER_PRESETS.map((p) => p.id));
-    expect(EMPLOYEE_STARTER_PRESETS.length).toBeGreaterThanOrEqual(6);
+    expect(EMPLOYEE_STARTER_PRESETS).toHaveLength(12);
+    expect(PREVIOUS_EMPLOYEE_STARTER_PRESETS).toHaveLength(16);
+    expect(PREVIOUS_STARTER_EMPLOYEE_TEAMS).toHaveLength(5);
+    expect(STARTER_EMPLOYEE_TEAMS).toHaveLength(4);
+    expect(STARTER_EMPLOYEE_TEAMS[0]?.memberPresetIds).toEqual(["shenyan-director", "jianglv-sound", "moran-art", "chenmo-engineer"]);
+    expect(new Set(EMPLOYEE_STARTER_PRESETS.map(p => p.recommendedGroupHint))).toEqual(new Set(["gpt顶级渠道"]));
+    const allPresetIds = new Set(PREVIOUS_EMPLOYEE_STARTER_PRESETS.map(p => p.id));
     for (const team of STARTER_EMPLOYEE_TEAMS) {
       expect(team.memberPresetIds.length).toBeGreaterThanOrEqual(2);
-      expect(presetIds.has(team.leaderPresetId)).toBe(true);
-      for (const memberId of team.memberPresetIds) {
-        expect(presetIds.has(memberId)).toBe(true);
-      }
+      expect(allPresetIds.has(team.leaderPresetId)).toBe(true);
+      for (const memberId of team.memberPresetIds) expect(allPresetIds.has(memberId)).toBe(true);
     }
   });
 });

@@ -33,6 +33,7 @@ import {
 } from "../../../lib/tool-display";
 import {
   buildToolPresentation,
+  failedCommandExitCode,
   hasToolDetails,
   runOutcome,
   toolResultChips,
@@ -194,7 +195,7 @@ function HostToolRow({
   // exit code the shell reported outranks a tool call that came back fine
   // (D227). Property reads only, so a streaming row can afford it every tick.
   const run = action === "run" ? runOutcome(message) : null;
-  const failed = status === "error" || run === "failed";
+  const failed = run ? run === "failed" : status === "error";
   // A tool call never opens itself: the payload waits for the user, and a
   // failure or denial stays in the row head either way.
   const revealRequest = useMessageRevealRequest(message.id);
@@ -386,14 +387,9 @@ function HostToolRow({
   }, [status, open, message, disclosure.bodyRef]);
 
 
-  const statusTone =
-    run === "running" || (!run && status === "running")
-      ? "is-running"
-      : failed
-        ? "is-error"
-        : run === "denied" || (!run && status === "denied")
-          ? "is-denied"
-          : "is-done";
+  const exitCode = run === "failed" ? failedCommandExitCode(message) : null;
+  const issueHint = exitCode === null ? statusLabel : t("chat.toolChipExit", { count: exitCode });
+  const statusTone = run === "running" ? "is-running" : run === "denied" ? "is-denied" : "is-done";
   const caret = hasDetails ? <IconChevronRight size={12} /> : null;
 
   return (
@@ -538,7 +534,11 @@ function HostToolRow({
               </span>
             ) : null}
             <ToolChips chips={chips} />
-            {runHead && statusLabel ? (
+            {failed ? (
+              <span className="tool-row-issue" role="img" aria-label={statusLabel} title={issueHint}>
+                <IconCircleAlert size={13} aria-hidden />
+              </span>
+            ) : runHead && statusLabel ? (
               <span
                 className={`tool-row-state ${statusTone}`}
                 role="status"
@@ -549,18 +549,10 @@ function HostToolRow({
               </span>
             ) : status === "running" ? (
               <span className="tool-spinner" aria-label={t("chat.running")} />
-            ) : status === "error" ? (
-              <span
-                className="tool-row-status error"
-                aria-label={t("chat.toolFailed")}
-              >
-                <IconCircleAlert size={13} />
-                {t("chat.toolFailed")}
-              </span>
             ) : status === "denied" ? (
               <span className="tool-row-status">{t("chat.toolDenied")}</span>
             ) : null}
-            {runHead && statusLabel ? null : (
+            {failed || (runHead && statusLabel) ? null : (
               <span className="sr-only" role="status" aria-live="polite">
                 {statusLabel}
               </span>
@@ -591,13 +583,14 @@ function HostToolRow({
           {statusLabel}
         </span>
       ) : null}
-      {blocks && blocks.length > 0 ? (
+      {blocks && (blocks.length > 0 || exitCode !== null) ? (
         <div className="tool-row-body" id={detailsId} ref={disclosure.bodyRef} {...disclosure.bodyEvents}>
           <DisclosureCollapseRail
             label={t("chat.collapseToolOutput")}
             onCollapse={collapseRow}
           />
           <ToolDetailBlocks blocks={blocks} plain={runHead} streaming={status === "running"} />
+          {exitCode !== null && <div className="tool-row-exit">{issueHint}</div>}
         </div>
       ) : null}
       {!imagesInTurn && <GeneratedImages message={message} />}

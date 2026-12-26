@@ -31,6 +31,23 @@ test("classifyGroupArtifactKind and summarizeGroupToolArgs redact secrets cleanl
   assert.ok(!summary.includes("sk-secret-token-1234567890"), "credentials must be redacted");
 });
 
+test("only the latest approved goal restores file buttons, never drafts, stale sessions or unverified paths", async () => {
+  const task = { id: "page", assigneeId: "writer", status: "done", outputs: ["index.html", "img/parrot.svg"] };
+  const review = { id: "review", goalReview: true, assigneeId: "lead", kind: "review", status: "done",
+    dependsOn: ["page"], outputs: [], reviewOutcome: "approved" };
+  const state = { sessionId: "team", running: false, tasks: [task, review] };
+  const host = { call: async () => ({ run: { state } }) };
+  assert.deepEqual((await collectGroupActivity(host, "team")).approvedOutputs, task.outputs);
+  assert.equal((await collectGroupActivity(host, "different")).approvedOutputs, undefined);
+  for (const change of [{ running: true }, { notice: "runFailed" }, { tasks: [task] },
+    { tasks: [task, { ...review, reviewOutcome: "blocked" }] }, { tasks: [{ ...task, note: "unverified" }, review] },
+    { tasks: [{ ...task, outputs: ["../other", "/outside", "file:///external"] }, review] }]) {
+    assert.equal((await collectGroupActivity(host, "team", undefined, { ...state, ...change })).approvedOutputs, undefined);
+  }
+  const invalid = { ...state, tasks: [{ ...task, note: "unverified" }, review] };
+  assert.deepEqual((await collectGroupActivity(null, "team", undefined, invalid)).artifacts, []);
+});
+
 test("GroupToolRun records activity and artifacts, survives snapshot roundtrip, and merges with host ledger", async () => {
   const toolRun = new GroupToolRun(new GroupToolQueue());
   const profile = {

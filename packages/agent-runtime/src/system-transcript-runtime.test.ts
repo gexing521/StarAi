@@ -72,6 +72,28 @@ function fixture(history: UiMessage[] = [], skills = [skill]) {
 }
 
 describe("system state through the Desktop user path", () => {
+  it("sends the Codex execution guidance only while the built-in Agent mode is active", async () => {
+    const f = fixture();
+    const rule = "Do not invent requirements, rules or policies";
+    try {
+      await f.prompt("agent");
+      f.runtime.setMode("plan");
+      await f.prompt("plan");
+      f.runtime.setMode("agent");
+      await f.prompt("back-to-agent");
+
+      expect(f.errors).toEqual([]);
+      const [agent, plan, resumed] = f.requests.map((messages) => getCurrentSystemPrompt(messages));
+      expect(agent).toContain(rule);
+      expect(agent).toContain("First catalog");
+      expect(agent).not.toContain("Inspect first before acting or asking");
+      expect(plan).not.toContain(rule);
+      expect(plan).toContain("SubmitPlan");
+      expect(resumed).toBe(agent);
+      expect(getCurrentTools(f.requests[2]).some((tool) => tool.name === "asktool")).toBe(true);
+    } finally { await f.runtime.dispose(); }
+  });
+
   it("activates ToolSearch through Pi, retains its prefix, and restores the declarations after restart", async () => {
     const f = fixture();
     let requests = 0;

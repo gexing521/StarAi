@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { employeeRoute, employeeDelegate } from "../../../common/employee-routing";
+import { automaticEmployeeRole, employeeRoute, employeeDelegate } from "../../../common/employee-routing";
 import { loadSessionEmployee } from "./session-employee";
 import { isDeepStrictEqual } from "node:util";
 import { sessionSubagents } from "./mode-subagents";
@@ -410,7 +410,7 @@ export function createSessionLaunchRuntime({
       { getPendingStarAiSync, recoverStarAiDirectory },
     );
     for (const row of providers.providers) modelsDevCatalog.configureAccount(row);
-    const roleId = overrides.employeeRole ?? (!explicitProvider && !session.modelId ? loadedEmployee?.profile.id : undefined);
+    const roleId = overrides.employeeRole ?? (!explicitProvider && !session.modelId ? automaticEmployeeRole(loadedEmployee?.profile) : undefined);
     const automatic = !overrides.providerId && !overrides.modelId ? employeeRoute(roleId, providers.providers) : undefined;
     const requestedProviderId = automatic?.providerId ?? explicitProvider;
     const extensionAgentKey = requestedProviderId

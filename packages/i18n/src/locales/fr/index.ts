@@ -1,4 +1,4 @@
-import { employeesEn } from "../employees-catalog.js";
+import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const fr = {
@@ -508,9 +508,18 @@ export const fr = {
     "fileRefLookupFailed": "Impossible de vérifier cette référence de fichier.",
     "fileManagerUnavailable": "Le gestionnaire de fichiers est indisponible. Le fichier a été ouvert dans le lecteur intégré.",
     "openWith": "Ouvrir avec",
+    "openWithPreviewPanel": "Onglet d’aperçu",
     "openWithFileManager": "Gestionnaire de fichiers",
     "openWithBuiltInBrowser": "Navigateur intégré",
     "openWithDefaultBrowser": "Navigateur par défaut",
+    "openFileInPanel": "Ouvrir le fichier",
+    "addToChat": "Ajouter au chat",
+    "addToChatFailed": "Impossible d’ajouter ce fichier au chat.",
+    "revealInFinder": "Afficher dans le Finder",
+    "revealInExplorer": "Afficher dans l’Explorateur de fichiers",
+    "downloadFile": "Télécharger",
+    "fileDownloaded": "{{name}} enregistré",
+    "fileDownloadFailed": "Impossible d’enregistrer ce fichier.",
     "fileManagerOpenFailed": "Impossible d'ouvrir le fichier dans le gestionnaire de fichiers.",
     "builtInBrowserUnavailable": "Le navigateur intégré est indisponible.",
     "defaultBrowserOpenFailed": "Impossible d'ouvrir le fichier dans le navigateur par défaut.",
@@ -710,6 +719,7 @@ export const fr = {
     "processStoppedFor": "Arrêté après {{time}}",
     "processUnsettled": "Résultat inconnu",
     "processFailed": "Échec",
+    "processEditPaused": "Modification en pause",
     "processFailedFor": "Échec après {{time}}",
     "waitingForModel": "En attente du modèle",
     "startingTurn": "Démarrage…",
@@ -2526,8 +2536,32 @@ sklm: {
       "sheet": "Feuille de calcul",
       "readingView": "Lecture · Mise en page simplifiée",
       "markdownView": "Vue Markdown",
+      "viewMode": "Mode d’affichage",
       "preview": "Aperçu",
-      "source": "Source"
+      "source": "Source",
+      "table": "Tableau",
+      "tree": "Arborescence",
+      "tableStats": "{{rows}} lignes · {{cols}} colonnes",
+      "tableFilteredStats": "{{matched}} / {{total}} lignes · {{cols}} colonnes",
+      "findInFile": "Rechercher dans le fichier",
+      "findPlaceholder": "Rechercher dans le fichier…",
+      "noMatches": "Aucun résultat",
+      "previousMatch": "Résultat précédent",
+      "nextMatch": "Résultat suivant",
+      "toggleTree": "Afficher/masquer les fichiers du projet",
+      "enableWordWrap": "Activer le retour à la ligne",
+      "disableWordWrap": "Désactiver le retour à la ligne",
+      "zoomIn": "Zoom avant",
+      "zoomOut": "Zoom arrière",
+      "zoomFit": "Ajuster",
+      "mediaPlaybackFailed": "Ce format multimédia ne peut pas être lu ici.",
+      "jsonParseError": "Impossible d’analyser la structure JSON",
+      "jsonlRecords": "{{count}} entrées JSONL",
+      "jsonArrayCount": "Tableau · {{count}} éléments",
+      "jsonObjectCount": "Objet · {{count}} clés",
+      "expandAll": "Tout développer",
+      "collapseAll": "Tout réduire",
+      "showMoreItems": "Afficher plus ({{count}} restants)"
     }
   },
   "palette": {
@@ -3359,7 +3393,7 @@ sklm: {
     "TOOL_CALL_NOT_EXECUTED": "Le modèle a écrit un appel d’outil sous forme de texte. Cet appel n’a pas été exécuté.",
     "EMPTY_MODEL_RESPONSE": "Le modèle a terminé son tour sans rien dire, deux fois de suite. Réessayez ou reformulez votre demande.",
     "MODEL_REFUSAL": "Le modèle a refusé de répondre en raison de la politique de contenu.",
-    "MUTATION_RETRY_BUDGET_EXHAUSTED": "La même modification a échoué trois fois, donc ce tour s'est arrêté au lieu de réessayer en aveugle. Demandez à nouveau pour continuer.",
+    "MUTATION_RETRY_BUDGET_EXHAUSTED": "La modification est en pause après plusieurs tentatives. Vous pouvez reprendre ici.",
     "CONTEXT_TOO_LARGE": "Ce chat est encore trop long après la récupération du contexte. Raccourcissez votre message ou démarrez une nouvelle discussion.",
     "CONTEXT_COMPACTION_FAILED": "Impossible de compacter le contexte du modèle de cette conversation.",
     "SUBAGENT_CONTEXT_OVERFLOW": "La tâche d'un sous-agent a dépassé la limite de contexte de son modèle. Réduisez la tâche, confiez au sous-agent un modèle doté d'une fenêtre de contexte plus grande, ou faites-lui lire moins de choses à la fois.",
@@ -3381,9 +3415,8 @@ sklm: {
     }
   },
   ...employeesEn,
-  // The group chat slice is still English in this locale; localize only the review pause reasons.
   groupChat: {
-    ...employeesEn.groupChat,
+    ...employeesLocaleSlice("fr").groupChat,
     participation: {
       ...employeesEn.groupChat.participation,
       reviewIssues: {

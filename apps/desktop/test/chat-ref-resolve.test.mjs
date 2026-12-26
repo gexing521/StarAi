@@ -414,6 +414,42 @@ test("the scratch store answers an explicit directory reference when the project
   assert.equal(match?.relativePath, "run");
 });
 
+test("project root itself, current-directory shorthands, and scratch root resolve with allowDirectory", async () => {
+  const workspace = tempTree("ws-self-root", ["00_overview.txt"]);
+  const scratch = tempTree("scratch-self-root", ["draft.txt"]);
+
+  const rootMatch = await resolve(workspace, { workspace }, { allowDirectory: true });
+  assert.equal(rootMatch?.root, "workspace");
+  assert.equal(rootMatch?.target, "directory");
+  assert.equal(rootMatch?.relativePath, "");
+  assert.equal(rootMatch?.absolutePath, workspace);
+  assert.equal(await resolve(workspace, { workspace }, { allowDirectory: false }), null);
+
+  const dotMatch = await resolve(".", { workspace }, { allowDirectory: true });
+  assert.equal(dotMatch?.root, "workspace");
+  assert.equal(dotMatch?.target, "directory");
+  assert.equal(dotMatch?.relativePath, "");
+  assert.equal(dotMatch?.absolutePath, workspace);
+
+  const dotSlashMatch = await resolve("./", { workspace }, { allowDirectory: true });
+  assert.equal(dotSlashMatch?.target, "directory");
+  assert.equal(dotSlashMatch?.absolutePath, workspace);
+
+  const scratchRootMatch = await resolve(scratch, { workspace, scratch }, { allowDirectory: true });
+  assert.equal(scratchRootMatch?.root, "scratch");
+  assert.equal(scratchRootMatch?.target, "directory");
+  assert.equal(scratchRootMatch?.relativePath, "");
+  assert.equal(scratchRootMatch?.absolutePath, scratch);
+
+  // Without a project, `.` falls back to the session's scratch directory,
+  // never to the internal content-addressed attachment blob store.
+  const attachments = tempTree("attachments-self-root", []);
+  const scratchOnlyDot = await resolve(".", { scratch, attachments }, { allowDirectory: true });
+  assert.equal(scratchOnlyDot?.root, "scratch");
+  assert.equal(scratchOnlyDot?.absolutePath, scratch);
+  assert.equal(await resolve(".", { attachments }, { allowDirectory: true }), null);
+});
+
 test("a content-addressed attachment blob resolves against the attachment store", async () => {
   const digest = "a".repeat(64);
   const attachments = tempTree("attachments", [digest]);

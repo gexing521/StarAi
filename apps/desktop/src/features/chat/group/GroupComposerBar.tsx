@@ -15,6 +15,7 @@ import { useEmployeesStore } from "../../../stores/employees-store";
 import { insertGroupMention } from "./GroupChatHeader";
 import { continueGroupRun } from "./group-continue";
 import { GroupAskCard } from "./GroupAskCard";
+import { GroupDeliveryFiles } from "./GroupDeliveryFiles";
 import { GroupTaskBoard } from "./GroupTaskBoard";
 
 const REVIEW_ISSUES = new Set(["plan", "delivery", "unavailable", "decision"]);
@@ -85,6 +86,9 @@ export function GroupComposerBar({ session }: { session: SessionSummary }) {
       {runState?.tasks?.length ? (
         <GroupTaskBoard tasks={runState.tasks} byId={byId} running={Boolean(runState.running)} />
       ) : null}
+      {!sessionRunning && !runState?.running && config.mode === "handoff" && config.continuousHandoff === false && (
+        <GroupDeliveryFiles key={session.id} sessionId={session.id} run={runState} temporary={!session.projectPath} />
+      )}
       <div className="group-composer-mentions">
         <span className="emp-hint">{t("groupChat.composer.mentionHint")}:</span>
         <Button

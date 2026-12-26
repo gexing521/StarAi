@@ -45,7 +45,10 @@ import {
   type ExportableEmployee,
 } from "../services/employee-bundle-service";
 import type { GroupOrchestrator } from "../services/group-orchestrator";
-import { groupActionError } from "../services/group-errors.ts";
+import { extractGroupFailureDetail, groupActionError, isAbortError } from "../services/group-errors.ts";
+
+import { proposeGoal, type ProposeGoalDeps } from "../services/group-goal.ts";
+import { invalidArgument } from "../services/group-session.ts";
 
 export type RegisterEmployeesIpcDeps = {
   registrar: IpcRegistrar;
@@ -57,6 +60,10 @@ export type RegisterEmployeesIpcDeps = {
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   isSessionBusy: (sessionId: string) => boolean;
   completeGroupLearning?: GroupLearningDeps["completeTurn"];
+  goalPlanner?: Pick<ProposeGoalDeps, "completeTurn" | "resolveProvider"> & {
+    onFailure?: (detail: NonNullable<ReturnType<typeof extractGroupFailureDetail>>) => void;
+  };
+  onQuit?: (stop: () => void) => void;
   resolveGroupDecisionCandidates?: GroupLearningDeps["resolveDecisionCandidates"];
   resolveGroupLaunch?: GroupLearningDeps["resolveGroupLaunch"];
   starAi?: StarAiAccount;
@@ -115,6 +122,8 @@ export function registerEmployeesIpc({
   acquireSessionOperation,
   isSessionBusy,
   completeGroupLearning,
+  goalPlanner,
+  onQuit,
   resolveGroupDecisionCandidates,
   resolveGroupLaunch,
   starAi,
@@ -329,12 +338,48 @@ export function registerEmployeesIpc({
     },
   );
 
+  const planning = new Map<string, AbortController>();
+  onQuit?.(() => { for (const controller of planning.values()) controller.abort(); });
+  handle(IPC.invoke.groupPlanGoal, async (payload: {
+    requestId?: string; goal?: string; projectPath?: string; inputTypes?: ProposeGoalDeps["inputTypes"];
+  } = {}) => {
+    const { requestId, goal, projectPath, inputTypes } = payload ?? {};
+    if (typeof requestId !== "string" || !/^[\w-]{1,80}$/u.test(requestId) || planning.has(requestId) || typeof goal !== "string" ||
+        (projectPath !== undefined && (typeof projectPath !== "string" || projectPath.length > 4096 || projectPath.includes("\0")))) {
+      throw invalidArgument("Invalid goal request");
+    }
+    if (!goalPlanner) throw new Error("Goal planning unavailable");
+    const controller = new AbortController();
+    planning.set(requestId, controller);
+    try {
+      return await proposeGoal({ ...goalPlanner, host: requireHost(getHost), project: projectPath, inputTypes, signal: controller.signal }, goal);
+    } catch (error) {
+      if (isAbortError(error)) throw groupActionError(error);
+      // The generic IPC wrapper includes error messages and data. Never send
+      // raw provider replies, credentials or the goal to the UI or to logs.
+      const detail = extractGroupFailureDetail(error);
+      const code = detail?.code;
+      const errorCode = code && (Object.hasOwn(ErrorCodes, code) || code === "STARAI_LOGIN_REQUIRED" || code === "EMPTY_COMPLETION")
+        ? code : ErrorCodes.INTERNAL;
+      goalPlanner.onFailure?.({ ...detail, code: errorCode });
+      throw Object.assign(new Error("Group goal planning failed"), { errorCode });
+    } finally {
+      planning.delete(requestId);
+    }
+  });
+  handle(IPC.invoke.groupCancelGoal, async (payload: { requestId?: string } = {}) => {
+    if (typeof payload?.requestId !== "string" || !/^[\w-]{1,80}$/u.test(payload.requestId)) throw invalidArgument("Invalid goal request");
+    planning.get(payload.requestId)?.abort();
+    return { ok: true };
+  });
+
   handle(
     IPC.invoke.groupSend,
     async (
       payload: {
         sessionId?: string;
         text?: string;
+        goalPlan?: import("@pi-desktop/shared").GroupGoalPlan;
         mentionedEmployeeIds?: string[];
         attachments?: AgentPromptAttachment[];
         truncateFromMessageId?: string;
@@ -347,6 +392,7 @@ export function registerEmployeesIpc({
       }
       const sessionId = String(payload.sessionId ?? "").trim();
       const text = String(payload.text ?? "").trim();
+      if (payload.goalPlan !== undefined && (typeof payload.text !== "string" || !payload.goalPlan)) throw invalidArgument("Invalid goal");
       const attachments = payload.attachments === undefined ? [] : payload.attachments;
       if (!sessionId || !Array.isArray(attachments) || (!text && !attachments.some(item => item?.kind !== "quote")) ||
           attachments.some((item) => item?.kind === "quote" ? !validMessageQuote(item) :
@@ -367,6 +413,7 @@ export function registerEmployeesIpc({
       return groupOrchestrator.send({
         sessionId,
         text,
+        ...(payload.goalPlan !== undefined ? { goalPlan: payload.goalPlan } : {}),
         attachments,
         mentionedEmployeeIds: Array.isArray(payload.mentionedEmployeeIds)
           ? payload.mentionedEmployeeIds.map((id) => String(id).trim()).filter(Boolean)

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readlink, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readlink, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -36,6 +36,23 @@ test("only a typed content-addressed MP4 is given an alias", async (t) => {
   assert.equal(await openableAttachmentPath(dataDir, file, "video/mp4"), file);
   assert.equal(await openableAttachmentPath(dataDir, file, "text/plain"), file);
   assert.equal(await openableAttachmentPath(dataDir, hashNamedProjectFile, "video/mp4"), hashNamedProjectFile);
+});
+
+test("unsupported media can open in the OS with a safe extension without altering the stored blob", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-media-open-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, "attachments"));
+  const blob = join(dir, "attachments", "d".repeat(64));
+  await writeFile(blob, "original");
+  const target = await realpath(blob);
+  for (const [mime, ext] of [["audio/x-wav", "wav"], ["audio/mpeg", "mp3"], ["video/x-matroska", "mkv"]]) {
+    const handoff = await openableAttachmentPath(dir, target, mime);
+    assert.ok(handoff.endsWith("." + ext));
+    assert.equal(await readFile(handoff, "utf8"), "original");
+    await writeFile(handoff, "edited");
+    assert.equal(await readFile(target, "utf8"), "original");
+  }
+  assert.equal(await openableAttachmentPath(dir, target, "audio/unknown"), target);
 });
 
 test("an occupied alias cannot redirect the OS handoff", async (t) => {

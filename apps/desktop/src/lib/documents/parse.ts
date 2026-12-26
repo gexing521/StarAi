@@ -1,5 +1,6 @@
 import { child, descendants, limit, officeArchive, type Archive, type Element } from "./archive.ts";
 import { delimited, textOf, workbook, type Sheet } from "./tables.ts";
+import type { PreviewSource } from "./range-source";
 import type { DocumentFormat } from "@pi-desktop/shared";
 
 type Run = { text: string; bold: boolean; italic: boolean; underline: boolean };
@@ -68,8 +69,11 @@ async function blocks(root: Element, archive: Archive, part: string) {
   return result;
 }
 
-export async function parseDocument(format: Exclude<DocumentFormat, "md" | "pdf">, bytes: Uint8Array): Promise<Preview> {
-  if (format === "csv" || format === "tsv") return { kind: "tables", sheets: delimited(bytes, format === "csv" ? "," : "\t") };
+export async function parseDocument(format: Exclude<DocumentFormat, "md" | "pdf">, bytes: Uint8Array | PreviewSource): Promise<Preview> {
+  if (format === "csv" || format === "tsv") {
+    if (!(bytes instanceof Uint8Array)) throw new Error("Invalid table input");
+    return { kind: "tables", sheets: delimited(bytes, format === "csv" ? "," : "\t") };
+  }
   const archive = await officeArchive(bytes);
   try {
     if (format === "xlsx") return { kind: "tables", sheets: await workbook(archive) };

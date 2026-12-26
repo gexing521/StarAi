@@ -1,4 +1,4 @@
-import { employeesEn } from "../employees-catalog.js";
+import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const ptBR = {
@@ -510,9 +510,18 @@ export const ptBR = {
     fileRefLookupFailed: "Não foi possível verificar esta referência de arquivo.",
     fileManagerUnavailable: "O gerenciador de arquivos está indisponível. O arquivo foi aberto no visualizador integrado.",
     openWith: "Abrir com",
+    openWithPreviewPanel: "Aba de visualização",
     openWithFileManager: "Gerenciador de arquivos",
     openWithBuiltInBrowser: "Navegador integrado",
     openWithDefaultBrowser: "Navegador padrão",
+    openFileInPanel: "Abrir arquivo",
+    addToChat: "Adicionar ao chat",
+    addToChatFailed: "Não foi possível adicionar este arquivo ao chat.",
+    revealInFinder: "Mostrar no Finder",
+    revealInExplorer: "Mostrar no Explorador de Arquivos",
+    downloadFile: "Baixar",
+    fileDownloaded: "{{name}} salvo",
+    fileDownloadFailed: "Não foi possível salvar este arquivo.",
     fileManagerOpenFailed: "Não foi possível abrir o arquivo no gerenciador de arquivos.",
     builtInBrowserUnavailable: "O navegador integrado está indisponível.",
     defaultBrowserOpenFailed: "Não foi possível abrir o arquivo no navegador padrão.",
@@ -709,6 +718,7 @@ export const ptBR = {
     processStoppedFor: "Interrompido após {{time}}",
     processUnsettled: "Resultado desconhecido",
     processFailed: "Falhou",
+    processEditPaused: "Edição pausada",
     processFailedFor: "Falhou após {{time}}",
     waitingForModel: "Aguardando o modelo…",
     startingTurn: "Iniciando…",
@@ -2492,8 +2502,32 @@ export const ptBR = {
       sheet: "Planilha",
       readingView: "Leitura · Layout simplificado",
       markdownView: "Visualização Markdown",
+      viewMode: "Modo de visualização",
       preview: "Pré-visualizar",
-      source: "Código-fonte"
+      source: "Código-fonte",
+      table: "Tabela",
+      tree: "Árvore",
+      tableStats: "{{rows}} linhas · {{cols}} colunas",
+      tableFilteredStats: "{{matched}} / {{total}} linhas · {{cols}} colunas",
+      findInFile: "Localizar no arquivo",
+      findPlaceholder: "Localizar no arquivo…",
+      noMatches: "Sem correspondências",
+      previousMatch: "Correspondência anterior",
+      nextMatch: "Próxima correspondência",
+      toggleTree: "Alternar arquivos do projeto",
+      enableWordWrap: "Ativar quebra de linha",
+      disableWordWrap: "Desativar quebra de linha",
+      zoomIn: "Ampliar",
+      zoomOut: "Reduzir",
+      zoomFit: "Ajustar",
+      mediaPlaybackFailed: "Este formato de mídia não pode ser reproduzido aqui.",
+      jsonParseError: "Não foi possível analisar a estrutura JSON",
+      jsonlRecords: "{{count}} registros JSONL",
+      jsonArrayCount: "Array · {{count}} itens",
+      jsonObjectCount: "Objeto · {{count}} chaves",
+      expandAll: "Expandir tudo",
+      collapseAll: "Recolher tudo",
+      showMoreItems: "Mostrar mais ({{count}} restantes)"
     }
   },
   palette: {
@@ -3329,7 +3363,7 @@ export const ptBR = {
     TOOL_CALL_NOT_EXECUTED: "O modelo escreveu uma chamada de ferramenta como texto. Essa chamada não foi executada.",
     EMPTY_MODEL_RESPONSE: "O modelo encerrou a rodada sem gerar resposta, duas vezes seguidas. Tente novamente ou reformule sua solicitação.",
     MODEL_REFUSAL: "O modelo recusou responder devido à política de conteúdo.",
-    MUTATION_RETRY_BUDGET_EXHAUSTED: "A mesma edição falhou três vezes seguidas. A rodada foi interrompida para evitar novas tentativas às cegas. Peça para continuar.",
+    MUTATION_RETRY_BUDGET_EXHAUSTED: "A edição foi pausada após várias tentativas. Você pode continuar daqui.",
     CONTEXT_TOO_LARGE: "Esta conversa ainda é longa demais após a recuperação de contexto. Encurte sua mensagem ou inicie uma nova conversa.",
     CONTEXT_COMPACTION_FAILED: "Não foi possível compactar o contexto do modelo desta conversa.",
     SUBAGENT_CONTEXT_OVERFLOW: "A tarefa de um subagente ultrapassou o limite de contexto do modelo. Reduza o escopo, escolha para ele um modelo com uma janela de contexto maior ou peça que leia menos conteúdo por vez.",
@@ -3351,9 +3385,8 @@ export const ptBR = {
     }
   },
   ...employeesEn,
-  // The group chat slice is still English in this locale; localize only the review pause reasons.
   groupChat: {
-    ...employeesEn.groupChat,
+    ...employeesLocaleSlice("pt-BR").groupChat,
     participation: {
       ...employeesEn.groupChat.participation,
       reviewIssues: {

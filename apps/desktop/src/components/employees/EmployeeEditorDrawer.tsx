@@ -3,7 +3,7 @@ import {
   DEFAULT_EMPLOYEE_THINKING_LEVEL,
   effectiveStarterBody,
   starterPortrait,
-  findEmployeeStarterPreset,
+  starterForProfile,
   EMPLOYEE_AVATAR_STYLES,
   EMPLOYEE_AVATAR_TONES,
   EMPLOYEE_PERMISSION_PRESETS,
@@ -18,15 +18,7 @@ import {
   type UserSubagentInput,
 } from "@pi-desktop/shared";
 
-const EMPLOYEE_CATEGORY_LIST = [
-  "product",
-  "engineering",
-  "design",
-  "writing",
-  "research",
-  "operations",
-  "general",
-] as const;
+import { expertCategory, EXPERT_CATEGORIES } from "../../lib/expert-directory";
 import {
   FilePlus2,
   FolderPlus,
@@ -72,20 +64,15 @@ export function EmployeeEditorDrawer({
 }) {
   const { t, i18n } = useTranslation();
   const english = i18n.language.startsWith("en");
-  const starter = employee && findEmployeeStarterPreset(employee.id);
+  const starter = employee && starterForProfile(employee);
   const isEditing = Boolean(employee);
   const showToast = useAppStore((s) => s.showToast);
   const createEmployee = useEmployeesStore((s) => s.createEmployee);
   const updateEmployee = useEmployeesStore((s) => s.updateEmployee);
   const removeEmployee = useEmployeesStore((s) => s.removeEmployee);
 
-  const initialCategory =
-    employee?.category === "content"
-      ? "writing"
-      : employee?.category &&
-          (EMPLOYEE_CATEGORY_LIST as readonly string[]).includes(employee.category)
-        ? employee.category
-        : "general";
+  const initialCategory = employee ? expertCategory(employee) : "general";
+  const categories = EXPERT_CATEGORIES.includes(initialCategory) ? EXPERT_CATEGORIES : [...EXPERT_CATEGORIES, initialCategory];
 
   const [tab, setTab] = useState<EditorTab>("identity");
   const [displayName, setDisplayName] = useState(employee?.displayName ?? "");
@@ -210,7 +197,7 @@ export function EmployeeEditorDrawer({
     if (!preset) return;
     setDisplayName(english ? preset.displayNameEn : preset.displayName);
     setRole(english ? preset.roleEn : preset.role);
-    setCategory(preset.category === "content" ? "writing" : preset.category);
+    setCategory(expertCategory(preset));
     setAvatarTone(preset.avatarTone);
     setAvatarGlyph(preset.avatarGlyph);
     if (!avatarPreviewUrl) setAvatarImage(starterPortrait(preset.id) ?? "");
@@ -444,7 +431,7 @@ export function EmployeeEditorDrawer({
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                   >
-                    {EMPLOYEE_CATEGORY_LIST.map((cat) => (
+                    {categories.map((cat) => (
                       <option key={cat} value={cat}>
                         {t(`employees.categories.${cat}`, { defaultValue: cat })}
                       </option>

@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 16 as const;
 export const APP_ID = "com.starailink.desktop";
 export const APP_NAME = "StarAI";
-export const APP_VERSION = "0.0.29";
+export const APP_VERSION = "0.0.30";
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -474,6 +474,8 @@ export const IPC = {
     groupActivity: "pi-desktop/group/activity",
     groupProposeLearning: "pi-desktop/group/learning/propose",
     groupApplyLearning: "pi-desktop/group/learning/apply",
+    groupPlanGoal: "pi-desktop/group/plan-goal",
+    groupCancelGoal: "pi-desktop/group/cancel-goal",
     groupSend: "pi-desktop/group/send",
     groupStop: "pi-desktop/group/stop",
     groupRegenerate: "pi-desktop/group/regenerate",
@@ -520,10 +522,14 @@ export const IPC = {
     fsList: "pi-desktop/fs/list",
     fsRead: "pi-desktop/fs/read",
     fsReadDocument: "pi-desktop/fs/readDocument",
+    fsReadPreviewRange: "pi-desktop/fs/readPreviewRange",
+    fsReadMediaUrl: "pi-desktop/fs/readMediaUrl",
     fsReadImageDataUrl: "pi-desktop/fs/readImageDataUrl",
     statsGetTokenUsageHistory: "pi-desktop/stats/getTokenUsageHistory",
     fsReveal: "pi-desktop/fs/reveal",
     fsOpen: "pi-desktop/fs/open",
+    fsSaveAs: "pi-desktop/fs/saveAs",
+    fsAddToChat: "pi-desktop/fs/addToChat",
     fsIndex: "pi-desktop/fs/index",
     fsSearch: "pi-desktop/fs/search",
     fsResolveRef: "pi-desktop/fs/resolveRef",

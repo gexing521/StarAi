@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import type { PreviewSource } from "../../lib/documents/range-source";
 import type { PreviewError } from "../../lib/documents/parse";
 import type { PageControls } from "./DocumentPreview";
 
 export function PdfPreview({ bytes, onError, controls: Controls }: {
-  bytes: Uint8Array; onError: (reason: PreviewError) => void; controls: typeof PageControls;
+  bytes: Uint8Array | PreviewSource; onError: (reason: PreviewError) => void; controls: typeof PageControls;
 }) {
   const { t } = useTranslation();
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
@@ -26,8 +27,19 @@ export function PdfPreview({ bytes, onError, controls: Controls }: {
       port = new Worker(workerUrl, { type: "module" });
       port.onerror = () => { if (!disposed) onError("invalid"); };
       worker = pdfjs.PDFWorker.create({ port, verbosity: 0 });
+      const range = bytes instanceof Uint8Array ? null : new pdfjs.PDFDataRangeTransport(bytes.size, null);
+      if (range && !(bytes instanceof Uint8Array)) {
+        range.requestDataRange = (begin, end) => {
+          void bytes.read(begin, end - begin).then(data => {
+            if (!disposed) range.onDataRange(begin, data);
+          }).catch(() => { if (!disposed) onError("invalid"); });
+        };
+      }
       task = pdfjs.getDocument({
-        data: bytes.slice(), worker, useWorkerFetch: false, useWasm: false, enableXfa: false,
+        ...(bytes instanceof Uint8Array ? { data: bytes.slice() } : {
+          range: range!, length: bytes.size, rangeChunkSize: 256 * 1024, disableStream: true, disableAutoFetch: true,
+        }),
+        worker, useWorkerFetch: false, useWasm: false, enableXfa: false,
         cMapUrl: new URL("./document-assets/cmaps/", document.baseURI).href,
         standardFontDataUrl: new URL("./document-assets/standard_fonts/", document.baseURI).href,
         maxImageSize: 16000000, canvasMaxAreaInBytes: 64000000, verbosity: 0,

@@ -5,7 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { register } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,9 +16,9 @@ import * as jsxRuntime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { catalogs } from "@pi-desktop/i18n";
-import { formatSessionLink, isRenderableAttachment } from "@pi-desktop/shared";
+import { formatPromptPathText, formatSessionLink, isRenderableAttachment } from "@pi-desktop/shared";
 import { splitChatText } from "../src/lib/chat-links.ts";
-import { getExtraMessageAttachments } from "../src/features/chat/transcript/extra-attachments.ts";
+import { splitMessageAttachments } from "../src/features/chat/transcript/extra-attachments.ts";
 import { sessionAllows } from "../src/lib/remote-session-safety.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -131,6 +133,7 @@ const { MessageRow } = load(new URL("../src/features/chat/transcript/MessageRow.
   "../../../lib/text-direction": { directionAttr: () => undefined },
   "../../../lib/chat-links": { splitChatText: () => [] },
   "../../../components/Markdown": { Markdown: ({ source }) => source },
+  "../../../components/LocalMediaPreview": { LocalMediaPreview: () => null },
   "../../../components/icons": new Proxy({}, { get: () => Icon }),
   "../../../components/ui": {
     TooltipButton: ({ ariaLabel, tooltip, ...props }) =>
@@ -151,7 +154,7 @@ const { MessageRow } = load(new URL("../src/features/chat/transcript/MessageRow.
   "./menu-items": { userMessageMenuItems: () => [] },
   "./ActionBarSlots": { ActionSlotSide: () => null },
   "./SessionMessageOrigin": { SessionMessageOrigin: () => null },
-  "./extra-attachments": { getExtraMessageAttachments },
+  "./extra-attachments": { splitMessageAttachments },
   "./TranscriptMenu": {
     useTranscriptMenu: () => () => {},
     useChatTextActions: () => ({ copyText: () => {}, selectText: () => {} }),
@@ -289,6 +292,29 @@ test("an extra attachment chip continues the body text instead of heading it", (
     html.indexOf("look at this") < html.indexOf("message-attachments"),
     "the body text comes before its attachment chip",
   );
+});
+
+test("a legacy paste has one previewable chip after its scratch copy is gone, alongside a conversation reference", async t => {
+  const { saveComposerPasteFiles } = await import("../electron/main/composer-paste.ts");
+  const { preparePromptAttachments } = await import("../electron/main/prompt-attachments.ts");
+  const { readOpenableImage } = await import("@pi-desktop/host-runtime");
+  const root = await mkdtemp(join(tmpdir(), "legacy paste-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const data = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9z8AAAAASUVORK5CYII=", "base64");
+  const [paste] = await saveComposerPasteFiles(root, "local-session", [{ name: "photo.png", mimeType: "image/png", data }]);
+  const content = userMessage.content + " before " + formatPromptPathText(paste.path) + " after";
+  const [prepared] = await preparePromptAttachments(root, "local-session", null, [paste], true, content);
+  const { inlinePath, ...saved } = prepared.message;
+  assert.equal(inlinePath, formatPromptPathText(paste.path));
+  await rm(paste.path);
+  const html = renderRow({ ...userMessage, content, attachments: [referenced, saved] });
+  assert.equal(html.match(/data-action="open-session-reference"/g)?.length, 1);
+  assert.equal(html.match(/class="composer-chip chat-file-chip"/g)?.length, 2);
+  assert.ok(html.includes('aria-label="photo.png — ' + saved.ref + '"'));
+  assert.match(html, /before .*message-attachment-image-chip.* after/);
+  assert.doesNotMatch(html, /message-attachments|scratch|pasted-/);
+  const image = await readOpenableImage(saved.ref, null, [join(root, "attachments")], saved.mimeType);
+  assert.equal(image.dataUrl, "data:image/png;base64," + data.toString("base64"));
 });
 
 test("a referenced conversation is not rendered as a file chip", () => {

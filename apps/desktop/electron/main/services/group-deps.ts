@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/pi-ai";
 import type { GroupDynamicToolSpec, GroupProtocolSignals, RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import type {
-  AgentEventEnvelope, AgentPromptAttachment, CommandShellOption, EmployeeProfile, GroupRunState, SessionDetail, ThinkingLevel, UiMessage,
+  AgentEventEnvelope, AgentPromptAttachment, CommandShellOption, EmployeeProfile, GroupGoalPlan, GroupRunState, SessionDetail, ThinkingLevel, UiMessage,
 } from "@pi-desktop/shared";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import type { GroupSkillCatalogEntry } from "./group-tool-bridge.ts";
@@ -15,6 +15,7 @@ export type GroupRoutine = {
 export type GroupSendInput = {
   sessionId: string;
   text: string;
+  goalPlan?: GroupGoalPlan;
   attachments?: AgentPromptAttachment[];
   mentionedEmployeeIds?: string[];
   truncateFromMessageId?: string;

@@ -318,7 +318,6 @@ export function ToolDetailBlocks({
 }
 
 const CHIP_LABEL_KEYS: Record<ToolChip["role"], string> = {
-  exit: "chat.toolChipExit",
   matches: "chat.toolChipMatches",
   files: "chat.toolChipFiles",
   replacements: "chat.toolChipReplacements",
@@ -328,7 +327,7 @@ const CHIP_LABEL_KEYS: Record<ToolChip["role"], string> = {
   size: "chat.toolChipSize",
 };
 
-/** Collapsed-row outcome badges: exit code, hit counts, truncation. */
+/** Collapsed-row result badges for counts, sizes and truncation. */
 export function ToolChips({ chips }: { chips: ToolChip[] }) {
   const { t } = useTranslation();
   if (chips.length === 0) return null;
@@ -336,7 +335,7 @@ export function ToolChips({ chips }: { chips: ToolChip[] }) {
     <span className="tool-row-chips">
       {chips.map((chip) => (
         <span
-          className={cx("tool-chip", chip.role === "exit" && "is-error")}
+          className="tool-chip"
           key={chip.role}
         >
           {t(CHIP_LABEL_KEYS[chip.role], {

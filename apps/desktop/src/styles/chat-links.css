@@ -96,6 +96,17 @@
   border-radius: var(--radius-md);
 }
 
+.chat-local-media,
+.chat-audio,
+.chat-video {
+  display: block;
+  min-width: 0;
+}
+
+.message-attachments .chat-local-media {
+  width: min(360px, 60vw);
+}
+
 /* Audio player in chat messages */
 .chat-audio {
   margin: 0.65em 0;

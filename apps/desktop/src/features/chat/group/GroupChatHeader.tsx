@@ -1,4 +1,4 @@
-import { employeeRoute } from "../../../../common/employee-routing";
+import { automaticEmployeeRole, employeeRoute } from "../../../../common/employee-routing";
 import { useEffect, useMemo, useState } from "react";
 import {
   GROUP_COLLABORATION_MODES,
@@ -101,7 +101,7 @@ export function GroupChatHeader({
     const tone = emp?.avatarTone ?? defaultEmployeeAvatarTone(session.employeeId);
     const glyph =
       emp?.avatarGlyph ?? defaultEmployeeAvatarGlyph(session.title, session.employeeId);
-    const automatic = emp && !emp.model && !session.providerId && !session.modelId ? employeeRoute(emp.id, providers) : undefined;
+    const automatic = !session.providerId && !session.modelId ? employeeRoute(automaticEmployeeRole(emp), providers) : undefined;
     const shortModel = session.modelId ?? (emp?.model?.includes("/")
       ? emp.model.split("/").slice(1).join("/")
       : emp?.model ?? automatic?.modelId);

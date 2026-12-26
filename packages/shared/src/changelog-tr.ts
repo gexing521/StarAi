@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.30",
+    highlights: [
+      "Hedefinizi açıklayın ve dosya ekleyin. Seçtiğiniz projede çalışma başlamadan önce ekibin planını gözden geçirin.",
+      "Sohbette bir dosyaya sağ tıklayarak yan panelde önizleyin. Büyük dosyaları sayfa sayfa inceleyin, yerel ses ve video dosyalarını yüklenirken oynatın.",
+      "Desteklenen modellerle 4K görsel oluşturmak için isteğinizde 4K belirtin.",
+      "Windows ve macOS’ta klasör bağlantıları ve boşluk içeren yollar düzeltildi. Eski sohbetlere yapıştırılan görseller artık daha kolay açılıyor.",
+    ],
+  },
+  {
     version: "0.0.29",
     highlights: [
       "Çok sayıda görsel ve video içeren uzun sohbetlerde daha akıcı kaydırma: ekran dışı Markdown blok geri dönüşümü, küçültülmüş satır içi önizlemeler ve duraklatma konumunu koruyan medya yaşam döngüsü.",

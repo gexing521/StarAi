@@ -310,7 +310,10 @@ PI-Desktop must not permanently restrict users to a short fixed model list.
 4. Settings exposes published metadata separately from explicit binding
    overrides. Effective chat limits and thinking are resolved for sessions,
    delegates and compaction. Explicit user limits remain pinned, and no saved
-   data is rewritten.
+   data is rewritten. When a catalog publishes an explicit effort ladder,
+   mark any missing basic efforts as unsupported in the adapter map. A
+   planning request for off on an Astra ladder starting at low must send
+   low. Preserve a published minimal or none value when available.
 5. Chat, image and classifier models are selected by operation type even when
    they share a model ID. pi-ai remains responsible for OAuth, wire identity,
    transport and typed non-chat operations that models.dev does not describe.
@@ -970,22 +973,23 @@ Malformed results, timeouts and unavailable candidates use local fallback.
 
 ### Desktop employee model defaults
 
-Resolve the starter's model hint against enabled, live StarAI bindings with
-an explicit matching `starAiGroup.chatModels` grant, never a display preview.
-GPT uses the top group and Gemini uses stable. The seven former M4 roles
-require the exact `Gemini稳定分组-高缓` grant for `gemini-4-neon` (currently
-`xhigh` at maximum effort). The other three Neon roles retain their stable
-group policy. For domestic models
-compare finite nonnegative effective multipliers for that exact model only,
-excluding automatic selection; tie-break by provider ID.
-Do not persist automatic provider IDs in employee documents or sessions.
+All twelve shipped employee roles prefer `gpt-6.3-astra` through the canonical
+`gpt顶级渠道` binding. Resolve an enabled, live StarAI provider with an exact
+`starAiGroup.chatModels` grant and real model binding. Prefer the exact group
+name, then `[推荐]`, then a supported hyphen suffix; reject VIP or descriptive
+lookalikes and other accounts. Break ties by provider ID. This is a portable
+preference, not a persisted account-specific model pin.
 
-Use the same policy for direct employee sessions, group speakers and user
-delegates. Explicit direct session choices and employee pins take precedence.
-Group speakers resolve independently of the group's shared model. If the
-desired grant is absent, inherit the existing session or parent default;
-never manufacture a grant. Built-in and mode-owned roles are not starters.
-New employees and the sixteen starters request `max`. Choose the highest
-supported level at launch without replacing that preference. The Host's
-initial session `off` is not an employee override. An explicit employee
-`off` disables reasoning.
+Four earlier pixel-MV, pixel-art, sprite-animation and storyboard IDs remain
+valid for historical documents and saved teams and receive the same live GPT
+top route when unpinned. Do not create these four roles or list them in new-team
+templates. The internal Flash group supervisor remains a separate policy.
+
+Use the same policy for direct sessions, group speakers and user delegates.
+Explicit session or employee pins take precedence, and preserve ordered
+fallback lists. If no matching grant exists, inherit the existing session or
+parent default. Never replace an explicit provider with another account or
+manufacture a grant. Built-in and mode-owned roles are not starters. New
+employees and all twelve current starters request `max`; choose the highest
+supported level without replacing that preference. The Host's initial `off`
+is not an employee override. An explicit employee `off` disables reasoning.

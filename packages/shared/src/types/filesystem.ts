@@ -1,4 +1,6 @@
 /** Shared public types grouped by the owning application domain. */
+import type { ComposerPastedFile } from "./composer.js";
+
 export type FsEntry = {
   name: string;
   kind: "dir" | "file";
@@ -14,10 +16,46 @@ export type FsReadResult = {
   size: number;
 };
 
+export type FsSaveAsResult =
+  | { canceled: true }
+  | { canceled: false; savedPath: string; fileName: string };
+
+export type FsAddToChatResult =
+  | { kind: "file"; file: ComposerPastedFile }
+  | { kind: "directory"; path: string };
+
+/** Desktop-only. Revalidate the clicked path and revision for each bounded read. */
+export type FsPreviewRequest = {
+  path: string;
+  sessionId?: string;
+  mimeType?: string;
+  revision?: string;
+  offset?: number;
+  length?: number;
+};
+export type FsPreviewResult =
+  | { kind: "paged"; size: number; revision: string }
+  | { kind: "chunk"; bytes: Uint8Array }
+  | { kind: "image"; size: number; dataUrl: string }
+  | { kind: "binary"; size: number };
+
+export type FsReadMediaUrlResult =
+  | {
+      kind: "media";
+      url: string;
+      mimeType: string;
+      mediaKind: "audio" | "video";
+      size: number;
+    }
+  | { kind: "tooLarge"; size: number }
+  | { kind: "unsupported" };
+
 /** Bounded in-chat image read. Non-images never include file bytes. */
 export type FsImageDataUrlResult = {
   kind: "image" | "missing" | "notImage" | "tooLarge";
   dataUrl?: string;
+  /** A large generated output may be viewed without serializing its bytes over IPC. */
+  previewUrl?: string;
   size?: number;
   width?: number;
   height?: number;
@@ -129,6 +167,8 @@ export type FsChatRefMatch = {
   /** Native absolute path of the matched regular file. */
   absolutePath: string;
   matchedBy: FsChatRefMatchKind;
+  /** Local project file that needs the desktop streaming viewer. */
+  largePreview?: boolean;
   /**
    * What the match names. Absent means a regular file. `"directory"` is
    * produced only for an exact reference resolved with `allowDirectory` —

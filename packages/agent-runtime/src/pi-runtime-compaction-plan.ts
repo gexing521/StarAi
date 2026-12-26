@@ -9,6 +9,7 @@ import {
   sessionEntryToContextMessages,
 } from "./session-context.js";
 import type {
+  CompactionChecklistItem,
   CompactionPreparation,
   CompactionSettings,
   Entry,
@@ -258,6 +259,63 @@ function collectFileOperations(
   return fileOps;
 }
 
+const CHECKLIST_STATUSES: ReadonlySet<string> = new Set([
+  "pending",
+  "in_progress",
+  "completed",
+  "cancelled",
+]);
+
+function parseChecklistItems(raw: unknown): CompactionChecklistItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const items: CompactionChecklistItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.content !== "string" || !record.content.trim()) continue;
+    if (typeof record.status !== "string" || !CHECKLIST_STATUSES.has(record.status)) continue;
+    items.push({
+      content: record.content.trim(),
+      status: record.status as CompactionChecklistItem["status"],
+    });
+  }
+  return items;
+}
+
+/**
+ * Extract the latest executed `TodoWrite` checklist across the compacted range
+ * (falling back to the previous compaction's checklist when no newer update ran).
+ * Returns `undefined` once every item is completed or cancelled so finished
+ * checklists never linger across compaction boundaries.
+ */
+function collectActiveChecklist(
+  entries: Entry[],
+  previousCompaction: Entry | undefined,
+  executedCallIds: ReadonlySet<string>,
+): CompactionChecklistItem[] | undefined {
+  let latest: CompactionChecklistItem[] | undefined;
+  const details = previousCompaction?.type === "compaction" ? previousCompaction.details : undefined;
+  if (details && typeof details === "object" && !Array.isArray(details)) {
+    latest = parseChecklistItems((details as Record<string, unknown>).activeChecklist);
+  }
+  for (const entry of entries) {
+    if (entry.type !== "message") continue;
+    const message = entry.message;
+    if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
+    if (UNEXECUTED_ASSISTANT_STOP_REASONS.has(message.stopReason)) continue;
+    for (const block of message.content) {
+      if (!block || block.type !== "toolCall" || block.name !== "TodoWrite") continue;
+      if (!executedCallIds.has(block.id)) continue;
+      if (!block.arguments || typeof block.arguments !== "object") continue;
+      const items = parseChecklistItems((block.arguments as Record<string, unknown>).todos);
+      if (items) latest = items;
+    }
+  }
+  if (!latest) return undefined;
+  const hasOpen = latest.some((item) => item.status === "pending" || item.status === "in_progress");
+  return hasOpen ? latest : undefined;
+}
+
 /** Build the desktop-owned preparation used by host-core checkpoint compaction. */
 export function prepareCompaction(
   pathEntries: Entry[],
@@ -333,6 +391,11 @@ export function prepareCompaction(
         collectMessageFileOperations(message, fileOps, executedCallIds);
       }
     }
+    const activeChecklist = collectActiveChecklist(
+      compactableEntries,
+      previousCompaction,
+      executedCallIds,
+    );
     const contextMessages = buildContextEntries(pathEntries).flatMap((entry) =>
       sessionEntryToContextMessages(entry),
     );
@@ -346,6 +409,7 @@ export function prepareCompaction(
         tokensBefore: estimateContextTokens(contextMessages).tokens,
         ...(previousSummary !== undefined ? { previousSummary } : {}),
         fileOps,
+        ...(activeChecklist ? { activeChecklist } : {}),
         settings,
       },
     };

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { employeeRoute } from "../../common/employee-routing";
+import { automaticEmployeeRole, employeeRoute } from "../../common/employee-routing";
 import {
   GROUP_COLLABORATION_MODES,
   MAX_GROUP_MEMBERS,
@@ -8,22 +8,7 @@ import {
   type GroupCollaborationMode,
 } from "@pi-desktop/shared";
 
-function normalizeEmployeeCategory(raw: string | undefined): string {
-  const trimmed = raw?.trim().toLowerCase() ?? "";
-  if (!trimmed || trimmed === "custom" || trimmed === "builtin") return "general";
-  if (trimmed === "content") return "writing";
-  return trimmed;
-}
-
-const EMPLOYEE_CATEGORY_ORDER = [
-  "product",
-  "engineering",
-  "design",
-  "writing",
-  "research",
-  "operations",
-  "general",
-] as const;
+import { compactExperts, expertCategory, EXPERT_CATEGORIES } from "../lib/expert-directory";
 import {
   BookOpen,
   Brain,
@@ -43,7 +28,7 @@ import {
 } from "../components/employees/EmployeeAvatar";
 import { EmployeeEditorDrawer } from "../components/employees/EmployeeEditorDrawer";
 import { EmployeeImportDialog } from "../components/employees/EmployeeImportDialog";
-import { Button, cx } from "../components/ui";
+import { Button, Input, cx } from "../components/ui";
 import { GroupCreateDialog } from "../features/chat/group/GroupCreateDialog";
 import { employeesApi } from "../lib/employees-api";
 import { useAppStore } from "../stores/app-store";
@@ -60,6 +45,7 @@ export function EmployeesPage() {
   const createGroupChat = useEmployeesStore((s) => s.createGroupChat);
 
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [showSimilar, setShowSimilar] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [creatingGroup, setCreatingGroup] = useState(false);
@@ -84,11 +70,11 @@ export function EmployeesPage() {
   const visibleCategories = useMemo(() => {
     const counts = new Map<string, number>();
     for (const emp of employees) {
-      const cat = normalizeEmployeeCategory(emp.category);
+      const cat = expertCategory(emp);
       counts.set(cat, (counts.get(cat) ?? 0) + 1);
     }
     const ordered: Array<{ id: string; count: number }> = [];
-    for (const id of EMPLOYEE_CATEGORY_ORDER) {
+    for (const id of EXPERT_CATEGORIES) {
       const count = counts.get(id) ?? 0;
       if (count > 0) {
         ordered.push({ id, count });
@@ -110,20 +96,24 @@ export function EmployeesPage() {
     }
   }, [categoryFilter, visibleCategories]);
 
-  const filteredEmployees = useMemo(() => {
+  const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     return employees.filter((emp) => {
       if (
         categoryFilter !== "all" &&
-        normalizeEmployeeCategory(emp.category) !== categoryFilter
+        expertCategory(emp) !== categoryFilter
       ) {
         return false;
       }
       if (!q) return true;
-      const hay = `${emp.displayName} ${emp.role} ${emp.description} ${emp.id}`.toLowerCase();
+      const category = expertCategory(emp);
+      const specialty = t(`employees.categories.${category}`, { defaultValue: category });
+      const hay = `${emp.displayName} ${emp.role} ${emp.description} ${emp.id} ${specialty} ${emp.skills.join(" ")}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [employees, categoryFilter, query]);
+  }, [employees, categoryFilter, query, t]);
+  const compact = useMemo(() => query.trim() ? matches : compactExperts(matches, selectedIds), [matches, selectedIds, query]);
+  const filteredEmployees = showSimilar ? matches : compact;
 
   const selectedEmployees = useMemo(() => {
     const map = new Map(employees.map((e) => [e.id, e]));
@@ -281,7 +271,7 @@ export function EmployeesPage() {
           </div>
           <div className="employees-search">
             <Search size={14} className="employees-search-icon" aria-hidden />
-            <input
+            <Input aria-label={t("employees.directory.searchPlaceholder")}
               type="search"
               className="employees-search-input"
               value={query}
@@ -290,11 +280,22 @@ export function EmployeesPage() {
             />
           </div>
         </div>
+        {compact.length < matches.length && (
+          <Button type="button" variant="ghost" size="sm" className="employees-similar" aria-expanded={showSimilar}
+            onClick={() => setShowSimilar(!showSimilar)}>
+            {showSimilar ? t("employees.directory.collapse") : t("employees.directory.similar", { count: matches.length - compact.length })}
+          </Button>
+        )}
       </section>
 
       {loading && employees.length === 0 ? (
         <div className="emp-empty-state">
           <span>{t("common.loading")}</span>
+        </div>
+      ) : employees.length > 0 && !filteredEmployees.length ? (
+        <div className="emp-empty-state" role="status">
+          <span>{t("employees.directory.noMatches")}</span>
+          <Button type="button" onClick={() => { setQuery(""); setCategoryFilter("all"); }}>{t("employees.directory.reset")}</Button>
         </div>
       ) : filteredEmployees.length === 0 ? (
         <div className="emp-empty-state">
@@ -316,7 +317,7 @@ export function EmployeesPage() {
         <div className="employees-grid">
           {filteredEmployees.map((emp) => {
             const isSelected = selectedIds.includes(emp.id);
-            const automatic = !emp.model ? employeeRoute(emp.id, providers) : undefined;
+            const automatic = employeeRoute(automaticEmployeeRole(emp), providers);
             const routeName = automatic && providers.find(p => p.id === automatic.providerId)?.starAiGroup?.id;
             const shortModel = emp.model?.includes("/")
               ? emp.model.split("/").slice(1).join("/")

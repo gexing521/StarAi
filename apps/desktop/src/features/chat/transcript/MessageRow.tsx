@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { MessageAttachment, UiMessage } from "@pi-desktop/shared";
-import { fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
+import { resolvePreviewMediaMime, fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
 import { DirectoryReferenceCard } from "../DirectoryReferenceCard";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
@@ -23,6 +23,7 @@ import { TranscriptSearchContext } from "../../../lib/transcript-search-context"
 import { ImagePreviewOptionsContext } from "../../../lib/use-referenced-image-data-url";
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
+import { LocalMediaPreview } from "../../../components/LocalMediaPreview";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -45,7 +46,7 @@ import {
   useChatTextActions,
   useTranscriptMenu,
 } from "./TranscriptMenu";
-import { getExtraMessageAttachments } from "./extra-attachments";
+import { splitMessageAttachments } from "./extra-attachments";
 import { directionAttr } from "../../../lib/text-direction";
 import { SentMessageQuotes } from "../composer/ChatQuotes";
 
@@ -55,19 +56,26 @@ function InlineAttachment({ attachment, onOpen }: {
   attachment: MessageAttachment;
   onOpen: ReturnType<typeof useOpenChatFileRef>;
 }) {
+  const media = attachment.kind === "file" ? resolvePreviewMediaMime(attachment.name, attachment.mimeType) : null;
+  const mimeType = media?.mimeType ?? attachment.mimeType;
   return attachment.kind === "image" ? (
     <ImagePreviewOptionsContext.Provider value={USER_ATTACHMENT_IMAGE_OPTIONS}>
       <MessageAttachmentImage attachment={attachment} onOpenFile={onOpen} inline />
     </ImagePreviewOptionsContext.Provider>
   ) : (
-    <FileRefChip
-      name={attachment.lineRange ? fileLineLabel(attachment.name, attachment.lineRange) : attachment.name}
-      path={attachment.ref}
-      line={attachment.lineRange?.start}
-      kind="file"
-      mimeType={attachment.mimeType}
-      onOpen={onOpen}
-    />
+    <>
+      <FileRefChip
+        name={attachment.lineRange ? fileLineLabel(attachment.name, attachment.lineRange) : attachment.name}
+        path={attachment.ref}
+        line={attachment.lineRange?.start}
+        kind="file"
+        mimeType={mimeType}
+        onOpen={onOpen}
+      />
+      {media && (
+        <LocalMediaPreview path={attachment.ref} name={attachment.name} mimeType={mimeType} />
+      )}
+    </>
   );
 }
 
@@ -172,18 +180,12 @@ export const MessageRow = memo(function MessageRow({
   const revisionCount = message.revisionCount ?? 0;
   const activeRevision = message.activeRevision ?? revisionCount;
   const showRevisionPager = editableUserMessage && revisionCount > 1;
-  const extraAttachments = useMemo(() => {
-    return getExtraMessageAttachments(
-      String(message.content || ""),
-      message.attachments,
-      workspaceRoot,
-    );
-  }, [message.attachments, message.content, workspaceRoot]);
-  // The user's own order: an image chip the draft named inline renders between
-  // the text runs it sat between, exactly where the Composer showed it.
-  const userContentParts = useMemo(
-    () => splitInlineContent(directories.text, message.attachments?.filter(isRenderableAttachment) ?? []).parts,
-    [message.attachments, directories.text],
+  // Use the visible text and one placement decision for both inline and trailing chips.
+  const { parts: userContentParts, trailing: extraAttachments } = useMemo(
+    () => splitMessageAttachments(directories.text, message.attachments, workspaceRoot, {
+      sessionId: paneSessionId, command: Boolean(editableUserMessage && message.command),
+    }),
+    [directories.text, message.attachments, workspaceRoot, paneSessionId, editableUserMessage, message.command],
   );
   // #2388: a Persian/Arabic paragraph opening with an English word must keep
   // its RTL base direction; direction follows the majority strong script, not
@@ -254,13 +256,7 @@ export const MessageRow = memo(function MessageRow({
           </ImagePreviewOptionsContext.Provider>
         ) : (
           <span key={`${attachment.ref}:${attachment.name}`} role="listitem">
-            <FileRefChip
-              name={attachment.name}
-              path={attachment.ref}
-              kind={attachment.kind}
-              mimeType={attachment.mimeType}
-              onOpen={openFileRef}
-            />
+            <InlineAttachment attachment={attachment} onOpen={openFileRef} />
           </span>
         ),
       )}

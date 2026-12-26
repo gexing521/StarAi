@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.30",
+    highlights: [
+      "Décrivez un objectif et joignez des fichiers. Vérifiez le plan de l’équipe avant le début du travail dans le projet choisi.",
+      "Faites un clic droit sur un fichier du chat pour afficher un aperçu dans le volet latéral. Parcourez les gros fichiers par pages et lisez les médias locaux pendant leur chargement.",
+      "Précisez 4K dans votre demande pour créer des images en 4K avec les modèles compatibles.",
+      "Les liens vers les dossiers et les chemins contenant des espaces fonctionnent à nouveau sous Windows et macOS. Les images collées dans les anciennes conversations sont plus faciles à ouvrir.",
+    ],
+  },
+  {
     version: "0.0.29",
     highlights: [
       "Défilement plus fluide dans les longues conversations riches en images et vidéos : recyclage des blocs Markdown hors écran, aperçus redimensionnés et lecture média conservant la position de pause.",

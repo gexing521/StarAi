@@ -111,12 +111,25 @@ export function isImageOnlyChatModel(
 export const MAX_GENERATED_IMAGES = 10;
 export const IMAGE_GENERATION_TIMEOUT_MS = 180_000;
 export const IMAGE_BATCH_TIMEOUT_MS = 950_000;
+export const STARAI_DEFAULT_IMAGE_RESOLUTION = "2K";
+export type ImageResolution = "1K" | "2K" | "4K";
+
+/** Keep the request tier separate from words such as "4K" in the artwork. */
+export function parseImageResolution(value: unknown): ImageResolution | undefined {
+  if (value == null) return;
+  if (typeof value !== "string") invalid("resolution must be 1K, 2K or 4K");
+  const tier = value.trim().toUpperCase();
+  if (!tier) return;
+  if (tier === "1K" || tier === "2K" || tier === "4K") return tier;
+  return invalid("resolution must be 1K, 2K or 4K");
+}
+
 export type ImageGenerationItem = {
   prompt: string;
   count?: number;
   images?: string[];
   aspectRatio?: string;
-  resolution?: string;
+  resolution?: ImageResolution;
   model?: string;
 };
 export type ImageGenerationInput = { items: ImageGenerationItem[] };
@@ -125,6 +138,10 @@ export type GeneratedImageResult = {
   status: "succeeded" | "failed" | "cancelled";
   path?: string;
   mimeType?: string;
+  modelId?: string;
+  requestedResolution?: ImageResolution;
+  width?: number;
+  height?: number;
   errorCode?: string;
 };
 
@@ -191,8 +208,7 @@ export function imageGenerationItems(value: unknown): ImageGenerationItem[] {
       invalid("images must contain at most 4 local image paths");
     if (aspectRatio != null && (typeof aspectRatio !== "string" || aspectRatio.trim().length > 16))
       invalid("aspectRatio must be a valid ratio string");
-    if (resolution != null && (typeof resolution !== "string" || resolution.trim().length > 16))
-      invalid("resolution must be a valid resolution string");
+    const tier = parseImageResolution(resolution);
     if (model != null && (typeof model !== "string" || !model.trim() || model.trim().length > 128))
       invalid("model must be a non-empty model id");
     for (let i = 0; i < count; i++)
@@ -202,7 +218,7 @@ export function imageGenerationItems(value: unknown): ImageGenerationItem[] {
           ? { images: (images as string[]).map((path) => path.trim()) }
           : {}),
         ...(typeof aspectRatio === "string" && aspectRatio.trim() ? { aspectRatio: aspectRatio.trim() } : {}),
-        ...(typeof resolution === "string" && resolution.trim() ? { resolution: resolution.trim() } : {}),
+        ...(tier ? { resolution: tier } : {}),
         ...(typeof model === "string" && model.trim() ? { model: model.trim() } : {}),
       });
     if (prompts.length > MAX_GENERATED_IMAGES)

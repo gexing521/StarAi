@@ -11,6 +11,10 @@ import { Markdown } from "../../src/components/Markdown";
 import { ChatFileChoiceDialog } from "../../src/components/ChatFileChoiceDialog";
 import { api } from "../../src/lib/api";
 import { SlotSessionProvider } from "../../src/plugins/renderer-slots/use-slots";
+import { ToolRow } from "../../src/features/chat/transcript/ToolRow";
+import { GeneratedImages } from "../../src/features/chat/transcript/GeneratedImages";
+import { AssistantErrorMessage } from "../../src/features/chat/transcript/shared";
+import { TranscriptDisclosureProvider } from "../../src/features/chat/transcript/disclosure";
 import "../../src/styles/globals.css";
 
 // Loaded by the document test in place of src/main.tsx; everything below
@@ -123,7 +127,40 @@ window.probe = async ({ scratch, external, project }) => {
   open(scratch + "/locked.docx");
   await until(() => body().includes("Encrypted"), "encrypted");
   open(scratch + "/large.pdf");
-  await until(() => body().includes("too large"), "oversized");
+  await until(() => node("canvas:not([hidden])"), "PDF above 20 MiB");
+  open(scratch + "/large.docx");
+  await until(() => body().includes("Large Word sample"), "range-based Office archive");
+  open(scratch + "/large.png");
+  await until(() => node(".file-viewer-body img")?.naturalWidth === 1, "large streamed image");
+  open(scratch + "/large.log");
+  await until(() => body().includes("start log"), "first page of large text");
+  const textSlider = node('.file-viewer-body input[type="range"]');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(textSlider, textSlider.max);
+  textSlider.dispatchEvent(new Event("input", { bubbles: true }));
+  await until(() => body().includes("end log"), "last page of large text");
+  const find = async query => {
+    if (!node(".file-viewer-search-input")) {
+      node(".file-viewer").dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
+      await until(() => node(".file-viewer-search-input"), "file search");
+    }
+    const input = node(".file-viewer-search-input");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, query);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  open(scratch + "/long.ts");
+  await until(() => node('.file-viewer-line[data-line="1"]'), "first code page");
+  await find("match-after-page-boundary");
+  await until(() => node('[data-line="5601"] mark.is-current'), "search navigates past line 5000");
+  node('[aria-label="Previous page"]').click();
+  await until(() => !node('[data-line="5601"]') && node(".file-viewer-line"), "manual page change");
+  next();
+  await until(() => node('[data-line="5601"] mark.is-current'), "manual return");
+  open(scratch + "/tree.json");
+  await until(() => node(".json-tree-more-btn"), "large JSON");
+  node(".json-tree-toggle").click();
+  await find("needle-in-tail");
+  await until(() => node(".json-tree-row.is-match")?.innerText.includes("needle-in-tail"), "late nested JSON value");
+  if (node(".json-tree-more-btn") || !body().includes("123")) throw Error("wrong JSON match index");
   open(scratch + "/slow.docx");
   await until(() => node(".file-viewer-path")?.textContent.includes("slow.docx"), "slow read started");
   open(scratch + "/rows.tsv");
@@ -200,4 +237,81 @@ window.probe = async ({ scratch, external, project }) => {
     await until(() => body().includes("Project contents"), "confirmed project file");
     return node(".file-viewer-path").textContent;
   };
+};
+
+window.probeUhd = async path => {
+  select("temporary");
+  const message = { toolName: "GenerateImages", toolResult: { details: {
+    kind: "generated-images", results: [{ status: "succeeded", index: 0, path, mimeType: "image/png", requestedResolution: "4K" }],
+  } } };
+  flushSync(() => view.render(<StrictMode><GeneratedImages message={message} /></StrictMode>));
+  await until(() => node(".generated-image-preview img")?.naturalWidth === 3840, "UHD result in chat");
+  if (!node(".generated-image-preview img").src.startsWith("pi-media://preview/")) throw Error("Expected large image stream");
+  node(".generated-image-preview").click();
+  await until(() => node(".generated-image-pixels")?.textContent === "3840 × 2160", "UHD pixel dimensions");
+  node(".generated-image-viewer-header a[download]").click();
+  node(".generated-image-viewer-header button").click();
+};
+
+window.probeMedia = async project => {
+  select("project", project);
+  useAppStore.setState({ pluginViews: [{ pluginId: "pi.file-manager", viewId: "manager" }] });
+  const render = source => flushSync(() => view.render(<StrictMode><Probe source={source} owner="project" /></StrictMode>));
+  render("[Video](clip%20one.mp4)\n\n![Sound](sound.wav)");
+  const verify = async (selector, video) => {
+    await until(() => node(selector)?.readyState >= 1, "missing metadata " + selector);
+    const media = node(selector);
+    if (!media.controls || media.autoplay || !media.src.startsWith("pi-media://preview/")) throw Error("bad player");
+    if (video && (media.videoWidth !== 96 || media.videoHeight !== 64)) throw Error("wrong video");
+    media.muted = true;
+    await media.play();
+    await until(() => media.currentTime > 0, "play " + selector);
+    media.pause();
+    const target = video ? 1.5 : media.duration - 2;
+    if (!video && target < 3000) throw Error("audio was truncated");
+    media.currentTime = target;
+    await until(() => !media.seeking && Math.abs(media.currentTime - target) < 0.2 && media.readyState >= 2, "seek " + selector);
+  };
+  await verify("#answer video", true);
+  await verify("#answer audio", false);
+  node("#answer a").click();
+  await verify(".file-viewer-video", true);
+  node("#open").value = "sound.wav";
+  node("#open").click();
+  await verify(".file-viewer-audio", false);
+  render('<video controls src="clip%20one.mp4"></video>\n\n<audio controls><source src="sound.wav" type="audio/wav"></audio>');
+  await verify("#answer video", true);
+  await verify("#answer audio", false);
+  const outside = project + "/../private.wav";
+  const passive = await api.fsReadMediaUrl(outside, "audio/wav", "project", true);
+  if (passive.kind !== "unsupported") throw Error("passive external read");
+  render("[Large project log](huge.log)");
+  node("#answer a").click();
+  await until(() => body().includes("project log"), "project click opens paged viewer");
+  render("No more media.");
+  await until(() => !node("#answer :is(video,audio)"), "media cleanup");
+};
+
+window.probeRecovery = async () => {
+  const error = { code: "MUTATION_RETRY_BUDGET_EXHAUSTED", message: "edit diagnostic" };
+  const messages = [];
+  useAppStore.setState({ sendPrompt: async text => { messages.push(text); } });
+  flushSync(() => view.render(<TranscriptDisclosureProvider>
+    <ToolRow message={{ id: "shell", role: "tool", createdAt: 1, toolName: "Bash", toolStatus: "error",
+      toolArgs: { command: "grep missing file" }, toolResult: { details: { exitCode: 1, stderr: "shell diagnostic" } } }} />
+    <AssistantErrorMessage message={{ id: "paused", role: "assistant", status: "error", error }} />
+  </TranscriptDisclosureProvider>));
+  if (!node(".tool-row-issue") || node(".tool-chip.is-error,.tool-row-state.is-error") ||
+      node(".tool-row-header").innerText.includes("Failed") || document.body.innerText.includes(error.code) ||
+      document.body.innerText.includes("diagnostic")) {
+    throw Error("unexpected collapsed failure state");
+  }
+  node(".tool-row-header").click();
+  await until(() => node(".tool-row-exit")?.textContent === i18n.t("chat.toolChipExit", { count: 1 }) &&
+    document.body.innerText.includes("shell diagnostic"),
+    "expanded command shows exit code and stderr");
+  node(".message-error-toggle").click();
+  await until(() => document.body.innerText.includes(error.code) && document.body.innerText.includes(error.message), "edit details");
+  node(".message-error .primary").click();
+  if (messages.length !== 1 || !messages[0]) throw Error("no continue action");
 };

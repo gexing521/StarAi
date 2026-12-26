@@ -1,8 +1,6 @@
 import { CREATIVE_PRESETS, CREATIVE_TEAMS, HIGH_CACHE_NEON } from "./creative-employee-presets.js";
-import type {
-  EmployeeAvatarTone,
-  EmployeePermissionPreset,
-} from "./employee-profile.js";
+import { STARTER_MODEL, starterPrompt } from "./employee-starter-prompts.js";
+import type { EmployeeAvatarTone, EmployeePermissionPreset } from "./employee-profile.js";
 import type { GroupCollaborationMode } from "./group-chat.js";
 import { DEFAULT_EMPLOYEE_THINKING_LEVEL } from "./thinking-levels.js";
 
@@ -34,6 +32,8 @@ export type StarterEmployeeTeam = {
   memberPresetIds: readonly string[];
   leaderPresetId: string;
 };
+
+export const RETIRED_STARTER_EMPLOYEE_IDS = ["luoyin-mv", "tangli-pixel", "qifan-motion", "guchuan-board"] as const;
 
 const originalPresets: readonly EmployeeStarterPreset[] = [
   {
@@ -183,58 +183,100 @@ const deliverables: Record<string, string> = {
   "zhouyan-researcher": "先统一地区、日期、版本与计价单位；每个关键判断附一手链接和日期，区分事实、推断、未知。遇到冲突保留两种口径，说明哪项新证据会改变建议；无检索能力时交付待核验清单。",
 };
 
-export const EMPLOYEE_STARTER_PRESETS: readonly EmployeeStarterPreset[] = [
+export const PREVIOUS_EMPLOYEE_STARTER_PRESETS: readonly EmployeeStarterPreset[] = [
   ...originalPresets.map((p) => ({ ...p, body: `${p.body}\n\n## 交付标准\n${deliverables[p.id]}\n群聊只补充本岗增量，结尾明确交接事项与待确认条件。` })),
   ...CREATIVE_PRESETS,
 ];
 
-// Upgrade only untouched legacy text in memory. Never rewrite an employee file on startup.
+const retiredIds = new Set<string>(RETIRED_STARTER_EMPLOYEE_IDS);
+export const EMPLOYEE_STARTER_PRESETS: readonly EmployeeStarterPreset[] = PREVIOUS_EMPLOYEE_STARTER_PRESETS
+  .filter(preset => !retiredIds.has(preset.id))
+  .map(preset => ({ ...preset, ...STARTER_MODEL, body: starterPrompt(preset) }));
+
+function isOriginalStarterBody(id: string, body: string): boolean {
+  return originalPresets.find(preset => preset.id === id)?.body === body.trim().replace(/\r\n/g, "\n");
+}
+
 export function effectiveStarterBody(id: string, body: string): string {
-  const original = originalPresets.find(p => p.id === id);
-  return original && body.trim().replace(/\r\n/g, "\n") === original.body
-    ? findEmployeeStarterPreset(id)?.body ?? body : body;
+  const current = EMPLOYEE_STARTER_PRESETS.find(preset => preset.id === id);
+  if (!current) return body;
+  const previous = PREVIOUS_EMPLOYEE_STARTER_PRESETS.find(preset => preset.id === id);
+  return previous?.body === body.trim().replace(/\r\n/g, "\n") || isOriginalStarterBody(id, body)
+    ? current.body : body;
 }
 
 export function starterPortrait(id: string): string | undefined {
   return findEmployeeStarterPreset(id) ? `starai-v1-${id}.webp` : undefined;
 }
 
-export const STARTER_EMPLOYEE_TEAMS: readonly StarterEmployeeTeam[] = [
-  ...CREATIVE_TEAMS,
+export function isBundledStarterPortrait(filename: string): boolean {
+  return PREVIOUS_EMPLOYEE_STARTER_PRESETS.some(preset => `starai-v1-${preset.id}.webp` === filename);
+}
+
+const PRODUCT_TEAMS: readonly StarterEmployeeTeam[] = [
   {
-    id: "product-triad",
-    name: "产研设计铁三角",
-    nameEn: "Product, Design & Engineering",
-    description: "需求拆解 → 体验设计 → 开发实现",
-    descriptionEn: "Requirements → UX design → implementation",
-    mode: "handoff",
-    memberPresetIds: ["suhe-pm", "linche-designer", "chenmo-engineer"],
-    leaderPresetId: "suhe-pm",
+    id: "product-triad", name: "产研设计铁三角", nameEn: "Product, Design & Engineering",
+    description: "需求拆解 → 体验设计 → 开发实现", descriptionEn: "Requirements → UX design → implementation",
+    mode: "handoff", memberPresetIds: ["suhe-pm", "linche-designer", "chenmo-engineer"], leaderPresetId: "suhe-pm",
   },
   {
-    id: "release-squad",
-    name: "版本交付与发版组",
-    nameEn: "Ship & Release Squad",
-    description: "需求核对、开发验证与发版公告",
-    descriptionEn: "Scope checks, implementation, testing and release notes",
-    mode: "discuss",
-    memberPresetIds: ["suhe-pm", "chenmo-engineer", "wenxi-copywriter"],
-    leaderPresetId: "suhe-pm",
+    id: "release-squad", name: "版本交付与发版组", nameEn: "Ship & Release Squad",
+    description: "需求核对、开发验证与发版公告", descriptionEn: "Scope checks, implementation, testing and release notes",
+    mode: "discuss", memberPresetIds: ["suhe-pm", "chenmo-engineer", "wenxi-copywriter"], leaderPresetId: "suhe-pm",
   },
   {
-    id: "decision-council",
-    name: "竞品与方案决策群",
-    nameEn: "Strategy & Debate Council",
-    description: "竞品调研、技术评估与产品决策",
-    descriptionEn: "Competitor research, technical feasibility and product decisions",
-    mode: "debate",
-    memberPresetIds: ["zhouyan-researcher", "chenmo-engineer", "suhe-pm"],
-    leaderPresetId: "suhe-pm",
+    id: "decision-council", name: "竞品与方案决策群", nameEn: "Strategy & Debate Council",
+    description: "竞品调研、技术评估与产品决策", descriptionEn: "Competitor research, technical feasibility and product decisions",
+    mode: "debate", memberPresetIds: ["zhouyan-researcher", "luming-architect", "suhe-pm"], leaderPresetId: "suhe-pm",
   },
 ];
 
-export function findEmployeeStarterPreset(
-  id: string,
-): EmployeeStarterPreset | undefined {
-  return EMPLOYEE_STARTER_PRESETS.find((preset) => preset.id === id);
+export const PREVIOUS_STARTER_EMPLOYEE_TEAMS: readonly StarterEmployeeTeam[] = [...CREATIVE_TEAMS, ...PRODUCT_TEAMS];
+export const STARTER_EMPLOYEE_TEAMS: readonly StarterEmployeeTeam[] = [
+  {
+    id: "pixel-mv-crew", name: "像素 MV 制作组", nameEn: "Pixel MV Studio",
+    description: "导演定调 → 声音卡点 → 像素资产 → 程序合成",
+    descriptionEn: "Direction → sound cues → pixel assets → code-based rendering",
+    mode: "handoff", leaderPresetId: "shenyan-director",
+    memberPresetIds: ["shenyan-director", "jianglv-sound", "moran-art", "chenmo-engineer"],
+  },
+  {
+    id: "short-drama-crew", name: "AI 短剧与漫剧组", nameEn: "AI Drama & Motion Comics",
+    description: "导演立项 → 剧本创作 → 镜头制作 → 合成导出",
+    descriptionEn: "Direction → screenplay → video shots → assembly and export",
+    mode: "handoff", leaderPresetId: "shenyan-director",
+    memberPresetIds: ["shenyan-director", "xiazhi-writer", "yinxing-video", "chenmo-engineer"],
+  },
+  PRODUCT_TEAMS[0]!,
+  PRODUCT_TEAMS[2]!,
+];
+
+export function findStarterEmployeeTeam(id: string): StarterEmployeeTeam | undefined {
+  return STARTER_EMPLOYEE_TEAMS.find(team => team.id === id) ?? PREVIOUS_STARTER_EMPLOYEE_TEAMS.find(team => team.id === id);
+}
+
+export function findEmployeeStarterPreset(id: string): EmployeeStarterPreset | undefined {
+  return EMPLOYEE_STARTER_PRESETS.find(preset => preset.id === id) ?? PREVIOUS_EMPLOYEE_STARTER_PRESETS.find(preset => preset.id === id);
+}
+
+type StarterIdentity = {
+  name: string;
+  displayName?: string;
+  role?: string;
+  avatarImage?: string;
+  prompt?: string;
+};
+
+/** A user document may reuse a starter's slug after the original was removed. */
+export function starterForProfile(profile: StarterIdentity): EmployeeStarterPreset | undefined {
+  const preset = findEmployeeStarterPreset(profile.name);
+  if (!preset) return;
+  if (profile.avatarImage === starterPortrait(preset.id) ||
+      (profile.displayName === preset.displayName && profile.role === preset.role) ||
+      (profile.displayName === preset.displayNameEn && profile.role === preset.roleEn) ||
+      (profile.prompt && effectiveStarterBody(preset.id, profile.prompt).trim() === preset.body)) return preset;
+}
+
+export function isRetiredStarter(profile: StarterIdentity): boolean {
+  return retiredIds.has(profile.name) && Boolean(starterForProfile(profile));
 }

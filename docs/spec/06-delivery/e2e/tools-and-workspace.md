@@ -3,6 +3,20 @@
 > Part of the [E2E test plan](../04-e2e-test-plan.md). Agent tools, permissions, files, projects, worktrees, browser, and computer use.
 > Scenario template, gates, and traceability live in the plan.
 
+## E2E-AGENT-codex-execution-guidance
+
+- **Preconditions**: Built-in Agent mode, a fixture skill and an offline provider.
+- **Steps**: Submit a prompt, switch to Plan and submit again, then switch back
+  to Agent and send another prompt. Capture each effective model request.
+- **Expected**: Agent carries Codex task guidance without a blanket preflight,
+  retains the skill catalog and uses `asktool` for optional questions. Plan
+  retains its own instructions and `SubmitPlan`. Returning to Agent restores
+  the original prompt. The fixture verifies delivery, not model latency.
+- **Specs linked**: [Agent runtime §7](../../03-runtime/02-agent-runtime.md#7-system-prompt-composition).
+- **Acceptance criterion**: C, E. **Milestone**: M3.
+- **Status**: Automated in `packages/agent-runtime/src/system-transcript-runtime.test.ts`
+  and `packages/agent-runtime/src/mode-prompts.test.ts`.
+
 ## E2E-FILE-offline-document-preview
 
 From `apps/desktop`, run `node --test test/document-preview-electron.test.mjs`
@@ -912,7 +926,7 @@ journeys cover successful reads, saves and directory browsing.
 ## E2E-060: Files tab browsing stays inside the workspace
 
 - **Preconditions**: Workspace with file artifacts for nested source, large
-  (>512KB), image, and binary files.
+  (>20 MiB), image, and binary files.
 - **Steps**: 1) Activate each file artifact and verify a distinct path-keyed
   resource in the header switcher; browse the tree, expanding nested folders.
   2) Open a source
@@ -920,16 +934,29 @@ journeys cover successful reads, saves and directory browsing.
   4) Attempt a traversal read (`../outside`) via devtools IPC. 5) Switch
   workspaces.
 - **Expected**: Directories list lazily, folders first, with `.git` /
-  `node_modules` / build outputs hidden; text renders with syntax highlight
-  (capped at 5000 lines), images preview inline, binary and oversized files
-  show fallbacks with reveal still available. Traversal attempts are
+  `node_modules` / build outputs hidden; text uses navigable pages and bounded highlighting.
+  Search reaches source line 5601 and JSON item 124. Large text and images
+  remain readable. Binary files keep their fallback and reveal action. Traversal attempts are
   rejected with `INVALID_ARGUMENT`; no workspace → empty state; switching
   workspaces resets the tree and viewer.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md` §13a, ADR 0019,
   `03-runtime/15-workspace-ignore-rules.md`
 - **Acceptance**: D (workspace), Security
 - **Milestone**: M5
-- **Status**: Unit-covered (`fs-panel-guard.test.mjs`); full UI scenario Draft
+- **Status**: Covered by `fs-panel-guard.test.mjs`, `large-file-preview.test.mjs`
+  and `document-preview-electron.test.mjs`.
+
+## Local media and large documents
+
+- In an isolated desktop profile, play and seek 600 MiB WAV and MP4 files in
+  chat, the host file tab and the bundled File Manager. Verify a tail read
+  beyond 500 MiB and bounded transfers. Reject a passive external reference,
+  stale file revision, invalid range and workspace switch. Cancel during a read.
+- Open a large raster image, a PDF, a Word archive and both ends of a UTF-8
+  text file above 20 MiB. No provider or external document service is needed.
+- Automated by `document-preview-electron.test.mjs`,
+  `file-manager-preview-electron.test.mjs`, `file-manager-stream.test.mjs`,
+  `media-stream.test.mjs` and `large-file-preview.test.mjs`.
 
 ---
 
@@ -1154,8 +1181,9 @@ journeys cover successful reads, saves and directory browsing.
   - The non-zero Bash command is marked failed while retaining its exit code,
     stdout, and stderr for the agent and diagnostics.
   - The retry performs one fresh read and operates on the current file; once
-    that path has spent its recovery graces, the third counted same-path failure
-    — or a third failed shell patch command — returns a terminating tool result
+    that path has spent its recovery graces the third counted failure requests
+    a different strategy. Six counted failures on one path or the shell patch
+    key return a terminating tool result
     plus a visible `MUTATION_RETRY_BUDGET_EXHAUSTED` row, stops the mutation
     workflow, and does not repeatedly modify an old patch artifact or its hunk
     headers.
@@ -1433,6 +1461,10 @@ journeys cover successful reads, saves and directory browsing.
     after the body, and that an image the draft did not name inline still
     follows the text. The provider-facing prompt keeps the same order; the
     runtime placement tests assert those content blocks.
+    Reopen a legacy message with an explicit paste marker after deleting the
+    staging copy. Verify a single inline image chip opens the saved image.
+    Check that same-name attachments, references to another session and
+    stale positions after editing leave the attachments accessible.
     Inspect the chip and open it with click, Enter, and
      Space. Confirm a centered modal preview opens, the work panel stays
      unchanged, and the draft is neither edited nor sent. Check small images
@@ -1486,7 +1518,8 @@ journeys cover successful reads, saves and directory browsing.
   `composer-clipboard.test.mjs`, `composer-native-deletion.test.mjs`);
   `prompt-inline-attachments.test.mjs` covers where an inline image's `@path`
   is recorded and that a replayed fallback copy still travels,
-  `session-message-presentation.test.mjs` renders the row order, and
+  `session-message-presentation.test.mjs` renders the row order,
+  `session-reference-ui.test.mjs` checks legacy image recovery and saved bytes, and
   `packages/agent-runtime/src/runtime.test.ts` asserts the prompt content
   blocks. `pnpm test:e2e:composer-paste` mounts the real
   ComposerInput, draft/paste hooks, file viewer, production CSS and sandboxed
@@ -2556,7 +2589,7 @@ are withdrawn with ADR 0165.
 ## Delegate mutation recovery isolation
 
 - Start two Task delegates editing the same file. Delegate A produces text and
-  fails three Edits; B fails twice and then completes. A is failed with
+  fails six Edits. B fails twice and then completes. A is failed with
   `MUTATION_RETRY_BUDGET_EXHAUSTED`, B completes, and the parent has no mutation
   error. Resume A with a corrected task and verify successful completion.
 - Run the same flow with failing shell patch commands. Repeat with one delegate
@@ -2570,8 +2603,8 @@ are withdrawn with ADR 0165.
 ## Mutation recovery file aliases
 
 - Retry a failing Edit using relative, absolute, `.`/`..`, directory-link and
-  Windows case-alias spellings of the same existing file. The third counted
-  failure terminates; changing spelling does not grant another recoverable-code
+  Windows case-alias spellings of the same existing file. The sixth counted
+  failure terminates and changing spelling does not grant another recoverable-code
   grace. Distinct files retain independent budgets.
 - Successfully Edit or Write through an alias and retry: the count and grace
   reset. Removing the file through a linked path clears its pre-mutation identity.

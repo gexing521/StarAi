@@ -5,13 +5,19 @@
 
 ## E2E-SIDEBAR-new-group-templates
 
-- Verify Star Agent and Star Team keep their names across locale changes.
-  Open Star Team from the sidebar and the Star Agent directory. Verify
-  the five teams appear in the dialog only, and retry a failed installation
-  without opening a partial group. Success closes the dialog.
-- Preselect an agent and open Star Team. Verify manual selection
+- Verify localized Star Command and Star Atlas labels across locale changes.
+  Open Star Command from the sidebar and directory. Check the default goal
+  view, then switch to the templates tab. Verify
+  the four teams appear in the dialog only, and retry a failed installation
+  without opening a partial group. Choose another local project and check
+  that success creates the template team there and closes the dialog. Reopen
+  it and verify that the previous dialog's override is not retained.
+- Preselect an expert in Star Atlas and open Star Command. Verify manual selection
   opens first, survives switching to templates and back, and the first
-  selected employee leads the new group.
+  selected employee leads the new group in the selected project.
+- Check specialty filters, collapsed repeated roles, expansion, search and
+  preservation of selected profiles in the isolated directory fixture.
+  Coverage: `creative-crew-user-path.test.mjs`, `group-workspace.test.mjs`.
 
 ## E2E-SIDEBAR-upgrade-layout-recovery
 

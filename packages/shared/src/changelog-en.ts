@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.30",
+    highlights: [
+      "Describe a goal and attach files. Review the team’s plan before work starts in the project you selected.",
+      "Right-click a file in chat to preview it in the side panel. Browse large files in pages and stream local audio and video.",
+      "Ask for a 4K image in your prompt to use 4K on supported models.",
+      "Fixed links to folders and paths with spaces on Windows and macOS. Images pasted in older chats are easier to open.",
+    ],
+  },
+  {
     version: "0.0.29",
     highlights: [
       "Smoother scrolling in long conversations with images and videos: offscreen Markdown chunk recycling, downscaled inline previews, and viewport-gated audio/video playback that remembers your pause position and frame.",

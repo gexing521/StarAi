@@ -105,7 +105,10 @@ test("tool block bodies stay bounded and role-coded", () => {
   assert.match(fileItem, /flex:\s*none;/);
   // stderr and error notes carry the error hue, host notices stay neutral.
   assert.match(stylesSource, /\.tool-row-content\.is-error \{[\s\S]*?var\(--ds-error\)/);
-  assert.match(stylesSource, /\.tool-chip\.is-error \{[\s\S]*?var\(--ds-error\)/);
+  // A collapsed issue stays quiet. Red belongs to the disclosed output.
+  assert.doesNotMatch(stylesSource, /\.tool-chip\.is-error\b/);
+  assert.match(stylesSource, /\.tool-row-issue \{[^}]*var\(--ds-text-muted\)/);
+  assert.match(stylesSource, /\.tool-row-exit \{[^}]*var\(--ds-text-muted\)/);
   assert.match(stylesSource, /\.tool-note\.is-error \{[\s\S]*?var\(--ds-error\)/);
   const note = stylesSource.match(/\.tool-note \{([^}]*)\}/)?.[1];
   assert.ok(note);

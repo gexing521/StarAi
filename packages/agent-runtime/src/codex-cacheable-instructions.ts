@@ -13,12 +13,26 @@ import type { Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
  * lives in `input`, the top-level field is gone and the hook returns
  * undefined, which keeps upstream's eventual fix a no-op here.
  */
-const GPT62_PREFIX = "gpt-6.2";
+/**
+ * Match `gpt-6.2` and newer Codex models (`gpt-6.2*`, `gpt-6.3*`, `gpt-7.*`,
+ * etc.) that no longer compute prompt-cache prefixes over the top-level
+ * `instructions` field. `gpt-6.1` and earlier (`gpt-6-astra`, `gpt-5.6-luna`)
+ * still cache `instructions` natively and stay untouched.
+ */
+const GPT_VERSION_RE = /^gpt-(\d+)(?:\.(\d+))?(?:$|[-_])/i;
+
+function needsDeveloperMessageInstructions(model: Model<any>): boolean {
+  if (model.provider !== "openai-codex") return false;
+  const match = GPT_VERSION_RE.exec(String(model.id));
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = match[2] !== undefined ? Number(match[2]) : 0;
+  return major > 6 || (major === 6 && minor >= 2);
+}
 
 export function codexCacheableInstructions(payload: unknown, model: Model<any>): unknown | undefined {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
-  if (model.provider !== "openai-codex") return undefined;
-  if (!String(model.id).startsWith(GPT62_PREFIX)) return undefined;
+  if (!needsDeveloperMessageInstructions(model)) return undefined;
   const record = payload as Record<string, unknown>;
   const instructions = record.instructions;
   if (typeof instructions !== "string" || instructions.length === 0) return undefined;
@@ -50,7 +64,7 @@ export function withCodexCacheableInstructions(
   options: SimpleStreamOptions,
   model: Model<any>,
 ): SimpleStreamOptions {
-  if (model.provider !== "openai-codex" || !String(model.id).startsWith(GPT62_PREFIX)) {
+  if (!needsDeveloperMessageInstructions(model)) {
     return options;
   }
   return {
@@ -58,6 +72,46 @@ export function withCodexCacheableInstructions(
     onPayload: async (payload, payloadModel) => {
       const rewritten = await options.onPayload?.(payload, payloadModel);
       return codexCacheableInstructions(rewritten ?? payload, payloadModel) ?? rewritten ?? payload;
+    },
+  };
+}
+
+/**
+ * Upgrade pi-ai's hardcoded `"low"` Codex `text.verbosity` fallback to
+ * `"medium"` (unless already set to a non-default value) so Codex responses
+ * preserve concise verification details instead of over-compressing output.
+ */
+export function codexDefaultVerbosity(
+  payload: unknown,
+  model: Model<any>,
+  verbosity: "low" | "medium" | "high" = "medium",
+): unknown | undefined {
+  if (model.api !== "openai-codex-responses") return undefined;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+  const record = payload as Record<string, unknown>;
+  const text = record.text;
+  if (!text || typeof text !== "object" || Array.isArray(text)) return undefined;
+  const textRecord = text as Record<string, unknown>;
+  if (textRecord.verbosity !== "low" || verbosity === "low") return undefined;
+  return {
+    ...record,
+    text: { ...textRecord, verbosity },
+  };
+}
+
+export function withCodexDefaultVerbosity(
+  options: SimpleStreamOptions,
+  model: Model<any>,
+  verbosity: "low" | "medium" | "high" = "medium",
+): SimpleStreamOptions {
+  if (model.api !== "openai-codex-responses" || verbosity === "low") {
+    return options;
+  }
+  return {
+    ...options,
+    onPayload: async (payload, payloadModel) => {
+      const rewritten = await options.onPayload?.(payload, payloadModel);
+      return codexDefaultVerbosity(rewritten ?? payload, payloadModel, verbosity) ?? rewritten ?? payload;
     },
   };
 }

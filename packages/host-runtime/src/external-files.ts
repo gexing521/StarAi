@@ -22,23 +22,42 @@ export type ExternalFileResolution =
   /** Not an absolute path; external resolution does not apply. */
   | { kind: "notAbsolute" };
 
+export type ExternalPathResolution =
+  | ExternalFileResolution
+  | { kind: "directory"; path: string };
+
 /**
- * Resolve an absolute path to the real path of an existing regular file. A
- * home shorthand, an attachment blob reference, and any relative path are not
- * external references; directories and other non-files count as missing.
+ * Resolve an absolute path to the real path of an existing regular file, or
+ * (when `allowDirectory` is true) an existing directory. A home shorthand, an
+ * attachment blob reference, and any relative path are not external references.
  */
-export async function resolveExternalFile(path: string): Promise<ExternalFileResolution> {
+export async function resolveExternalPath(
+  path: string,
+  options: { allowDirectory?: boolean } = {},
+): Promise<ExternalPathResolution> {
   const raw = String(path ?? "").trim();
   if (!raw || raw.includes("\0") || raw.startsWith("~") || isAttachmentBlobRef(raw) || !isAbsolute(raw)) {
     return { kind: "notAbsolute" };
   }
   try {
     const real = await realpath(resolve(raw));
-    if (!(await stat(real)).isFile()) return { kind: "missing" };
-    return { kind: "file", path: real };
+    const info = await stat(real);
+    if (info.isFile()) return { kind: "file", path: real };
+    if (options.allowDirectory && info.isDirectory()) return { kind: "directory", path: real };
+    return { kind: "missing" };
   } catch {
     return { kind: "missing" };
   }
+}
+
+/**
+ * Resolve an absolute path to the real path of an existing regular file. A
+ * home shorthand, an attachment blob reference, and any relative path are not
+ * external references; directories and other non-files count as missing.
+ */
+export async function resolveExternalFile(path: string): Promise<ExternalFileResolution> {
+  const result = await resolveExternalPath(path, { allowDirectory: false });
+  return result.kind === "directory" ? { kind: "missing" } : result;
 }
 
 /**

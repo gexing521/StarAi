@@ -2,25 +2,24 @@
 
 ## E2E-EMPLOYEES-creative-crews
 
-Boot a fresh isolated profile offline without visiting Star Agent. Verify
-all sixteen staff are already available with no install action on opening
-the page. Upgrade a partial roster, preserving disabled and customized staff
-and unrecognized same-name files. Remove a starter, restart, verify it stays
-removed, then restore manually. With an authorized simulated directory check
-individual sessions, group speakers and delegates choose GPT top, stable
-Gemini Neon and the highest numeric DeepSeek multiplier.
-Verify the New employee editor selects `max`, a lower selection is retained,
-and each model runs at its highest supported level by default. For recovery, start
-with missing staff and simulate a persistent write failure. Verify starter card
-images decode. Fail one member installation: show the error, create no group,
-then retry without overwriting existing staff. Create all five teams. Verify
-the displayed names, roles and counts correspond to the created rosters in
-order (4, 4, 3, 3, 3), with the configured leader and mode. Verify one developer
-on each card and in each created group, last in handoffs. Check narrow and
-wide layout. Install the remaining presets and check sixteen portraits.
-Verify a missing personal photo falls back to the starter portrait on the
-employee card. Preserve a custom prompt; upgrade only untouched old text.
-Test a shared team import with a renamed starter and verify the bundled image.
+Boot a fresh isolated profile offline without visiting Star Atlas. Verify
+twelve current staff are available with no install action. Keep all four retired
+records and sixteen portrait paths available for history, without creating the
+retired profiles on first run. Upgrade a partial roster and refresh edited, pinned and disabled owned
+profiles once. Verify that unrecognized same-name files survive even with
+an old receipt. Race an update and verify that a restart retries it. Remove a current starter and verify
+restart does not recreate it. Using a simulated authorized account, verify all
+twelve current roles and all four retired IDs route only to the live GPT top
+grant in direct sessions, group speakers and delegates. Check exact, `[推荐]`
+and `-高速` groups; reject VIP/lookalike, disabled and unbound groups. Preserve
+explicit choices, employee pins and fallback lists. Verify new-employee `max`,
+lower-effort editing, and launch at each model's highest supported level. Simulate
+creation failures and verify no partial group; retry without overwriting staff.
+Verify current portraits decode. Create the four templates and check their
+rosters in order (4, 4, 3, 3), leaders and modes; decision needs no developer,
+and both production handoffs end in engineering. Check narrow and wide layouts.
+Verify missing custom portraits fall back correctly; preserve user-created employees
+and same-version edits. Test a renamed starter import image.
 
 ## E2E-COMPOSER-literal-paths
 
@@ -48,7 +47,7 @@ Coverage: `group-orchestrator.test.mjs`, `group-chat-ui.test.mjs`,
 
 Check all starters and the New employee editor default to `auto`. Lower a
 permission, restart, and verify the choice survives; verify original defaults
-upgrade once without restoring deleted employees or replacing pinned models.
+refresh on the next version without restoring deleted employees or changing custom profiles.
 With an isolated Host, scripted provider and local workspace, have the lead
 read the input, a technical peer write, edit and run a command, and the lead
 read back the actual file. Check the same profile as an executor, an opening
@@ -74,9 +73,56 @@ reviewed scope, preserves activation and rejects an intervening edit or a
 same-name creation. Coverage: `group-image-ipc.test.mjs`,
 `group-orchestrator.test.mjs`, `group-learning.test.mjs` and Host tests.
 
+## E2E-GROUP-goal-delivery
+
+In an isolated profile, enter a goal from Star Command. Simulate a tool-free
+planner. Check that planning alone creates no session; cancel, edit the goal
+and change projects while it is pending. Reject late responses. Preview the
+steps, dependencies and file outputs, reassign two steps to the same specialist
+and choose another reviewer. Block self-review. Retry a failed send without
+creating another group. Also launch directly from a goal without previewing.
+
+Select another open project and a new folder without changing the active
+workspace. Check that the selected project is used for preview and creation,
+and a temporary selection never inherits it. Test a drawing with a single
+fenced JSON response from a chat endpoint that rejects forced JSON mode
+and unsupported effort. Use the bundled GPT-6.3 Astra entry and verify
+that the temporary team's tool-free planning request uses low.
+Ask for a self-contained HTML page with inline SVG in a temporary team
+while another project is visible. First return an invalid owner or a missing
+output. Verify one automatic correction on the same provider, no session or
+scratch creation at preview, qualified worker options, and an independent
+reviewer. Check that no engineer, a second invalid response, timeout,
+rate limit and model errors show distinct localized guidance.
+
+Use native Write and Read for HTML and a separate SVG. Verify files land
+only in the owning scratch directory and the visible project is untouched.
+Stop during review and continue without another write. Reject redirected
+roots, old files, empty files, directories, and files removed or replaced
+during review. Open the approved HTML in the side browser, download a
+byte-identical copy, and check the file actions after reloading the team.
+A missing file must not open a similarly named file in another directory.
+
+Drop a video, paste a screenshot and pick a spreadsheet. Check drag feedback,
+order, duplicate and limit handling, removal, ordinary text paste and
+cancellation of a stale plan. Only bounded categories reach preview. Verify
+native file grants belong to the new team, an inaccessible input blocks the
+send, and retry reuses the team and already imported files. With a simulated
+image service, check the assigned artist can use a verified reference for
+one requested 4K edit and the independent reviewer stays read-only.
+
+Run a scripted group. Verify the original goal, visible running tasks, no
+second planning pass and a single independent read-only synthesis. Reject
+unavailable assignments and duplicate starts. Stop and continue without
+repeating finished work. Do not approve a missing or unchanged output or
+silently turn a rejection into delivery. Existing manual groups still work.
+Coverage: `group-workspace.test.mjs`, `group-goal.test.mjs`,
+`group-image-ipc.test.mjs`, `group-task-board.test.mjs`, `group-tools.test.mjs`,
+`group-chat-ui.test.mjs` and `group-activity.test.mjs`.
+
 ## E2E-GROUP-workspace
 
-Open Star Team next to Star Agent. Check the member guidance, minimum
+Open Star Command next to Star Atlas. Choose manual setup. Check the member guidance, minimum
 selection, first-member leadership, default title and optional avatar. Create
 the group and verify one identity across the session badge, header and empty
 view. Change the photo and restore the default in settings. Also check the
@@ -284,13 +330,10 @@ an ordinary retry question and a baton across Continue. Attempt a source
 write as a designer: no denied content, troubleshooting or replay; the
 permitted specialist acts independently. Without a specialist, stop.
 
-With MiniMax and multiple Gemini groups authorized, verify the seven former
-M4 roles select `Gemini稳定分组-高缓` / `gemini-4-neon` on their cards and in
-the delegate catalog. Check direct and group launches use this same route
-at `xhigh`. Remove the grant and verify session inheritance, not selection
-by price or a similarly named group. Check manual pins including M4,
-the separate Flash supervisor, and one-time upgrade of unchanged `xhigh`
-profiles without reapplying tool grants or restoring deleted employees.
+With multiple authorized services, verify all current starters prefer the
+live GPT top group and `gpt-6.3-astra` for direct, group and delegate
+launches. Check explicit pins and fallbacks after setup, authorization
+revocation, account changes and the independent Flash supervisor.
 Coverage: `employee-routing.test.mjs`, `employee-session-launch.test.mjs`
 and `creative-crew-user-path.test.mjs`.
 
@@ -3965,20 +4008,18 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Preconditions**: A session where `Edit` on one path fails with a
   non-recoverable code every time.
 - **Steps**:
-  1. Emit three failing `Edit` calls on the same path within one prompt.
-  2. Observe the transcript after the agent loop stops.
-  3. Send a follow-up prompt in the same session.
-  4. Repeat with three failing `apply_patch` shell commands instead of `Edit`.
-- **Expected**: The third call carries the termination hint and the loop stops,
-  but the turn does not merely complete: the transcript ends on an assistant
-  error row with `MUTATION_RETRY_BUDGET_EXHAUSTED`, marked retriable, naming the
-  path and the next action, and the same code arrives as an error event. When the
-  last error is `EDIT_PARSE_FAILED`, the row's recovery hint explains the syntax
-  correction — for example, a body-bearing `PUT 48.=48` must be written as
-  `PUT 48.=48:` — and does not tell the agent to re-read solely to repair the
-  malformed payload. The turn is recorded as failed rather than completed with
-  no final message. Step 3 proceeds normally — the guard's counters are per
-  prompt. Step 4 produces the same row with `details.kind` of `patch-command`.
+  1. Emit three failing Edits on the same path from one prompt. Read the
+     file again and submit an empty `ops` plus a valid unique replacement.
+  2. In a fresh turn, submit six counted failures with no successful write.
+  3. Continue the task. Repeat exhaustion with shell patch commands.
+- **Expected**: Step 1 completes without another prompt or turn error. The
+  third failure includes a change of strategy. The sixth counted failure in
+  step 2 terminates the batch, marks the turn retriable, and emits a matching
+  `MUTATION_RETRY_BUDGET_EXHAUSTED` event. The paused card initially hides
+  technical details. Expand for the code, path and recovery hint. Continue
+  starts a new budget. Patch failures retain `details.kind` of `patch-command`.
+- **Automation**: `node scripts/e2e-edit-recovery.mjs`, runtime tests and
+  `apps/desktop/test/document-preview-electron.test.mjs`.
 - **Specs linked**: `03-runtime/18-line-anchored-edit-contract.md` §9.3,
   `03-runtime/03-tools-and-permissions.md` §4d,
   `03-runtime/08-error-codes.md` §3.3, ADR 0087
@@ -5216,7 +5257,18 @@ command, a delegate, and an explicit Stop. Accepted input is delivered once.
 | Scenario | Acceptance | Specification | Automation |
 | --- | --- | --- | --- |
 | E2E-IMAGE-generation-and-editing | Image capability and recovery | 03-runtime/21-image-generation | Host and UI suites above |
+| E2E-IMAGE-resolution | 2K by default, explicit 4K generation and edits, original download | 03-runtime/21-image-generation | `star-ai-media.test.mjs`, `group-tools.test.mjs`, `document-preview-electron.test.mjs` |
 | E2E-IMAGES-result-download | Download and locate a generated result | 03-runtime/21-image-generation | `scripts/e2e-image-chat.mjs` |
+
+## E2E-IMAGE-resolution
+
+- **Steps**: Use a local Studio fixture to generate one image without a tier and
+  one in 4K for each image model. Edit a result at 4K in portrait orientation,
+  mix tiers and models in a batch, and simulate a failed paid submission.
+  Open a 3840x2160 PNG over 20 MiB in the conversation and save the original.
+- **Expected**: The first request uses 2K. The second submits 4K on the same
+  model, and portrait framing survives the edit. No retry or change of model
+  occurs. The viewer reports actual dimensions and the copy is byte-identical.
 
 ## E2E-IMAGES-result-download
 

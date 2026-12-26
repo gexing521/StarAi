@@ -1,4 +1,4 @@
-import type { GroupActivityEntry, GroupActivitySnapshot, GroupArtifactEntry, GroupArtifactKind, GroupRunState } from "@pi-desktop/shared";
+import { approvedGoalOutputs, type GroupActivityEntry, type GroupActivitySnapshot, type GroupArtifactEntry, type GroupArtifactKind, type GroupRunState } from "@pi-desktop/shared";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import type { GroupToolStateSnapshot } from "./group-tools.ts";
 
@@ -106,7 +106,7 @@ function taskOutputsToArtifacts(state: GroupRunState | undefined, fallbackTs: nu
   if (!state?.tasks?.length) return [];
   const items: GroupArtifactEntry[] = [];
   for (const task of state.tasks) {
-    if (task.status !== "done" || !task.outputs?.length) continue;
+    if (task.status !== "done" || task.note || !task.outputs?.length) continue;
     for (const filePath of task.outputs) {
       if (typeof filePath !== "string" || !filePath.trim()) continue;
       items.push({
@@ -155,5 +155,7 @@ export async function collectGroupActivity(
   ]);
   const activity = mergeActivity([persistedActivity, liveActivity]);
 
-  return { sessionId, artifacts, activity };
+  const latest = liveRunState ?? persisted?.state;
+  const approvedOutputs = latest?.sessionId === sessionId ? approvedGoalOutputs(latest) : [];
+  return { sessionId, artifacts, activity, ...(approvedOutputs.length ? { approvedOutputs } : {}) };
 }

@@ -13,7 +13,9 @@ import {
 import { Type } from "typebox";
 import { estimateContextTokens as estimateTranscriptTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { convertToLlm } from "./pi-runtime-messages.js";
+import { TOOL_ACTIVATION_SECTION } from "./fixed-tool-declarations.js";
 import {
+  joinDesktopSections,
   syncSystemSections,
   initialSystemTranscript,
   rebuildSystemTranscript,
@@ -91,6 +93,35 @@ describe("system transcript helpers", () => {
     expect(systemPromptContent(restored)).toBe(systemPromptContent(added));
     const replaced = replaceSystemPrompt(restored, "Temporary prompt");
     expect(getCurrentSystemPrompt(replaced)).toBe("Temporary prompt");
+  });
+
+  it("places tool_activation after static runtime, skills, and context sections for cache prefix stability", () => {
+    const baseSections = {
+      runtime: "Base",
+      skills: "Load skills",
+      "skill:a": "Skill A",
+      context: "Workspace context",
+    };
+    const initialPrompt = joinDesktopSections({
+      ...baseSections,
+      [TOOL_ACTIVATION_SECTION]: "Active: Alpha",
+    });
+    expect(initialPrompt).toBe("Base\n\nLoad skills\n\nSkill A\n\nWorkspace context\n\nActive: Alpha");
+
+    const before: AgentMessage[] = [{
+      role: "system",
+      content: "",
+      timestamp: 1,
+      sections: { ...baseSections, [TOOL_ACTIVATION_SECTION]: "Active: Alpha" },
+    }, assistant];
+    const after = syncSystemSections(before, {
+      ...baseSections,
+      [TOOL_ACTIVATION_SECTION]: "Active: Alpha, Beta",
+    });
+    const staticPrefix = "Base\n\nLoad skills\n\nSkill A\n\nWorkspace context\n\n";
+    expect(systemPromptContent(before).startsWith(staticPrefix)).toBe(true);
+    expect(systemPromptContent(after).startsWith(staticPrefix)).toBe(true);
+    expect(systemPromptContent(after)).toBe(`${staticPrefix}Active: Alpha, Beta`);
   });
 
   it("replays sections and tool removals without giving an unchanged prefix a new timestamp", () => {

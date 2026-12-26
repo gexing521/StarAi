@@ -63,7 +63,7 @@ export function renderTaskPlan(text: string, tasks: readonly GroupTask[], roster
 export type OutputCheck = (path: string) => Promise<"present" | "missing" | "unverified">;
 
 /** Keep metadata local to the batch. Never inspect the target of an escaping symlink. */
-async function outputState(project: string | undefined, path: string) {
+async function outputState(project: string | undefined, path: string, exact = false) {
   if (!project) return "unverified";
   const root = resolve(project);
   const target = resolve(root, path);
@@ -71,7 +71,7 @@ async function outputState(project: string | undefined, path: string) {
   if (outside(relative(root, target))) return "unverified";
   try {
     const [base, file] = await Promise.all([realpath(root), realpath(target)]);
-    if (outside(relative(base, file))) return "unverified";
+    if (outside(relative(base, file)) || (exact && (base !== root || file !== target))) return "unverified";
     const info = await stat(file, { bigint: true });
     if (info.isDirectory()) return "directory";
     if (!info.isFile() || !info.size) return "missing";
@@ -88,17 +88,22 @@ export function projectOutputCheck(project: string | undefined): OutputCheck {
   };
 }
 
-/** An existing file is not proof of this batch's production. Snapshot before dispatch. */
+/** Production must change the file. A read-only goal review must find the
+ * same non-empty file before and after the review, including on Continue. */
 export async function productionOutputCheck(project: string | undefined, tasks: readonly GroupTask[]): Promise<OutputCheck> {
-  const paths = tasks.flatMap(t => t.status === "running" && t.kind !== "review" ? t.outputs : []);
-  const prior = new Map(await Promise.all(paths.map(async path => [path, await outputState(project, path)] as const)));
+  const goal = tasks.at(-1)?.goalReview === true;
+  const reviewing = goal && tasks.at(-1)?.status === "running";
+  const paths = tasks.flatMap(t => t.status === (reviewing ? "done" : "running") && t.kind !== "review" ? t.outputs : []);
+  const prior = new Map(await Promise.all(paths.map(async path => [path, await outputState(project, path, goal)] as const)));
   return async path => {
     const before = prior.get(path);
     if (!before || before === "unverified") return "unverified";
-    const after = await outputState(project, path);
+    const after = await outputState(project, path, goal);
     if (after === "unverified") return "unverified";
     if (typeof after !== "object") return "missing";
-    return typeof before === "object" && before.version === after.version ? "missing" : "present";
+    const unchanged = typeof before === "object" && before.version === after.version;
+    const valid = reviewing ? unchanged : !unchanged;
+    return valid ? "present" : "missing";
   };
 }
 
@@ -117,6 +122,8 @@ export class GroupTaskBoard {
   private readonly outcomes = new Map<string, NonNullable<GroupTask["reviewOutcome"]>>();
 
   hasFinalReview() { return terminalReview(this.tasks, this.lead.id); }
+
+  get isGoal() { return this.tasks.at(-1)?.goalReview === true; }
 
   /** Capture the machine-readable footer only for a scheduled reviewer, never for a peer in the same batch. */
   reviewText(owner: string) {
@@ -222,13 +229,13 @@ export class GroupTaskBoard {
       for (const task of batch) task.status = "running";
       return {
         speakers: batch.flatMap((t) => this.roster.filter((m) => m.id === t.assigneeId)),
-        routeKind: "handoff", parallel: batch.length > 1, doneAfterRound: false,
+        routeKind: "handoff", parallel: batch.length > 1, doneAfterRound: !!batch[0].goalReview,
         reviewerIds: batch.filter(t => t.kind === "review").map(t => t.assigneeId),
         instruction: "Complete your assigned task from the coordinator's board.",
         instructions: Object.fromEntries(batch.map((t) => [t.assigneeId, this.taskInstruction(t)])),
       };
     }
-    if (this.reviewed || !width || this.hasFinalReview()) return { speakers: [], routeKind: "handoff", parallel: false, doneAfterRound: true };
+    if (this.isGoal || this.reviewed || !width || this.hasFinalReview()) return { speakers: [], routeKind: "handoff", parallel: false, doneAfterRound: true };
     this.reviewed = true;
     return { speakers: [this.lead], routeKind: "summary", parallel: false, doneAfterRound: true, instruction: this.reviewInstruction() };
   }
@@ -252,8 +259,9 @@ export class GroupTaskBoard {
       else if (awaiting.includes(owner)) mark("blocked", "awaitingUser");
       else if (task.kind === "review") {
         const verdict = this.outcomes.get(owner) ?? reviewOutcome(reply.content);
-        task.reviewOutcome = verdict;
-        if (reviewCanPass(this.tasks, task.id, verdict)) mark("done");
+        const verified = !task.goalReview || await this.verifyGoalFiles(check);
+        task.reviewOutcome = verified ? verdict : "blocked";
+        if (verified && reviewCanPass(this.tasks, task.id, verdict)) mark("done");
         else mark("blocked", "failed");
       } else {
         const checks = await Promise.all(task.outputs.map((path) => check(path)));
@@ -261,7 +269,8 @@ export class GroupTaskBoard {
         if (missing.length) {
           mark("failed", "missingOutput", missing);
           this.missingThisBatch.add(id);
-        } else mark("done", checks.includes("unverified") ? "unverified" : undefined);
+        } else if (checks.includes("unverified")) mark(this.isGoal ? "failed" : "done", "unverified");
+        else mark("done");
       }
     }
     this.planned.clear();
@@ -269,17 +278,35 @@ export class GroupTaskBoard {
     this.propagateBlocks();
   }
 
+  private async verifyGoalFiles(check: OutputCheck) {
+    const work = this.tasks.filter(task => task.kind !== "review" && task.outputs.length);
+    await Promise.all(work.map(async task => {
+      const checks = await Promise.all(task.outputs.map(path => check(path)));
+      const missing = task.outputs.filter((_, i) => checks[i] !== "present");
+      if (!missing.length) return;
+      task.status = "failed";
+      task.note = checks.includes("unverified") ? "unverified" : "missingOutput";
+      task.missingOutputs = missing;
+    }));
+    return work.every(task => task.status === "done" && !task.note);
+  }
+
   private taskInstruction(task: GroupTask): string {
     const inputs = task.dependsOn.map((d) => `${d} (${this.name(this.task(d)?.assigneeId ?? "")})`);
+    const files = task.dependsOn.flatMap(id => this.task(id)?.outputs ?? []);
     return [
       `You own task ${task.id} on the coordinator's board: ${task.title}.`,
       task.kind === "review" ? REVIEW_INSTRUCTION : "",
+      task.goalReview ? "Your reply is the final delivery. Synthesize the actual contributions in the user's language, check them against the original goal and cite verified outputs. If anything is missing, say what remains and do not approve." : "",
+      task.goalReview && files.length ? `Review these relative file paths with permitted read-only tools before approval: ${JSON.stringify(files)}.` : "",
       task.dependsOn.some(id => this.task(id)?.reviewOutcome === "changes_requested")
         ? "Address the review findings before delivery. Internal review is not permission to publish, pay or repeat an earlier operation." : "",
       inputs.length ? `Its inputs are done: ${inputs.join(", ")}. Build on their actual replies and files above.` : "",
       task.outputs.length
-        ? `Produce exactly these outputs: ${task.outputs.join(", ")}. Dependent tasks start only after they exist.`
+        ? `Produce exactly these outputs: ${task.outputs.join(", ")}. Write them relative to this session's working directory. Dependent tasks start only after they exist.`
         : "",
+      this.isGoal && task.outputs.some(path => /\.(?:html?|svg)$/iu.test(path))
+        ? "Write HTML and SVG directly as text. Embed requested inline SVG in the HTML page. Do not call paid media tools for markup." : "",
       "Do only this task now, with the available tools. Report exact paths, assumptions and blockers. If an input is missing, say so instead of pretending.",
     ].filter(Boolean).join(" ");
   }

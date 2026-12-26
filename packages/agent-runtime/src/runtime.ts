@@ -1,10 +1,10 @@
 import { appendLocalFileReferenceContext } from "@pi-desktop/shared";
 import { buildJobTools } from "./background-job-tools.js";
 import {
-  MAX_MUTATION_RECOVERY_FAILURES, BASH_PATCH_FAILURE_KEY,
-  RECOVERABLE_MUTATION_ERROR_CODES, mutationFailureKey, isPatchCommand,
+  mutationFailureKey, isPatchCommand,
   mutationTerminationAdvice, mutationTerminationMessage,
 } from "./mutation-recovery.js";
+import { MutationGuard, type MutationTermination } from "./mutation-guard.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { concreteResponseModel } from "./response-model.js";
@@ -80,6 +80,7 @@ import {
 import { Type } from "typebox";
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
+  isStarAiProviderId,
   OAUTH_AUTH_KIND,
   type TrustedExtensionCommand,
   type TrustedExtensionDiagnostic,
@@ -213,6 +214,7 @@ import type {
 } from "./pi-runtime-types.js";
 import {
   initialSystemTranscript,
+  joinDesktopSections,
   CONTEXT_BUDGET_SECTION,
   syncSystemSections,
   systemTranscriptCheckpoint,
@@ -311,7 +313,7 @@ import {
   openCodeEndpointFromProvider,
   withOpenCodeSessionHeaders,
 } from "./opencode-session-headers.js";
-import { withCodexCacheableInstructions } from "./codex-cacheable-instructions.js";
+import { withCodexCacheableInstructions, withCodexDefaultVerbosity } from "./codex-cacheable-instructions.js";
 import { withFastModeOptions } from "./fast-mode.js";
 import { withSessionAffinityOptions } from "./session-affinity.js";
 import { withCompactionRequestHeaders } from "./compaction-request.js";
@@ -875,12 +877,47 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   // model has to go looking for is one it will not use. Registration keeps its
   // own gate: the tool only exists when the catalog is non-empty.
   SKILL_TOOL_NAME,
-  "GenerateImages",
-  "GenerateVideo",
-  "GenerateAudio",
 ]);
-const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 64;
+const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 24;
 const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
+
+const LONG_RESPONSES_CACHE_MODEL_RE =
+  /^(?:gpt-4\.1(?=$|-\d{4})|gpt-5\.[1-9]\d*(?:$|[-_])|gpt-[6-9]\d*(?:\.\d+)?(?:$|[-_]))/i;
+const SHORT_CACHE_TIER_SUFFIX_RE = /(?:^|[-_])(?:mini|nano)(?:$|[-_])/i;
+
+/**
+ * Only opt into `cacheRetention: "long"` on OpenAI Responses models known to
+ * accept extended prompt-cache retention (`prompt_cache_retention: "24h"` or
+ * `prompt_cache_options: { ttl: "30m" }`), avoiding HTTP 400 rejections on
+ * older/smaller models (`gpt-4o`, `o3`, `gpt-5-mini`) or non-GPT models.
+ */
+export function supportsLongResponsesCache(
+  model: {
+    id: string;
+    api: string;
+    baseUrl: string;
+    compat?: {
+      supportsLongCacheRetention?: boolean;
+      supportsExplicitPromptCacheMode?: boolean;
+    };
+  },
+  provider: { id?: string; vendorKey?: string },
+): boolean {
+  if (model.api !== "openai-responses") return false;
+  if (model.compat?.supportsLongCacheRetention === false) return false;
+  if (model.compat?.supportsLongCacheRetention === true) return true;
+  const trustedEndpoint =
+    isStarAiProviderId(provider.id) ||
+    provider.vendorKey === "openai" ||
+    model.baseUrl.startsWith("https://api.openai.com");
+  if (!trustedEndpoint) return false;
+  if (model.compat?.supportsExplicitPromptCacheMode === true) return true;
+  const bareId = model.id.trim().split("/").at(-1) ?? "";
+  return (
+    LONG_RESPONSES_CACHE_MODEL_RE.test(bareId) &&
+    !SHORT_CACHE_TIER_SUFFIX_RE.test(bareId)
+  );
+}
 
 
 /** Tools that ask the host to switch this session into a contract mode (D198). */
@@ -2173,16 +2210,8 @@ export class DesktopAgentRuntime {
   /** Host failures need to reach pi-agent-core's tool error channel without
    * discarding the structured diagnostics returned in `details`. */
   private failedHostToolCalls = new Set<string>();
-  /** Per-prompt mutation failures provide one recovery attempt, then stop. */
-  private mutationFailureCounts = new Map<string, number>();
-  /** `<failure key> <error code>` pairs that already spent their free retry. */
-  private mutationRecoveryGraces = new Set<string>();
-  /** Why the recovery guard ended the turn, pending its visible error row. */
-  private pendingMutationTermination?: {
-    kind: "edit" | "patch-command";
-    target: string;
-    lastErrorCode?: string;
-  };
+  private readonly mutationGuard = new MutationGuard();
+  private pendingMutationTermination?: MutationTermination;
   private terminatingToolCalls = new Set<string>();
   private delegateMutationTerminations = new Map<string, { code: string; message: string }>();
   private fullEntries: MessageEntry[];
@@ -2308,9 +2337,9 @@ export class DesktopAgentRuntime {
       // Workflow rules.
       "Complete the requested work and relevant checks without expanding scope. Preserve unrelated user changes. Resolve recoverable blockers yourself.",
       // Visibility rules.
-      "Before each tool batch, briefly state its purpose. Keep the user informed during long work. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
+      "Keep progress updates brief and only when starting a major phase or reporting a key finding; do not narrate routine tool calls. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
       "A generated deliverable requires a successful tool result. Verify each file before linking its exact real path. Never invent a file, virtual mount or version. If creation failed, explain the blocker instead of claiming delivery.",
-      "File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets. On Windows, prefer forward slashes in Markdown link targets (e.g. C:/Users/...) so backslashes before punctuation are not parsed as escapes. Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace or session scratch; mention unavailable or other-repository files as code text. For a generated HTML page, use the project directory, or session scratch in a temporary conversation, unless the user specifies another destination. Provide a clickable HTML preview link without a line number; do not direct the user to double-click a Desktop file in Finder or Explorer. When a destination outside preview roots is requested, preserve that deliverable and offer a preview copy in session scratch with its required assets.",
+      `File references: when citing a real local file, use a Markdown link with a short label and the exact absolute path as its target, e.g. [file.ts](/workspace/src/file.ts:42). Add only a starting line (:line or :line:column) when useful; do not use ranges or GitHub #L anchors. Wrap destinations containing spaces in angle brackets.${this.commandShell.dialect === "powershell" || this.commandShell.dialect === "cmd" || (!this.remoteWorkspace && process.platform === "win32") ? " On Windows, prefer forward slashes in Markdown link targets (e.g. C:/Users/...) so backslashes before punctuation are not parsed as escapes." : ""} Do not wrap links in backticks or use file://, vscode://, or https:// for local files. Link only to existing files in the accessible workspace or session scratch; mention unavailable or other-repository files as code text. For a generated HTML page, use the project directory (or session scratch in a temporary conversation) and provide a clickable preview link without a line number.`,
       // Delegation steering (ADR 0089).
       ...(this.subagents.length
         ? [
@@ -2326,7 +2355,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           ]
         : []),
       // Editing workflow.
-      `Editing workflow: inside the advertised workspace, use Edit for small, uniquely anchored changes and Write for new files or intentional whole-file rewrites. Never modify the same path concurrently. Do not use shell apply_patch, git apply, patch, or hand-edited unified-diff files. On failure, diagnose the cause, refresh content or anchors with Read or a complete tool-provided reveal when needed, and correct the payload before retrying. After three failed edit attempts on the same path in one user turn, stop editing that path, report the exact error, and continue unblocked work. For an authorized worktree outside the advertised workspace, use a guarded, deterministic Bash edit that aborts on unexpected content, then verify the diff.`,
+      `Editing workflow: inside the advertised workspace, use Edit for small, uniquely anchored changes and Write for new files or intentional whole-file rewrites. Never modify the same path concurrently. Do not use shell apply_patch, git apply, patch, or hand-edited unified-diff files. On failure, diagnose the cause, refresh content or anchors with Read or a complete tool-provided reveal when needed, and correct the payload before retrying. After repeated failures, change strategy in the same turn. Check the live target, isolate the smallest change, and verify the result. Continue unblocked work without asking the user to retry. Respect permission denials and stop requests. For an authorized worktree outside the advertised workspace, use a guarded, deterministic Bash edit that aborts on unexpected content, then verify the diff.`,
       // Shell dialect and scratch variable are selected by host-core.
       commandShellGuidance(this.commandShell),
       // Session scratch directory (D114).
@@ -2379,10 +2408,27 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         // justified a rebuild does not carry into the next request (issue #234).
         this.providerFetchFailure = undefined;
         this.providerTransportHealth.reset();
+        const useLongResponsesCache =
+          options?.cacheRetention === undefined &&
+          supportsLongResponsesCache(
+            {
+              id: m.id,
+              api: m.api,
+              baseUrl: m.baseUrl,
+              compat: m.compat as
+                | {
+                    supportsLongCacheRetention?: boolean;
+                    supportsExplicitPromptCacheMode?: boolean;
+                  }
+                | undefined,
+            },
+            this.provider,
+          );
         const requestOptions: SimpleStreamOptions = withProviderHeaders(
           withOpenCodeSessionHeaders(
             {
               ...options,
+              ...(useLongResponsesCache ? { cacheRetention: "long" as const } : {}),
               maxRetries: PROVIDER_REQUEST_MAX_RETRIES,
               sessionId: this.sessionId,
               // pi-ai only exposes onResponse after a request succeeds. Capture the
@@ -2430,7 +2476,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         const hookedOptions = withFastModeOptions(
           withSessionAffinityOptions(
             this.withExtensionProviderHooks(
-              withCodexCacheableInstructions(requestOptions, m),
+              withCodexDefaultVerbosity(withCodexCacheableInstructions(requestOptions, m), m),
               m,
             ),
             {
@@ -2700,7 +2746,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     if (this.trackToolActivation && this.declarationPolicy) {
       const section = toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames);
       this.composedSections = { ...this.composedSections, [TOOL_ACTIVATION_SECTION]: section };
-      this.composedSystemPrompt = Object.values(this.composedSections).filter(Boolean).join("\n\n");
+      this.composedSystemPrompt = joinDesktopSections(this.composedSections);
       this.agent.state.messages = syncToolActivation(this.agent.state.messages, section);
     }
   }
@@ -2713,29 +2759,42 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private composeSystemPrompt(): string {
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
+    const effectiveWorkspaceRoot = this.workspaceRoot ?? this.projectPath;
+    const environmentPrompt = effectiveWorkspaceRoot
+      ? [
+          "# Environment",
+          `- Workspace root: \`${effectiveWorkspaceRoot}\``,
+          this.remoteWorkspace
+            ? `- Execution: remote workspace (${this.commandShell.dialect})`
+            : `- Platform: ${process.platform}/${process.arch} (${this.commandShell.dialect})`,
+        ].join("\n")
+      : undefined;
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
     this.composedSections = {
       runtime: this.baseSystemPrompt,
-      ...(this.trackToolActivation && this.declarationPolicy ? {
-        [TOOL_ACTIVATION_SECTION]: toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames),
-      } : {}),
       ...pluginSkillsPromptSections(this.pluginSkills),
       // The resumable-delegation list deliberately stays out: it changes on
       // every settlement, and a system-prompt change rewrites the request
       // prefix provider prompt caches key on (ADR 0337). `TaskList` carries it
       // instead, so the parent pays for it only when it reads it.
+      // Order context subsections from most static to most volatile so memory
+      // or on-demand tool catalog changes preserve the maximum cache prefix.
       context: composeModeSystemPrompt(this.mode, [
         ...(this.customSystemPrompt?.append ? [this.customSystemPrompt.append] : []),
-        ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
         ...(projectPrompt ? [projectPrompt] : []),
-        ...(memoryPrompt ? [memoryPrompt] : []),
+        ...(environmentPrompt ? [environmentPrompt] : []),
         ...(this.scratchDir ? [
           `Your scratch directory for this session is \`${formatScratchDirForShell(this.commandShell, this.scratchDir)}\` (in Bash: ${shellScratchVariable(this.commandShell)}).`,
         ] : []),
+        ...(memoryPrompt ? [memoryPrompt] : []),
+        ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
       ].join("\n\n"), this.modeState.instructions()),
+      ...(this.trackToolActivation && this.declarationPolicy ? {
+        [TOOL_ACTIVATION_SECTION]: toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames),
+      } : {}),
     };
-    const composed = Object.values(this.composedSections).filter(Boolean).join("\n\n");
+    const composed = joinDesktopSections(this.composedSections);
     this.composedSystemPrompt = composed;
     return composed;
   }
@@ -3597,7 +3656,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             "`content` is line-numbered (`N:`) under a `[path#TAG]` header; `tag` is the whole-file 4-hex Edit anchor. " +
             "`truncated` is true only when this window was cut short, not merely because the file continues. " +
             "For files beyond the default window, use Grep to locate the target content first, then Read " +
-            "the relevant range with `offset` and `limit`. Activate and use Glob " +
+            "the relevant range with `offset` and `limit`. Use Glob " +
             "when a directory must be listed or the file name is uncertain." +
             `${scratchPathHint}${externalPathHint}`
           );
@@ -3620,7 +3679,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         case "Write":
           return `Create or overwrite a file. Deliverables go into the workspace; temporary/intermediate files go into the scratch directory.${scratchPathHint}${externalPathHint}`;
         case "Edit":
-          return `Replace, insert, or delete lines in an existing file. Names positions and supplies new content only — never old_string. Required: path, tag (4 hex from the latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: replace inclusive lines N–M; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M delete; REM delete the file; MV DEST rename after other ops. Body rows are + plus the final line text. Every PUT with body rows must include the trailing colon, for example PUT 48.=48:; PUT 48.=48 followed by + rows is invalid. A colonless PUT is only for a register paste such as PUT <1 @name. No -old or context rows. Ranges name only the lines being changed. Re-ground on the tag returned by every successful write. After one failed Edit, classify the error: Read the live file for a stale tag or unseen lines (or retry unchanged on a complete EDIT_LINES_UNSEEN reveal), but correct syntax or range errors directly; do not guess. Do not edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
+          return `Replace, insert, or delete lines in an existing file with path, tag (4 hex from latest Read/Grep/Write/Edit), and ops. Prefer line numbers and new content. Ops: PUT N.=M: (or PUT N:) replace lines; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M (or CUT N) delete; REM delete file; MV DEST rename. Body rows start with + (e.g. PUT 48.=48:\n+const x = 2;). No -old or context rows. Re-ground on the returned tag after each write. On failure, Read the live file for stale tags or unseen lines, or fix syntax/range directly. If line syntax repeatedly fails, use a unique exact old_string/new_string pair instead of ops. Never edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
         case "Bash":
           return `${commandShellToolDescription(this.commandShell, this.scratchDir)} Use Edit or Write instead of apply_patch, git apply, or patch; do not retry a failed shell patch command repeatedly.`;
         case "TodoWrite":
@@ -3715,7 +3774,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         ops: Type.Optional(
           Type.String({
             description:
-              "One or more operation headers with + body rows, newline separated. A PUT with body rows must end its header with `:` (for example, `PUT 48.=48:`); `PUT 48.=48` followed by + rows is invalid. A colonless PUT is only for a register paste such as `PUT <1 @name`. Required unless legacy old_string/new_string is used.",
+              "One or more operation headers with + body rows, newline separated. Use `PUT 48.=48:` on a line followed by +TEXT for every replacement row. A lone + writes a blank line. Use CUT to delete. Required unless legacy old_string/new_string is used.",
           }),
         ),
         old_string: Type.Optional(
@@ -4024,100 +4083,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         if (fileLineRead && (result.denied || result.errorCode === "PERMISSION_DENIED")) {
           fileLineRead.blocked = true;
         }
-        const failedToolExecution = !result.ok && result.denied !== true;
-        const failedEditPath =
-          toolName === "Edit" &&
-          failedToolExecution &&
-          typeof recordParams?.path === "string"
-            ? recordParams.path
-            : undefined;
-        const failedPatchCommand =
-          toolName === "Bash" &&
-          failedToolExecution &&
-          isPatchCommand(recordParams?.command);
-        const mutationOwner = delegate?.owner;
-        const targetKey = failedEditPath
-          ? mutationPath
-          : failedPatchCommand
-            ? BASH_PATCH_FAILURE_KEY
-            : undefined;
-        const failureKey = targetKey
-          ? `${mutationOwner ?? "parent"}\0${targetKey}`
-          : undefined;
-        const mutationFailureKind = failedEditPath
-          ? "edit"
-          : failedPatchCommand
-            ? "patch-command"
-            : undefined;
-        // A recoverable code is forgiven once per path, not once per call: a
-        // stale tag followed by unseen lines is two different honest failures,
-        // while the same code twice on the same path is a model that ignored
-        // what the first error told it.
-        const graceKey =
-          failureKey !== undefined &&
-          typeof result.errorCode === "string" &&
-          RECOVERABLE_MUTATION_ERROR_CODES.has(result.errorCode)
-            ? `${failureKey} ${result.errorCode}`
-            : undefined;
-        const grantedRecoveryGrace =
-          graceKey !== undefined && !this.mutationRecoveryGraces.has(graceKey);
-        if (graceKey !== undefined && grantedRecoveryGrace) {
-          this.mutationRecoveryGraces.add(graceKey);
-        }
-        const mutationFailureAttempt =
-          failureKey && !grantedRecoveryGrace
-            ? (this.mutationFailureCounts.get(failureKey) ?? 0) + 1
-            : undefined;
-        const terminateAfterMutationFailure =
-          mutationFailureAttempt !== undefined &&
-          mutationFailureAttempt >= MAX_MUTATION_RECOVERY_FAILURES;
-        if (failureKey && mutationFailureAttempt !== undefined) {
-          this.mutationFailureCounts.set(failureKey, mutationFailureAttempt);
-        }
-        // The guard counts consecutive failures. A write that landed is
-        // progress, so it clears that path's history instead of leaving one
-        // stale strike to terminate the next unrelated failure.
-        if (!failureKey && result.ok) {
-          const succeededTarget =
-            PATH_MUTATING_TOOLS.has(toolName) && typeof recordParams?.path === "string"
-              ? mutationPath
-              : toolName === "Bash" && isPatchCommand(recordParams?.command)
-                ? BASH_PATCH_FAILURE_KEY
-                : undefined;
-          const succeededKey = succeededTarget
-            ? `${mutationOwner ?? "parent"}\0${succeededTarget}`
-            : undefined;
-          if (succeededKey !== undefined) {
-            this.mutationFailureCounts.delete(succeededKey);
-            for (const key of this.mutationRecoveryGraces) {
-              if (key.startsWith(`${succeededKey} `)) {
-                this.mutationRecoveryGraces.delete(key);
-              }
-            }
-          }
-        }
-        if (terminateAfterMutationFailure) {
+        const recovery = this.mutationGuard.observe(toolName, recordParams, mutationPath, result, delegate?.owner);
+        if (recovery?.termination) {
           this.terminatingToolCalls.add(toolCallId);
-          // The loop stops after this batch, so nothing downstream would
-          // explain why. Hold the reason for agent_end to turn into a visible
-          // row instead of a turn that just ends.
-          if (!mutationOwner) {
-            this.pendingMutationTermination = {
-              kind: mutationFailureKind ?? "edit",
-              target: failedEditPath ?? "the patch command",
-              ...(typeof result.errorCode === "string"
-                ? { lastErrorCode: result.errorCode }
-                : {}),
-            };
+          const { kind, target, lastErrorCode } = recovery.termination;
+          if (!delegate) {
+            this.pendingMutationTermination = recovery.termination;
           } else {
-            const kind = mutationFailureKind ?? "edit";
             this.delegateMutationTerminations.set(toolCallId, {
               code: "MUTATION_RETRY_BUDGET_EXHAUSTED",
-              message: mutationTerminationMessage(
-                kind,
-                failedEditPath ?? "the patch command",
-                result.errorCode,
-              ),
+              message: mutationTerminationMessage(kind, target, lastErrorCode),
             });
           }
         }
@@ -4215,6 +4190,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             : undefined;
           text = JSON.stringify(receipt ?? rawContent, null, 2);
         }
+        if (recovery?.hint) text += `\n\n${recovery.hint}`;
         if (!result.ok) this.failedHostToolCalls.add(toolCallId);
         // A visualization fragment gets one cheap static check in its Write
         // result, so a broken card is fixed in one Edit instead of left blank.
@@ -4230,7 +4206,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         return {
           content: [{ type: "text", text }, ...imageBlocks],
           details,
-          ...(terminateAfterMutationFailure ? { terminate: true } : {}),
+          ...(recovery?.termination ? { terminate: true } : {}),
           isError: result.isError === true || result.ok === false,
         };
       };
@@ -4469,13 +4445,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       : [];
     // Trusted extension tools are non-core: the per-mode allowlist and
     // ToolSearch deferral treat them like plugin tools (spec 16 §7).
-    const extensionTools = this.extensionRunner?.getAgentTools() ?? [];
+    const sortedPluginTools = [...pluginTools].sort((a, b) => a.name.localeCompare(b.name));
+    const extensionTools = [...(this.extensionRunner?.getAgentTools() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
     return [
       ...builtins,
       ...jevTools,
       ...codemodeTools,
       askTool,
-      ...pluginTools,
+      ...sortedPluginTools,
       ...skillTools,
       ...modeTools,
       ...subagentTools,
@@ -4663,6 +4640,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private optionalToolsPrompt(): string {
     const entries: ToolCatalogEntry[] = [...this.deferredToolNames]
+      .sort((a, b) => a.localeCompare(b))
       .map((name) => this.toolCatalog.get(name))
       .filter((tool): tool is AgentTool => tool !== undefined)
       .map((tool) => ({
@@ -4689,11 +4667,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
   private compactToolDescription(description: string): string {
     const compact = description.replace(/\s+/g, " ").trim();
-    return compact.length <= 120 ? compact : `${compact.slice(0, 117)}...`;
+    return compact.length <= 90 ? compact : `${compact.slice(0, 87)}...`;
   }
 
   private toolCatalogDescription(tool: AgentTool): string {
     switch (tool.name) {
+      case "GenerateImages":
+        return "Generate or edit images from prompts or local reference images.";
+      case "GenerateVideo":
+        return "Generate videos from prompts or local image/video references.";
+      case "GenerateAudio":
+        return "Generate speech, sound effects, video-synced audio, or music.";
+      case "Computer":
+        return "Inspect and control the desktop GUI (screen, mouse, keyboard, apps).";
       case "BrowserPreview":
         return "Preview an HTML file in the built-in browser panel.";
       case "PluginCheck":
@@ -5822,7 +5808,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         `[agent-runtime] delegation settlement side effect failed (session=${this.sessionId} delegation=${record.delegationId})\n`,
       );
     } finally {
-      this.clearMutationRecovery(record.delegationId);
+      this.mutationGuard.clear(record.delegationId);
       this.refreshDelegationWait();
       // The settlement reaches `TaskList` on its next read; nothing here may
       // touch the system prompt, which would invalidate the provider's prompt
@@ -7236,16 +7222,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
   }
 
-  private clearMutationRecovery(owner: string): void {
-    const prefix = `${owner}\0`;
-    for (const key of this.mutationFailureCounts.keys()) {
-      if (key.startsWith(prefix)) this.mutationFailureCounts.delete(key);
-    }
-    for (const key of this.mutationRecoveryGraces) {
-      if (key.startsWith(prefix)) this.mutationRecoveryGraces.delete(key);
-    }
-  }
-
   /**
    * Clear the per-run recovery state that every entry point driving the agent
    * loop must start from. Each recovery arms itself mid-run by setting a
@@ -7282,7 +7258,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.recoveringFileDelivery = false;
     this.providerRetryAbort?.abort();
     this.providerRetryAbort = undefined;
-    this.clearMutationRecovery("parent");
+    this.mutationGuard.clear("parent");
     this.pendingMutationTermination = undefined;
     this.turnHadError = false;
   }
@@ -8586,6 +8562,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           isSplitTurn: false,
           previousSummary: summary,
           fileOps: last ? preparation.fileOps : emptyFileOps(),
+          activeChecklist: last ? preparation.activeChecklist : undefined,
         },
         signal,
       );
@@ -10359,8 +10336,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.delegationWaitTargets = undefined;
     this.pathInstructionClaims.clear();
     this.failedHostToolCalls.clear();
-    this.mutationFailureCounts.clear();
-    this.mutationRecoveryGraces.clear();
+    this.mutationGuard.clear();
     this.delegateMutationTerminations.clear();
     this.pendingMutationTermination = undefined;
     this.terminatingToolCalls.clear();

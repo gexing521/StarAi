@@ -1,6 +1,8 @@
 export type ChatQuote =
   | { kind: "text"; text: string }
-  | { kind: "image"; path: string; name: string; mimeType?: string; size?: number; localReference?: string };
+  | { kind: "image"; path: string; name: string; mimeType?: string; size?: number; localReference?: string }
+  | { kind: "file"; path: string; name: string; mimeType?: string; size?: number; localReference?: string; isImage?: boolean }
+  | { kind: "directory"; path: string };
 
 // Only a mounted composer can accept a request. No global pending value can be
 // replayed after a switch, and no page script can synthesize a DOM event for it.

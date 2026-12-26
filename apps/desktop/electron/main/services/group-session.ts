@@ -1,12 +1,53 @@
-import { employeeProfileFromSubagentRecord, type SessionDetail, type UserSubagentRecord } from "@pi-desktop/shared";
+import { mkdir, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
+import { ErrorCodes, employeeProfileFromSubagentRecord, isActiveInProject, type SessionDetail, type UserSubagentRecord } from "@pi-desktop/shared";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import type { LoadedEmployee } from "./group-employee-turn.ts";
+import type { GroupTaskBoard } from "./group-task-board.ts";
 
 /** How long a new group action waits for a stopping run to persist its partial replies. */
 export const RUN_SETTLE_TIMEOUT_MS = 2000;
 
 export function invalidArgument(message: string): Error {
   return Object.assign(new Error(message), { errorCode: "INVALID_ARGUMENT" });
+}
+
+/** Resolve the same output directory as native tools. Never persist scratch as
+ * a project, use it to expand the employee roster or inherit the visible project. */
+export async function groupDeliveryRoot(
+  host: KnowledgeHostClient, dataDir: string, session: SessionDetail, board?: GroupTaskBoard | null,
+): Promise<string | undefined> {
+  if (!board?.isGoal || !board.snapshot().some(task => task.outputs.length)) return session.projectPath;
+  if (session.remoteWorkspace || session.source === "remote" || session.projectPath?.startsWith("remote-project:")) {
+    throw invalidArgument("Group goals require a local session");
+  }
+  try {
+    if (session.projectPath || session.worktree) {
+      const path = session.worktree
+        ? (await host.call<{ path: string }>("worktree.location", { sessionId: session.id })).path
+        : session.projectPath;
+      if (!path || !isAbsolute(path) || !(await stat(path)).isDirectory()) throw new Error("Missing project directory");
+      return await realpath(path);
+    }
+    if (!dataDir || !/^[a-zA-Z0-9_-]+$/.test(session.id)) throw new Error("Invalid scratch owner");
+    const { path } = await host.call<{ path: string }>("session.getScratchPath", { sessionId: session.id });
+    const data = await realpath(dataDir);
+    const store = join(data, "scratch");
+    const expected = join(store, session.id);
+    if (!path || !isAbsolute(path) ||
+        (resolve(path) !== expected && resolve(path) !== resolve(dataDir, "scratch", session.id))) {
+      throw new Error("Unexpected scratch location");
+    }
+    // Create lazily at launch. Reject redirects at either directory before
+    // inspecting a model-declared path, including redirects to another team.
+    for (const dir of [store, expected]) {
+      await mkdir(dir, { recursive: true });
+      if (await realpath(dir) !== dir) throw new Error("Redirected scratch directory");
+    }
+    return expected;
+  } catch {
+    throw Object.assign(new Error("The team's output folder is unavailable"), { errorCode: ErrorCodes.GROUP_GOAL_STORAGE_UNAVAILABLE });
+  }
 }
 
 export function groupBusyError(): Error {
@@ -95,10 +136,11 @@ export async function truncateGroupRevision(
 }
 
 /** Read member profiles and bodies in member order. A deleted or unreadable member is skipped. */
-export async function loadGroupMembers(host: KnowledgeHostClient, memberIds: readonly string[]): Promise<LoadedEmployee[]> {
+export async function loadGroupMembers(host: KnowledgeHostClient, memberIds: readonly string[], scope?: { projectPath?: string }): Promise<LoadedEmployee[]> {
   const rows = await Promise.all(memberIds.map(async (id): Promise<LoadedEmployee | null> => {
     try {
       const res = await host.call<{ subagent?: UserSubagentRecord | null; body?: string }>("agents.read", { id });
+      if (scope && (!res?.subagent || res.subagent.id !== id || !isActiveInProject(res.subagent, scope.projectPath))) return null;
       return res?.subagent ? { profile: employeeProfileFromSubagentRecord(res.subagent), body: res.body ?? "" } : null;
     } catch {
       return null;

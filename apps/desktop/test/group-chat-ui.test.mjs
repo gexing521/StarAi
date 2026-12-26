@@ -255,7 +255,7 @@ test("a review pause names its reason in every locale and keeps the generic noti
   // Server rendering reads the store's initial state, so the fixture mutates that object.
   const store = useEmployeesStore.getInitialState();
   store.employees = [{ id: "lead", displayName: "Lead" }, { id: "writer", displayName: "Writer" }];
-  const session = { id: "group", sessionKind: "group", groupConfig: { memberIds: ["lead", "writer"], mode: "handoff" } };
+  const session = { id: "group", sessionKind: "group", groupConfig: { memberIds: ["lead", "writer"], mode: "handoff", continuousHandoff: false } };
   const paused = (state) => ({
     sessionId: "group", running: false, activeSpeakerIds: [], queuedSpeakerIds: [], round: 1, maxRounds: 4, resumable: true, ...state,
   });
@@ -270,6 +270,30 @@ test("a review pause names its reason in every locale and keeps the generic noti
     store.groupRunStates = { group: runState };
     return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(GroupComposerBar, { session })));
   };
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    const language = await instance(locale);
+    for (const reviewOutcome of ["approved", "changes_requested", "blocked"]) {
+      const approved = reviewOutcome === "approved";
+      const tasks = [{ id: "final_review", goalReview: true, kind: "review", assigneeId: "lead", title: "Internal title",
+        outputs: [], dependsOn: [], status: approved ? "done" : "blocked", note: approved ? undefined : "failed", reviewOutcome }];
+      const markup = render(paused({ tasks, resumable: false }), language);
+      assert.ok(markup.includes(catalog.groupChat.goal.reviewTitle), locale);
+      assert.ok(markup.includes(catalog.groupChat.goal.verdict[reviewOutcome]), locale);
+      assert.ok(!markup.includes("Internal title") && !markup.includes(catalog.groupChat.taskBoard.notes.failed));
+      const file = { id: "page", kind: "work", title: "Page", assigneeId: "writer", dependsOn: [], outputs: ["index.html"], status: "done" };
+      const delivery = paused({ tasks: [file, { ...tasks[0], dependsOn: ["page"] }], resumable: false });
+      const finished = render(delivery, language);
+      assert.equal(finished.includes('data-testid="group-delivery"'), approved, locale);
+      if (approved) {
+        assert.ok(finished.includes(catalog.chat.downloadFile) && finished.includes(catalog.chat.previewFile), locale);
+        assert.ok(finished.includes(catalog.groupChat.goal.temporaryFiles), locale);
+        for (const overrides of [{ running: true }, { resumable: true }, { notice: "runFailed" },
+          { tasks: [{ ...file, note: "unverified" }, delivery.tasks[1]] }]) {
+          assert.ok(!render({ ...delivery, ...overrides }, language).includes('data-testid="group-delivery"'));
+        }
+      }
+    }
+  }
   const enText = catalogs.en.groupChat.participation;
   for (const issue of issues) {
     const html = render(paused({ notice: "reviewPending", reviewIssue: issue }));

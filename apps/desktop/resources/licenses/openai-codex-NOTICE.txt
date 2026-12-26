@@ -1,0 +1,15 @@
+OpenAI Codex
+Copyright 2025 OpenAI
+
+Source: OpenAI Codex rust-v0.180.0, gpt-6.3-astra model_messages
+https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/models-manager/models.json
+
+StarAI uses the execution, completion and autonomy sections of
+instructions_template, plus selected guidance on permissions, compaction
+and skills. The collaboration_modes.default text uses StarAI's Agent mode,
+desktop mode switching and asktool. StarAI supplies its own identity,
+permissions, skill catalog and tool instructions. No Codex binary is included.
+
+Licensed under the Apache License, Version 2.0. The complete license text
+is bundled in this directory as open-skydive-Apache-2.0.txt.
+https://www.apache.org/licenses/LICENSE-2.0

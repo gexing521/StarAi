@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { register } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -81,16 +81,26 @@ test("a missing external file is a miss, not an access limit", async () => {
   assert.deepEqual(await resolveExternalChatRef(join(outside)), { match: null });
 });
 
-test("an external directory stays outside the ADR 0339 file contract (issue #2113)", async () => {
-  // Directories inside the managed roots resolve with allowDirectory; outside
-  // them the external rule keeps naming that exact regular file or nothing,
-  // so the managed-root containment is not widened to directory browsing.
+test("an external directory resolves only when allowDirectory is explicitly requested", async () => {
+  // Without allowDirectory, an external directory stays a miss (file-only
+  // contract). With allowDirectory (explicit user click on a folder link), it
+  // resolves to that exact real directory so the UI can open it in the OS file
+  // manager without ever widening file-read guards.
   const workspace = tempTree("ws-dir-ext", ["src/a.ts"]);
   const outside = tempTree("outside-dir", ["docs/manual.txt"]);
   const roots = projectRoots(workspace);
   assert.equal(await isChatRefOutsideRoots(outside, roots), true);
   assert.equal(await resolveChatFileRef(outside, roots, { allowDirectory: true }), null);
   assert.equal((await resolveExternalChatRef(outside)).match, null);
+  assert.deepEqual(await resolveExternalChatRef(outside, { allowDirectory: true }), {
+    match: {
+      root: "external",
+      relativePath: basename(outside),
+      absolutePath: outside,
+      matchedBy: "exact-absolute",
+      target: "directory",
+    },
+  });
 });
 
 test("a shorthand never resolves outside the managed roots", async () => {

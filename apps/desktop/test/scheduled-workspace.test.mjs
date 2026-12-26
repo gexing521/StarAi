@@ -444,7 +444,7 @@ test("a deleted target blocks run and resume but leaves the task editable for re
       task, projects: [], currentWorkspacePath: "", busy: false,
     });
     assert.match(editor, /Target group/);
-    assert.match(editor, /Create a team in Star Team first/);
+    assert.match(editor, /Create a team in Star Command first/);
     assert.match(editor, /<button[^>]*disabled[^>]*>Save task<\/button>/i);
   });
 });

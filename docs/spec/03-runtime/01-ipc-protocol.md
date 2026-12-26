@@ -1,5 +1,56 @@
 # 01. IPC Protocol
 
+### Goal-first group creation
+
+- `pi-desktop/group/plan-goal` takes `{requestId, goal, projectPath?, inputTypes?}` and
+  returns `{plan, eligibleIds, ownerIdsByTask?}`. Each inner array lists eligible
+  workers in roster order for the corresponding step. A goal is at most 3,000 characters. Main
+  filters `agents.list` by activation and project, then uses the configured
+  default chat account for tool-free JSON planning (request off, clamped
+  to the model's published minimum, 2,000 output tokens per attempt). Only
+  a completed but invalid proposal allows one correction within the same
+  45-second deadline. Do not echo the invalid reply, retry transport errors
+  or cancellation, or repeat execution. Send the redacted goal, the
+  `outputRoot` category (`session` or `project`), optional `requiredFormat`, short
+  role, ID and capability data and optionally up to 20 input categories from
+  `GROUP_GOAL_INPUT_TYPES`. These describe available sources only. No filenames,
+  file contents, local references, profile bodies, credentials, memory or
+  workspace paths are attached by the planner.
+  Both roots support file delivery. Require code and file creation capability
+  for HTML and standalone SVG. An HTML page with embedded SVG requires an
+  HTML output. In-chat images need no declared file.
+  Use the selected account's chat grants, never another account or a media
+  endpoint. Only managed DeepSeek Flash (`deepseek-v4.1-flash`) opts into
+  JSON mode. Accept one JSON object, optionally inside a single code fence,
+  with identical validation. Return stable failure codes, not provider bodies.
+  Planning creates no session, directories or file grants and dispatches no work.
+- `pi-desktop/group/cancel-goal` takes `{requestId}` and returns `{ok: true}`.
+  Only the matching pending request is aborted. Upgrade admission applies to
+  planning, not cancellation. Quit also cancels outstanding requests.
+- `pi-desktop/group/send` accepts optional `goalPlan: {leaderId, tasks}` for
+  the first send of an idle, bounded handoff group. A nonempty text goal can
+  include up to 20 ordinary file or image attachments. Reject quotes, line
+  ranges, inline markers and routing overrides. Use the group's existing
+  file reference ownership and image snapshot validation before persistence.
+  Only a worker with `GenerateImages` gets edit references for verified images
+  in the current turn. Reviewers have no generation tools. Each of 1–11
+  work items has exactly `{id, title, assignee, dependsOn, outputs}`. Main
+  checks the current scoped roster, assignments, disciplines, dependency graph
+  and output claims again, including user-edited plans. Reject explicit
+  recipient restrictions, self-review, repeated launches and malformed plans
+  before appending the prompt; never fall through to ordinary routing.
+  At launch and Continue, resolve the session's working directory for declared
+  files. A temporary team keeps an absent `projectPath` and uses only its
+  Host-owned scratch directory. Reject redirects and mismatched owners.
+  A host-owned `goalReview` task depends on all work, uses read-only tools
+  and records the final verdict. Require new or changed nonempty regular
+  files at the declared relative paths. Recheck that they remain unchanged
+  throughout review. Reuse the existing state event, task ledger,
+  Stop and Continue. Existing sends and saved groups need no migration.
+- `pi-desktop/group/activity` may return `approvedOutputs: string[]` for
+  the latest completed goal. Suppress it on running, unverified, failed or
+  unapproved work. File actions still require an exact session-scoped match.
+
 ### Private native window snapping
 
 `window.enableNativeSnap` is Main-to-Host only: `{nativeHandle: string, ownerPid: number}`
@@ -1971,7 +2022,7 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
 - `fs/list({path})` → entries sorted dirs-first; ignores `.git`,
   `node_modules`, and the default ignore subset of
   [15-workspace-ignore-rules](15-workspace-ignore-rules.md)
-- `fs/read({path, mimeType?})` → text (≤512KB) / image data URL (≤5MB) /
+- `fs/read({path, mimeType?})` → local text (≤20 MiB) / local image data URL (≤20 MiB) /
   binary / tooLarge. Relative paths resolve inside the workspace root;
   `attachments/<sha256>` blobs and absolute paths already inside the
   workspace, `<data_dir>/scratch/`, or `<data_dir>/attachments/` are also
@@ -1994,8 +2045,26 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   Disposable renderer workers parse the bytes. Office ZIPs are limited to
   2,048 entries, 64 MiB total expansion and 8 MiB per consumed part. Enforce
   actual output bounds as well as XML, image and expanded table budgets.
-- `fs/readImageDataUrl({ref, mimeType?})` → `FsImageDataUrlResult`
-  (`image` with `dataUrl`, or `missing` / `notImage` / `tooLarge`). Root
+- `fs/readPreviewRange({path, mimeType?, sessionId?, revision?, offset?, length?})`
+  is a local, main-window-only desktop preview channel. A descriptor request
+  returns `{kind: "paged", size, revision}`, a streamed raster image URL, or
+  a binary classification. A chunk requires the same revision and an exact
+  nonnegative byte offset with a length of 1 through 1,048,576 bytes. Repeat
+  the path, workspace and file identity checks for every request. Reject a
+  changed file. A revision grants no access. `fs/resolveRef` may set
+  `match.largePreview` for a workspace file above the inline read budget.
+- `fs/readMediaUrl({path, mimeType?, sessionId?, inline?})` returns an opaque
+  `pi-media://preview/<uuid>` URL for a supported audio or video file. Passive
+  inline display accepts only managed local roots. Exact external files
+  require explicit user navigation. The player uses GET, HEAD and single
+  byte ranges with 206 or 416 responses and bounded backpressure. File size
+  alone does not disqualify a local media preview. Upload and generation
+  quotas are independent. Remote sessions cannot invoke these channels.
+- `fs/readImageDataUrl({ref, mimeType?, sessionId?, maxEdge?})` → `FsImageDataUrlResult`
+  (`image` with `dataUrl`, or `missing` / `notImage` / `tooLarge`). A
+  `tooLarge` result may include a session-scoped `previewUrl` for a generated
+  PNG, JPEG or WebP verified under the requesting session's scratch root.
+  The opaque media URL stays out of data-URL caches and model inputs. Root
   containment only: the ADR 0339 external-file rule does not apply, so a
   model-written image reference cannot render an arbitrary local image. Never returns non-image bytes. Renderer-only;
   not a plugin host API.

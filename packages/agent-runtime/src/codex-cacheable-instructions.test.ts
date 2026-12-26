@@ -2,7 +2,9 @@ import type { Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import {
   codexCacheableInstructions,
+  codexDefaultVerbosity,
   withCodexCacheableInstructions,
+  withCodexDefaultVerbosity,
 } from "./codex-cacheable-instructions.js";
 
 const codexModel = (id: string, provider = "openai-codex") =>
@@ -34,6 +36,23 @@ describe("codexCacheableInstructions (#2419)", () => {
     // Everything else the adapter built stays untouched.
     expect(rewritten.prompt_cache_key).toBe("session-1");
     expect(rewritten.model).toBe("gpt-6.2-sol");
+  });
+
+  it("moves gpt-6.2+ and gpt-7+ codex system prompts into input as a leading developer message", () => {
+    for (const modelId of ["gpt-6.3-astra", "gpt-6.4", "gpt-7.0-pro"]) {
+      const rewritten = codexCacheableInstructions(
+        { ...codexBody(), model: modelId },
+        codexModel(modelId),
+      ) as Record<string, unknown>;
+      expect(rewritten).toBeDefined();
+      expect(rewritten.instructions).toBeUndefined();
+      const input = rewritten.input as Array<Record<string, unknown>>;
+      expect(input[0]).toEqual({
+        type: "message",
+        role: "developer",
+        content: [{ type: "input_text", text: "You are PI, a careful desktop agent." }],
+      });
+    }
   });
 
   it("leaves gpt-6.1 and earlier codex models on the instructions field", () => {
@@ -85,5 +104,33 @@ describe("withCodexCacheableInstructions", () => {
     const wrapped = withCodexCacheableInstructions({} as never, codexModel("gpt-6.2-sol"));
     const result = (await wrapped.onPayload?.(codexBody(), codexModel("gpt-6.2-sol"))) as Record<string, unknown>;
     expect(result.instructions).toBeUndefined();
+  });
+});
+
+describe("codexDefaultVerbosity / withCodexDefaultVerbosity", () => {
+  it("upgrades pi-ai's hardcoded low verbosity fallback to medium on openai-codex-responses", async () => {
+    const body = { ...codexBody(), text: { verbosity: "low" } };
+    const rewritten = codexDefaultVerbosity(body, codexModel("gpt-6.3-astra")) as Record<string, unknown>;
+    expect(rewritten).toBeDefined();
+    expect(rewritten.text).toEqual({ verbosity: "medium" });
+
+    const wrapped = withCodexDefaultVerbosity({} as never, codexModel("gpt-6.3-astra"));
+    const hooked = (await wrapped.onPayload?.(body, codexModel("gpt-6.3-astra"))) as Record<string, unknown>;
+    expect(hooked.text).toEqual({ verbosity: "medium" });
+  });
+
+  it("preserves explicit non-low verbosity and leaves non-codex APIs untouched", () => {
+    const highBody = { ...codexBody(), text: { verbosity: "high" } };
+    expect(codexDefaultVerbosity(highBody, codexModel("gpt-6.3-astra"))).toBeUndefined();
+
+    const nonCodex = {
+      id: "gpt-6.3-astra",
+      provider: "openai",
+      api: "openai-responses",
+      baseUrl: "https://api.openai.com/v1",
+    } as Model<any>;
+    const options = {};
+    expect(withCodexDefaultVerbosity(options as never, nonCodex)).toBe(options);
+    expect(codexDefaultVerbosity({ ...codexBody(), text: { verbosity: "low" } }, nonCodex)).toBeUndefined();
   });
 });

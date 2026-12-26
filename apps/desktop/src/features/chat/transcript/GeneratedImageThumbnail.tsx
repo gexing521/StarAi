@@ -41,7 +41,7 @@ export function GeneratedImageThumbnail({ image, selected, onSelect, className, 
         aria-current={selected ? "true" : undefined}
         onClick={onSelect}
         onContextMenu={src && !inDialog ? event => openFileMenu(event, {
-          path: image.path, quoteImage: { dataUrl: src, mimeType: image.mimeType },
+          path: image.path, ...(src.startsWith("data:") ? { quoteImage: { dataUrl: src, mimeType: image.mimeType } } : {}),
         }) : undefined}
       >
         {active && src ? (

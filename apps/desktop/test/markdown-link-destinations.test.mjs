@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ReactMarkdown from "react-markdown";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import test from "node:test";
@@ -175,4 +180,52 @@ test("Markdown installs the normalizers before local image/link encoders and reh
     markdownSource,
     /remarkPreserveWindowsLinkBackslashes\(originalRaw\),[\s\S]*?remarkLocalImagePaths,[\s\S]*?remarkChatFileLinks\(workspaceRoot, baseDir\)/,
   );
+});
+
+test("ReactMarkdown attacher invocation preserves Windows backslashes, trailing directory backslashes, and unbracketed spaced local links", () => {
+  const cases = [
+    [
+      String.raw`[说明](C:\Users\Lenovo\.pi-desktop\scratch\7d277407\引理_说明.docx)`,
+      String.raw`C:\Users\Lenovo\.pi-desktop\scratch\7d277407\引理_说明.docx`,
+    ],
+    [
+      String.raw`[打开目录](C:\Users\tal\Desktop\经营未来\)`,
+      String.raw`C:\Users\tal\Desktop\经营未来`,
+    ],
+    [
+      String.raw`[打开目录](<C:\Users\tal\Desktop\经营未来\>)`,
+      String.raw`C:\Users\tal\Desktop\经营未来`,
+    ],
+    [
+      "[打开第1篇](/Users/tal/Desktop/经营未来/01 把推土机开上街)",
+      "/Users/tal/Desktop/经营未来/01 把推土机开上街",
+    ],
+    [
+      String.raw`[打开第1篇](C:\Users\tal\Desktop\经营未来\01 把推土机开上街)`,
+      String.raw`C:\Users\tal\Desktop\经营未来\01 把推土机开上街`,
+    ],
+    [
+      String.raw`[片段信息](C:\Users\tal\.pi-desktop\01 把推土机\片段信息.txt)`,
+      String.raw`C:\Users\tal\.pi-desktop\01 把推土机\片段信息.txt`,
+    ],
+  ];
+
+  for (const [source, expected] of cases) {
+    const markup = renderToStaticMarkup(
+      React.createElement(ReactMarkdown, {
+        remarkPlugins: [
+          remarkGfm,
+          remarkNormalizeWrappedMarkdownLinkDestinations,
+          remarkPreserveWindowsLinkBackslashes(source),
+          remarkLocalImagePaths,
+          remarkChatFileLinks(null, null),
+        ],
+        rehypePlugins: [rehypeRaw, rehypeSanitize],
+        children: source,
+      }),
+    );
+    const href = markup.match(/<a href="([^"]+)"/)?.[1];
+    assert.ok(href, `expected clickable anchor for ${source}, got ${markup}`);
+    assert.equal(markdownLinkFileTarget(href, null, null)?.path, expected, source);
+  }
 });

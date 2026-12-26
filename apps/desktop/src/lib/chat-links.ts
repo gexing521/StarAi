@@ -31,12 +31,17 @@ import {
 import { beginRenderDiagnostic } from "./render-diagnostics.ts";
 
 const KNOWN_EXTS = new Set([
-  "ts", "tsx", "js", "jsx", "mjs", "cjs", "json", "css", "scss", "less",
-  "html", "htm", "md", "mdx", "txt", "rs", "py", "go", "rb", "sh", "zsh",
-  "bash", "yml", "yaml", "toml", "sql", "swift", "kt", "java", "c", "h",
-  "cpp", "hpp", "cs", "php", "vue", "svelte", "xml", "ini", "cfg", "conf",
-  "env", "lock", "svg", "png", "jpg", "jpeg", "gif", "webp", "ico", "pdf",
-  "csv", "tsv", "log",
+  "ts", "tsx", "js", "jsx", "mjs", "cjs", "json", "jsonc", "json5", "jsonl", "ndjson",
+  "css", "scss", "sass", "less", "html", "htm", "xhtml", "md", "mdx", "markdown",
+  "txt", "log", "rs", "py", "go", "rb", "sh", "zsh", "bash", "ps1", "bat",
+  "yml", "yaml", "toml", "sql", "swift", "kt", "java", "c", "h", "cpp", "hpp",
+  "cs", "php", "lua", "r", "vue", "svelte", "astro", "prisma", "graphql", "gql",
+  "proto", "diff", "patch", "tex", "xml", "ini", "cfg", "conf", "env", "lock",
+  "properties", "plist",
+  "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "heic", "tif", "tiff",
+  "mp4", "m4v", "mov", "webm", "mkv", "avi", "ogv", "oga", "weba", "mp3", "wav", "m4a", "flac", "ogg", "aac", "opus",
+  "pdf", "csv", "tsv", "xlsx", "xls", "ods", "docx", "doc", "pptx", "ppt", "rtf",
+  "db", "sqlite", "sqlite3", "zip", "tar", "gz",
 ]);
 
 const FILE_TOKEN_RE =
@@ -80,13 +85,18 @@ function positionAtEnd(text: string) {
   return { path: text.slice(0, match.index), position: { line, ...(column !== undefined ? { column } : {}) } };
 }
 
+/** The stable filename inside a composer-generated scratch paste. */
+export function pastedFileName(leaf: string): string {
+  return leaf.replace(/^pasted-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-(?=.)/i, "");
+}
+
 function leafName(path: string): string {
   const normalized = path.replaceAll("\\", "/").replace(/\/+$/, "");
   const leaf = normalized.slice(normalized.lastIndexOf("/") + 1) || path;
   // Older user messages have only the generated staging path. Its suffix is
   // the spelling retained on disk, including any underscores from import.
   if (/\/\.pi-desktop\/scratch\/[a-z0-9_-]+\/pasted\/[^/]+$/i.test(normalized)) {
-    return leaf.replace(/^pasted-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-(?=.)/i, "");
+    return pastedFileName(leaf);
   }
   return leaf;
 }
@@ -148,12 +158,22 @@ function virtualOutputHref(url: string): string | undefined {
   return fileTargetHref({ path, ...anchor?.position });
 }
 
+function stripNonRootTrailingSlash(path: string): string | null {
+  if (!/[\\/]$/.test(path)) return path;
+  const stripped = path.replace(/[\\/]+$/, "");
+  // Keep bare filesystem roots (`/`, `C:/`, `\\`) and bare UNC hosts (`\\server\`) inert.
+  if (!stripped || /^[A-Za-z]:$/.test(stripped) || /^(?:\\\\|\/\/)[^\\/]+$/.test(stripped)) {
+    return null;
+  }
+  return stripped;
+}
+
 function normalizeMarkdownFilePath(url: string): string {
   if (markdownSessionId(url)) return encodeURIComponent(url);
   const output = virtualOutputHref(url);
   if (output) return output;
   // Convert file URLs to references before sanitization, never native links.
-  // Main still verifies the resulting path against its allowed roots.
+  // Main still verifies the resulting path on click.
   if (/^file:/i.test(url)) {
     try {
       const file = new URL(url);
@@ -161,8 +181,12 @@ function normalizeMarkdownFilePath(url: string): string {
       if (file.search || (file.hash && positionAtEnd(file.hash)?.path !== "")) return url;
       const pathname = file.pathname.replace(/^\/(?=[A-Za-z]:\/)/, "");
       const target = markdownFileDestination(pathname + file.hash);
-      if (!target || !isAbsoluteFilePath(target.path) || !isLikelyFilePath(target.path)) return url;
-      return fileTargetHref(target);
+      if (!target || !isAbsoluteFilePath(target.path)) return url;
+      const normalized = target.line === undefined
+        ? stripNonRootTrailingSlash(target.path)
+        : target.path;
+      if (!normalized || /[\\/]$/.test(normalized)) return url;
+      return fileTargetHref({ ...target, path: normalized });
     } catch {
       return url;
     }
@@ -170,9 +194,14 @@ function normalizeMarkdownFilePath(url: string): string {
   // A raw drive or filename:line can look like a URI scheme to the
   // sanitizer. Encode the path, not the position, before it reaches rehype.
   const target = markdownFileDestination(url);
-  if (!target || /[\\/]$/.test(target.path)) return url;
-  return target.line !== undefined || /^[A-Za-z]:[\\/]/.test(target.path) || target.path.startsWith("\\\\")
-    ? fileTargetHref(target) : url;
+  if (!target) return url;
+  const normalized = target.line === undefined
+    ? stripNonRootTrailingSlash(target.path)
+    : target.path;
+  if (!normalized || /[\\/]$/.test(normalized)) return url;
+  const normalizedTarget = normalized === target.path ? target : { ...target, path: normalized };
+  return normalizedTarget.line !== undefined || /^[A-Za-z]:[\\/]/.test(normalized) || normalized.startsWith("\\\\")
+    ? fileTargetHref(normalizedTarget) : url;
 }
 
 /**
@@ -365,7 +394,17 @@ export function markdownLinkFileTarget(
 ): MarkdownFileTarget | null {
   const target = markdownFileDestination(href.trim());
   if (!target) return null;
-  if (isAbsoluteFilePath(target.path)) return /[\\/]$/.test(target.path) ? null : target;
+  if (isAbsoluteFilePath(target.path)) {
+    const normalized = target.line === undefined
+      ? stripNonRootTrailingSlash(target.path)
+      : target.path;
+    if (!normalized || /[\\/]$/.test(normalized)) return null;
+    return normalized === target.path ? target : { ...target, path: normalized };
+  }
+  if (target.line === undefined && (target.path === "." || target.path === "./" || target.path === ".\\")) {
+    const base = (baseDir ?? "").replaceAll("\\", "/").replace(/\/+$/, "");
+    return { path: base || "." };
+  }
   const path = toWorkspaceRel(target.path, root, baseDir);
   return path ? { ...target, path } : null;
 }

@@ -49,7 +49,10 @@ async function run() {
         if (el.contains(document.elementFromPoint(x, y))) return { x, y };
       }
       throw Error('No visible click target: ' + el.outerHTML);
-    })()`);
+    })()`).catch(async error => {
+      const state = await evaluate('document.body.innerText.slice(0, 1400)');
+      throw Error(`No visible ${selector} for "${label}" in ${state}`, { cause: error });
+    });
     for (const type of ["mousePressed", "mouseReleased"]) {
       await wc.debugger.sendCommand("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1 });
     }
@@ -64,7 +67,9 @@ async function run() {
   assert.deepEqual([path, line, column], [literal, 7, 2]);
   await click("a", "open report", "right");
   await waitFor(() => evaluate('Boolean(document.querySelector(".context-menu.is-open [data-context-menu-item=reveal-in-folder]"))'), "positioned file menu");
-  await click('[role="menuitem"]', "Show in folder");
+  const reveal = process.platform === "darwin" ? "Reveal in Finder"
+    : process.platform === "win32" ? "Reveal in File Explorer" : "Show in folder";
+  await click('[role="menuitem"][data-context-menu-item="reveal-in-folder"]', reveal);
   await waitFor(() => reveals.length, "reveal boundary");
   assert.deepEqual(reveals, [join(dir, literal)]);
   await click("strong", "docs/label.md");

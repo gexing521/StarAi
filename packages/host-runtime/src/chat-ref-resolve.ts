@@ -8,7 +8,7 @@ import type {
   FsChatRefResolveResult,
 } from "@pi-desktop/shared";
 import { isAttachmentBlobRef, isIgnoredName, resolveRealPathWithinRoot } from "./workspace-files.js";
-import { resolveExternalFile } from "./external-files.js";
+import { resolveExternalPath } from "./external-files.js";
 import { extendedWorkspaceMatches, workspaceSearchListing } from "./fs-index.js";
 
 /**
@@ -231,10 +231,20 @@ async function isDirectory(target: string): Promise<boolean> {
   }
 }
 
-/** Root-relative POSIX path, or null when `absolute` is outside `rootPath`. */
+/** Root-relative POSIX path, or null when `absolute` is outside `rootPath` or equal to it. */
 function relativeInside(rootPath: string, absolute: string): string | null {
   const rel = relative(rootPath, absolute);
   if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    return null;
+  }
+  return toPosix(rel);
+}
+
+/** Root-relative POSIX path (`""` when equal to `rootPath`), or null when outside. */
+function relativeInsideOrSelf(rootPath: string, absolute: string): string | null {
+  const rel = relative(rootPath, absolute);
+  if (rel === "") return "";
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     return null;
   }
   return toPosix(rel);
@@ -281,25 +291,28 @@ export async function isChatRefOutsideRoots(ref: string, roots: ChatRefRoots, op
   const rootList = await canonicalRoots([...orderedRoots(roots), ...containmentEntries(roots)]);
   if (!couldShareVolume(absolutePath, rootList)) return true;
   const targetPath = await canonicalPathOrMissingTail(absolutePath);
-  if (!targetPath) return !rootList.some((root) => relativeInside(root.path, absolutePath) !== null);
+  if (!targetPath) return !rootList.some((root) => relativeInsideOrSelf(root.path, absolutePath) !== null);
   return !rootList.some((root) =>
-    root.realPath && relativeInside(root.realPath, targetPath) !== null,
+    root.realPath && relativeInsideOrSelf(root.realPath, targetPath) !== null,
   );
 }
 
 /**
  * Complete an absolute reference that `isChatRefOutsideRoots` placed outside
- * every managed root (ADR 0339). It names that exact file or nothing: a path
- * with no regular file behind it reports a miss, and no same-name file is ever
- * looked up anywhere else. A reference that is not an exact absolute path keeps
- * reporting the access limit, since shorthand never searches outside the roots.
+ * every managed root (ADR 0339). It names that exact file (or, when
+ * `allowDirectory` is true, that exact directory) or nothing: no same-name
+ * file is ever looked up anywhere else. A reference that is not an exact
+ * absolute path keeps reporting the access limit, since shorthand never
+ * searches outside the roots.
  */
 export async function resolveExternalChatRef(ref: string, options: ChatRefResolveOptions = {}): Promise<FsChatRefResolveResult> {
   const cleaned = cleanRef(ref, options);
   if (!parseCleanRef(cleaned)?.absolute || !isAbsolute(cleaned)) {
     return { match: null, reason: "outside-allowed-roots" };
   }
-  const external = await resolveExternalFile(cleaned);
+  const external = await resolveExternalPath(cleaned, {
+    allowDirectory: options.allowDirectory === true,
+  });
   if (external.kind === "file") {
     return {
       match: {
@@ -307,6 +320,17 @@ export async function resolveExternalChatRef(ref: string, options: ChatRefResolv
         relativePath: basename(external.path),
         absolutePath: external.path,
         matchedBy: "exact-absolute",
+      },
+    };
+  }
+  if (external.kind === "directory") {
+    return {
+      match: {
+        root: "external",
+        relativePath: basename(external.path) || external.path,
+        absolutePath: external.path,
+        matchedBy: "exact-absolute",
+        target: "directory",
       },
     };
   }
@@ -515,10 +539,33 @@ async function resolveInRoots(
   ref: string, roots: ChatRefRoots, options: ChatRefResolveOptions,
 ): Promise<FsChatRefMatch | FsChatRefResolveResult | null> {
   const cleaned = cleanRef(ref, options);
-  const parsed = parseCleanRef(cleaned);
-  if (!parsed) return null;
   const rootList = orderedRoots(roots);
   if (rootList.length === 0 && !(roots.containment ?? []).length) return null;
+
+  // Explicit current-directory links (`.` / `./` / `.\`) resolve to the primary
+  // workspace root (or session scratch in a temporary conversation), never to
+  // the internal attachment blob store.
+  if (options.allowDirectory && (cleaned === "." || cleaned === "./" || cleaned === ".\\")) {
+    const primary =
+      rootList.find((root) => root.kind === "workspace" && root.projectRoot?.primary)
+      ?? rootList.find((root) => root.kind === "workspace")
+      ?? rootList.find((root) => root.sessionScratch === true);
+    if (primary && (await isDirectory(primary.path))) {
+      return {
+        root: primary.kind,
+        relativePath: "",
+        absolutePath: primary.path,
+        matchedBy: "exact-relative",
+        target: "directory",
+        ...(primary.sessionScratch ? { sessionScratch: true } : {}),
+        ...(primary.projectRoot ? { projectRoot: primary.projectRoot } : {}),
+      };
+    }
+    return null;
+  }
+
+  const parsed = parseCleanRef(cleaned);
+  if (!parsed) return null;
 
   const cleanedPosixRef = toPosix(cleaned);
   const isAttachmentRef = /^attachments(?:\/|$)/i.test(cleanedPosixRef);
@@ -542,14 +589,18 @@ async function resolveInRoots(
     }
     const regular = await isRegularFile(targetPath);
     if (!regular) {
-      // An exact absolute directory inside a managed root resolves only when
-      // the caller asked for directories (issue #2113); realpath has already
-      // collapsed any link, so the root attribution below cannot escape.
+      // An exact absolute directory inside a managed root (including the root
+      // directory itself) resolves only when the caller asked for directories;
+      // realpath has already collapsed any link, so root attribution cannot escape.
       if (!options.allowDirectory || !(await isDirectory(targetPath))) return null;
     }
     for (const root of canonicalRootList) {
-      const relativePath = root.realPath ? relativeInside(root.realPath, targetPath) : null;
-      if (!relativePath) continue;
+      const relativePath = root.realPath
+        ? (regular
+            ? relativeInside(root.realPath, targetPath)
+            : relativeInsideOrSelf(root.realPath, targetPath))
+        : null;
+      if (relativePath === null) continue;
       return {
         root: root.kind,
         relativePath,

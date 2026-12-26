@@ -1,4 +1,4 @@
-# ADR 0207: Allow Three Same-Path Mutation Recovery Failures
+# ADR 0207: Bounded same-path mutation recovery
 
 - Status: Accepted
 - Date: 2026-09-10
@@ -12,14 +12,20 @@ or provenance correction and the second can be the agent applying it.
 
 ## Decision
 
-Amend D186 and ADR 0087: a prompt may make three counted failed `Edit` calls on
-one path, and a recognized shell patch command shares that limit under its
-patch-command key. The first two failures return their error-specific recovery
-hints and leave the turn running; the third carries `terminate: true` and
-finalizes the assistant row with `MUTATION_RETRY_BUDGET_EXHAUSTED`. Recoverable
-codes keep one per-code grace, counters stay scoped to the prompt and path, a
-successful mutation clears that path's history, and provider retry and
-concurrency budgets are untouched.
+The original limit was three counted failures. The 2026-12-26 amendment
+keeps the third failure in the current turn and asks the agent to change
+strategy. A malformed operation can otherwise exhaust every attempt while
+the tool keeps returning the same suggestion. A shell patch may have applied
+partially, so the agent must check the working tree before using a targeted
+Edit. The runtime never blindly replays a command.
+
+Six counted failures on one file or the shared shell patch key end the
+executing agent's batch with `terminate: true` and the retriable
+`MUTATION_RETRY_BUDGET_EXHAUSTED` code. Preserve the existing grace for each
+recoverable code, successful-write resets and explicit approval boundaries.
+A complete, unique exact replacement can be lowered to one anchored change
+when a provider fills unused string fields with empty values. Validate any
+nonempty tag and never infer a replacement from a rejected nonempty operation.
 
 ### Delegate ownership correction (2026-10-07)
 
@@ -31,10 +37,11 @@ failed chain stays resumable through the existing Task flow.
 
 ## Consequences
 
-- The model gets one more bounded correction attempt per path.
-- Persistent or guessing loops still terminate deterministically, and every
-  shipped locale must say three failures.
-- No IPC, storage, host protocol, or tool result shape changes.
+- More opportunities to repair an edit can cost extra model turns.
+- The UI keeps the tool outcome accessible and discloses the diagnostic on
+  request. The final pause has a Continue action. Its localized copy stays
+  accurate when grace attempts change the number of calls.
+- The IPC and tool result shapes remain compatible.
 
 ## Alternatives
 

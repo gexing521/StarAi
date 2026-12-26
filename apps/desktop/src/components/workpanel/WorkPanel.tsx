@@ -40,15 +40,32 @@ import {
 import { TooltipButton } from "../ui";
 import type { IconProps } from "../icons";
 import {
+  IconAudio,
   IconBot,
+  IconChat,
   IconClose,
+  IconCode,
+  IconCopy,
   IconDiff,
+  IconDownload,
   IconFileText,
+  IconFolderOpen,
+  IconGlobe,
+  IconImage,
   IconPanelMaximize,
   IconPanelRestore,
   IconPlug,
   IconPlus,
+  IconSheet,
+  IconVideo,
 } from "../icons";
+import { classifyFileView, isCodeExtension } from "./file-viewer-helpers";
+import {
+  useAddChatFileRef,
+  useCopyChatFileRef,
+  useDownloadChatFileRef,
+  useRevealChatFileRef,
+} from "../../hooks/use-preview-target";
 import { ReviewTab } from "./ReviewTab";
 import { FilesTab } from "./FilesTab";
 import { PluginViewTab } from "./PluginViewTab";
@@ -71,6 +88,18 @@ const TAB_ICONS = {
   plugin: IconPlug,
   subagent: IconBot,
 } as const;
+
+function fileTabIcon(resource?: string): ComponentType<IconProps> {
+  if (!resource) return IconFileText;
+  const category = classifyFileView(resource);
+  if (category === "csv" || category === "tsv" || category === "workbook") return IconSheet;
+  if (category === "image" || category === "svg") return IconImage;
+  if (category === "video") return IconVideo;
+  if (category === "audio") return IconAudio;
+  if (category === "html") return IconGlobe;
+  if (category === "json" || isCodeExtension(resource)) return IconCode;
+  return IconFileText;
+}
 
 type WorkPanelResizeState = {
   pointerId: number;
@@ -219,6 +248,10 @@ function LocalWorkPanel({
     openContextMenu: openTabContextMenu,
     closeContextMenu: closeTabContextMenu,
   } = useContextMenu();
+  const addFileRef = useAddChatFileRef();
+  const revealFileRef = useRevealChatFileRef();
+  const copyFileRef = useCopyChatFileRef();
+  const downloadFileRef = useDownloadChatFileRef();
   const rawTabs = useAppStore((s) => s.workPanelTabs);
   const tabs = rawTabs.filter(isKnownWorkPanelTab);
   const activeTabId = useAppStore((s) => s.activeWorkPanelTabId);
@@ -964,7 +997,9 @@ function LocalWorkPanel({
                       ? pluginViewIcon(
                           pluginViews.find((view) => view.ref === tab.resource)?.icon,
                         ) ?? TAB_ICONS.plugin
-                      : TAB_ICONS[tab.kind];
+                      : tab.kind === "file"
+                        ? fileTabIcon(tab.resource)
+                        : TAB_ICONS[tab.kind];
                   return (
                     <div
                       ref={(node) => {
@@ -989,10 +1024,41 @@ function LocalWorkPanel({
                           openNativeTabMenu(event, tab.id, label);
                           return;
                         }
+                        const fileResource = tab.kind === "file" ? tab.resource : undefined;
+                        const fileActionItems: ContextMenuItem[] = fileResource
+                          ? [
+                              {
+                                id: "tab-add-to-chat",
+                                label: t("chat.addToChat"),
+                                icon: <IconChat size={14} />,
+                                onSelect: () => addFileRef(fileResource),
+                              },
+                              {
+                                id: "tab-reveal-file",
+                                label: t("panel.files.reveal"),
+                                icon: <IconFolderOpen size={14} />,
+                                onSelect: () => revealFileRef(fileResource),
+                              },
+                              {
+                                id: "tab-copy-path",
+                                label: t("chat.copyFullPath"),
+                                icon: <IconCopy size={14} />,
+                                onSelect: () => copyFileRef(fileResource, undefined, "absolute"),
+                              },
+                              {
+                                id: "tab-download-file",
+                                label: t("chat.downloadFile"),
+                                icon: <IconDownload size={14} />,
+                                onSelect: () => downloadFileRef(fileResource, undefined, tab.mimeType),
+                              },
+                            ]
+                          : [];
                         const items: ContextMenuItem[] = [
+                          ...fileActionItems,
                           {
                             id: "close-tab",
                             label: t("panel.closeTab", { name: label }),
+                            separatorBefore: fileActionItems.length > 0,
                             onSelect: () => closeTabAndFocus(tab.id),
                           },
                           {

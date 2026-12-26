@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -23,7 +24,7 @@ const baseUrl = "https://example.invalid/v1";
 const provider = { id: "fixture", name: "Fixture", modelId: "fixture", apiStyle: "responses", baseUrl, authKind: "none",
   supportsReasoning: false, supportedThinkingLevels: ["off"], modelConfig: genericModelConfig("fixture", baseUrl) };
 
-async function fixture(t, responses, permissionMode = "auto", roles = ["Software Engineer", "System Architect"]) {
+async function fixture(t, responses, permissionMode = "auto", roles = ["Software Engineer", "System Architect"], temporary = false) {
   const dataDir = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-tools-"));
   const projectPath = join(dataDir, "test workspace");
   await mkdir(projectPath);
@@ -39,9 +40,9 @@ async function fixture(t, responses, permissionMode = "auto", roles = ["Software
     const subagent = { ...starterEmployeeInput(p, "zh-CN"), permissionPreset: "auto", tools: toolsForEmployeePermissionPreset("auto") };
     await host.call("agents.create", { subagent });
   }
-  await host.call("projects.create", { path: projectPath });
+  if (!temporary) await host.call("projects.create", { path: projectPath });
   const groupConfig = { memberIds: roster.map(p => p.id), leaderId: roster[0].id, mode: "handoff", maxTurns: 4, contextBudget: 12000 };
-  const { session } = await host.call("session.create", { mode: "agent", sessionKind: "group", projectPath, groupConfig });
+  const { session } = await host.call("session.create", { mode: "agent", sessionKind: "group", projectPath: temporary ? undefined : projectPath, groupConfig });
   const sessionId = session.id;
   await host.call("session.configure", { id: sessionId, mode: "agent", permissionMode });
   const commandShell = (await host.call("commandShells.list")).effective;
@@ -65,7 +66,7 @@ async function fixture(t, responses, permissionMode = "auto", roles = ["Software
     await orchestrator.sendAndWait({ sessionId, text: content });
     return (await host.call("session.get", { id: sessionId })).session.messages;
   };
-  return { host, sidecar, projectPath, sessionId, send, events, seen, executed, orchestrator, faux };
+  return { host, sidecar, dataDir, projectPath, sessionId, send, events, seen, executed, orchestrator, faux };
 }
 
 const PROTOCOL_TOOLS = new Set(["GroupHandoff", "GroupAskUser", "GroupTaskPlan"]);
@@ -261,6 +262,103 @@ const ask = f => new Promise(resolve => {
 });
 const pending = f => f.host.call("permissions.pending", { sessionId: f.sessionId }).then(r => r.requests);
 
+test("a goal runs the first worker with project tools and keeps its independent reviewer read-only", options, async t => {
+  const f = await fixture(t, [tools(write("draft", "costs.csv")), text("Costs saved."),
+    tools(tool("verify", "Read", { path: "costs.csv" })), text("Checked the comparison.\nREVIEW: approved")]);
+  const { host, sessionId, orchestrator } = f;
+  const { session } = await host.call("session.get", { id: sessionId });
+  await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...session.groupConfig, continuousHandoff: false } });
+  const goalPlan = { leaderId: presets[0].id, tasks: [
+    { id: "costs", title: "Compare costs", assignee: presets[1].id, dependsOn: [], outputs: ["costs.csv"] },
+  ] };
+  await orchestrator.sendAndWait({ sessionId, text: "Export a CSV comparing costs", goalPlan });
+  const messages = (await host.call("session.get", { id: sessionId })).session.messages;
+  assert.deepEqual(f.executed.map(e => e.toolName), ["Write", "Read"]);
+  assert.equal(await readFile(join(f.projectPath, "costs.csv"), "utf8"), "fixture");
+  assertReadOnly(f.seen.at(-1));
+  assert.equal(messages.at(-1).content, "Checked the comparison.");
+  assert.equal(messages.at(-1).routeMeta.returnReview, true);
+  const { run } = await host.call("groupRuns.get", { sessionId });
+  assert.equal(run.status, "completed");
+  assert.equal(run.state.tasks.at(-1).reviewOutcome, "approved");
+});
+
+test("temporary HTML and SVG goals write and verify in the team's scratch while an unrelated project is active", options, async t => {
+  for (const [goal, path, content] of [
+    ["创建一个html， 用svg画一个 鹦鹉骑自行车", "index.html", '<!doctype html><title>Parrot</title><svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>'],
+    ["Create an SVG file", "images/parrot.svg", '<svg xmlns="http://www.w3.org/2000/svg"><circle r="9"/></svg>'],
+  ]) {
+    const f = await fixture(t, [tools(tool("make", "Write", { path, content })), text("Saved."),
+      tools(tool("inspect", "Read", { path })), text("Checked.\nREVIEW: approved")], "auto", ["Director", "Software Engineer"], true);
+    const { host, sessionId, orchestrator, projectPath } = f;
+    await host.call("workspace.set", { path: projectPath });
+    const { session } = await host.call("session.get", { id: sessionId });
+    assert.ok(!session.projectPath);
+    await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...session.groupConfig, continuousHandoff: false } });
+    const goalPlan = { leaderId: presets[0].id, tasks: [
+      { id: "page", title: "Create the drawing", assignee: presets[1].id, dependsOn: [], outputs: [path] },
+    ] };
+    await orchestrator.sendAndWait({ sessionId, text: goal, goalPlan });
+    const scratch = (await host.call("session.getScratchPath", { sessionId })).path;
+    assert.equal(await readFile(join(scratch, path), "utf8"), content);
+    assert.equal(existsSync(join(projectPath, path)), false);
+    assert.equal((await host.call("workspace.get")).workspace.path, projectPath);
+    assert.ok(!(await host.call("session.get", { id: sessionId })).session.projectPath);
+    assert.deepEqual(f.executed.map(e => e.toolName), ["Write", "Read"]);
+    assertReadOnly(f.seen.at(-1));
+    assert.ok(f.seen[2].systemPrompt.includes(path), "review must name the actual required file");
+    await t.waitFor(async () => {
+      const { run } = await host.call("groupRuns.get", { sessionId });
+      assert.equal(run.status, "completed");
+      assert.deepEqual(run.state.tasks.map(task => task.status), ["done", "done"]);
+      assert.equal(run.state.tasks.at(-1).reviewOutcome, "approved");
+    });
+  }
+});
+
+test("a temporary goal lets its artist edit a selected image once using a verified snapshot", options, async t => {
+  const { referenceComposerFiles } = await import("../electron/main/composer-file-references.ts");
+  const { createImageGenerationTool } = await import("../electron/main/services/image-generation-service.ts");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9mQAAAAASUVORK5CYII=", "base64");
+  const ref = "attachments/" + createHash("sha256").update(png).digest("hex");
+  const edit = tool("edit", "GenerateImages", { items: [{ prompt: "A bird in flight", images: [ref], resolution: "4K" }] });
+  const f = await fixture(t, [tools(edit), text("Edited the image."), text("Verified.\nREVIEW: approved")],
+    "auto", ["Director", "Animator"], true);
+  const { host, sessionId, dataDir } = f;
+  const path = join(f.projectPath, "input.png");
+  await writeFile(path, png);
+  const attachments = await referenceComposerFiles(dataDir, sessionId, null, [path]);
+  const { session } = await host.call("session.get", { id: sessionId });
+  assert.ok(!session.projectPath);
+  await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...session.groupConfig, continuousHandoff: false } });
+  const submitted = [];
+  f.sidecar.setLocalTool("GenerateImages", createImageGenerationTool({
+    dataDir, getHost: () => host, getStarAi: () => ({
+      isSignedIn: async () => true,
+      studioMedia: {
+        submit: async form => {
+          submitted.push({ resolution: form.get("resolution"), bytes: Buffer.from(await form.get("image[]").arrayBuffer()) });
+          return Response.json({ success: true, data: { id: "fixture", status: "completed", result_urls: ["/image"] } });
+        },
+        download: async () => new Response(png),
+      },
+    }),
+  }));
+  const goalPlan = { leaderId: presets[0].id, tasks: [
+    { id: "art", title: "Edit the bird illustration", assignee: presets[1].id, dependsOn: [], outputs: [] },
+  ] };
+  await f.orchestrator.sendAndWait({ sessionId, text: "Use the reference to draw a bird in 4K", attachments, goalPlan });
+  assert.ok(hostTools(f.seen[0]).includes("GenerateImages"));
+  assert.ok(JSON.stringify(f.seen[0].messages).includes(ref), "the artist needs the session snapshot for the edit");
+  assert.ok(!JSON.stringify(f.seen).includes(path), "do not send the source's absolute path");
+  assert.deepEqual(submitted, [{ resolution: "4K", bytes: png }]);
+  assertReadOnly(f.seen.at(-1));
+  assert.ok(!JSON.stringify(f.seen.at(-1).messages).includes(ref));
+  const messages = (await host.call("session.get", { id: sessionId })).session.messages;
+  assert.equal(messages[0].attachments[0].ref, ref);
+  assert.equal(messages.at(-1).routeMeta.returnReview, true);
+});
+
 test("a direct request for visual confirmation pauses before any design handoff", options, async t => {
   const f = await fixture(t, [text("请确认视觉"), text("Unexpected design work")], "auto", ["产品总监", "体验设计师"]);
   const messages = await f.send("按方向 A 做一个页面");
@@ -341,10 +439,13 @@ test("Host denials block writes and local media; interrupting an outstanding app
 });
 
 test("group media uses registered handlers once per kind across employees; free discovery and partial results stay distinct", options, async t => {
-  const f = await fixture(t, [text("brief"), tools(tool("list", "GenerateVideo", { listModels: true })), tools(image("img")), text("handoff"),
+  const draw = tool("img", "GenerateImages", { items: [{ prompt: "fixture", resolution: "4K", aspectRatio: "16:9" }] });
+  const f = await fixture(t, [text("brief"), tools(tool("list", "GenerateVideo", { listModels: true })), tools(draw), text("handoff"),
     tools(image("dup"), video("video")), tools(video("dup2")), text("review"), text("done")], "auto", ["Director", "Animator", "Animator"]);
   const calls = [];
   f.sidecar.setLocalTool("GenerateImages", async input => {
+    assert.equal(input.args.items[0].resolution, "4K");
+    assert.equal(input.args.items[0].aspectRatio, "16:9");
     calls.push([input.sessionId, "images"]);
     return { ok: true, content: { kind: "generated-images", results: [
       { status: "succeeded", path: "frame.png" }, { status: "failed", error: "private-provider-error", path: "missing.png" }] } };
@@ -354,7 +455,7 @@ test("group media uses registered handlers once per kind across employees; free 
     return input.args.listModels ? { ok: true, content: { models: ["fixture-model"] } }
       : { ok: true, content: { kind: "generated-video", result: { status: "succeeded", path: "movie.mp4", token: "private-token" } } };
   });
-  const history = await f.send("@苏禾 你来统筹调度，生成一张图片和一段视频");
+  const history = await f.send("@苏禾 你来统筹调度，生成一张 16:9 的 4K 图片和一段视频");
   assert.deepEqual(calls, ["list", "images", "video"].map(name => [f.sessionId, name]));
   assert.match(JSON.stringify(f.seen[2].messages.at(-1)), /fixture-model/);
   assert.match(JSON.stringify(f.seen[4].messages), /frame.png/);
@@ -566,8 +667,9 @@ test("Host persists a final protocol handoff review and resumes its result witho
   });
   await makeRun(false).sendAndWait({ sessionId, text: "Review the measurements together." });
   const ledger = async () => (await host.call("groupRuns.get", { sessionId })).run;
+  // The in-memory run can finish before the Host acknowledges its final upsert.
+  await t.waitFor(async () => assert.equal((await ledger())?.status, "paused"));
   const paused = await ledger();
-  assert.equal(paused.status, "paused");
   assert.equal(paused.state.notice, "reviewPending");
   assert.ok(reviews[1].includes(`"suggested":"${presets[0].id}"`));
   const next = makeRun(true);
@@ -580,7 +682,7 @@ test("Host persists a final protocol handoff review and resumes its result witho
   const messages = (await host.call("session.get", { id: sessionId })).session.messages;
   assert.deepEqual(messages.map(m => m.senderEmployeeId ?? m.role), ["user", presets[0].id, presets[1].id, presets[0].id]);
   assert.equal(messages.at(-1).routeMeta.returnReview, true);
-  assert.equal((await ledger()).status, "completed");
+  await t.waitFor(async () => assert.equal((await ledger())?.status, "completed"));
 });
 
 async function continuousFixture(t, responses) {

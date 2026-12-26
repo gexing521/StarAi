@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.0.30",
+    highlights: [
+      "描述目標並附上檔案，在所選專案中檢視團隊計畫，確認後再開始協作。",
+      "在聊天中的檔案上按右鍵，即可在側欄預覽。大型檔案可分頁瀏覽，本機影音可串流播放。",
+      "在提示詞中註明「4K」，支援此解析度的模型就會產生 4K 圖片。",
+      "修正 Windows 和 macOS 上部分資料夾連結與含空格的路徑無法開啟的問題，也能直接開啟舊對話中貼上的圖片。",
+    ],
+  },
+  {
     version: "0.0.29",
     highlights: [
       "大幅最佳化長對話與多圖、多影片場景的上下捲動流暢度：離屏內容分塊回收、預覽圖自動縮放、影音按需載入並記住暫停進度與封面幀。",

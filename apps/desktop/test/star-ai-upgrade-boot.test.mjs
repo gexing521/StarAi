@@ -76,10 +76,10 @@ test("packaged boot cannot reach the composition root via download, activation o
   assert.equal(checks, before + 1);
   const { assertTaskAdmission } = await import("../electron/main/star-ai-task-admission.ts");
   const { IPC } = await import("@pi-desktop/shared");
-  for (const channel of [IPC.invoke.agentPrompt, IPC.invoke.groupSend, IPC.invoke.scheduledExecute, IPC.invoke.agentQueuePush]) {
+  for (const channel of [IPC.invoke.agentPrompt, IPC.invoke.groupPlanGoal, IPC.invoke.groupSend, IPC.invoke.scheduledExecute, IPC.invoke.agentQueuePush]) {
     assert.throws(() => assertTaskAdmission(channel), /0\.0\.11/);
   }
-  for (const channel of [IPC.invoke.agentAbort, IPC.invoke.askToolResolve, IPC.invoke.toolResolvePermission]) {
+  for (const channel of [IPC.invoke.agentAbort, IPC.invoke.groupCancelGoal, IPC.invoke.askToolResolve, IPC.invoke.toolResolvePermission]) {
     assert.doesNotThrow(() => assertTaskAdmission(channel));
   }
   assert.equal(quits, 2);
