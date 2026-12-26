@@ -3,7 +3,7 @@ import {
   DEFAULT_EMPLOYEE_THINKING_LEVEL,
   effectiveStarterBody,
   starterPortrait,
-  findEmployeeStarterPreset,
+  starterForProfile,
   EMPLOYEE_AVATAR_STYLES,
   EMPLOYEE_AVATAR_TONES,
   EMPLOYEE_PERMISSION_PRESETS,
@@ -64,7 +64,7 @@ export function EmployeeEditorDrawer({
 }) {
   const { t, i18n } = useTranslation();
   const english = i18n.language.startsWith("en");
-  const starter = employee && findEmployeeStarterPreset(employee.id);
+  const starter = employee && starterForProfile(employee);
   const isEditing = Boolean(employee);
   const showToast = useAppStore((s) => s.showToast);
   const createEmployee = useEmployeesStore((s) => s.createEmployee);

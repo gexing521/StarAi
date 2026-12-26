@@ -956,7 +956,21 @@
 .group-create-dialog::backdrop { background: color-mix(in oklab, var(--ds-bg-under) 45%, transparent); }
 .group-create-dialog form, .group-create-body, .group-create-roster { display: flex; flex-direction: column; }
 .group-create-dialog form { max-height: calc(100dvh - 48px); }
-.group-create-dialog form > header { padding: 20px 22px 12px; display: grid; gap: 8px; justify-items: start; }
+.group-create-dialog form > header { padding: 20px 22px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; justify-items: start; }
+.group-create-project {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  font-size: var(--text-sm-plus);
+}
+.group-create-project select { min-width: 0; text-overflow: ellipsis; }
+.group-create-project .btn { min-height: var(--ds-field-height); }
+@media (max-width: 430px) {
+  .group-create-project { grid-template-columns: minmax(0, 1fr); }
+}
 .group-create-dialog h2 { font-size: var(--text-lg); font-weight: var(--font-weight-semibold); margin-bottom: 4px; }
 .group-create-dialog form > footer { padding: 14px 22px; border-top: 1px solid var(--ds-border-subtle); justify-content: flex-end; flex-wrap: wrap; }
 .group-create-dialog form > footer > span { margin-right: auto; color: var(--ds-text-secondary); font-size: var(--text-sm); }

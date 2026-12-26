@@ -12,7 +12,7 @@ export type LaunchDirectorySync = {
 export async function loadLaunchDirectory(
   host: HostProcess,
   logger: Logger,
-  sessionId: string,
+  sessionId: string | undefined,
   requestedProviderId: string | undefined,
   settings: SessionCapabilityDefaults,
   sync: LaunchDirectorySync,

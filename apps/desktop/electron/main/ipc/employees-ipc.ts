@@ -45,7 +45,7 @@ import {
   type ExportableEmployee,
 } from "../services/employee-bundle-service";
 import type { GroupOrchestrator } from "../services/group-orchestrator";
-import { groupActionError } from "../services/group-errors.ts";
+import { extractGroupFailureDetail, groupActionError, isAbortError } from "../services/group-errors.ts";
 
 import { proposeGoal, type ProposeGoalDeps } from "../services/group-goal.ts";
 import { invalidArgument } from "../services/group-session.ts";
@@ -60,7 +60,9 @@ export type RegisterEmployeesIpcDeps = {
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   isSessionBusy: (sessionId: string) => boolean;
   completeGroupLearning?: GroupLearningDeps["completeTurn"];
-  goalPlanner?: Pick<ProposeGoalDeps, "completeTurn" | "resolveProvider">;
+  goalPlanner?: Pick<ProposeGoalDeps, "completeTurn" | "resolveProvider"> & {
+    onFailure?: (detail: NonNullable<ReturnType<typeof extractGroupFailureDetail>>) => void;
+  };
   onQuit?: (stop: () => void) => void;
   resolveGroupDecisionCandidates?: GroupLearningDeps["resolveDecisionCandidates"];
   resolveGroupLaunch?: GroupLearningDeps["resolveGroupLaunch"];
@@ -350,7 +352,15 @@ export function registerEmployeesIpc({
     try {
       return await proposeGoal({ ...goalPlanner, host: requireHost(getHost), project: projectPath, signal: controller.signal }, goal);
     } catch (error) {
-      throw groupActionError(error);
+      if (isAbortError(error)) throw groupActionError(error);
+      // The generic IPC wrapper includes error messages and data. Never send
+      // raw provider replies, credentials or the goal to the UI or to logs.
+      const detail = extractGroupFailureDetail(error);
+      const code = detail?.code;
+      const errorCode = code && (Object.hasOwn(ErrorCodes, code) || code === "STARAI_LOGIN_REQUIRED" || code === "EMPTY_COMPLETION")
+        ? code : ErrorCodes.INTERNAL;
+      goalPlanner.onFailure?.({ ...detail, code: errorCode });
+      throw Object.assign(new Error("Group goal planning failed"), { errorCode });
     } finally {
       planning.delete(requestId);
     }

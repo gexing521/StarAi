@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,15 +70,15 @@ window.probe = async () => {
     }
   };
   await openGroup();
-  check(all("dialog[open] .starter-team-card").length === 5, "missing group templates");
+  check(all("dialog[open] .starter-team-card").length === 4, "missing group templates");
   const body = document.querySelector("dialog .group-create-body");
   check(body.scrollWidth <= body.clientWidth && body.clientHeight > 0, "template viewport");
   const teams = STARTER_EMPLOYEE_TEAMS;
   const card = team => all(".starter-team-card").find(el => el.textContent.includes(team.name));
   const start = async team => { card(team).querySelector("button").click(); await paint(); };
-  await portraits(".starter-team-card", 17);
+  await portraits(".starter-team-card", 14);
   const grid = document.querySelector(".starter-teams-grid");
-  for (const [width, expected] of [[1024, "2,3"], [800, "2,2,1"], [320, "1,1,1,1,1"]]) {
+  for (const [width, expected] of [[1024, "2,2"], [800, "2,2"], [320, "1,1,1,1"]]) {
     grid.style.width = width + "px";
     await paint();
     const rows = new Map();
@@ -103,9 +103,18 @@ window.probe = async () => {
   const first = records.get(teams[0].leaderPresetId);
   records.set(first.id, { ...first, body: "personal", avatarImage: "missing.png" });
   for (const [i, team] of teams.entries()) {
+    if (i === 0) {
+      useAppStore.setState({ openProjectPaths: ["/chosen"] });
+      await paint();
+      const project = document.querySelector("dialog .group-create-project select");
+      project.value = "/chosen";
+      project.dispatchEvent(new Event("change", { bubbles: true }));
+      await paint();
+    }
     await start(team);
     check(!document.querySelector("dialog[open]"), "template did not close on success");
     const config = groups[i]?.groupConfig;
+    check(groups[i].projectPath === (i === 0 ? "/chosen" : undefined), "template uses only this dialog's project");
     check(groups[i]?.title === team.name && config.mode === team.mode && config.leaderId === team.leaderPresetId &&
       config.memberIds.join() === team.memberPresetIds.join() && config.maxTurns >= config.memberIds.length, "incomplete roster");
     if (team.mode === "handoff") check(config.continuousHandoff === true, "starter handoff was capped");
@@ -116,8 +125,8 @@ window.probe = async () => {
   const installAll = () => all("button").find(b => b.textContent.includes(i18n.t("employees.starterTeams.installAll")));
   installAll().click();
   await paint();
-  check(records.size === 16 && records.get(first.id).body === "personal", "starter merge");
-  await portraits(".employee-card", 16);
+  check(records.size === 12 && records.get(first.id).body === "personal", "starter merge");
+  await portraits(".employee-card", 12);
   check(!installAll(), "install action still visible");
   const cancel = async () => {
     all("dialog button").find(b => b.textContent === "取消").click();
@@ -130,18 +139,18 @@ window.probe = async () => {
     return all(".employee-card").map(el => el.dataset.employeeId).sort();
   };
   check((await filter("写作")).join() === "wenxi-copywriter,xiazhi-writer", "unrelated creative roles in writing");
-  check((await filter("导演")).join() === "luoyin-mv,shenyan-director", "direction filter");
-  check((await filter("影音制作")).length === 4, "production filter");
+  check((await filter("导演")).join() === "shenyan-director", "direction filter");
+  check((await filter("影音制作")).length === 3, "production filter");
   check((await filter("设计")).join() === "linche-designer", "design filter");
   await filter("全部");
   const twin = { ...records.get("wenxi-copywriter"), id: "copy-twin", displayName: "另一位文案" };
   records.set(twin.id, twin);
   await useEmployeesStore.getState().refreshEmployees();
   await paint();
-  check(all(".employee-card").length === 16, "similar role not folded");
+  check(all(".employee-card").length === 12, "similar role not folded");
   document.querySelector(".employees-similar").click();
   await paint();
-  check(all(".employee-card").length === 17, "similar profile not reachable");
+  check(all(".employee-card").length === 13, "similar profile not reachable");
   records.delete(twin.id);
   await useEmployeesStore.getState().refreshEmployees();
   await paint();
@@ -162,13 +171,11 @@ window.probe = async () => {
       starAiGroup: { id: "minimax特价", chatModels: ["minimax-m4"] } }] });
   await paint();
   const chips = () => all(".employee-card .emp-meta-chip").filter(el => el.title === group && el.textContent === model);
-  check(chips().length === 5, "role models on employee cards");
-  const neonChips = () => all(".employee-card .emp-meta-chip").filter(el => el.title === neonGroup && el.textContent === neon);
-  check(neonChips().length === 10, "ten stable high-cache Neon roles");
-  check(!all(".employee-card .emp-meta-chip").some(el => el.textContent === "minimax-m4"), "stale M4 starter");
+  check(chips().length === 12, "all employee models use the GPT top route");
+  check(!all(".employee-card .emp-meta-chip").some(el => el.textContent === "minimax-m4"), "stale starter model");
   useAppStore.setState({ providers: [] });
   await paint();
-  check(!chips().length && !neonChips().length, "stale group after revocation");
+  check(!chips().length, "stale group after revocation");
   check([...records.values()].every(r => r.permissionPreset === "auto" && r.tools.includes("Bash")), "starter tools");
   all("button").find(b => b.textContent.includes(i18n.t("employees.actions.newEmployee"))).click();
   await paint();
@@ -220,8 +227,9 @@ win.webContents.on("console-message", e => console.error(e.message));
   app.exit(0);
 }).catch(e => { console.error(e.stack || e); app.exit(1); });`;
     const outfile = join(dir, "out/main/index.mjs");
+    await symlink(join(desktop, "node_modules"), join(dir, "node_modules"), "junction");
     await build({ stdin: { contents: main, resolveDir: join(desktop, "electron/main") },
-      outfile, bundle: true, platform: "node", format: "esm", external: ["electron"] });
+      outfile, bundle: true, platform: "node", format: "esm", packages: "external" });
     const env = { ...process.env, HOME: dir, USERPROFILE: dir };
     delete env.ELECTRON_RUN_AS_NODE;
     const { stdout } = await promisify(execFile)(resolveElectronBinary(root).electronBinary, [outfile], {

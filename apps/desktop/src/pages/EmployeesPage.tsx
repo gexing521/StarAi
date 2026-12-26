@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { employeeRoute } from "../../common/employee-routing";
+import { automaticEmployeeRole, employeeRoute } from "../../common/employee-routing";
 import {
   GROUP_COLLABORATION_MODES,
   MAX_GROUP_MEMBERS,
@@ -317,7 +317,7 @@ export function EmployeesPage() {
         <div className="employees-grid">
           {filteredEmployees.map((emp) => {
             const isSelected = selectedIds.includes(emp.id);
-            const automatic = !emp.model ? employeeRoute(emp.id, providers) : undefined;
+            const automatic = employeeRoute(automaticEmployeeRole(emp), providers);
             const routeName = automatic && providers.find(p => p.id === automatic.providerId)?.starAiGroup?.id;
             const shortModel = emp.model?.includes("/")
               ? emp.model.split("/").slice(1).join("/")

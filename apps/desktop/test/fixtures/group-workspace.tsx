@@ -65,6 +65,14 @@ const newGroup = '[data-nav="new-group"]';
 const launch = 'dialog [type="submit"]';
 const preview = 'dialog .group-goal-preview';
 const cancel = 'dialog .group-create-cancel';
+const projectSelector = "dialog .group-create-project select";
+async function selectGroupProject(path: string) {
+  const project = hit(projectSelector) as HTMLSelectElement;
+  project.value = path;
+  check(!project.disabled && project.value === path, `project available: ${path}`);
+  project.dispatchEvent(new Event("change", { bubbles: true }));
+  await paint();
+}
 const switchTo = (view: "goal" | "templates" | "manual") =>
   click(`dialog .settings-segment button:nth-child(${["goal", "templates", "manual"].indexOf(view) + 1})`);
 
@@ -117,9 +125,12 @@ async function checkGoalCreation() {
   } });
   const employees = useEmployeesStore.getState().employees;
   useEmployeesStore.setState({ employees: employees.slice(0, 1) });
-  useAppStore.setState({ activeProjectPath: "/demo" });
+  useAppStore.setState({ activeProjectPath: "/demo", openProjectPaths: ["/demo", "/other", "/old", "remote-project:remote"],
+    openProjects: [{ path: "/demo", name: "Demo" }, { path: "/other", name: "Other" }], projectMeta: { "/old": { archived: true } } });
   await click(newGroup);
   check(find('dialog[data-view="goal"] textarea') && !find("dialog .starter-team-card"), "goal first");
+  const project = hit(projectSelector) as HTMLSelectElement;
+  check(project.value === "/demo" && project.options.length === 3 && project.selectedOptions[0].text.includes("Demo"), "current local project and temporary option");
   check(find("dialog [role=alert]") && hit("dialog .group-install-starters") && !plans.length, "starter recovery before planning");
   useEmployeesStore.setState({ employees });
   await paint();
@@ -148,12 +159,15 @@ async function checkGoalCreation() {
   finishPlan();
   await paint();
   check(cancelled.at(-1) === plans[2].requestId && !find(".group-goal-plan"), "project switch cancels planning");
-  for (const code of ["INVALID_ARGUMENT", "NOT_FOUND"]) {
+  for (const code of ["MODEL_NOT_CONFIGURED", "PROVIDER_RATE_LIMITED", "WORKSPACE_REQUIRED", "TIMEOUT", "INVALID_ARGUMENT", "NOT_FOUND"]) {
     await click(preview);
     finishPlan(code);
     await paint();
     const alert = find("dialog [role=alert]");
     check(alert && !/Private|groupChat\./.test(alert.innerText) && !created.length, `localized ${code}`);
+    if (code === "WORKSPACE_REQUIRED") check(alert.innerText.includes("项目"), "workspace guidance");
+    if (code === "TIMEOUT") check(alert.innerText.includes("超时"), "timeout guidance");
+    if (code === "PROVIDER_RATE_LIMITED") check(alert.innerText.includes("频繁"), "rate limit guidance");
   }
   hit("dialog .group-install-starters");
   await typeGoal(goal);
@@ -165,6 +179,22 @@ async function checkGoalCreation() {
   useAppStore.setState({ activeProjectPath: "/demo" });
   await paint();
   check(!find(".group-goal-plan"), "old project preview discarded");
+  await click(launch);
+  const pendingId = plans.at(-1)?.requestId;
+  await selectGroupProject("/other");
+  finishPlan();
+  await paint();
+  check(cancelled.at(-1) === pendingId && !created.length && !sent.length && !find(".group-goal-plan"), "local selection cancels late launch");
+  await click(preview);
+  finishPlan();
+  await paint();
+  check(plans.at(-1)?.projectPath === "/other" && useAppStore.getState().activeProjectPath === "/demo", "preview stays scoped to dialog");
+  await selectGroupProject("");
+  check(!find(".group-goal-plan") && (find("dialog textarea") as HTMLTextAreaElement).value === goal, "replace project, not goal");
+  await switchTo("templates");
+  check((find(projectSelector) as HTMLSelectElement).value === "", "explicit temporary choice retained");
+  await switchTo("goal");
+  await selectGroupProject("/other");
   await click(preview);
   finishPlan();
   await paint();
@@ -197,24 +227,43 @@ async function checkGoalCreation() {
   (find("dialog form") as HTMLFormElement).requestSubmit();
   await paint();
   check(created.length === 1 && sent.length === 1 && !find("dialog [role=alert]").innerText.includes("Private"), "failed send after a single creation");
+  check(find(projectSelector).matches(":disabled"), "retry remains bound to its original team");
   failSend = false;
   await click(launch);
   const config = created[0].groupConfig;
   check(!find("dialog") && plans.length === count && created.length === 1 && sent.length === 2 &&
     sent.every(s => s.sessionId === "test-group" && s.text === goal && s.goalPlan.leaderId === "member-3" &&
       s.goalPlan.tasks.length === 2 && s.goalPlan.tasks[0].assignee === "member-2"), "retry sends the edited proposal to the same team");
-  check(created[0].projectPath === "/demo" && config?.mode === "handoff" && config.maxRounds === 6 && config.continuousHandoff === false &&
+  check(created[0].projectPath === "/other" && config?.mode === "handoff" && config.maxRounds === 6 && config.continuousHandoff === false &&
     config.leaderId === "member-3" && config.memberIds.join() === "member-3,member-2", "bounded roster follows assignments");
   await click(newGroup);
-  await typeGoal(goal);
+  const originalPick = api.pickProjectFolders;
+  api.pickProjectFolders = async () => ({ folders: ["/folder with spaces/art"] });
+  await click("dialog .group-create-project button");
+  check((find(projectSelector) as HTMLSelectElement).value === "/folder with spaces/art" &&
+    useAppStore.getState().activeProjectPath === "/demo", "choosing a new directory does not switch workspace");
+  api.pickProjectFolders = async () => ({ canceled: true, folders: [] });
+  await click("dialog .group-create-project button");
+  api.pickProjectFolders = originalPick;
+  await typeGoal("画个鸟");
   await click(launch);
   finishPlan();
   await paint();
   check(!find("dialog") && created.length === 2 && sent.length === 3 && sent[2].goalPlan.leaderId === "member-0" &&
     new Set(plans.map(p => p.requestId)).size === plans.length, "direct start uses a fresh proposal");
+  check(plans.at(-1)?.projectPath === "/folder with spaces/art" && created[1].projectPath === plans.at(-1)?.projectPath &&
+    sent[2].text === "画个鸟", "direct start uses picked folder, cancel leaves selection intact");
+  await click(newGroup);
+  await selectGroupProject("");
+  await typeGoal("Compare options");
+  await click(launch);
+  proposal.plan = { ...plan, tasks: plan.tasks.map(task => ({ ...task, outputs: [] })) };
+  finishPlan();
+  await paint();
+  check(!find("dialog") && !plans.at(-1)?.projectPath && created.length === 3 && !created[2].projectPath, "explicit temporary never inherits active project");
   api.createSession = originalCreate;
   Object.assign(window.piDesktop, { invoke: originalInvoke });
-  useAppStore.setState({ activeProjectPath: undefined, activeSessionId: undefined, sessions: [], retainedSessionIds: [] });
+  useAppStore.setState({ activeProjectPath: undefined, activeSessionId: undefined, openProjects: [], openProjectPaths: [], projectMeta: {}, sessions: [], retainedSessionIds: [] });
 }
 
 async function run() {
@@ -260,9 +309,11 @@ async function run() {
   check(find('dialog[data-view="manual"] .group-create-roster label:nth-child(2) :checked'), "directory preselection opens manual");
   flushSync(() => root.render(<SidebarPrimaryNav onNewTask={() => {}} />));
   await paint();
+  useAppStore.setState({ openProjectPaths: ["/manual"] });
   await click(newGroup);
   await typeGoal("Goal draft");
   await switchTo("manual");
+  await selectGroupProject("/manual");
   check(find("dialog").innerText.includes("团队负责人"), "missing guidance");
   await click(".group-create-roster label:first-child");
   await switchTo("templates");
@@ -285,6 +336,7 @@ async function run() {
   check(!created && !find('dialog [type="submit"]').matches(":disabled"), "preview before creation");
   await click('dialog [type="submit"]');
   check(!find("dialog") && created.groupConfig.avatarImage === "group-draft.png" && created.groupConfig.leaderId === "member-0", "group creation");
+  check(created.projectPath === "/manual", "manual group uses the dialog selection");
   function Workspace() {
     const session = useAppStore((s) => s.sessions[0]);
     return <div className="app-shell sidebar-collapsed" style={{ "--work-panel-width": "300px" }}>

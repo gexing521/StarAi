@@ -1,12 +1,12 @@
 import {
   ErrorCodes, MAX_GROUP_GOAL_LENGTH, MAX_GROUP_TASKS, MIN_GROUP_MEMBERS,
-  employeeProfileFromSubagentRecord, goalMemberIds, isActiveInProject, toolsForEmployeePermissionPreset,
+  employeeProfileFromSubagentRecord, goalMemberIds, isActiveInProject, isRetiredStarter, isStarAiProviderId, toolsForEmployeePermissionPreset,
   type EmployeeProfile, type GroupChatConfig, type GroupGoalPlan, type GroupTask, type UserSubagentRecord,
 } from "@pi-desktop/shared";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import { employeeScope, jobAllowsTool, requestedDiscipline } from "./employee-scope.ts";
 import { restrictsDispatch, type GroupCoordination } from "./group-coordination.ts";
-import { coversDelivery } from "./group-delivery-check.ts";
+import { coversDelivery, needsArtifact } from "./group-delivery-check.ts";
 import type { GroupCompletionFn, ResolvedGroupLaunch } from "./group-deps.ts";
 import { validatePlan } from "./group-plan-validation.ts";
 import { invalidArgument } from "./group-session.ts";
@@ -30,14 +30,19 @@ function exactFields(value: unknown, keys: string[]): value is Record<string, un
 }
 
 /** Mirror the existing tool and discipline intersection. A plan is not a new grant. */
+function canUseMedia(owner: EmployeeProfile, tool: string) {
+  return owner.permissionPreset === "auto" && toolsForEmployeePermissionPreset(owner.permissionPreset)
+    .every(name => owner.tools.includes("inherit") || owner.tools.includes(name)) && jobAllowsTool(owner, "work", tool);
+}
+
 function canProduce(owner: EmployeeProfile, path: string) {
   const allowed = toolsForEmployeePermissionPreset(owner.permissionPreset);
   const has = (name: string) => owner.tools.includes("inherit") || owner.tools.includes(name);
   if (allowed.some(name => has(name) && ["Write", "Edit", "Bash"].includes(name) && jobAllowsTool(owner, "work", name, { path }))) return true;
-  if (owner.permissionPreset !== "auto" || !allowed.every(has)) return false;
+  // Media requires the entire auto preset, not just a job title.
   const tool = /\.(?:png|jpe?g|webp)$/iu.test(path) ? "GenerateImages" : /\.(?:mp4|mov|webm)$/iu.test(path) ? "GenerateVideo"
     : /\.(?:mp3|wav|ogg|flac)$/iu.test(path) ? "GenerateAudio" : undefined;
-  return !!tool && jobAllowsTool(owner, "work", tool);
+  return !!tool && canUseMedia(owner, tool);
 }
 
 /** The planner and the renderer are both untrusted. Use the scheduler's plan validator, without legacy aliases. */
@@ -98,30 +103,53 @@ const SYSTEM = [
   `Use 1 to ${MAX_WORK} distinct work tasks, in the user's language. Use exact roster ids. No status, review, instructions to grant permissions or other fields.`,
   "Choose an independent lead who does no work tasks; the host adds final review and synthesis. Choose only qualified workers, reusing them for related steps. Do not invent capabilities.",
   "Each task needs a short unique ASCII id and a title of at most 160 characters. Reference earlier ids only for necessary dependencies; independent work runs concurrently.",
-  "Use outputs:[] for chat results. For requested files, include concrete unique project-relative paths and the actual final format. Require a workspace and a file-capable owner. Never substitute a preview. Return {} if impossible.",
+  "Use outputs:[] for chat results and images delivered in chat. For a drawing, assign one images:true specialist to generate it, not just a prompt. Do not invent an image file path.",
+  "Only declare files when requested. For files, require workspace:true and a file-capable owner, and include unique project-relative paths in the requested format. Never substitute a preview. Return {} if impossible.",
 ].join("\n");
 
 export async function proposeGoal(deps: ProposeGoalDeps, goal: string) {
   checkGoal(goal);
+  if (!deps.project && needsArtifact(goal)) {
+    throw Object.assign(new Error("Project outputs require a workspace"), { errorCode: ErrorCodes.WORKSPACE_REQUIRED });
+  }
   const timeout = AbortSignal.timeout(45_000);
   const signal = deps.signal ? AbortSignal.any([deps.signal, timeout]) : timeout;
+  try {
+    return await requestPlan(deps, goal, signal);
+  } catch (error) {
+    // The transport also reports deadline aborts as TURN_ABORTED. Only a
+    // caller cancellation should be treated as a superseded plan.
+    if (timeout.aborted && !deps.signal?.aborted) {
+      throw Object.assign(new Error("Goal planning timed out"), { errorCode: ErrorCodes.TIMEOUT });
+    }
+    throw error;
+  }
+}
+
+async function requestPlan(deps: ProposeGoalDeps, goal: string, signal: AbortSignal) {
   signal.throwIfAborted();
   const { subagents } = await deps.host.call<{ subagents: UserSubagentRecord[] }>("agents.list");
   signal.throwIfAborted();
-  const roster = subagents.filter(record => isActiveInProject(record, deps.project)).map(employeeProfileFromSubagentRecord);
+  const roster = subagents.filter(record => isActiveInProject(record, deps.project) && !isRetiredStarter(record)).map(employeeProfileFromSubagentRecord);
   if (roster.length < MIN_GROUP_MEMBERS) throw Object.assign(new Error("At least two experts are required"), { errorCode: ErrorCodes.NOT_FOUND });
-  const experts = roster.map(m => ({ id: m.id, role: safeGroupText(m.role).slice(0, 100), files: m.permissionPreset !== "readonly" }));
+  const experts = roster.map(m => ({
+    id: m.id, role: safeGroupText(m.role).slice(0, 100), files: m.permissionPreset !== "readonly",
+    ...(canUseMedia(m, "GenerateImages") ? { images: true } : {}),
+  }));
   const content = JSON.stringify({ goal: safeGroupText(goal), workspace: !!deps.project, experts });
   if (content.length > 32_000) throw invalidArgument("Expert roster exceeds planning capacity");
   const provider = await deps.resolveProvider();
   signal.throwIfAborted();
   const { text } = await deps.completeTurn(provider, { systemPrompt: SYSTEM, messages: [{ role: "user", content, timestamp: Date.now() }] }, "off", {
-    signal, maxOutputTokens: 2000, jsonObject: true, maxTransientRetries: 0, maxRateLimitRetries: 0,
+    signal, maxOutputTokens: 2000, maxTransientRetries: 0, maxRateLimitRetries: 0,
+    ...(isStarAiProviderId(provider.id) && provider.modelId === "deepseek-v4.1-flash" ? { jsonObject: true } : {}),
   });
   signal.throwIfAborted();
   if (text.length > 24_000) throw invalid();
+  // Accept a single Markdown wrapper, never extract a fragment from prose.
+  const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(text.trim());
   let raw: unknown;
-  try { raw = JSON.parse(text); } catch { throw invalid(); }
+  try { raw = JSON.parse(fenced?.[1] ?? text); } catch { throw invalid(); }
   const plan = validateGoal(raw, roster, goal);
   if (!deps.project && plan.tasks.some(t => t.outputs.length)) throw invalidArgument("Project outputs require a workspace");
   return { plan, eligibleIds: roster.map(m => m.id) };

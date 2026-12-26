@@ -5,7 +5,7 @@ import {
   type SubagentSource,
 } from "./subagent-definition.js";
 import type { UserSubagentRecord } from "./types/capabilities.js";
-import { starterPortrait } from "./employee-presets.js";
+import { starterForProfile, starterPortrait } from "./employee-presets.js";
 
 export const EMPLOYEE_AVATAR_TONES = [
   "cyan",
@@ -426,7 +426,7 @@ export function employeeProfileFromSubagentRecord(
   const avatarGlyph =
     record.avatarGlyph?.trim() ||
     defaultEmployeeAvatarGlyph(displayName, record.id);
-  const avatarImage = normalizeEmployeeAvatarImage(record.avatarImage) ?? starterPortrait(record.id);
+  const avatarImage = normalizeEmployeeAvatarImage(record.avatarImage) ?? (starterForProfile(record) && starterPortrait(record.id));
   const permissionPreset = deriveEmployeePermissionPreset(
     record.tools,
     record.permissionPreset,
@@ -474,7 +474,7 @@ export function employeeProfileFromDefinition(
   const avatarGlyph =
     definition.avatarGlyph?.trim() ||
     defaultEmployeeAvatarGlyph(displayName, definition.name);
-  const avatarImage = normalizeEmployeeAvatarImage(definition.avatarImage) ?? starterPortrait(definition.name);
+  const avatarImage = normalizeEmployeeAvatarImage(definition.avatarImage) ?? (starterForProfile(definition) && starterPortrait(definition.name));
   const tools = definition.inheritTools
     ? ["inherit", ...definition.tools]
     : [...definition.tools];

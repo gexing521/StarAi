@@ -1,25 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { EMPLOYEE_STARTER_PRESETS } from "@pi-desktop/shared";
+import { EMPLOYEE_STARTER_PRESETS, PREVIOUS_EMPLOYEE_STARTER_PRESETS, RETIRED_STARTER_EMPLOYEE_IDS } from "@pi-desktop/shared";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { employeeRoute, employeeDelegate, groupDecisionRoute, groupDecisionRoutes } = await import("../common/employee-routing.ts");
-const gpt = "gpt-6.3-astra", opus = "claude-opus-5-5", neon = "gemini-4-neon", flash = "deepseek-v4.1-flash";
-const m4 = "minimax-m4";
+const gpt = "gpt-6.3-astra", opus = "claude-opus-5-5", flash = "deepseek-v4.1-flash";
 function group(id, model, ratio = 1) {
   return { id: `starai-managed-${id}`, enabled: true, starAiGroup: { id, ratio, chatModels: [model] }, models: [{ id: model }] };
 }
 const providers = [group("vip用户gpt", gpt, 3), group("gpt顶级渠道[推荐]", gpt, .3),
-  group("claude-ccmax[0注入现签]", opus, 1.3), group("minimax特价", m4, .1),
-  group("Gemini分组-自建-高缓", neon), group("Gemini稳定分组-高缓", neon, 1.4),
+  group("GPT顶级渠道-高速", gpt, .4), group("gpt顶级渠道-Pro", gpt, .7),
+  group("gpt顶级渠道", gpt, .8), group("gpt顶级渠道_extra", gpt, .9),
   group("DeepSeek【自建】", flash, .3), group("Deepseek【官key】", flash, .5), group("auto", flash, "auto")];
 
-test("group decisions prefer only the live high-concurrency Flash grant, independent of employee pricing", () => {
+test("group decisions retain their separately authorized high-concurrency Flash route", () => {
   const fast = group("DeepSeek【高并发】", flash, .1);
   assert.deepEqual(groupDecisionRoute([...providers, fast]), { providerId: fast.id, modelId: flash });
   assert.equal(groupDecisionRoute([fast], "local-only"), undefined);
   assert.equal(groupDecisionRoute([fast], providers[0].id).providerId, fast.id);
-  assert.equal(employeeRoute("zhouyan-researcher", [fast, ...providers]).providerId, providers[7].id);
   for (const bad of [{ ...fast, enabled: false }, { ...fast, id: "custom" }, { ...fast, models: [] },
     { ...fast, starAiGroup: { ...fast.starAiGroup, chatModels: [] } }, group("DeepSeek【高并发】", "deepseek-v4-pro"),
     group("DeepSeek【非高并发】", flash), group("auto", flash)]) {
@@ -27,64 +25,50 @@ test("group decisions prefer only the live high-concurrency Flash grant, indepen
   }
 });
 
-test("all 16 starters request max; ten use Neon, five use Astra and one uses Flash", () => {
-  const selected = new Map([[gpt, 1], [neon, 5], [flash, 7]]);
-  assert.equal(EMPLOYEE_STARTER_PRESETS.length, 16);
-  assert.deepEqual([neon, gpt, flash].map(model => EMPLOYEE_STARTER_PRESETS.filter(p => p.recommendedModelHint === model).length), [10, 5, 1]);
+test("12 current and 4 historical employees default to a live authorized GPT top grant", () => {
+  assert.equal(EMPLOYEE_STARTER_PRESETS.length, 12);
+  assert.equal(PREVIOUS_EMPLOYEE_STARTER_PRESETS.length, 16);
   for (const preset of EMPLOYEE_STARTER_PRESETS) {
-    assert.equal(preset.thinkingLevel, "max");
-    const route = employeeRoute(preset.id, providers.toReversed());
-    assert.equal(route.providerId, providers[selected.get(preset.recommendedModelHint)].id);
-    assert.equal(route.modelId, preset.recommendedModelHint);
+    assert.equal(preset.recommendedModelHint, gpt, preset.id);
+    assert.equal(preset.recommendedGroupHint, "gpt顶级渠道", preset.id);
+    assert.equal(preset.thinkingLevel, "max", preset.id);
   }
-  for (const [name, expected] of [["chenmo-engineer", gpt], ["linche-designer", neon], ["wenxi-copywriter", neon], ["zhouyan-researcher", flash]]) {
-    assert.equal(employeeRoute(name, providers).modelId, expected);
-    const role = employeeDelegate({ name, source: "user", thinkingLevel: "max" }, providers);
-    assert.equal(employeeDelegate({ name, source: "user" }, providers).thinkingLevel, undefined);
-    assert.equal(role.model.modelId, expected);
-    assert.equal(role.thinkingLevel, "max");
+  for (const preset of PREVIOUS_EMPLOYEE_STARTER_PRESETS.filter(p => RETIRED_STARTER_EMPLOYEE_IDS.includes(p.id))) {
+    assert.deepEqual(employeeRoute(preset.id, providers), { providerId: providers[4].id, modelId: gpt });
+  }
+  assert.equal(employeeRoute("suhe-pm", providers).providerId, providers[4].id);
+  assert.equal(employeeRoute("suhe-pm", [providers[1], providers[3]]).providerId, providers[1].id);
+  assert.equal(employeeRoute("suhe-pm", [providers[0], providers[3]]).providerId, providers[3].id);
+  assert.equal(employeeRoute("suhe-pm", [providers[0], providers[2]]).providerId, providers[2].id);
+  for (const bad of [providers[0], group("vip gpt顶级渠道", gpt), group("gpt顶级渠道_extra", gpt),
+    { ...providers[1], enabled: false }, { ...providers[1], id: "custom" }, { ...providers[1], models: [] },
+    { ...providers[1], starAiGroup: { ...providers[1].starAiGroup, chatModels: [] } }]) {
+    assert.equal(employeeRoute("suhe-pm", [bad]), undefined);
+  }
+  assert.equal(employeeRoute("custom", providers), undefined);
+});
+
+test("employee routing never takes over explicit pins, fallback lists, builtins or mode owners", () => {
+  for (const role of [
+    { name: "suhe-pm", source: "user", model: { providerId: "manual", modelId: gpt } },
+    { name: "suhe-pm", source: "user", fallbackModels: [{ providerId: "manual", modelId: gpt }] },
+    { name: "suhe-pm", source: "user", prompt: "This is a different custom profile" },
+    { name: "suhe-pm", source: "builtin" },
+    { name: "suhe-pm", source: "user", modeOwner: "mode" },
+  ]) assert.deepEqual(employeeDelegate(role, providers), role);
+  for (const preset of EMPLOYEE_STARTER_PRESETS) {
+    const role = employeeDelegate({ name: preset.id, source: "user", prompt: preset.body, thinkingLevel: "max" }, providers);
+    assert.deepEqual(role.model, { providerId: providers[4].id, modelId: gpt }, preset.id);
+    assert.equal(role.prompt, preset.body);
   }
 });
 
-test("the seven former M4 starters require the authorized high-cache Neon route, not lookalikes or M4", () => {
-  const name = "linche-designer";
-  const target = providers[5];
-  const plain = group("Gemini稳定分组", neon, 2);
-  const alternatives = [providers[2], providers[3], providers[4], plain, group("auto", neon, 4),
-    group("Gemini稳定分组-高缓", "gemini-4-helium"), group("Gemini稳定分组-高缓备用", neon, 5)];
-  for (const id of ["guchuan-board", "linche-designer", "luoyin-mv", "moran-art", "shenyan-director", "suhe-pm", "tangli-pixel"]) {
-    assert.deepEqual(employeeRoute(id, [...alternatives, target]), { providerId: target.id, modelId: neon });
-    assert.equal(employeeRoute(id, alternatives), undefined);
-  }
-  for (const unavailable of [{ ...target, enabled: false }, { ...target, id: "custom" }, { ...target, models: [] },
-    { ...target, starAiGroup: { ...target.starAiGroup, chatModels: [] } }]) {
-    assert.equal(employeeRoute(name, [unavailable, ...alternatives]), undefined);
-  }
-  for (const [providerId, modelId] of [[providers[2].id, opus], [providers[3].id, m4]]) {
-    const pinned = { name, source: "user", model: { providerId, modelId }, thinkingLevel: "low" };
-    assert.deepEqual(employeeDelegate(pinned, providers), pinned);
-  }
-  assert.equal(employeeRoute("wenxi-copywriter", [plain]).providerId, plain.id);
-});
-
-test("eligible account routes only; domestic ranking uses the effective price of that model", () => {
-  const target = providers[1];
-  for (const row of [{ ...target, enabled: false }, { ...target, id: "custom" }, { ...target, models: [] },
-    { ...target, starAiGroup: { ...target.starAiGroup, chatModels: [] } }, providers[0]]) {
+test("revoked, lookalike, disabled and unbound GPT groups never trigger cross-account replacement", () => {
+  for (const row of [providers[0], group("gpt顶级渠道", "gpt-6.3-mini"), { ...providers[4], enabled: false }]) {
     assert.equal(employeeRoute("chenmo-engineer", [row]), undefined);
   }
-  const premium = group("DeepSeek【高并发】", flash, .9);
-  assert.equal(employeeRoute("zhouyan-researcher", [...providers, premium]).providerId, premium.id);
-  assert.equal(employeeRoute("custom", providers), undefined);
-  for (const role of [{ source: "builtin" }, { source: "user", model: { providerId: "mine", modelId: "mine" } }, { source: "user", modeOwner: "mode" }]) {
-    const item = { name: "chenmo-engineer", ...role, thinkingLevel: "low" };
-    assert.deepEqual(employeeDelegate(item, providers), item);
-  }
-});
-
-test("groupDecisionRoutes falls back to alternate Flash and leader routes when primary group is absent", () => {
-  const routes = groupDecisionRoutes(providers, providers[0].id, { providerId: providers[1].id, modelId: gpt });
-  assert.equal(routes[0].modelId, flash);
-  assert.equal(routes.at(-1).providerId, providers[1].id);
+  const localDecision = groupDecisionRoutes(providers, providers[0].id, { providerId: providers[4].id, modelId: gpt });
+  assert.equal(localDecision[0].modelId, flash);
+  assert.equal(localDecision.at(-1).providerId, providers[4].id);
   assert.deepEqual(groupDecisionRoutes(providers, "local-only"), []);
 });

@@ -1,6 +1,8 @@
 import { modelConfigWithBinding, optionalProviderHeaders, visionFromModelConfig } from "@pi-desktop/agent-runtime";
-import { ErrorCodes, isStarAiProviderId, modelSupportsConversation, OAUTH_AUTH_KIND } from "@pi-desktop/shared";
+import { ErrorCodes, isStarAiChatModel, isStarAiProviderId, modelSupportsConversation, OAUTH_AUTH_KIND } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
+import type { Logger } from "../logger";
+import { loadLaunchDirectory, type LaunchDirectorySync } from "./launch-directory.ts";
 import type { ModelsDevCatalog } from "../models-dev-catalog";
 import type { VendorOAuth } from "../oauth";
 import type { RuntimeProvider, SessionCapabilityDefaults } from "./provider-catalog";
@@ -44,10 +46,37 @@ export async function bindOneShotProvider(input: OneShotBindings, provider: Runt
 /** Before a group exists, only the configured chat account may receive the goal. */
 export async function resolveGoalProvider(input: OneShotBindings & { providers: RuntimeProvider[]; defaults: SessionCapabilityDefaults }) {
   const provider = input.providers.find(p => p.id === input.defaults.defaultProviderId);
-  const model = input.defaults.defaultModelId || provider?.models?.[0]?.id || provider?.defaultModelId;
-  if (provider && model && (!isStarAiProviderId(provider.id) || provider.starAiGroup?.chatModels?.includes(model))) {
+  // A managed directory also contains media models. Only its live, bound chat
+  // grants are candidates. Never replace an explicit selection or change accounts.
+  const managed = isStarAiProviderId(provider?.id);
+  const grants = provider?.starAiGroup?.chatModels ?? [];
+  const eligible = (id: string) => grants.includes(id) && isStarAiChatModel(id) &&
+    provider?.models?.some(binding => binding.id === id);
+  const implicit = managed
+    ? (provider?.defaultModelId && eligible(provider.defaultModelId) ? provider.defaultModelId : grants.find(eligible))
+    : (provider?.defaultModelId && modelSupportsConversation(provider.defaultModelId) ? provider.defaultModelId
+      : provider?.models?.find(row => modelSupportsConversation(row.id))?.id);
+  const model = input.defaults.defaultModelId || implicit;
+  if (provider && model && (!managed || eligible(model))) {
     const bound = await bindOneShotProvider(input, provider, model);
     if (bound && modelSupportsConversation(model, bound.modelConfig)) return bound;
   }
   throw Object.assign(new Error("Select an available default chat model"), { errorCode: ErrorCodes.MODEL_NOT_CONFIGURED });
+}
+
+/** Join sign-in publication before a goal, but pin any existing account and model. */
+export async function loadGoalProvider(input: OneShotBindings & LaunchDirectorySync & {
+  host: HostProcess;
+  logger: Logger;
+  catalog: Pick<ModelsDevCatalog, "ensureLoaded" | "configureAccount" | "modelConfigFor">;
+}) {
+  const { host, catalog, logger } = input;
+  const settings = await host.call<SessionCapabilityDefaults>("settings.get");
+  const { providers, modelDefaults } = await loadLaunchDirectory(
+    host, logger, undefined, settings.defaultProviderId, settings, input,
+  );
+  await catalog.ensureLoaded();
+  const selected = providers.providers.find(p => p.id === modelDefaults.defaultProviderId);
+  if (selected) catalog.configureAccount(selected);
+  return resolveGoalProvider({ ...input, providers: providers.providers, defaults: modelDefaults });
 }

@@ -1,4 +1,4 @@
-import { findEmployeeStarterPreset, type EmployeeProfile } from "@pi-desktop/shared";
+import { findEmployeeStarterPreset, isRetiredStarter, type EmployeeProfile } from "@pi-desktop/shared";
 
 export const EXPERT_CATEGORIES: readonly string[] = [
   "product", "engineering", "design", "research", "writing", "direction", "visual", "production", "operations", "general",
@@ -29,6 +29,7 @@ export function expertCategory(profile: Pick<EmployeeProfile, "id" | "category" 
 export function compactExperts(profiles: readonly EmployeeProfile[], selected: readonly string[]) {
   const groups = new Map<string, EmployeeProfile>();
   for (const profile of profiles) {
+    if (isRetiredStarter(profile)) continue;
     const role = profile.role?.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
     const key = role ? JSON.stringify([expertCategory(profile), role]) : profile.id;
     const first = groups.get(key);

@@ -37,10 +37,10 @@ async function fixture(t) {
   return { boot, staff, failed, attempts, warnings };
 }
 
-test("first desktop boot populates the complete roster before opening Employees; restart respects deletion", async t => {
+test("first desktop boot installs twelve current starters and restart respects deletion", async t => {
   const { boot, staff, attempts } = await fixture(t);
   await boot();
-  assert.equal(staff.size, 16);
+  assert.equal(staff.size, 12);
   for (const p of presets) {
     const employee = staff.get(p.id);
     assert.equal(employee.displayName, p.displayNameEn);
@@ -49,8 +49,8 @@ test("first desktop boot populates the complete roster before opening Employees;
   }
   staff.delete(presets[0].id);
   await boot();
-  assert.equal(staff.size, 15);
-  assert.equal(attempts.length, 16);
+  assert.equal(staff.size, 11);
+  assert.equal(attempts.length, 12);
 });
 
 test("upgrade leaves edited and disabled profiles untouched, retries only incomplete presets", async t => {
@@ -60,7 +60,7 @@ test("upgrade leaves edited and disabled profiles untouched, retries only incomp
   staff.set("private", { id: "private" });
   failed.add(presets[1].id);
   await boot();
-  assert.equal(staff.size, 16);
+  assert.equal(staff.size, 12);
   assert.ok(warnings.length);
   assert.ok(!attempts.includes(personal.id));
   staff.delete(presets[2].id);

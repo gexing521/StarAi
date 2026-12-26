@@ -5,12 +5,31 @@ import {
   MIN_GROUP_MEMBERS, type EmployeeProfile, type GroupGoalPlan,
 } from "@pi-desktop/shared";
 import { employeesApi } from "../../../lib/employees-api";
+import { groupActionErrorCode } from "../../../lib/group-action-error";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
 
 type Proposal = Awaited<ReturnType<typeof employeesApi.planGroupGoal>>;
 type Operation = { requestId?: string; stale: boolean };
-type GoalError = "missing" | "invalid" | "failed" | "createFailed" | "sendFailed" | "staleTeam";
+type GoalError = "missing" | "invalid" | "failed" | "createFailed" | "sendFailed" | "staleTeam" |
+  "workspaceRequired" | "modelRequired" | "timeout" | "rateLimit" | "connection";
+
+function planningIssue(code: string | null): GoalError {
+  switch (code) {
+    case "NOT_FOUND": return "missing";
+    case "INVALID_ARGUMENT": return "invalid";
+    case "WORKSPACE_REQUIRED": return "workspaceRequired";
+    case "MODEL_NOT_CONFIGURED":
+    case "PROVIDER_SECRET_MISSING":
+    case "PROVIDER_UNAUTHORIZED":
+    case "STARAI_LOGIN_REQUIRED": return "modelRequired";
+    case "TIMEOUT": return "timeout";
+    case "PROVIDER_RATE_LIMITED": return "rateLimit";
+    case "NETWORK_ERROR":
+    case "STREAM_FAILED": return "connection";
+    default: return "failed";
+  }
+}
 
 function eligibleExperts(employees: EmployeeProfile[], proposal?: Proposal) {
   return employees.filter(e => e.enabled !== false && (!proposal || proposal.eligibleIds.includes(e.id)));
@@ -23,7 +42,7 @@ function assignmentError(plan: GroupGoalPlan, experts: EmployeeProfile[]) {
   if (!plan.tasks.length || ids.length > MAX_GROUP_MEMBERS || ids.some(id => !experts.some(e => e.id === id))) return "invalid";
 }
 
-export function useGroupGoal(onClose: () => void) {
+export function useGroupGoal(onClose: () => void, projectPath: string | null) {
   const { t } = useTranslation();
   const employees = useEmployeesStore(s => s.employees);
   const ready = useEmployeesStore(s => s.loaded && !s.loading);
@@ -71,12 +90,17 @@ export function useGroupGoal(onClose: () => void) {
     eligibleExperts(employees).length >= MIN_GROUP_MEMBERS;
   const canLaunch = !invalid && !staleTeam && (canPlan || (!!sessionId && ready && phase === "idle"));
 
-  function editGoal(text: string) {
+  function resetPlan() {
     if (locked) return;
     cancelPlanning();
-    setGoal(text);
     setProposal(undefined);
     setError(undefined);
+  }
+
+  function editGoal(text: string) {
+    if (locked) return;
+    resetPlan();
+    setGoal(text);
   }
 
   function editPlan(plan: GroupGoalPlan) {
@@ -99,7 +123,7 @@ export function useGroupGoal(onClose: () => void) {
         setPhase("planning");
         setProposal(undefined);
         op.requestId = crypto.randomUUID();
-        result = await employeesApi.planGroupGoal({ goal, projectPath: app.activeProjectPath, requestId: op.requestId });
+        result = await employeesApi.planGroupGoal({ goal, projectPath: projectPath ?? undefined, requestId: op.requestId });
         if (!current()) return;
         op.requestId = undefined;
         setProposal(result);
@@ -112,7 +136,7 @@ export function useGroupGoal(onClose: () => void) {
         const created = await store.createGroupChat({
           title: goal.trim().replace(/\s+/g, " ").slice(0, MAX_SESSION_TITLE_LENGTH),
           memberIds: goalMemberIds(plan), leaderId: plan.leaderId, mode: "handoff",
-          continuousHandoff: false, maxRounds: 6, deferOpen: true,
+          projectPath, continuousHandoff: false, maxRounds: 6, deferOpen: true,
         });
         if (!created) {
           if (current()) setError("createFailed");
@@ -138,10 +162,10 @@ export function useGroupGoal(onClose: () => void) {
       void app.selectSession(id).catch(() => app.showToast(t("groupChat.goal.openFailed"), { variant: "error" }));
     } catch (err) {
       if (!current()) return;
-      const code = err && typeof err === "object" && "errorCode" in err ? err.errorCode : undefined;
+      const code = groupActionErrorCode(err);
       if (id) setError(code === "INVALID_ARGUMENT" || code === "NOT_FOUND" ? "staleTeam" : "sendFailed");
       else if (!op.requestId) setError("createFailed");
-      else setError(code === "NOT_FOUND" ? "missing" : code === "INVALID_ARGUMENT" ? "invalid" : "failed");
+      else setError(planningIssue(code));
     } finally {
       if (active.current === op) {
         active.current = null;
@@ -152,6 +176,6 @@ export function useGroupGoal(onClose: () => void) {
 
   return {
     goal, plan: proposal?.plan, experts, issue, missing, locked, canPlan, canLaunch, phase,
-    editGoal, editPlan, cancelPlanning, run, retrySend: !!sessionId,
+    editGoal, editPlan, resetPlan, cancelPlanning, run, retrySend: !!sessionId,
   };
 }

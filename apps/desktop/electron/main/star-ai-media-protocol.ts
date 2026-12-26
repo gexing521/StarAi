@@ -10,8 +10,7 @@ import {
   GENERATED_MEDIA_MAX_BYTES,
   GENERATED_MEDIA_SCHEME,
   isSafeEmployeeAvatarFilename,
-  EMPLOYEE_STARTER_PRESETS,
-  starterPortrait,
+  isBundledStarterPortrait,
   parseByteRange,
 } from "@pi-desktop/shared";
 
@@ -127,7 +126,7 @@ export function installGeneratedMediaProtocol(dataDir: string): void {
         return notFound();
       }
       if (!isSafeEmployeeAvatarFilename(filename)) return notFound();
-      const bundled = EMPLOYEE_STARTER_PRESETS.some((p) => starterPortrait(p.id) === filename);
+      const bundled = isBundledStarterPortrait(filename);
       const avatarRoot = bundled
         ? join(app.isPackaged ? process.resourcesPath : join(getModuleDirectory(import.meta.url), "../../resources"), "employee-portraits")
         : join(homedir(), ".agents", "employee-avatars");

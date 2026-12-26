@@ -3,24 +3,23 @@
 ## E2E-EMPLOYEES-creative-crews
 
 Boot a fresh isolated profile offline without visiting Star Atlas. Verify
-all sixteen staff are already available with no install action on opening
-the page. Upgrade a partial roster, preserving disabled and customized staff
-and unrecognized same-name files. Remove a starter, restart, verify it stays
-removed, then restore manually. With an authorized simulated directory check
-individual sessions, group speakers and delegates choose GPT top, stable
-Gemini Neon and the highest numeric DeepSeek multiplier.
-Verify the New employee editor selects `max`, a lower selection is retained,
-and each model runs at its highest supported level by default. For recovery, start
-with missing staff and simulate a persistent write failure. Verify starter card
-images decode. Fail one member installation: show the error, create no group,
-then retry without overwriting existing staff. Create all five teams. Verify
-the displayed names, roles and counts correspond to the created rosters in
-order (4, 4, 3, 3, 3), with the configured leader and mode. Verify the decision
-council needs no developer and production handoffs end in engineering. Check narrow and
-wide layout. Install the remaining presets and check sixteen portraits.
-Verify a missing personal photo falls back to the starter portrait on the
-employee card. Preserve a custom prompt; upgrade only untouched old text.
-Test a shared team import with a renamed starter and verify the bundled image.
+twelve current staff are available with no install action. Keep all four retired
+records and sixteen portrait paths available for history, without creating the
+retired profiles on first run. Upgrade a partial roster and refresh edited, pinned and disabled owned
+profiles once. Verify that unrecognized same-name files survive even with
+an old receipt. Race an update and verify that a restart retries it. Remove a current starter and verify
+restart does not recreate it. Using a simulated authorized account, verify all
+twelve current roles and all four retired IDs route only to the live GPT top
+grant in direct sessions, group speakers and delegates. Check exact, `[推荐]`
+and `-高速` groups; reject VIP/lookalike, disabled and unbound groups. Preserve
+explicit choices, employee pins and fallback lists. Verify new-employee `max`,
+lower-effort editing, and launch at each model's highest supported level. Simulate
+creation failures and verify no partial group; retry without overwriting staff.
+Verify current portraits decode. Create the four templates and check their
+rosters in order (4, 4, 3, 3), leaders and modes; decision needs no developer,
+and both production handoffs end in engineering. Check narrow and wide layouts.
+Verify missing custom portraits fall back correctly; preserve user-created employees
+and same-version edits. Test a renamed starter import image.
 
 ## E2E-COMPOSER-literal-paths
 
@@ -48,7 +47,7 @@ Coverage: `group-orchestrator.test.mjs`, `group-chat-ui.test.mjs`,
 
 Check all starters and the New employee editor default to `auto`. Lower a
 permission, restart, and verify the choice survives; verify original defaults
-upgrade once without restoring deleted employees or replacing pinned models.
+refresh on the next version without restoring deleted employees or changing custom profiles.
 With an isolated Host, scripted provider and local workspace, have the lead
 read the input, a technical peer write, edit and run a command, and the lead
 read back the actual file. Check the same profile as an executor, an opening
@@ -82,6 +81,13 @@ and change projects while it is pending. Reject late responses. Preview the
 steps, dependencies and file outputs, reassign two steps to the same specialist
 and choose another reviewer. Block self-review. Retry a failed send without
 creating another group. Also launch directly from a goal without previewing.
+
+Select another open project and a new folder without changing the active
+workspace. Check that the selected project is used for preview and creation,
+and a temporary selection never inherits it. Test a drawing with a single
+fenced JSON response from a chat endpoint that rejects forced JSON mode.
+Check that file export without a project makes no provider request, and
+timeout, rate limit and model errors show localized, non-sensitive guidance.
 
 Run a scripted group. Verify the original goal, visible running tasks, no
 second planning pass and a single independent read-only synthesis. Reject
@@ -301,13 +307,10 @@ an ordinary retry question and a baton across Continue. Attempt a source
 write as a designer: no denied content, troubleshooting or replay; the
 permitted specialist acts independently. Without a specialist, stop.
 
-With MiniMax and multiple Gemini groups authorized, verify the seven former
-M4 roles select `Gemini稳定分组-高缓` / `gemini-4-neon` on their cards and in
-the delegate catalog. Check direct and group launches use this same route
-at `xhigh`. Remove the grant and verify session inheritance, not selection
-by price or a similarly named group. Check manual pins including M4,
-the separate Flash supervisor, and one-time upgrade of unchanged `xhigh`
-profiles without reapplying tool grants or restoring deleted employees.
+With multiple authorized services, verify all current starters prefer the
+live GPT top group and `gpt-6.3-astra` for direct, group and delegate
+launches. Check explicit pins and fallbacks after setup, authorization
+revocation, account changes and the independent Flash supervisor.
 Coverage: `employee-routing.test.mjs`, `employee-session-launch.test.mjs`
 and `creative-crew-user-path.test.mjs`.
 

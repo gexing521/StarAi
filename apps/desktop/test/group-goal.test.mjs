@@ -91,3 +91,116 @@ test("reject unusable outputs, invalid JSON and explicit restrictions; do not ru
   await assert.rejects(proposeGoal({ ...deps, completeTurn: async () => ({ text: JSON.stringify(filePlan) }) }, goal), invalid);
   await assert.rejects(proposeGoal({ ...deps, host: { call: async () => ({ subagents: [worker] }) } }, goal), { errorCode: "NOT_FOUND" });
 });
+
+test("an implicit model uses the selected group's granted chat model, not its first marketplace item", async () => {
+  const { resolveGoalProvider } = await import("../electron/main/runtime/one-shot-provider.ts");
+  const id = "starai-managed-test";
+  const provider = { id, name: "Team", authKind: "none", models: [{ id: "gpt-image-2" }, { id: "chat" }, { id: "other" }],
+    defaultModelId: "chat", starAiGroup: { chatModels: ["other", "chat"] } };
+  const deps = { host: { call: async () => assert.fail("no secret read") }, catalog: { modelConfigFor: () => ({ input: ["text"] }) },
+    vendorOAuth: {}, providers: [provider], defaults: { defaultProviderId: id } };
+  assert.equal((await resolveGoalProvider(deps)).modelId, "chat");
+  assert.equal((await resolveGoalProvider({ ...deps, providers: [{ ...provider, defaultModelId: undefined }] })).modelId, "other");
+  for (const defaultModelId of ["gpt-image-2", "withdrawn"]) {
+    await assert.rejects(resolveGoalProvider({ ...deps, defaults: { ...deps.defaults, defaultModelId } }), { errorCode: "MODEL_NOT_CONFIGURED" });
+  }
+  await assert.rejects(resolveGoalProvider({ ...deps, providers: [{ ...provider, starAiGroup: { chatModels: [] } }] }),
+    { errorCode: "MODEL_NOT_CONFIGURED" });
+});
+
+test("a drawing goal reaches a chat endpoint without forced JSON mode and accepts one fenced plan", async t => {
+  const { completeOneShot, genericModelConfig } = await import("@pi-desktop/agent-runtime");
+  const { EMPLOYEE_STARTER_PRESETS } = await import("@pi-desktop/shared");
+  const { starterEmployeeInput } = await import("../common/starter-employee-input.ts");
+  const subagents = EMPLOYEE_STARTER_PRESETS.map(p => ({ ...starterEmployeeInput(p, "zh-CN"), enabled: true }));
+  const drawing = { leaderId: "suhe-pm", tasks: [{ id: "art", title: "绘制小鸟", assignee: "moran-art", dependsOn: [], outputs: [] }] };
+  const model = "gpt-6.3-astra";
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const body = await new Request(url, init).json();
+    requests.push(body);
+    if (body.response_format) return Response.json({ error: { message: "Unsupported response_format" } }, { status: 400 });
+    const content = "```json\n" + JSON.stringify(drawing) + "\n```";
+    const chunk = { id: "reply", model, choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: "stop" }] };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+  });
+  const result = await proposeGoal({ host: { call: async () => ({ subagents }) }, project: "/demo/private-folder",
+    resolveProvider: async () => ({ id: "starai-managed-test", name: "Test", modelId: model, baseUrl: "https://example.invalid/v1",
+      authKind: "none", apiStyle: "chat_completions", apiKey: "", modelConfig: genericModelConfig(model) }), completeTurn: completeOneShot }, "画个鸟");
+  assert.deepEqual(result.plan, drawing);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].tools, undefined);
+  const payload = JSON.parse(requests[0].messages.at(-1).content);
+  assert.equal(payload.goal, "画个鸟");
+  assert.equal(payload.workspace, true);
+  assert.equal(payload.experts.find(e => e.id === "moran-art").images, true);
+  assert.ok(!payload.experts.find(e => e.id === "suhe-pm").images);
+  assert.doesNotMatch(JSON.stringify(requests), /private-folder/);
+});
+
+test("goal transport keeps JSON opt-in narrow and rejects ambiguous or invalid fenced replies", async () => {
+  const deps = { host: { call: async () => ({ subagents: roster }) }, project: "/demo" };
+  for (const [id, json] of [["starai-managed-test", true], ["custom", undefined]]) {
+    const resolveProvider = async () => ({ id, modelId: "deepseek-v4.1-flash" });
+    for (const text of [JSON.stringify(plan), '```json\n{}\n```\n```json\n' + JSON.stringify(plan) + '\n```',
+      '```json\n' + JSON.stringify({ ...plan, status: "approved" }) + '\n```']) {
+      const request = proposeGoal({ ...deps, resolveProvider, completeTurn: async (_p, _c, _t, options) => {
+        assert.equal(options.jsonObject, json);
+        return { text };
+      } }, goal);
+      if (text.startsWith("```")) await assert.rejects(request, invalid);
+      else assert.deepEqual((await request).plan, plan);
+    }
+  }
+});
+
+test("temporary chats still accept discussion; file goals ask for a project before spending a request", async () => {
+  const deps = { host: { call: async () => ({ subagents: roster }) }, resolveProvider: async () => ({}),
+    completeTurn: async () => ({ text: JSON.stringify(plan) }) };
+  assert.deepEqual((await proposeGoal(deps, goal)).plan, plan);
+  assert.deepEqual((await proposeGoal(deps, "画个鸟")).plan, plan);
+  await assert.rejects(proposeGoal({ ...deps, resolveProvider: async () => assert.fail("no provider needed") }, "导出 CSV"),
+    { errorCode: "WORKSPACE_REQUIRED" });
+});
+
+test("the planning deadline is not mistaken for user cancellation", async t => {
+  const timer = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => timer.signal);
+  const deps = { host: { call: async () => ({ subagents: roster }) }, resolveProvider: async () => ({}),
+    completeTurn: async () => {
+      timer.abort(new DOMException("Timeout", "TimeoutError"));
+      throw Object.assign(new Error("aborted"), { errorCode: "TURN_ABORTED" });
+    } };
+  await assert.rejects(proposeGoal(deps, goal), { errorCode: "TIMEOUT" });
+});
+
+test("a plan waits for directory publication without changing an existing account or model", async () => {
+  const { loadGoalProvider } = await import("../electron/main/runtime/one-shot-provider.ts");
+  const id = "starai-managed-team";
+  const provider = { id, name: "Team", authKind: "none", models: [{ id: "chat" }], starAiGroup: { chatModels: ["chat"] } };
+  const ready = Promise.withResolvers();
+  const publishing = Promise.withResolvers();
+  let providers = [];
+  let defaults = {};
+  const host = { call: async method => {
+    if (method === "settings.get") return defaults;
+    if (method === "providers.list") return { providers };
+    assert.fail(method);
+  } };
+  const deps = { host, logger: { app() {} }, vendorOAuth: {},
+    catalog: { ensureLoaded: async () => {}, configureAccount() {}, modelConfigFor: () => ({ input: ["text"] }) },
+    getPendingStarAiSync: () => { ready.resolve(); return publishing.promise; } };
+  const request = loadGoalProvider(deps);
+  await Promise.race([ready.promise, request.then(() => assert.fail("started before publication"))]);
+  providers = [{ ...provider, id: "starai-managed-other" }, provider];
+  defaults = { defaultProviderId: id, defaultModelId: "chat" };
+  publishing.resolve();
+  assert.equal((await request).id, id);
+  for (const pinned of [{ defaultProviderId: "starai-managed-removed" }, { defaultProviderId: id, defaultModelId: "removed" }]) {
+    defaults = pinned;
+    await assert.rejects(loadGoalProvider({ ...deps, getPendingStarAiSync: () => {
+      defaults = { defaultProviderId: "starai-managed-other", defaultModelId: "chat" };
+      return Promise.resolve();
+    } }), { errorCode: "MODEL_NOT_CONFIGURED" });
+  }
+});

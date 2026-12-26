@@ -2,99 +2,114 @@ import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
-  effectiveStarterBody, EMPLOYEE_STARTER_PRESETS, type EmployeeStarterPreset, type UserSubagentRecord,
+  APP_VERSION,
+  EMPLOYEE_STARTER_PRESETS,
+  effectiveStarterBody,
+  starterPortrait,
   toolsForEmployeePermissionPreset,
+  type EmployeeStarterPreset,
+  type UserSubagentRecord,
 } from "@pi-desktop/shared";
 import { starterEmployeeInput } from "../../../common/starter-employee-input";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 
-const previousMedium = new Set(["chenmo-engineer", "linche-designer", "wenxi-copywriter"]);
+type ReadProfile = { subagent: UserSubagentRecord | null; body: string };
 
-function matchesPreviousStarter(record: UserSubagentRecord, preset: EmployeeStarterPreset, installed: boolean, permissionsDone: boolean): boolean {
-  if (!record.enabled || !record.updatedAt || record.model || record.fallbackModels?.length || record.maxTokens ||
-      record.skills?.length || record.mcpServers?.length || record.knowledgeSources?.length ||
-      (record.scope && record.scope.mode !== "global")) return false;
-  const previousLevel = previousMedium.has(preset.id) ? "medium" : "high";
-  const previousPermission = preset.id === "luming-architect" ? "edit" : preset.id === "chenmo-engineer" ? "auto" : "readonly";
+function matchesDefault(record: UserSubagentRecord, preset: EmployeeStarterPreset, body: string) {
   const permission = record.permissionPreset;
-  // A new effort rollout must not reapply the old permission upgrade.
-  const upgradePermission = !permissionsDone && permission === previousPermission && permission !== preset.permissionPreset;
-  if (!upgradePermission && permission !== preset.permissionPreset) return false;
-  const previousEffort = record.thinkingLevel === "xhigh" || (!installed && record.thinkingLevel === previousLevel);
-  if (!previousEffort) return false;
-  if (!isDeepStrictEqual(record.tools, toolsForEmployeePermissionPreset(permission))) return false;
+  if (effectiveStarterBody(preset.id, body).trim() !== preset.body ||
+      record.model || record.fallbackModels?.length || record.maxTokens ||
+      record.skills?.length || record.mcpServers?.length || record.knowledgeSources?.length ||
+      (record.avatarImage && record.avatarImage !== starterPortrait(preset.id)) ||
+      !permission || !isDeepStrictEqual(record.tools, toolsForEmployeePermissionPreset(permission))) return false;
   return ["zh-CN", "en"].some(locale => {
-    const expected = starterEmployeeInput(preset, locale);
-    const fields = ["id", "name", "displayName", "role", "category", "avatarTone", "avatarGlyph", "description",
-      "memoryEnabled"] as const;
-    return fields.every(key => isDeepStrictEqual(record[key], expected[key]));
+    const original = starterEmployeeInput(preset, locale);
+    const fields = ["name", "displayName", "role", "description", "category", "avatarGlyph", "avatarTone"] as const;
+    return fields.every(key => record[key] === original[key]);
   });
 }
 
-/** Receipt directories are per preset, not per app version: deletion after rollout is intentional. */
+// The old installer also issued receipts for pre-existing IDs. Require evidence
+// from the document itself before claiming a profile or replacing its permissions.
+function isManaged(record: UserSubagentRecord, preset: EmployeeStarterPreset, body: string, installed: boolean) {
+  if (record.id !== preset.id || record.name !== preset.id || !record.updatedAt ||
+      (record.scope && record.scope.mode !== "global")) return false;
+  return (installed && record.avatarImage === starterPortrait(preset.id)) || matchesDefault(record, preset, body);
+}
+
+async function refreshStarter(
+  host: Pick<HostProcess, "call">, preset: EmployeeStarterPreset, locale: string,
+  installed: boolean, remaining: () => number,
+): Promise<boolean> {
+  const id = preset.id;
+  const read = () => host.call<ReadProfile>("agents.read", { id }, remaining());
+  const { subagent, body } = await read();
+  if (!subagent || !isManaged(subagent, preset, body, installed)) return false;
+  const input = starterEmployeeInput(preset, locale);
+  await host.call("agents.update", {
+    id,
+    subagent: {
+      ...input, enabled: true, model: "", fallbackModels: [], maxTokens: 0,
+      skills: [], mcpServers: [], expectedBody: body, ifUnchangedStarter: subagent.updatedAt,
+    },
+  }, remaining());
+  // A raced or noncanonical document can cause Host to return the old record.
+  // Acknowledge the release only after re-reading the applied content.
+  const result = await read();
+  const saved = result.subagent;
+  if (!saved?.enabled || saved.id !== id || result.body.trim() !== preset.body ||
+      saved.model || saved.fallbackModels?.length || saved.maxTokens ||
+      saved.thinkingLevel !== preset.thinkingLevel || saved.permissionPreset !== preset.permissionPreset ||
+      saved.displayName !== input.displayName || !isDeepStrictEqual(saved.tools, input.tools)) {
+    throw new Error("Starter profile changed during setup");
+  }
+  return true;
+}
+
+/** Replace owned starters once per release. Restart never undoes a user's edit or deletion. */
 export async function seedStarterEmployees(
   host: Pick<HostProcess, "call">,
   dataDir: string,
   locale: string,
   logger: Logger,
 ): Promise<void> {
-  const receipts = join(dataDir, "agent-capabilities", "starter-employees-v1");
-  // A separate receipt lets existing installs upgrade unchanged defaults without
-  // treating a deliberately deleted employee as a missing first-run install.
-  const permissions = join(dataDir, "agent-capabilities", "starter-auto-v1");
-  const efforts = join(dataDir, "agent-capabilities", "starter-max-v1");
-  await Promise.all([receipts, permissions, efforts].map(dir => mkdir(dir, { recursive: true })));
-  const done = new Set(await readdir(receipts));
-  const upgraded = new Set(await readdir(permissions));
-  const maxed = new Set(await readdir(efforts));
-  const pending = EMPLOYEE_STARTER_PRESETS.filter(({ id }) => !done.has(id) || !upgraded.has(id) || !maxed.has(id));
+  const capabilities = join(dataDir, "agent-capabilities");
+  const receipts = join(capabilities, "starter-employees-v1");
+  const revision = join(capabilities, "starter-employee-content-v2", APP_VERSION);
+  await Promise.all([receipts, revision].map(dir => mkdir(dir, { recursive: true })));
+  const [installed, synced] = await Promise.all([receipts, revision].map(dir => readdir(dir)));
+  const pending = EMPLOYEE_STARTER_PRESETS.filter(({ id }) => !synced.includes(id));
   if (!pending.length) return;
 
-  // Bound the entire local migration, not each employee, on a stalled Host.
   const deadline = Date.now() + 3000;
-  const { subagents } = await host.call<{ subagents: UserSubagentRecord[] }>("agents.list", {}, 3000);
-  const existing = new Map(subagents.map(record => [record.id, record]));
   const remaining = () => {
     const ms = deadline - Date.now();
     if (ms <= 0) throw new Error("Starter employee setup timed out");
     return ms;
   };
+  const { subagents } = await host.call<{ subagents: UserSubagentRecord[] }>("agents.list", {}, remaining());
+  const existing = new Set(subagents.map(record => record.id));
   for (const preset of pending) {
-    const record = existing.get(preset.id);
-    const installed = done.has(preset.id);
-    const permissionsDone = upgraded.has(preset.id);
+    const { id } = preset;
+    const owned = installed.includes(id);
     try {
-      if (!record && !installed) {
+      if (existing.has(id)) {
+        if (!await refreshStarter(host, preset, locale, owned, remaining)) continue;
+      } else if (owned) {
+        // Keep the original receipt as a tombstone for intentional deletions.
+        await mkdir(join(revision, id), { recursive: true });
+        continue;
+      } else {
         const { subagent } = await host.call<{ subagent: UserSubagentRecord }>(
           "agents.create", { subagent: starterEmployeeInput(preset, locale) }, remaining(),
         );
-        if (subagent.id !== preset.id) throw new Error("Unexpected employee ID");
-      } else if (record && matchesPreviousStarter(record, preset, installed, permissionsDone)) {
-        const { subagent, body } = await host.call<{ subagent: UserSubagentRecord | null; body: string }>(
-          "agents.read", { id: preset.id }, remaining(),
-        );
-        if (!subagent) continue;
-        const original = body.trim();
-        const legacy = original !== preset.body && effectiveStarterBody(preset.id, original) === preset.body;
-        const portrait = legacy ? undefined : starterEmployeeInput(preset, locale).avatarImage;
-        if (matchesPreviousStarter(subagent, preset, installed, permissionsDone) && subagent.avatarImage === portrait && (legacy || original === preset.body)) {
-          await host.call("agents.update", {
-            id: preset.id, subagent: {
-              ...(subagent.permissionPreset !== preset.permissionPreset ? {
-                permissionPreset: preset.permissionPreset, tools: toolsForEmployeePermissionPreset(preset.permissionPreset),
-              } : {}),
-              thinkingLevel: preset.thinkingLevel, ifUnchangedStarter: subagent.updatedAt,
-            },
-          }, remaining());
-        }
+        if (subagent.id !== id) throw new Error("Unexpected employee ID");
       }
+      if (!owned) await mkdir(join(receipts, id), { recursive: true });
+      await mkdir(join(revision, id), { recursive: true });
     } catch {
-      logger.app("runtime", "warn", `Starter employee pending: ${preset.id}`);
-      continue;
+      logger.app("runtime", "warn", `Starter employee pending: ${id}`);
     }
-    if (!installed) await mkdir(join(receipts, preset.id), { recursive: true });
-    await mkdir(join(permissions, preset.id), { recursive: true });
-    await mkdir(join(efforts, preset.id), { recursive: true });
   }
 }

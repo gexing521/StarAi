@@ -3,7 +3,7 @@ import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEven
 import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import { groupEmployeeOverrides } from "../runtime/session-employee";
-import { resolveGoalProvider } from "../runtime/one-shot-provider.ts";
+import { loadGoalProvider } from "../runtime/one-shot-provider.ts";
 import { groupDecisionRoute, groupDecisionRoutes } from "../../../common/employee-routing";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
@@ -660,11 +660,15 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     onQuit: onConfirmedQuit,
     goalPlanner: {
       completeTurn: completeOneShot,
+      onFailure: data => logger.app("provider", "warn", "Group goal planning failed", { data }),
       resolveProvider: async () => {
         const host = getHost();
         if (!host) throw new Error("Host process is unavailable");
-        const { providers, defaults } = await sessionCapabilityContext();
-        return resolveGoalProvider({ host, providers, defaults, catalog: modelsDevCatalog, vendorOAuth });
+        return loadGoalProvider({
+          host, logger, catalog: modelsDevCatalog, vendorOAuth,
+          getPendingStarAiSync: () => dependencies.starAi?.pendingDirectorySync(),
+          recoverStarAiDirectory: () => dependencies.starAi?.recoverDirectory(),
+        });
       },
     },
     resolveGroupDecisionCandidates,

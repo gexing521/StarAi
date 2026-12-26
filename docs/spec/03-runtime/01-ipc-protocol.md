@@ -7,8 +7,14 @@
   filters `agents.list` by activation and project, then uses the configured
   default chat account for one tool-free JSON completion (thinking off,
   2,000 output tokens, 45-second deadline). Only the redacted goal, a
-  workspace flag and short role, ID and file capability data are needed.
+  workspace flag and short role, ID, file and image capability data are needed.
   No profile bodies, credentials, memory or workspace paths are attached.
+  Require a project for explicit file delivery before calling the model
+  (`WORKSPACE_REQUIRED`); in-chat images need no declared project file.
+  Use the selected account's chat grants, never another account or a media
+  endpoint. Only managed DeepSeek Flash (`deepseek-v4.1-flash`) opts into
+  JSON mode. Accept one JSON object, optionally inside a single code fence,
+  with identical validation. Return stable failure codes, not provider bodies.
   Planning neither creates a session nor dispatches work.
 - `pi-desktop/group/cancel-goal` takes `{requestId}` and returns `{ok: true}`.
   Only the matching pending request is aborted. Upgrade admission applies to

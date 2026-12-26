@@ -33,6 +33,8 @@ type EmployeesStoreState = {
   startEmployeeChat: (employee: EmployeeProfile) => Promise<string | null>;
   createGroupChat: (params: {
     title: string;
+    /** Omitted inherits the active workspace; null explicitly creates a temporary team. */
+    projectPath?: string | null;
     memberIds: string[];
     avatarImage?: string;
     leaderId?: string;
@@ -44,7 +46,7 @@ type EmployeesStoreState = {
     /** Goal creation must retain the session ID before any fallible navigation or first send. */
     deferOpen?: boolean;
   }) => Promise<string | null>;
-  createStarterTeamGroup: (team: StarterEmployeeTeam) => Promise<string | null>;
+  createStarterTeamGroup: (team: StarterEmployeeTeam, projectPath?: string | null) => Promise<string | null>;
   updateGroupConfig: (sessionId: string, config: GroupChatConfig) => Promise<GroupChatConfig>;
   upgradeSessionToGroup: (
     sessionId: string,
@@ -229,7 +231,7 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
 
   createGroupChat: async (params) => {
     const app = useAppStore.getState();
-    const projectPath = app.activeProjectPath ?? undefined;
+    const projectPath = params.projectPath === undefined ? app.activeProjectPath : params.projectPath ?? undefined;
     const groupConfig = normalizeGroupChatConfig({
       memberIds: params.memberIds,
       avatarImage: params.avatarImage,
@@ -255,11 +257,12 @@ export const useEmployeesStore = create<EmployeesStoreState>((set, get) => ({
     return sessionId;
   },
 
-  createStarterTeamGroup: async (team) => {
+  createStarterTeamGroup: async (team, projectPath) => {
     const members = await get().ensureStarterEmployees(team.memberPresetIds);
     if (members.length < 2) return null;
     return get().createGroupChat({
       title: team.name,
+      projectPath,
       memberIds: members.map((m) => m.id),
       leaderId: team.leaderPresetId ?? members[0].id,
       mode: team.mode,

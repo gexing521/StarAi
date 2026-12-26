@@ -8,40 +8,38 @@ project change, cancellation or dismissal. Keep drafts across tab changes.
 Use the existing group board for live progress, Stop, Continue and new
 instructions. Show review outcomes separately from work completion.
 
-**Star Atlas.** Keep every stored profile and permission. Project unchanged
+**Star Atlas.** Preserve user-created profiles and their permissions. Project unchanged
 legacy starter categories into specialties, separating direction, visual
 design and production from writing. Fold repeated roles in a specialty,
 preferring enabled profiles. Keep selected profiles visible; allow expansion
 and search across all matches, including skills and localized specialties.
 
 **Starter teams.** Templates remain a tab in Star Command, not directory
-entries. Preselected employees open the manual picker instead. Four templates
-include engineering; the decision council uses research, architecture and product.
-Pixel MV Studio hands off from direction to sound, pixel art and engineering.
-AI Drama & Motion Comics uses direction, writing, video production and engineering.
-Product, release and decision teams have three members each. Keep saved group
-rosters unchanged. Show every member and role, headcount,
-leader and collaboration mode. Reuse staff by ID and install only missing profiles;
-never open a partial team on installation failure. Desktop startup installs
-all sixteen presets locally without a click. Seed each ID once, preserving
-customizations and disabled state, retrying failed creations on next boot.
-Only canonical unmodified starters matching the previous preset, including
-its prior effort, migrate once from `xhigh` or earlier defaults to `max`.
-The effort migration does not reapply previously migrated permissions.
-New employees and presets default to `max` and the highest tool preset
-(`auto`); a separate one-time migration upgrades
-unchanged previous starter permissions. Keep manual pins, custom tools,
-import downgrades and user edits. Never reset subsequent changes.
-Later deletion sticks. Offer manual restore only for missing staff after the
-roster loads. Staff request `max`, clamped to the model's highest supported
-level. Resolve automatic labels and launches from the same chat grants:
-GPT top, stable Gemini Neon (specifically `Gemini稳定分组-高缓` for the seven
-former M4 roles), or the highest effective multiplier for the research model. Manual pins win;
-missing preferred grants inherit the session default. Never persist account
-routes as employee defaults. The sixteen presets have versioned
-offline portraits available before installation. Personal portraits take
-precedence. Only unchanged legacy instructions receive new delivery rules
-at prompt assembly; opening the app must not rewrite personal profiles.
+entries. Preselected employees open the manual picker instead. Three of the four
+templates include engineering; the decision council uses research, architecture
+and product. Pixel MV Studio hands off to the retained director, sound, visual
+art and engineering specialists. AI Drama & Motion Comics uses direction,
+writing, video production and engineering. Keep saved group rosters unchanged.
+Show every member and role, headcount, leader and collaboration mode. Reuse staff
+by ID and install only missing profiles; never open a partial team on failure.
+Desktop startup installs twelve presets locally without a click. The four
+retired overlapping defaults are not created or listed in new-team templates;
+keep their records, portraits, IDs and saved rosters. The default directory
+folds them away and search can still find them. The first launch of an app
+version refreshes owned active starters once, including edited instructions,
+identity, model and fallback defaults, effort, tool policy and enabled state.
+A legacy receipt alone cannot claim a same-name user document. Require the
+stored starter portrait plus a receipt, or a matching canonical profile and
+shipped instructions. Use Host revision and body checks during replacement.
+Retry incomplete upgrades on restart. Later edits survive same-version boots.
+Deletion sticks; offer manual restore for missing staff only after the roster
+loads. Request `max`, clamped to the model's highest supported level. Resolve
+automatic labels and launches from the exact, live chat grant: `gpt-6.3-astra`
+from `gpt顶级渠道`, then `[推荐]` or `-高速` variants. Reject lookalikes and
+never replace an explicit binding. Account routes are transient launch data,
+not employee defaults. Keep all sixteen current and historical portraits
+bundled. Prompt assembly can also recognize canonical instructions from earlier
+installs. Personal profiles remain independent.
 
 **Group reply process.** Show the member identity while waiting and while only
 a public summary is present. Stream provider-published summaries in the existing
@@ -52,7 +50,13 @@ retry. Reopening an accepted reply restores its summary; Copy uses only the answ
 
 **Group workspace.** Star Command precedes Star Atlas in the sidebar and
 shares its visibility setting. The directory keeps selection and export.
-Both creation paths open the same dialog. In manual mode search and choose
+Both creation paths open the same dialog. Goals, templates and manual setup
+share a project picker initialized to the current local project. Offer open,
+unarchived local projects, a local folder picker and a temporary conversation.
+Changing this selection does not activate a workspace. Preserve the goal but
+cancel pending planning and discard any proposal on a project change. Once
+created, a team's first-send retry is bound to the same session and project.
+In manual mode search and choose
 2–12 members, first selected leads, choose one of four collaboration modes,
 optionally name the group and upload or generate a photo. With too few employees, offer a
 route to manage them. Use the group name for the default glyph and tone, or a

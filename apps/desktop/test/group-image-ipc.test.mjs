@@ -140,3 +140,30 @@ test("goal IPC cancels only its own planning request, rejects duplicate IDs and 
   assert.deepEqual(result.goalPlan, goalPlan);
   assert.equal(result.routine, undefined);
 });
+
+test("goal IPC reports stable categories and bounded diagnostics, never provider messages or private paths", async () => {
+  const handlers = new Map();
+  const failures = [];
+  const subagents = ["lead", "writer"].map(id => ({ id, name: id, role: "Copywriter", enabled: true, tools: ["Read"] }));
+  const failure = Object.assign(new Error("Private provider response"), {
+    data: { errorCode: "PROVIDER_RATE_LIMITED", providerStatus: 429, phase: "request", body: "Private body" },
+  });
+  registerEmployeesIpc({
+    registrar: { handle: (name, handler) => handlers.set(name, handler) },
+    getHost: () => ({ call: async () => ({ subagents }) }),
+    goalPlanner: { resolveProvider: async () => ({}), completeTurn: async () => { throw failure; },
+      onFailure: detail => failures.push(detail) },
+  });
+  const plan = handlers.get(IPC.invoke.groupPlanGoal);
+  const input = { requestId: "one", goal: "Private task", projectPath: "/private/project" };
+  await assert.rejects(plan(input), error => error.errorCode === "PROVIDER_RATE_LIMITED" &&
+    !error.data && !error.message.includes("Private"));
+  failure.data.errorCode = "unknown_private_token";
+  await assert.rejects(plan(input), { errorCode: "INTERNAL" });
+  await assert.rejects(plan({ requestId: "one", goal: "Export CSV" }), { errorCode: "WORKSPACE_REQUIRED" });
+  assert.deepEqual(failures, [
+    { code: "PROVIDER_RATE_LIMITED", providerStatus: 429, phase: "request" },
+    { code: "INTERNAL", providerStatus: 429, phase: "request" },
+    { code: "WORKSPACE_REQUIRED" },
+  ]);
+});

@@ -3,16 +3,18 @@ import { Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   GROUP_COLLABORATION_MODES, MAX_GROUP_MEMBERS, MAX_SESSION_TITLE_LENGTH, MIN_GROUP_MEMBERS,
-  EMPLOYEE_STARTER_PRESETS, isGroupCollaborationMode, type GroupCollaborationMode, type StarterEmployeeTeam,
+  EMPLOYEE_STARTER_PRESETS, isRetiredStarter, isGroupCollaborationMode, type GroupCollaborationMode, type StarterEmployeeTeam,
 } from "@pi-desktop/shared";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
 import { Button, Checkbox, Field, Input, SegmentedControl, Select } from "../../../components/ui";
+import { api } from "../../../lib/api";
 import { useBlockingOverlay } from "../../../lib/blocking-overlay";
 import { portalToBody } from "../../../lib/portal-visibility";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { GroupAvatarPicker } from "./GroupAvatarPicker";
 import { GroupGoalActions, GroupGoalPanel } from "./GroupGoalPanel";
+import { GroupProjectPicker, localGroupProject } from "./GroupProjectPicker";
 import { useGroupGoal } from "./useGroupGoal";
 import { StarterTeamGrid } from "./StarterTeamGrid";
 
@@ -27,11 +29,14 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
   const { t } = useTranslation();
   useBlockingOverlay();
   const dialog = useRef<HTMLDialogElement>(null);
-  const employees = useEmployeesStore((s) => s.employees);
+  const roster = useEmployeesStore((s) => s.employees);
+  const employees = roster.filter(e => !isRetiredStarter(e) || initialIds.includes(e.id));
   const loaded = useEmployeesStore((s) => s.loaded);
   const loading = useEmployeesStore((s) => s.loading);
   const [view, setView] = useState<CreateView>(initialIds.length ? "manual" : "goal");
-  const goal = useGroupGoal(onClose);
+  const [projectPath, setProjectPath] = useState(() => localGroupProject(useAppStore.getState().activeProjectPath));
+  const [folders, setFolders] = useState<string[]>([]);
+  const goal = useGroupGoal(onClose, projectPath);
   const [ids, setIds] = useState(initialIds);
   const [query, setQuery] = useState("");
   const [title, setTitle] = useState(initialTitle);
@@ -71,6 +76,34 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
     useAppStore.getState().setPage("employees");
   }
 
+  function selectProject(next: string | null) {
+    if (goal.locked || next === projectPath) return;
+    goal.resetPlan();
+    setError("");
+    setProjectPath(next);
+  }
+
+  async function browse() {
+    if (submitting.current || goal.locked || avatarBusy) return;
+    submitting.current = true;
+    goal.cancelPlanning();
+    setBusy(true);
+    setError("");
+    try {
+      const picked = await api.pickProjectFolders();
+      if (picked.canceled || !picked.folders.length) return;
+      const paths = picked.folders.filter(path => localGroupProject(path));
+      if (!paths.length) return setError(t("groupChat.goal.folderFailed"));
+      setFolders(current => [...new Set([...current, ...paths])]);
+      selectProject(paths[0]);
+    } catch {
+      setError(t("groupChat.goal.folderFailed"));
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
   async function submit(action: "manual" | "install" | StarterEmployeeTeam) {
     if (submitting.current || avatarBusy || (action === "manual" && !valid)) return;
     submitting.current = true;
@@ -80,13 +113,13 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
     try {
       if (action === "install") {
         await store.ensureStarterEmployees(EMPLOYEE_STARTER_PRESETS.map((p) => p.id));
-        if (view === "goal") goal.editGoal(goal.goal);
+        if (view === "goal") goal.resetPlan();
         useAppStore.getState().showToast(t("groupChat.goal.installed"), { variant: "info" });
         return;
       }
       const id = action === "manual"
-        ? await store.createGroupChat({ title: groupTitle, avatarImage: image, memberIds: selected, leaderId: selected[0], mode })
-        : await store.createStarterTeamGroup(action);
+        ? await store.createGroupChat({ title: groupTitle, projectPath, avatarImage: image, memberIds: selected, leaderId: selected[0], mode })
+        : await store.createStarterTeamGroup(action, projectPath);
       if (id) onClose();
       else setError(t("groupChat.create.failed"));
     } catch (err) {
@@ -126,6 +159,8 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
               { value: "templates", label: t("groupChat.goal.templates") },
               { value: "manual", label: t("groupChat.goal.manual") },
             ]} />
+          <GroupProjectPicker value={projectPath} folders={folders} disabled={busy || avatarBusy || goal.locked}
+            onChange={selectProject} onBrowse={() => void browse()} />
         </header>
         {view === "goal" ? (
           <GroupGoalPanel goal={goal} busy={busy} onManage={manage}

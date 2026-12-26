@@ -1,4 +1,5 @@
 import { employeeProfileFromSubagentRecord, type UserSubagentRecord } from "@pi-desktop/shared";
+import { automaticEmployeeRole } from "../../../common/employee-routing";
 import type { HostProcess } from "../host-process";
 import type { GroupOrchestratorDeps } from "../services/group-orchestrator";
 
@@ -8,7 +9,7 @@ export function groupEmployeeOverrides({ employee, overridePin, overrideThinking
     mode: "agent" as const,
     ...(overridePin ?? {}),
     thinkingLevel: overrideThinking,
-    employeeRole: employee?.model ? undefined : employee?.id,
+    employeeRole: automaticEmployeeRole(employee),
   };
 }
 
