@@ -46,7 +46,7 @@ import {
   useChatTextActions,
   useTranscriptMenu,
 } from "./TranscriptMenu";
-import { getExtraMessageAttachments } from "./extra-attachments";
+import { splitMessageAttachments } from "./extra-attachments";
 import { directionAttr } from "../../../lib/text-direction";
 import { SentMessageQuotes } from "../composer/ChatQuotes";
 
@@ -180,18 +180,12 @@ export const MessageRow = memo(function MessageRow({
   const revisionCount = message.revisionCount ?? 0;
   const activeRevision = message.activeRevision ?? revisionCount;
   const showRevisionPager = editableUserMessage && revisionCount > 1;
-  const extraAttachments = useMemo(() => {
-    return getExtraMessageAttachments(
-      String(message.content || ""),
-      message.attachments,
-      workspaceRoot,
-    );
-  }, [message.attachments, message.content, workspaceRoot]);
-  // The user's own order: an image chip the draft named inline renders between
-  // the text runs it sat between, exactly where the Composer showed it.
-  const userContentParts = useMemo(
-    () => splitInlineContent(directories.text, message.attachments?.filter(isRenderableAttachment) ?? []).parts,
-    [message.attachments, directories.text],
+  // Use the visible text and one placement decision for both inline and trailing chips.
+  const { parts: userContentParts, trailing: extraAttachments } = useMemo(
+    () => splitMessageAttachments(directories.text, message.attachments, workspaceRoot, {
+      sessionId: paneSessionId, command: Boolean(editableUserMessage && message.command),
+    }),
+    [directories.text, message.attachments, workspaceRoot, paneSessionId, editableUserMessage, message.command],
   );
   // #2388: a Persian/Arabic paragraph opening with an English word must keep
   // its RTL base direction; direction follows the majority strong script, not

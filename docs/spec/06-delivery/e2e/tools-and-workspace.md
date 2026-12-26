@@ -1461,6 +1461,10 @@ journeys cover successful reads, saves and directory browsing.
     after the body, and that an image the draft did not name inline still
     follows the text. The provider-facing prompt keeps the same order; the
     runtime placement tests assert those content blocks.
+    Reopen a legacy message with an explicit paste marker after deleting the
+    staging copy. Verify a single inline image chip opens the saved image.
+    Check that same-name attachments, references to another session and
+    stale positions after editing leave the attachments accessible.
     Inspect the chip and open it with click, Enter, and
      Space. Confirm a centered modal preview opens, the work panel stays
      unchanged, and the draft is neither edited nor sent. Check small images
@@ -1514,7 +1518,8 @@ journeys cover successful reads, saves and directory browsing.
   `composer-clipboard.test.mjs`, `composer-native-deletion.test.mjs`);
   `prompt-inline-attachments.test.mjs` covers where an inline image's `@path`
   is recorded and that a replayed fallback copy still travels,
-  `session-message-presentation.test.mjs` renders the row order, and
+  `session-message-presentation.test.mjs` renders the row order,
+  `session-reference-ui.test.mjs` checks legacy image recovery and saved bytes, and
   `packages/agent-runtime/src/runtime.test.ts` asserts the prompt content
   blocks. `pnpm test:e2e:composer-paste` mounts the real
   ComposerInput, draft/paste hooks, file viewer, production CSS and sandboxed

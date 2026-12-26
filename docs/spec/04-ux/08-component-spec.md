@@ -2411,9 +2411,12 @@ Single message render — either user (plaintext) or assistant (markdown streami
   chips matching the composer node (icon + ellipsized name; canonical path in
   the tooltip and accessible name). An image the draft named inline (`inlinePath`
   on the attachment) renders as the same compact image chip at that position in
-  the body, so a sent message keeps the order the Composer showed. An image
-  attachment without a recorded position continues the message text instead of
-  heading it on a line of its own. Hovering or focusing the chip reveals the
+  the body, so a sent message keeps the order the Composer showed. For legacy
+  messages without recorded positions, a unique explicit scratch paste marker
+  can place its matching stored image there. Preview and open the stored copy.
+  Keep attachments with missing or ambiguous placement after the body. A
+  filename in a different folder does not establish an image's identity.
+  Hovering or focusing the chip reveals the
   bounded data URL
   (`fs/readImageDataUrl`) in a read-only preview card above it (below it when
   the chip sits at the top), and an unresolved load leaves the chip alone. A

@@ -6,7 +6,7 @@ import * as jsxRuntime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fileLineLabel, isRenderableAttachment, resolvePreviewMediaMime, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
 import ts from "typescript";
-import { getExtraMessageAttachments } from "../src/features/chat/transcript/extra-attachments.ts";
+import { getExtraMessageAttachments, splitMessageAttachments } from "../src/features/chat/transcript/extra-attachments.ts";
 import { isRemoteSession, safeSessionSummary, sessionAllows } from "../src/lib/remote-session-safety.ts";
 
 const t = (key, values) => values?.name ? `${key}: ${values.name}` : key;
@@ -27,7 +27,7 @@ const shared = {
   FileRefChip: ({ name, path, mimeType }) => React.createElement("span", { "data-file": name, "data-path": path, "data-type": mimeType }),
   LinkifiedText: ({ text }) => text,
   MessageAttachmentImage: ({ attachment }) =>
-    React.createElement("span", { "data-image": attachment.name }),
+    React.createElement("span", { "data-image": attachment.name, "data-ref": attachment.ref }),
   MessageTimestamp: () => null,
 };
 
@@ -94,7 +94,7 @@ function loadComponent(name, extras = {}) {
 const origin = loadComponent("SessionMessageOrigin");
 const { MessageRow } = loadComponent("MessageRow", {
   "./SessionMessageOrigin": origin,
-  "./extra-attachments": { getExtraMessageAttachments },
+  "./extra-attachments": { splitMessageAttachments },
 });
 const userMessage = {
   id: "incoming-row",
@@ -201,6 +201,72 @@ test("a user message keeps the place of an image the draft named inline", () => 
   // and the attachment never repeats below the body.
   assert.doesNotMatch(html, /scratch\/pasted\/a\.png/);
   assert.equal(html.match(/data-image="a\.png"/g)?.length, 1);
+});
+
+const savedImage = { kind: "image", name: "a.png", ref: "attachments/" + "a".repeat(64), mimeType: "image/png" };
+const pasteId = "11223344-1234-4321-9876-aabbccddeeff";
+
+test("a legacy paste renders its saved image once at the original marker even after the source is gone", () => {
+  for (const marker of [
+    "@/scratch/pasted/a.png",
+    "@/Users/demo/.pi-desktop/scratch/local-session/pasted/pasted-" + pasteId + "-a.png",
+    '@"C:\\My Data\\scratch\\local-session\\pasted\\pasted-' + pasteId + '-a.png"',
+  ]) {
+    const content = "before " + marker + " after";
+    const attachments = [Object.freeze({ ...savedImage })];
+    assert.deepEqual(getExtraMessageAttachments(content, attachments), []);
+    const html = render({ ...userMessage, content, attachments });
+    const position = html.indexOf('data-ref="' + savedImage.ref + '"');
+    assert.ok(html.indexOf("before ") >= 0 && html.indexOf("before ") < position && position < html.indexOf(" after"), html);
+    assert.equal(html.match(/data-image=/g)?.length, 1);
+    assert.doesNotMatch(html, /message-attachments|scratch/);
+  }
+});
+
+test("stale placements fall back to visible attachments after editing the message", () => {
+  const attachments = [
+    { ...savedImage, inlinePath: "@/scratch/pasted/a.png" },
+    { kind: "file", name: "draft.txt", ref: "/project/draft.txt", inlinePath: "@/project/draft.txt" },
+  ];
+  const html = render({ ...userMessage, content: "edited body", attachments });
+  assert.match(html, /edited body.*message-attachments.*data-image="a.png".*data-file="draft.txt"/);
+});
+
+test("legacy image order follows the message and leaves unnamed images at the end", () => {
+  const second = { ...savedImage, name: "图二.png", ref: "attachments/" + "b".repeat(64) };
+  const third = { ...savedImage, name: "last.png", ref: "attachments/" + "c".repeat(64) };
+  const html = render({ ...userMessage, content: "before @/scratch/pasted/a.png\nthen @/scratch/pasted/图二.png after",
+    attachments: [second, third, savedImage] });
+  const sequence = ["before ", savedImage.ref, "then ", second.ref, " after", "message-attachments", third.ref];
+  const offsets = sequence.map(text => html.indexOf(text));
+  assert.ok(offsets.every((offset, i) => offset >= 0 && (!i || offset > offsets[i - 1])), html);
+  assert.equal(html.match(/data-image=/g)?.length, 3);
+  assert.doesNotMatch(html, /scratch/);
+});
+
+test("an unrelated path, different session, directory, line reference or ambiguous name cannot consume a saved image", () => {
+  const marker = "@/scratch/pasted/a.png";
+  for (const content of ["see @/project/a.png", "see /scratch/pasted/a.png", "see @/scratch/pasted/A.png",
+    "see @/project/scratch/pasted/a.png", "see @a.png", "see " + marker + ".bak then " + marker,
+    "see @/scratch/another-session/pasted/pasted-" + pasteId + "-a.png", "see " + marker + "/", "see " + marker + ":7",
+    "see " + marker + " and " + marker]) {
+    const html = render({ ...userMessage, content, attachments: [savedImage] });
+    assert.match(html, /message-attachments.*data-image="a.png"/, content);
+  }
+  const other = { ...savedImage, ref: "attachments/" + "b".repeat(64) };
+  const html = render({ ...userMessage, content: marker, attachments: [savedImage, other] });
+  assert.equal(html.match(/data-image=/g)?.length, 2);
+  assert.ok(html.includes(savedImage.ref) && html.includes(other.ref));
+  const mixed = render({ ...userMessage, content: marker, attachments: [{ ...savedImage, inlinePath: marker }, other] });
+  assert.equal(mixed.match(/data-image=/g)?.length, 2);
+  assert.ok(mixed.indexOf(savedImage.ref) < mixed.indexOf("message-attachments") && mixed.includes(other.ref));
+  const exact = { kind: "file", name: "original.png", ref: "/scratch/pasted/a.png" };
+  assert.deepEqual(getExtraMessageAttachments(marker, [exact, savedImage]), [savedImage]);
+});
+
+test("an expanded template cannot suppress a legacy image when the typed command hides the path", () => {
+  const html = render({ ...userMessage, command: "/review", content: "see @/scratch/pasted/a.png", attachments: [savedImage] });
+  assert.match(html, /chat-command-chip.*message-attachments.*data-image="a.png"/);
 });
 
 test("an image without a recorded position still follows the body", () => {
