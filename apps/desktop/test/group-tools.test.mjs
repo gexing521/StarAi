@@ -283,6 +283,39 @@ test("a goal runs the first worker with project tools and keeps its independent 
   assert.equal(run.state.tasks.at(-1).reviewOutcome, "approved");
 });
 
+test("temporary HTML and SVG goals write and verify in the team's scratch while an unrelated project is active", options, async t => {
+  for (const [goal, path, content] of [
+    ["创建一个html， 用svg画一个 鹦鹉骑自行车", "index.html", '<!doctype html><title>Parrot</title><svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>'],
+    ["Create an SVG file", "images/parrot.svg", '<svg xmlns="http://www.w3.org/2000/svg"><circle r="9"/></svg>'],
+  ]) {
+    const f = await fixture(t, [tools(tool("make", "Write", { path, content })), text("Saved."),
+      tools(tool("inspect", "Read", { path })), text("Checked.\nREVIEW: approved")], "auto", ["Director", "Software Engineer"], true);
+    const { host, sessionId, orchestrator, projectPath } = f;
+    await host.call("workspace.set", { path: projectPath });
+    const { session } = await host.call("session.get", { id: sessionId });
+    assert.ok(!session.projectPath);
+    await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...session.groupConfig, continuousHandoff: false } });
+    const goalPlan = { leaderId: presets[0].id, tasks: [
+      { id: "page", title: "Create the drawing", assignee: presets[1].id, dependsOn: [], outputs: [path] },
+    ] };
+    await orchestrator.sendAndWait({ sessionId, text: goal, goalPlan });
+    const scratch = (await host.call("session.getScratchPath", { sessionId })).path;
+    assert.equal(await readFile(join(scratch, path), "utf8"), content);
+    assert.equal(existsSync(join(projectPath, path)), false);
+    assert.equal((await host.call("workspace.get")).workspace.path, projectPath);
+    assert.ok(!(await host.call("session.get", { id: sessionId })).session.projectPath);
+    assert.deepEqual(f.executed.map(e => e.toolName), ["Write", "Read"]);
+    assertReadOnly(f.seen.at(-1));
+    assert.ok(f.seen[2].systemPrompt.includes(path), "review must name the actual required file");
+    await t.waitFor(async () => {
+      const { run } = await host.call("groupRuns.get", { sessionId });
+      assert.equal(run.status, "completed");
+      assert.deepEqual(run.state.tasks.map(task => task.status), ["done", "done"]);
+      assert.equal(run.state.tasks.at(-1).reviewOutcome, "approved");
+    });
+  }
+});
+
 test("a temporary goal lets its artist edit a selected image once using a verified snapshot", options, async t => {
   const { referenceComposerFiles } = await import("../electron/main/composer-file-references.ts");
   const { createImageGenerationTool } = await import("../electron/main/services/image-generation-service.ts");

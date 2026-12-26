@@ -15,12 +15,16 @@ import { goalInputType } from "./goal-files";
 type Proposal = Awaited<ReturnType<typeof employeesApi.planGroupGoal>>;
 type Operation = { requestId?: string; stale: boolean };
 type GoalError = "missing" | "invalid" | "failed" | "createFailed" | "sendFailed" | "staleTeam" |
+  "needsEngineer" | "invalidPlan" | "storageUnavailable" |
   "workspaceRequired" | "modelRequired" | "timeout" | "rateLimit" | "connection" | "providerError" | "fileFailed";
 
 function planningIssue(code: string | null): GoalError {
   switch (code) {
     case "NOT_FOUND": return "missing";
     case "INVALID_ARGUMENT": return "invalid";
+    case "GROUP_GOAL_NEEDS_ENGINEER": return "needsEngineer";
+    case "GROUP_GOAL_PLAN_INVALID": return "invalidPlan";
+    case "GROUP_GOAL_STORAGE_UNAVAILABLE": return "storageUnavailable";
     case "WORKSPACE_REQUIRED": return "workspaceRequired";
     case "MODEL_NOT_CONFIGURED":
     case "PROVIDER_SECRET_MISSING":
@@ -41,9 +45,10 @@ function eligibleExperts(employees: EmployeeProfile[], proposal?: Proposal) {
 }
 
 // Permit temporary conflicts while swapping two experts, never on launch.
-function assignmentError(plan: GroupGoalPlan, experts: EmployeeProfile[]) {
+function assignmentError({ plan, ownerIdsByTask }: Proposal, experts: EmployeeProfile[]) {
   const ids = goalMemberIds(plan);
   if (plan.tasks.some(task => task.assignee === plan.leaderId)) return "conflict";
+  if (ownerIdsByTask && plan.tasks.some((task, i) => !ownerIdsByTask[i]?.includes(task.assignee))) return "invalid";
   if (!plan.tasks.length || ids.length > MAX_GROUP_MEMBERS || ids.some(id => !experts.some(e => e.id === id))) return "invalid";
 }
 
@@ -90,7 +95,7 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
 
   const experts = eligibleExperts(employees, proposal);
   const missing = ready && (experts.length < MIN_GROUP_MEMBERS || error === "missing");
-  const invalid = proposal && assignmentError(proposal.plan, experts);
+  const invalid = proposal && assignmentError(proposal, experts);
   const staleTeam = sessionId && (!proposal || error === "staleTeam");
   const issue = staleTeam ? "staleTeam" : missing ? "missing" : invalid ?? error;
   const locked = phase === "launching" || !!sessionId;
@@ -154,7 +159,7 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
       }
       const { plan } = result;
       const store = useEmployeesStore.getState();
-      if (action === "preview" || assignmentError(plan, eligibleExperts(store.employees, result))) return;
+      if (action === "preview" || assignmentError(result, eligibleExperts(store.employees, result))) return;
       setPhase("launching");
       if (!id) {
         const created = await store.createGroupChat({
@@ -209,7 +214,8 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
         retryFiles();
         return;
       }
-      if (id) setError(code === "INVALID_ARGUMENT" || code === "NOT_FOUND" ? "staleTeam" : "sendFailed");
+      if (code === "GROUP_GOAL_STORAGE_UNAVAILABLE") setError("storageUnavailable");
+      else if (id) setError(code === "INVALID_ARGUMENT" || code === "NOT_FOUND" ? "staleTeam" : "sendFailed");
       else if (!op.requestId) setError("createFailed");
       else setError(planningIssue(code));
     } finally {
@@ -222,6 +228,7 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
 
   return {
     goal, plan: proposal?.plan, experts, issue, missing, locked, canPlan, canLaunch, phase,
+    ownerIdsByTask: proposal?.ownerIdsByTask, temporary: !projectPath,
     files, filesLocked, editFiles, editGoal, editPlan, resetPlan, cancelPlanning, run, retrySend: !!sessionId,
   };
 }

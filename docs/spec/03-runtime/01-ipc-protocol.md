@@ -3,22 +3,27 @@
 ### Goal-first group creation
 
 - `pi-desktop/group/plan-goal` takes `{requestId, goal, projectPath?, inputTypes?}` and
-  returns `{plan, eligibleIds}`. A goal is at most 3,000 characters. Main
+  returns `{plan, eligibleIds, ownerIdsByTask?}`. Each inner array lists eligible
+  workers in roster order for the corresponding step. A goal is at most 3,000 characters. Main
   filters `agents.list` by activation and project, then uses the configured
-  default chat account for one tool-free JSON completion (request off,
-  clamped to the model's published minimum, 2,000 output tokens, 45-second
-  deadline). The request contains the redacted goal, a workspace flag, short
+  default chat account for tool-free JSON planning (request off, clamped
+  to the model's published minimum, 2,000 output tokens per attempt). Only
+  a completed but invalid proposal allows one correction within the same
+  45-second deadline. Do not echo the invalid reply, retry transport errors
+  or cancellation, or repeat execution. Send the redacted goal, the
+  `outputRoot` category (`session` or `project`), optional `requiredFormat`, short
   role, ID and capability data and optionally up to 20 input categories from
   `GROUP_GOAL_INPUT_TYPES`. These describe available sources only. No filenames,
   file contents, local references, profile bodies, credentials, memory or
   workspace paths are attached by the planner.
-  Require a project for explicit file delivery before calling the model
-  (`WORKSPACE_REQUIRED`); in-chat images need no declared project file.
+  Both roots support file delivery. Require code and file creation capability
+  for HTML and standalone SVG. An HTML page with embedded SVG requires an
+  HTML output. In-chat images need no declared file.
   Use the selected account's chat grants, never another account or a media
   endpoint. Only managed DeepSeek Flash (`deepseek-v4.1-flash`) opts into
   JSON mode. Accept one JSON object, optionally inside a single code fence,
   with identical validation. Return stable failure codes, not provider bodies.
-  Planning neither creates a session nor dispatches work.
+  Planning creates no session, directories or file grants and dispatches no work.
 - `pi-desktop/group/cancel-goal` takes `{requestId}` and returns `{ok: true}`.
   Only the matching pending request is aborted. Upgrade admission applies to
   planning, not cancellation. Quit also cancels outstanding requests.
@@ -34,9 +39,17 @@
   and output claims again, including user-edited plans. Reject explicit
   recipient restrictions, self-review, repeated launches and malformed plans
   before appending the prompt; never fall through to ordinary routing.
+  At launch and Continue, resolve the session's working directory for declared
+  files. A temporary team keeps an absent `projectPath` and uses only its
+  Host-owned scratch directory. Reject redirects and mismatched owners.
   A host-owned `goalReview` task depends on all work, uses read-only tools
-  and records the final verdict. Reuse the existing state event, task ledger,
+  and records the final verdict. Require new or changed nonempty regular
+  files at the declared relative paths. Recheck that they remain unchanged
+  throughout review. Reuse the existing state event, task ledger,
   Stop and Continue. Existing sends and saved groups need no migration.
+- `pi-desktop/group/activity` may return `approvedOutputs: string[]` for
+  the latest completed goal. Suppress it on running, unverified, failed or
+  unapproved work. File actions still require an exact session-scoped match.
 
 ### Private native window snapping
 

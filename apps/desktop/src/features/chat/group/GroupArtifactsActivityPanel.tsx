@@ -8,6 +8,7 @@ import type {
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
   ExternalLink,
   FileAudio,
   FileImage,
@@ -17,10 +18,11 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button, Select } from "../../../components/ui";
+import { Button, Select, TooltipButton } from "../../../components/ui";
 import { useOpenPreviewTarget } from "../../../hooks/use-preview-target";
 import { employeesApi } from "../../../lib/employees-api";
 import { useEmployeesStore } from "../../../stores/employees-store";
+import { useGroupFileActions } from "./GroupDeliveryFiles";
 
 function basename(filePath: string): string {
   const normalized = filePath.replaceAll("\\", "/").replace(/\/+$/, "");
@@ -60,6 +62,7 @@ export function GroupArtifactsActivityPanel({
   const runSeq = useEmployeesStore((s) => s.groupRunStates[sessionId]?.seq ?? 0);
   const runActive = useEmployeesStore((s) => Boolean(s.groupRunStates[sessionId]?.running));
   const openPreview = useOpenPreviewTarget();
+  const openFile = useGroupFileActions(sessionId);
   const [snapshot, setSnapshot] = useState<GroupActivitySnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [employeeFilter, setEmployeeFilter] = useState("all");
@@ -142,19 +145,25 @@ export function GroupArtifactsActivityPanel({
                   <ArtifactIcon kind={item.kind} />
                 </span>
                 <div className="group-artifact-meta">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     className="group-artifact-link"
                     title={item.path}
-                    onClick={() => openPreview({ kind: "file", path: item.path })}
+                    onClick={() => void openFile(item.path, "preview")}
                   >
                     <span>{basename(item.path)}</span>
                     <ExternalLink size={11} />
-                  </button>
+                  </Button>
                   <span className="emp-hint" title={item.path}>
                     {displayName(item.employeeId, item.employeeName)} · {item.toolName} · R{item.round}
                   </span>
                 </div>
+                <TooltipButton type="button" className="group-file-download" tooltip={t("chat.downloadFile")}
+                  ariaLabel={`${t("chat.downloadFile")} ${item.path}`} onClick={() => void openFile(item.path, "download")}>
+                  <Download size={14} aria-hidden />
+                </TooltipButton>
               </li>
             ))}
           </ul>

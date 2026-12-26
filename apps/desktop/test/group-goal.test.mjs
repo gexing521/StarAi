@@ -3,6 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { goalMemberIds, MAX_GROUP_GOAL_LENGTH } from "@pi-desktop/shared";
 import { goalCoordination, proposeGoal, validateGoal } from "../electron/main/services/group-goal.ts";
+import { deliveryRequirement, needsArtifact } from "../electron/main/services/group-delivery-check.ts";
 
 const expert = (id, role) => ({ id, name: id, role, displayName: id, description: "Private profile text", tools: ["Read"], enabled: true });
 const roster = [expert("lead", "Product Director"), expert("writer", "Copywriter"), expert("research", "Research Analyst")];
@@ -77,7 +78,7 @@ test("the pre-session planner uses only the selected account, never the first un
   }
 });
 
-test("reject unusable outputs, invalid JSON and explicit restrictions; do not run a fallback", async () => {
+test("correct invalid JSON once but never loosen validation or retry explicit restrictions", async () => {
   const worker = { ...roster[2], permissionPreset: "edit", tools: ["Read", "Write"] };
   const filePlan = { leaderId: "lead", tasks: [{ ...task, outputs: ["prices.csv"] }] };
   assert.throws(() => validateGoal(filePlan, roster, goal), invalid);
@@ -87,9 +88,9 @@ test("reject unusable outputs, invalid JSON and explicit restrictions; do not ru
     completeTurn: async () => { calls++; return { text: "not JSON" }; } };
   await assert.rejects(proposeGoal(deps, "Do not delegate"), invalid);
   assert.equal(calls, 0);
-  await assert.rejects(proposeGoal(deps, goal), invalid);
-  assert.equal(calls, 1);
-  await assert.rejects(proposeGoal({ ...deps, completeTurn: async () => ({ text: JSON.stringify(filePlan) }) }, goal), invalid);
+  await assert.rejects(proposeGoal(deps, goal), { errorCode: "GROUP_GOAL_PLAN_INVALID" });
+  assert.equal(calls, 2);
+  assert.deepEqual((await proposeGoal({ ...deps, completeTurn: async () => ({ text: JSON.stringify(filePlan) }) }, "Export CSV")).plan, filePlan);
   await assert.rejects(proposeGoal({ ...deps, host: { call: async () => ({ subagents: [worker] }) } }, goal), { errorCode: "NOT_FOUND" });
 });
 
@@ -146,7 +147,7 @@ test("a drawing goal in a temporary chat uses the published Astra effort ladder 
   assert.equal(requests[0].tools, undefined);
   const payload = JSON.parse(requests[0].messages.at(-1).content);
   assert.equal(payload.goal, "画个鸟");
-  assert.equal(payload.workspace, false);
+  assert.equal(payload.outputRoot, "session");
   assert.equal(payload.experts.find(e => e.id === "moran-art").images, true);
   assert.ok(!payload.experts.find(e => e.id === "suhe-pm").images);
   assert.doesNotMatch(JSON.stringify(requests), /private-folder/);
@@ -162,19 +163,113 @@ test("goal transport keeps JSON opt-in narrow and rejects ambiguous or invalid f
         assert.equal(options.jsonObject, json);
         return { text };
       } }, goal);
-      if (text.startsWith("```")) await assert.rejects(request, invalid);
+      if (text.startsWith("```")) await assert.rejects(request, { errorCode: "GROUP_GOAL_PLAN_INVALID" });
       else assert.deepEqual((await request).plan, plan);
     }
   }
 });
 
-test("temporary chats still accept discussion; file goals ask for a project before spending a request", async () => {
+test("temporary chats support discussion and scoped file plans without creating a workspace at preview time", async () => {
   const deps = { host: { call: async () => ({ subagents: roster }) }, resolveProvider: async () => ({}),
     completeTurn: async () => ({ text: JSON.stringify(plan) }) };
   assert.deepEqual((await proposeGoal(deps, goal)).plan, plan);
   assert.deepEqual((await proposeGoal(deps, "画个鸟")).plan, plan);
-  await assert.rejects(proposeGoal({ ...deps, resolveProvider: async () => assert.fail("no provider needed") }, "导出 CSV"),
-    { errorCode: "WORKSPACE_REQUIRED" });
+  const worker = { ...roster[2], permissionPreset: "edit", tools: ["Read", "Write"] };
+  const csv = { leaderId: "lead", tasks: [{ ...task, outputs: ["prices.csv"] }] };
+  const result = await proposeGoal({ ...deps, host: { call: async method => {
+    assert.equal(method, "agents.list");
+    return { subagents: [roster[0], worker] };
+  } }, completeTurn: async () => ({ text: JSON.stringify(csv) }) }, "导出 CSV");
+  assert.deepEqual(result.plan, csv);
+});
+
+const htmlGoal = "创建一个html， 用svg画一个 鹦鹉骑自行车";
+const htmlPlan = { leaderId: "lead", tasks: [
+  { id: "page", title: "制作内嵌 SVG 的 HTML 页面", assignee: "eng", dependsOn: [], outputs: ["index.html"] },
+] };
+const engineer = { ...expert("eng", "Full-stack Engineer"), tools: ["Read", "Write"], permissionPreset: "edit" };
+const artist = { ...expert("art", "Illustrator"), tools: ["Read", "Write"], permissionPreset: "edit" };
+const fileRoster = [roster[0], engineer, artist];
+const fileDeps = {
+  host: { call: async method => {
+    assert.equal(method, "agents.list");
+    return { subagents: fileRoster };
+  } },
+  resolveProvider: async () => ({ id: "selected", modelId: "model" }),
+};
+
+test("an HTML deliverable with inline SVG stays HTML and distinguishes code examples and input files", () => {
+  for (const [text, type] of [
+    [htmlGoal, "html"], ["创建一个 HTML，用 SVG 画一只骑车的鹦鹉", "html"],
+    ["生成单页 HTML 动画，内嵌 SVG", "html"], ["用 SVG 画一只鹦鹉，输出 HTML 文件", "html"],
+    ["Create a self-contained HTML file with inline SVG", "html"], ["Build an HTML animation", "html"],
+    ["创建一份 SVG 文件", "svg"], ["Create an SVG of a parrot", "svg"],
+    ["把 SVG 转成 HTML", "html"], ["导出 SVG", "svg"], ["导出 CSV", "csv"],
+    ["Create a CSV from this HTML", "csv"], ["Create a PDF from an SVG", "pdf"],
+    ["Convert an SVG to HTML", "html"], ["将 HTML 导出为 PDF", "pdf"],
+    ["Create an HTML report from a CSV", "html"], ["导出 MP4，使用 SVG 素材", "mp4"],
+    ["做一个内嵌 SVG 的 HTML 文件", "html"], ["生成一份 HTML 页面，插入 MP4 播放器", "html"],
+  ]) {
+    assert.equal(deliveryRequirement(text).type, type, text);
+    assert.ok(needsArtifact(text), text);
+  }
+  for (const text of ["解释如何创建一个 HTML 页面", "只要 HTML 代码，不要创建文件", "分析这个 SVG",
+    "Show me how to create an HTML file", "Review this HTML file", "画个鸟", "把图片放在 SVG 所在目录",
+    "Explain how to export an SVG", "Create a summary from this HTML", "不要创建 HTML 文件，只解释做法"]) {
+    assert.equal(needsArtifact(text), false, text);
+  }
+  assert.throws(() => validateGoal({ ...htmlPlan, tasks: [{ ...htmlPlan.tasks[0], outputs: [] }] }, fileRoster, htmlGoal), invalid);
+  assert.throws(() => validateGoal({ ...htmlPlan, tasks: [{ ...htmlPlan.tasks[0], outputs: ["bird.svg"] }] }, fileRoster, htmlGoal), invalid);
+  assert.throws(() => validateGoal({ ...htmlPlan, tasks: [{ ...htmlPlan.tasks[0], assignee: "art" }] }, fileRoster, htmlGoal), invalid);
+  assert.throws(() => validateGoal(htmlPlan, [roster[0], { ...engineer, tools: ["Read", "Edit"] }], htmlGoal), invalid);
+});
+
+test("the temporary HTML planner corrects missing output or a wrong discipline once, without echoing invalid output", async () => {
+  for (const broken of ["{}", "private-invalid-text", JSON.stringify({ ...htmlPlan, tasks: [
+    { ...htmlPlan.tasks[0], assignee: "art" },
+  ] }), JSON.stringify({ ...htmlPlan, tasks: [{ ...htmlPlan.tasks[0], outputs: [] }] })]) {
+    const calls = [];
+    const result = await proposeGoal({ ...fileDeps, completeTurn: async (provider, context, _thinking, opts) => {
+      calls.push(opts.signal);
+      assert.equal(provider.id, "selected");
+      assert.equal(context.tools, undefined);
+      assert.doesNotMatch(JSON.stringify(context), /private-invalid-text|Private profile text|\/Users\//);
+      const input = JSON.parse(context.messages[0].content);
+      assert.equal(input.goal, htmlGoal);
+      assert.equal(input.outputRoot, "session");
+      assert.equal(input.requiredFormat, "html");
+      assert.equal(input.experts.find(m => m.id === "eng").code, true);
+      assert.ok(!input.experts.find(m => m.id === "art").code);
+      if (calls.length === 2) {
+        assert.match(context.systemPrompt, /correct/i);
+        const hint = context.systemPrompt.split("Correct the rejected plan. ").at(-1);
+        const expected = broken.includes('"art"') ? /matching capability/
+          : broken.includes('"outputs":[]') ? /matching the requested format/ : /exact JSON fields/;
+        assert.match(hint, expected);
+      }
+      return { text: calls.length === 1 ? broken : JSON.stringify(htmlPlan) };
+    } }, htmlGoal);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0], calls[1]);
+    assert.deepEqual(result.plan, htmlPlan);
+    assert.deepEqual(result.ownerIdsByTask, [["eng"]]);
+  }
+});
+
+test("HTML planning does not retry authentication failures or cancellation and explains an absent writer", async () => {
+  const fail = Object.assign(new Error("Denied"), { errorCode: "PROVIDER_UNAUTHORIZED" });
+  let calls = 0;
+  const deps = { ...fileDeps, completeTurn: async () => { calls++; throw fail; } };
+  await assert.rejects(proposeGoal({ ...deps, host: { call: async () => ({ subagents: [roster[0], artist] }) } }, htmlGoal),
+    { errorCode: "GROUP_GOAL_NEEDS_ENGINEER" });
+  assert.equal(calls, 0);
+  await assert.rejects(proposeGoal(deps, htmlGoal), fail);
+  assert.equal(calls, 1);
+  const controller = new AbortController();
+  await assert.rejects(proposeGoal({ ...deps, signal: controller.signal, completeTurn: async () => {
+    calls++; controller.abort(); return { text: "{}" };
+  } }, htmlGoal), { name: "AbortError" });
+  assert.equal(calls, 2);
 });
 
 test("the planning deadline is not mistaken for user cancellation", async t => {

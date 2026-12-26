@@ -166,7 +166,7 @@ test("goal planning accepts only bounded file categories and never forwards name
   assert.equal(calls.length, 1);
   const payload = JSON.parse(calls[0].messages[0].content);
   assert.deepEqual(payload.inputTypes, inputTypes);
-  assert.equal(payload.workspace, false);
+  assert.equal(payload.outputRoot, "session");
   assert.doesNotMatch(JSON.stringify(calls), /private|secret/i);
   assert.equal(calls[0].tools, undefined);
 });
@@ -190,10 +190,10 @@ test("goal IPC reports stable categories and bounded diagnostics, never provider
     !error.data && !error.message.includes("Private"));
   failure.data.errorCode = "unknown_private_token";
   await assert.rejects(plan(input), { errorCode: "INTERNAL" });
-  await assert.rejects(plan({ requestId: "one", goal: "Export CSV" }), { errorCode: "WORKSPACE_REQUIRED" });
+  await assert.rejects(plan({ requestId: "one", goal: "Create an HTML page" }), { errorCode: "GROUP_GOAL_NEEDS_ENGINEER" });
   assert.deepEqual(failures, [
     { code: "PROVIDER_RATE_LIMITED", providerStatus: 429, phase: "request" },
     { code: "INTERNAL", providerStatus: 429, phase: "request" },
-    { code: "WORKSPACE_REQUIRED" },
+    { code: "GROUP_GOAL_NEEDS_ENGINEER" },
   ]);
 });

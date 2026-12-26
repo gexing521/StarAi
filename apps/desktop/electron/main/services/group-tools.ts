@@ -15,7 +15,7 @@ import {
   type SessionDetail,
 } from "@pi-desktop/shared";
 import { redactCredentials } from "../logger.ts";
-import { jobAllowsTool, outputDiscipline, type groupStage } from "./employee-scope.ts";
+import { employeeScope, jobAllowsTool, outputDiscipline, type groupStage } from "./employee-scope.ts";
 import {
   classifyGroupArtifactKind,
   MAX_GROUP_ACTIVITY_ENTRIES,
@@ -38,6 +38,7 @@ export type GroupToolDeps = {
 type ToolInvocation = {
   session: SessionDetail; profile: EmployeeProfile; round: number; launch: ResolvedGroupLaunch;
   stage: ReturnType<typeof groupStage>;
+  deliveryRoot?: string;
   revisionPath?: string;
   revisionText?: string;
   explicitSkillIds?: readonly string[];
@@ -203,7 +204,9 @@ export class GroupToolRun {
       "- Respect approvals and denials. Do not repeat work. Only generate paid media at the user's request; at most one batch per media kind per group request. Check video and audio models and prices before generation. Never retry paid operations.",
       "- Split large deliverables into smaller files or incremental edits. Verify completed work before continuing; do not repeat side effects.",
       tools.some(t => t.name === "Bash") ? `- Shell: ${launch.commandShell?.dialect}. Workspace: ${JSON.stringify(session.projectPath ?? "session scratch")}. Use foreground commands.`
-        : "- Write or edit professional documents only (.md, .txt, .csv, .tsv, .lrc, .srt, .vtt), not code or executable files.",
+        : employeeScope(profile).code
+          ? "- Use the available file tools for code and documents in the " + (session.projectPath ? "selected project." : "session scratch directory.") + " No shell is available."
+          : "- Write or edit professional documents only (.md, .txt, .csv, .tsv, .lrc, .srt, .vtt), not code or executable files.",
       ...extraContextLines,
     ].join("\n");
     const handoff = this.receipts.slice(-12).join("\n").slice(-1600);
@@ -252,6 +255,7 @@ export class GroupToolRun {
   ): Promise<EmployeeToolReply> {
     const { session, profile, round, deps, turnId, signal, launch } = input;
     const sessionId = session.id;
+    const deliveryRoot = input.deliveryRoot ?? session.projectPath;
     const toolCallId = `group-tool:${randomUUID()}`;
     const freeAudio = args.listModels === true || typeof args.searchVoices === "string" ||
       (typeof args.previewVoice === "string" && !!args.previewVoice.trim()) ||
@@ -270,7 +274,7 @@ export class GroupToolRun {
     }
     const file = (toolName === "Write" || toolName === "Edit") && typeof args.path === "string" ? args.path : undefined;
     if (file) {
-      const key = `${round}:${resolve(session.projectPath || ".", file)}`;
+      const key = `${round}:${resolve(deliveryRoot || ".", file)}`;
       const owner = this.writers.get(key);
       if (owner && owner !== profile.id) return blocked("A peer is editing this file in this round. Read their result; do not overwrite it.");
       if (input.stage === "revision") {
@@ -283,7 +287,7 @@ export class GroupToolRun {
         }
         input.revisionText = undefined;
       }
-      const fingerprint = effectKey([toolName, resolve(session.projectPath || ".", file), args.content, args.old_string, args.new_string]);
+      const fingerprint = effectKey([toolName, resolve(deliveryRoot || ".", file), args.content, args.old_string, args.new_string]);
       if (this.changes.has(fingerprint)) return blocked("This change was already attempted. Verify the result instead.");
       this.changes.add(fingerprint);
       this.writers.set(key, profile.id);
@@ -320,7 +324,7 @@ export class GroupToolRun {
       if (!result.ok || result.isError) errorCode = result.errorCode;
       const verifiedPaths: string[] = [];
       if (toolName === "Bash" && Array.isArray(args.outputFiles) && result.ok && !result.isError && !session.remoteWorkspace) {
-        const checked = await shellOutputReceipt(result.content, args.outputFiles, started, session.projectPath);
+        const checked = await shellOutputReceipt(result.content, args.outputFiles, started, deliveryRoot);
         signal.throwIfAborted();
         if (checked !== result.content && checked && typeof checked === "object" && "outputFiles" in checked && Array.isArray(checked.outputFiles)) {
           for (const p of checked.outputFiles) if (typeof p === "string") verifiedPaths.push(safeGroupText(p));

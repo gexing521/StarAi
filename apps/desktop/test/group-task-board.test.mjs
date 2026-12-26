@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -26,7 +26,7 @@ function project(t) {
   return dir;
 }
 
-function harness({ projectPath, completeTurn, maxTurns, members = roster }) {
+function harness({ projectPath, completeTurn, maxTurns, members = roster, scratchPath }) {
   const persisted = [];
   const events = [];
   const states = [];
@@ -40,6 +40,10 @@ function harness({ projectPath, completeTurn, maxTurns, members = roster }) {
     async call(method, params) {
       if (method === "search.group") return { hits: [] };
       if (method === "session.get") return { session: { ...session, messages: [...persisted] } };
+      if (method === "session.getScratchPath") {
+        assert.equal(params.sessionId, groupId);
+        return { path: scratchPath?.() };
+      }
       if (method === "session.appendMessage") {
         persisted.push(params.message);
         return { ok: true };
@@ -302,6 +306,103 @@ test("a goal launches the approved board directly, then a read-only lead deliver
 const goalConfig = { memberIds: ["member-0", "member-1"], leaderId: "member-0", mode: "handoff", continuousHandoff: false };
 const goalTask = { id: "t1", title: "Compare pricing", assignee: "member-1", dependsOn: [], outputs: [] };
 const launch = (tasks = [goalTask]) => ({ sessionId: groupId, text: "Compare pricing", goalPlan: { leaderId: "member-0", tasks } });
+
+const pageGoal = () => ({ ...launch([{ ...goalTask, title: "Create a page", outputs: ["index.html"] }]), text: "Create an HTML file" });
+function temporaryGoal(dir, completeTurn, scratchPath = () => join(dir, "scratch", groupId)) {
+  const members = [roster[0], { ...roster[1], role: "Software Engineer", permissionPreset: "edit", tools: ["Read", "Write"] }];
+  const h = harness({ projectPath: dir, completeTurn, members, scratchPath });
+  h.session.projectPath = undefined;
+  h.session.groupConfig = goalConfig;
+  return h;
+}
+
+test("a missing, mismatched or redirected scratch root stops before appending the goal", async t => {
+  for (const failure of ["absent", "other", "store-link", "session-link", "not-folder"]) {
+    const dir = project(t);
+    const store = join(dir, "scratch");
+    const scratch = join(store, groupId);
+    const other = join(dir, "outside");
+    mkdirSync(other);
+    if (failure === "store-link") symlinkSync(other, store, "dir");
+    if (failure === "session-link") { mkdirSync(store); symlinkSync(other, scratch, "dir"); }
+    if (failure === "not-folder") writeFileSync(store, "busy");
+    const h = temporaryGoal(dir, () => assert.fail("no model call"),
+      () => failure === "absent" ? undefined : failure === "other" ? join(store, "other") : scratch);
+    await assert.rejects(h.orchestrator.send(pageGoal()), { errorCode: "GROUP_GOAL_STORAGE_UNAVAILABLE" }, failure);
+    assert.deepEqual(h.persisted, []);
+    assert.equal(existsSync(join(other, groupId)), false);
+    assert.equal(h.orchestrator.isRunning(groupId), false);
+  }
+});
+
+test("an old, empty, redirected or lost goal file cannot pass review, even with an approval footer", async t => {
+  for (const failure of ["old", "empty", "directory", "outside", "link", "redirect", "removed", "changed"]) {
+    const dir = project(t);
+    const scratch = join(dir, "scratch", groupId);
+    const target = join(scratch, "index.html");
+    mkdirSync(scratch, { recursive: true });
+    if (failure === "old") writeFileSync(target, "old file");
+    let reviews = 0;
+    const h = temporaryGoal(dir, async (_provider, context) => {
+      if (taskOf(context)) {
+        if (failure === "empty") writeFileSync(target, "");
+        if (failure === "directory") mkdirSync(target);
+        if (failure === "outside" || failure === "link") {
+          const source = join(failure === "outside" ? dir : scratch, "unrelated.html");
+          writeFileSync(source, "unrelated");
+          symlinkSync(source, target);
+        }
+        if (failure === "redirect") {
+          renameSync(scratch, join(dir, "original"));
+          symlinkSync(dir, scratch, "dir");
+          writeFileSync(join(dir, "index.html"), "unrelated");
+        }
+        if (failure === "removed" || failure === "changed") writeFileSync(target, "new");
+        return { text: "Claimed delivery" };
+      }
+      reviews++;
+      if (failure === "removed") rmSync(target);
+      if (failure === "changed") writeFileSync(target, "replaced during review");
+      return { text: "Claimed verified.\nREVIEW: approved" };
+    });
+    await h.orchestrator.sendAndWait(pageGoal());
+    const state = h.states.at(-1);
+    assert.equal(state.notice, "runFailed", failure);
+    assert.equal(state.tasks.at(-1).status, "blocked", failure);
+    assert.notEqual(state.tasks.at(-1).reviewOutcome, "approved", failure);
+    assert.equal(reviews, ["removed", "changed"].includes(failure) ? 1 : 0, failure);
+  }
+});
+
+test("a stopped temporary goal resolves the same host root and resumes only its file review", { timeout: 8000 }, async t => {
+  const dir = project(t);
+  const scratch = join(dir, "scratch", groupId);
+  const reviewing = Promise.withResolvers();
+  let work = 0, reviews = 0, root = scratch;
+  const h = temporaryGoal(dir, async (_provider, context, _level, { signal }) => {
+    if (taskOf(context)) {
+      work++;
+      writeFileSync(join(scratch, "index.html"), "<html>done</html>");
+      return { text: "Saved." };
+    }
+    if (++reviews > 1) return { text: "Verified.\nREVIEW: approved" };
+    reviewing.resolve();
+    return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  }, () => root);
+  await h.orchestrator.send(pageGoal());
+  await reviewing.promise;
+  h.orchestrator.stop(groupId);
+  await settled(h.orchestrator);
+  root = join(dir, "scratch", "another");
+  await assert.rejects(h.orchestrator.continue({ sessionId: groupId }), { errorCode: "GROUP_GOAL_STORAGE_UNAVAILABLE" });
+  root = scratch;
+  await h.orchestrator.continue({ sessionId: groupId });
+  await settled(h.orchestrator);
+  assert.equal(work, 1);
+  assert.equal(reviews, 2);
+  assert.equal(h.states.at(-1).tasks.at(-1).reviewOutcome, "approved");
+  assert.equal(h.persisted.filter(m => m.role === "user").length, 1);
+});
 
 test("the first goal sends stored attachments to a temporary team without putting paths into the goal", async t => {
   const { saveComposerPasteFiles } = await import("../electron/main/composer-paste.ts");

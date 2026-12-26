@@ -30,6 +30,11 @@ A missing-session compatibility call may keep the legacy fallback.
 Workspace validation for Plan and Goal still requires a persisted project binding,
 so a scratch workspace does not widen contract-mode execution.
 
+Star Command creates an Agent-mode group. Its initial goal is a team request
+within that mode. File-producing steps and independent review use the same
+session workspace as native tools. This preserves the separate Plan and Goal
+contract requirements, employee permissions and project activation rules.
+
 ### 4. The empty home reflects the selected session
 
 Project sessions keep the project welcome, temporary sessions show temporary-chat

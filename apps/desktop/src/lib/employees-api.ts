@@ -225,7 +225,7 @@ export const employeesApi = {
     ),
 
   planGroupGoal: (payload: { goal: string; projectPath?: string; requestId: string; inputTypes?: GroupGoalInputType[] }) =>
-    invokeResult<{ plan: GroupGoalPlan; eligibleIds: string[] }>(IPC.invoke.groupPlanGoal, payload),
+    invokeResult<{ plan: GroupGoalPlan; eligibleIds: string[]; ownerIdsByTask?: string[][] }>(IPC.invoke.groupPlanGoal, payload),
 
   cancelGroupGoal: (requestId: string) =>
     invokeResult<{ ok: true }>(IPC.invoke.groupCancelGoal, { requestId }),

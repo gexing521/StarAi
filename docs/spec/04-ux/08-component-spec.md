@@ -8,6 +8,15 @@ project change, cancellation or dismissal. Keep drafts across tab changes.
 Use the existing group board for live progress, Stop, Continue and new
 instructions. Show review outcomes separately from work completion.
 
+Offer only qualified owners for each step. Correct an invalid model proposal
+once without interrupting the user. Explain missing engineering capability,
+a rejected correction and unavailable storage separately. For temporary
+file deliveries, explain how to keep a copy before launch and on completion.
+Keep file preview and download actions visible beside the collapsed board
+after independent approval. Restore the latest approved files when the team
+reopens. Use the side browser for HTML and the existing file viewers for
+other formats. A missing path must never open an unrelated same-name file.
+
 **Star Atlas.** Preserve user-created profiles and their permissions. Project unchanged
 legacy starter categories into specialties, separating direction, visual
 design and production from writing. Fold repeated roles in a specialty,

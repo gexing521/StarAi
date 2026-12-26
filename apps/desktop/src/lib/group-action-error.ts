@@ -20,6 +20,7 @@ export function groupActionErrorCode(error: unknown): string | null {
 export function groupActionErrorText(error: unknown, action: GroupAction): string | null {
   const code = groupActionErrorCode(error);
   if (code === GROUP_SUPERSEDED) return null;
+  if (code === "GROUP_GOAL_STORAGE_UNAVAILABLE") return i18n.t("groupChat.goal.storageUnavailable");
   if (code === "AGENT_BUSY") return i18n.t("groupChat.participation.notices.busy");
   if (action === "regenerate") {
     return code === "INVALID_ARGUMENT"

@@ -33,7 +33,7 @@ import {
   GroupResumeCursor, initialRunState, latestRequestIndex, plannedRounds, resumeAfterRun, resumeConfigKey, resumeSchedule, type GroupResume,
 } from "./group-resume.ts";
 import {
-  RUN_SETTLE_TIMEOUT_MS, groupBusyError, invalidArgument, loadGroupMembers, loadGroupSession, loadRelaySession, settleWithin, truncateGroupRevision,
+  RUN_SETTLE_TIMEOUT_MS, groupBusyError, groupDeliveryRoot, invalidArgument, loadGroupMembers, loadGroupSession, loadRelaySession, settleWithin, truncateGroupRevision,
 } from "./group-session.ts";
 import { groupRoundOutcome } from "./group-round-outcome.ts";
 import { productionOutputCheck, settleTaskBoard } from "./group-task-board.ts";
@@ -208,8 +208,9 @@ export class GroupOrchestrator {
     const userText = groupRoutingText(userMessage);
     const mentionedEmployeeIds = input.mentionedEmployeeIds ?? [];
     const profiles = loadedMembers.map((m) => m.profile);
-    const coordination = goal ? goalCoordination(input.goalPlan, config, profiles, text, session.projectPath)
+    const coordination = goal ? goalCoordination(input.goalPlan, config, profiles, text)
       : planCoordination({ config, members: profiles, userText, mentionedEmployeeIds });
+    const deliveryRoot = await groupDeliveryRoot(host, this.deps.dataDir, session, coordination?.board);
     const maxRounds = plannedRounds(config, coordination, profiles);
     const references = await resolveSessionReferences({ host, sessionId, projectPath: session.projectPath, content: userText });
     if (references.length) userMessage.attachments = [...(userMessage.attachments ?? []), ...references];
@@ -252,7 +253,7 @@ export class GroupOrchestrator {
     // Execute orchestration asynchronously so IPC invoke resolves immediately with runId,
     // while streaming events flow to the renderer cleanly.
     activeRun.settled = this.runLoop({
-      host, sessionId, session, config, maxRounds, loadedMembers, history,
+      host, sessionId, session, config, maxRounds, loadedMembers, history, deliveryRoot,
       userText, prepared, userMessage, mentionedEmployeeIds, coordination, participation, activeRun,
     });
 
@@ -445,6 +446,7 @@ export class GroupOrchestrator {
         throw invalidArgument("The conversation changed since it stopped");
       }
       const { request, requestIndex, userText, coordination, maxRounds } = schedule;
+      const deliveryRoot = await groupDeliveryRoot(host, this.deps.dataDir, session, coordination?.board);
       const prepared = await replayStoredAttachments(this.deps.dataDir, sessionId, request);
       // Keep the continuation if a Stop or a new message arrives before the run starts.
       controller.signal.throwIfAborted();
@@ -465,7 +467,7 @@ export class GroupOrchestrator {
       this.emit(sessionId, runId, { type: "agent_start" });
       this.deps.emitGroupState(activeRun.state);
       activeRun.settled = this.runLoop({
-        host, sessionId, session, config, maxRounds, loadedMembers, history: [...messages],
+        host, sessionId, session, config, maxRounds, loadedMembers, history: [...messages], deliveryRoot,
         userText, prepared, userMessage: request, mentionedEmployeeIds: resume.mentionedEmployeeIds, coordination,
         participation: groupParticipationHistory(messages.slice(0, requestIndex), profiles),
         resume, activeRun,
@@ -489,6 +491,7 @@ export class GroupOrchestrator {
     prepared: PreparedPromptAttachment[];
     mentionedEmployeeIds: readonly string[];
     coordination: GroupCoordination | null;
+    deliveryRoot?: string;
     /** Who spoke before this request, for collective follow-ups and fair ordering. */
     participation: GroupParticipationHistory;
     /** Pick up a stopped run of the same request instead of starting at round 1. */
@@ -497,7 +500,7 @@ export class GroupOrchestrator {
     activeRun: ActiveGroupRun;
   }): Promise<void> {
     const { host, sessionId, session, config, loadedMembers, history, userText, mentionedEmployeeIds,
-      participation, resume, activeRun, retry } = params;
+      participation, resume, activeRun, retry, deliveryRoot = session.projectPath } = params;
     const { signal } = activeRun.controller;
     let coordination = params.coordination;
     let maxRounds = params.maxRounds;
@@ -531,7 +534,7 @@ export class GroupOrchestrator {
       pendingCueReview: resume ? resume.pendingCueReview : cue?.review?.id,
       supervised: resume?.supervised, reviewRequired: resume?.reviewRequired, pendingSuggestion: resume ? resume.pendingSuggestion : cue?.suggested,
       signal, request, current, overBudget: overTokenBudget, record: this.deps.recordDecision,
-      projectPath: session.projectPath, deliveryTasks: () => activeRun.state.tasks,
+      projectPath: deliveryRoot, deliveryTasks: () => activeRun.state.tasks,
       roster: profiles.filter(m => m.enabled !== false && !config.mutedIds?.includes(m.id)) });
     const { replies } = relay;
     const settle = (round: number, remainingTurns: number, eligible: boolean, suggested?: string, brief?: boolean) =>
@@ -607,7 +610,7 @@ export class GroupOrchestrator {
         const roundInput = input ??= await prepareGroupInput(host, this.deps.dataDir, session, history,
           params.userMessage, params.prepared, userText, signal);
         const roundReferences = references ??= await groupReferences(host, sessionId, config, userText);
-        const check = coordination?.board && (continuous || coordination.board.isGoal) ? await productionOutputCheck(session.projectPath, coordination.board.snapshot()) : undefined;
+        const check = coordination?.board && (continuous || coordination.board.isGoal) ? await productionOutputCheck(deliveryRoot, coordination.board.snapshot()) : undefined;
         if (signal.aborted) break;
         const cueStart = !!cue && round === 1 && plan.routeKind === "mention" && admitted.length === 1 && admitted[0].id === cue.owner;
         const namedStart = namedTask && round === 1 && plan.routeKind === "mention" && admitted.length === 1;
@@ -634,7 +637,7 @@ export class GroupOrchestrator {
 
           const replace = cueStart && retry ? retry.target : undefined;
           const msg = await runEmployeeTurn(this.deps, {
-            host, sessionId, session, config, loaded, historySnapshot: [...history], references: roundReferences, replace,
+            host, sessionId, session, config, loaded, historySnapshot: [...history], references: roundReferences, replace, deliveryRoot,
             peerRoster, queryHint: userText, routeMeta, round, maxRounds,
             members: profiles, onScopeMiss: transfer?.onScopeMiss,
             instruction: plan.instructions?.[emp.id] ?? plan.instruction, input: roundInput, revision,
@@ -690,7 +693,7 @@ export class GroupOrchestrator {
         if (proto.boardCreated && !continuous) this.updateRunState(activeRun, { tasks: proto.boardCreated.tasks, maxRounds: (maxRounds = proto.boardCreated.maxRounds) });
         outcome.awaiting = proto.awaiting;
         const board = coordination?.board && await settleTaskBoard(coordination.board, { results: roundResults,
-          awaiting: outcome.awaiting, projectPath: session.projectPath, intended, check });
+          awaiting: outcome.awaiting, projectPath: deliveryRoot, intended, check });
         if (board) this.updateRunState(activeRun, { tasks: board.tasks, ...(!continuous ? { maxRounds: (maxRounds = board.maxRounds) } : {}) });
         if (pipeline && !roundResults.some(m => m?.status === "complete") && (signal.aborted || budgetCut)) break;
         const baton = proto.baton ?? (allowHandoff ? employeeHandoff(roundResults, profiles, config, blockedIds, config.mode === "handoff") : undefined);

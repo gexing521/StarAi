@@ -124,6 +124,21 @@ test("group-tool-bridge respects readonly review stage and Computer Use disabled
   assert.ok(!noCuResolved.tools.some((t) => t.name === "Computer"));
 });
 
+test("a code worker with Write but no shell receives accurate file instructions", () => {
+  const run = new GroupToolRun(new GroupToolQueue());
+  const worker = role => run.forEmployee({
+    profile: makeProfile({ role, permissionPreset: "edit", tools: ["Read", "Write"] }),
+    session: { id: "temporary", mode: "agent" }, round: 1, turnId: "first", stage: "work",
+    signal: new AbortController().signal, launch: { provider: {} }, deps: { executeTool: () => assert.fail() },
+  });
+  const engineer = worker("Software Engineer");
+  assert.ok(engineer.tools.some(t => t.name === "Write"));
+  assert.ok(!engineer.tools.some(t => t.name === "Bash"));
+  assert.doesNotMatch(engineer.toolContext, /documents only|not code/i);
+  assert.match(engineer.toolContext, /session scratch/);
+  assert.match(worker("Illustrator").toolContext, /documents only/i);
+});
+
 test("sessionCoordination.registerGroupToolTurn bridges isTurnDispatchable and activeTurnModel cleanly", () => {
   const coordination = createSessionCoordination({
     activeTurns: new Map(),

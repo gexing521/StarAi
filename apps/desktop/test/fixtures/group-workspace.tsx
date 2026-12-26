@@ -89,7 +89,8 @@ async function checkGoalCreation() {
     { id: "t1", title: "Research options", assignee: "member-1", dependsOn: [], outputs: ["notes.md"] },
     { id: "t2", title: "Compare services", assignee: "member-2", dependsOn: ["t1"], outputs: [] },
   ] };
-  const proposal = { plan, eligibleIds: ["member-0", "member-1", "member-2", "member-3"] };
+  const proposal: { plan: GroupGoalPlan; eligibleIds: string[]; ownerIdsByTask?: string[][] } =
+    { plan, eligibleIds: ["member-0", "member-1", "member-2", "member-3"] };
   const plans: Array<{ goal: string; projectPath?: string; requestId: string; inputTypes?: string[] }> = [];
   const cancelled: string[] = [];
   const sent: Array<{ sessionId: string; text: string; goalPlan: GroupGoalPlan; attachments?: AgentPromptAttachment[] }> = [];
@@ -99,6 +100,7 @@ async function checkGoalCreation() {
   let finishPlan: (errorCode?: string) => void;
   let failCreate = false;
   let failSend = false;
+  let sendCode = "UNAVAILABLE";
   api.createSession = async (params) => {
     if (failCreate) throw new Error("Private storage error");
     created.push(params);
@@ -118,7 +120,7 @@ async function checkGoalCreation() {
     }
     if (channel === IPC.invoke.groupSend) {
       sent.push(payload);
-      return failSend ? { ok: false, error: { code: "UNAVAILABLE", message: "Private send error" } }
+      return failSend ? { ok: false, error: { code: sendCode, message: "Private send error" } }
         : { ok: true, data: { ok: true, runId: "mock", userMessageId: "first" } };
     }
     return originalInvoke(channel, payload);
@@ -159,13 +161,16 @@ async function checkGoalCreation() {
   finishPlan();
   await paint();
   check(cancelled.at(-1) === plans[2].requestId && !find(".group-goal-plan"), "project switch cancels planning");
-  for (const code of ["MODEL_NOT_CONFIGURED", "PROVIDER_ERROR", "PROVIDER_RATE_LIMITED", "WORKSPACE_REQUIRED", "TIMEOUT", "INVALID_ARGUMENT", "NOT_FOUND"]) {
+  for (const code of ["MODEL_NOT_CONFIGURED", "PROVIDER_ERROR", "PROVIDER_RATE_LIMITED", "WORKSPACE_REQUIRED", "TIMEOUT",
+    "GROUP_GOAL_NEEDS_ENGINEER", "GROUP_GOAL_PLAN_INVALID", "INVALID_ARGUMENT", "NOT_FOUND"]) {
     await click(preview);
     finishPlan(code);
     await paint();
     const alert = find("dialog [role=alert]");
     check(alert && !/Private|groupChat\./.test(alert.innerText) && !created.length, `localized ${code}`);
     if (code === "WORKSPACE_REQUIRED") check(alert.innerText.includes("项目"), "workspace guidance");
+    if (code === "GROUP_GOAL_NEEDS_ENGINEER") check(alert.innerText.includes("工程师") && find(".group-goal-setup"), "engineer recovery");
+    if (code === "GROUP_GOAL_PLAN_INVALID") check(alert.innerText.includes("自动修正"), "planner correction exhausted");
     if (code === "TIMEOUT") check(alert.innerText.includes("超时"), "timeout guidance");
     if (code === "PROVIDER_ERROR") check(alert.innerText.includes("模型"), "provider guidance");
     if (code === "PROVIDER_RATE_LIMITED") check(alert.innerText.includes("频繁"), "rate limit guidance");
@@ -175,7 +180,7 @@ async function checkGoalCreation() {
   await click(preview);
   finishPlan();
   await paint();
-  check(!created.length && !sent.length && find(".group-goal-plan").innerText.includes("notes.md") &&
+  check(!created.length && !sent.length && !find(".group-goal-storage") && find(".group-goal-plan").innerText.includes("notes.md") &&
     find(".group-goal-plan").innerText.includes(i18n.t("groupChat.goal.after", { steps: "1" })), "preview shows dependencies and outputs only");
   useAppStore.setState({ activeProjectPath: "/demo" });
   await paint();
@@ -256,12 +261,29 @@ async function checkGoalCreation() {
     sent[2].text === "画个鸟", "direct start uses picked folder, cancel leaves selection intact");
   await click(newGroup);
   await selectGroupProject("");
-  await typeGoal("Compare options");
-  await click(launch);
-  proposal.plan = { ...plan, tasks: plan.tasks.map(task => ({ ...task, outputs: [] })) };
+  await typeGoal("创建一个html， 用svg画一个 鹦鹉骑自行车");
+  await click(preview);
+  proposal.plan = { ...plan, tasks: [{ ...plan.tasks[0], title: "HTML with inline SVG", outputs: ["index.html"] }] };
+  proposal.ownerIdsByTask = [["member-1"]];
   finishPlan();
   await paint();
-  check(!find("dialog") && !plans.at(-1)?.projectPath && created.length === 3 && !created[2].projectPath, "explicit temporary never inherits active project");
+  const htmlSelectors = [...document.querySelectorAll<HTMLSelectElement>(".group-goal-plan select")];
+  check(!plans.at(-1)?.projectPath && created.length === 2 && find(".group-goal-plan").innerText.includes("index.html") &&
+    find(".group-goal-storage").innerText.includes("下载"), "preview explains temporary delivery without creating a team");
+  check(htmlSelectors.length === 2 && htmlSelectors[0].options.length === 1 && htmlSelectors[0].value === "member-1" &&
+    htmlSelectors[1].options.length === 4, "only qualified owners for HTML, independent reviewer choices");
+  failSend = true;
+  sendCode = "GROUP_GOAL_STORAGE_UNAVAILABLE";
+  const htmlPlanCount = plans.length;
+  await click(launch);
+  check(find("dialog [role=alert]").innerText.includes("保存目录") && created.length === 3, "specific storage recovery");
+  failSend = false;
+  sendCode = "UNAVAILABLE";
+  await click(launch);
+  check(!find("dialog") && plans.length === htmlPlanCount && created.length === 3 && !created[2].projectPath &&
+    sent.at(-1)?.goalPlan.tasks[0].outputs[0] === "index.html", "retry retains temporary directory and team");
+  proposal.plan = { ...plan, tasks: plan.tasks.map(task => ({ ...task, outputs: [] })) };
+  delete proposal.ownerIdsByTask;
 
   const previousBridge = { getDroppedFilePath: api.getDroppedFilePath, getDroppedFileToken: api.getDroppedFileToken,
     importFiles: api.importFiles, pasteFiles: api.pasteFiles };

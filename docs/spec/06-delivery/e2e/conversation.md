@@ -88,8 +88,20 @@ and a temporary selection never inherits it. Test a drawing with a single
 fenced JSON response from a chat endpoint that rejects forced JSON mode
 and unsupported effort. Use the bundled GPT-6.3 Astra entry and verify
 that the temporary team's tool-free planning request uses low.
-Check that file export without a project makes no provider request, and
-timeout, rate limit and model errors show localized, non-sensitive guidance.
+Ask for a self-contained HTML page with inline SVG in a temporary team
+while another project is visible. First return an invalid owner or a missing
+output. Verify one automatic correction on the same provider, no session or
+scratch creation at preview, qualified worker options, and an independent
+reviewer. Check that no engineer, a second invalid response, timeout,
+rate limit and model errors show distinct localized guidance.
+
+Use native Write and Read for HTML and a separate SVG. Verify files land
+only in the owning scratch directory and the visible project is untouched.
+Stop during review and continue without another write. Reject redirected
+roots, old files, empty files, directories, and files removed or replaced
+during review. Open the approved HTML in the side browser, download a
+byte-identical copy, and check the file actions after reloading the team.
+A missing file must not open a similarly named file in another directory.
 
 Drop a video, paste a screenshot and pick a spreadsheet. Check drag feedback,
 order, duplicate and limit handling, removal, ordinary text paste and
@@ -105,7 +117,8 @@ unavailable assignments and duplicate starts. Stop and continue without
 repeating finished work. Do not approve a missing or unchanged output or
 silently turn a rejection into delivery. Existing manual groups still work.
 Coverage: `group-workspace.test.mjs`, `group-goal.test.mjs`,
-`group-image-ipc.test.mjs`, `group-task-board.test.mjs`.
+`group-image-ipc.test.mjs`, `group-task-board.test.mjs`, `group-tools.test.mjs`,
+`group-chat-ui.test.mjs` and `group-activity.test.mjs`.
 
 ## E2E-GROUP-workspace
 

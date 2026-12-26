@@ -74,6 +74,7 @@ export type EmployeeTurnParams = {
   /** Rewrite the visible reply while streaming (`settled` false) and once for the stored text. */
   replyText?: (text: string, settled: boolean) => string;
   input: GroupInput;
+  deliveryRoot?: string;
   allowHandoff: boolean;
   /** Enable explicit structured protocol tools (GroupHandoff, GroupAskUser, GroupTaskPlan). */
   protocolTools?: { handoff?: boolean; askUser?: boolean; taskPlan?: boolean };
@@ -225,7 +226,7 @@ export async function runEmployeeTurn(
     const stage = groupStage(routeMeta, !!params.revision && !replace && usesContinuousHandoff(config));
     const explicitSkillIds = extractExplicitGroupSkillIds(params.queryHint, resolvedLaunch.pluginSkills);
     const worker = run.tools.forEmployee({ session, profile, round, stage, revisionPath: params.revision?.path, launch: resolvedLaunch,
-      explicitSkillIds, signal, turnId: run.turnId, deps, onScopeMiss: params.onScopeMiss });
+      explicitSkillIds, signal, turnId: run.turnId, deps, onScopeMiss: params.onScopeMiss, deliveryRoot: params.deliveryRoot });
     const explicitSkillNote = explicitSkillIds.length
       ? `The user explicitly invoked these skills: ${explicitSkillIds.map((id) => `\`${id}\``).join(", ")}. Call the \`Skill\` tool to load each invoked skill before acting.`
       : undefined;

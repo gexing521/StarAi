@@ -105,6 +105,9 @@ and transient 5xx envelopes retain their existing classifications.
 |---|---|---|
 | `AGENT_BUSY` | no | session already has active turn; leftover subagents after a terminal parent error do not keep the session busy (D352) |
 | `AGENT_NOT_FOUND` | no | session missing |
+| `GROUP_GOAL_NEEDS_ENGINEER` | no | the eligible team lacks a code specialist who can create HTML or SVG files |
+| `GROUP_GOAL_PLAN_INVALID` | no | the proposed team workflow still fails validation after one automatic correction |
+| `GROUP_GOAL_STORAGE_UNAVAILABLE` | no | the group's working directory could not be verified or prepared. The user can retry the same team after restoring access |
 | `TURN_NOT_FOUND` | no | turn id invalid |
 | `TURN_ABORTED` | no | turn aborted by user/system |
 | `AGENT_SIDECAR_CRASHED` | no | the Node agent sidecar process died mid-turn; the owning turn settles as aborted with this code instead of an unrelated plan-approval code (issue #1077) |

@@ -196,6 +196,8 @@ export type GroupActivitySnapshot = {
   sessionId: string;
   artifacts: GroupArtifactEntry[];
   activity: GroupActivityEntry[];
+  /** Relative outputs of the latest fully reviewed goal, including after a reload. */
+  approvedOutputs?: string[];
 };
 
 export type GroupLearningKind = "skill" | "employee-instruction";
@@ -314,12 +316,26 @@ export type GroupTask = {
   assigneeId: string;
   /** Task ids that must be done before this one starts. */
   dependsOn: string[];
-  /** Paths the owner must produce, relative to the project or absolute inside it. */
+  /** Paths the owner must produce, relative to the session's working directory. */
   outputs: string[];
   status: GroupTaskStatus;
   note?: GroupTaskNote;
   missingOutputs?: string[];
 };
+
+/** Tool history alone is never a final delivery. Only the host adds a goal review. */
+export function approvedGoalOutputs(state?: GroupRunState): string[] {
+  const tasks = state?.tasks;
+  if (!state || state.running || state.resumable || state.notice || !Array.isArray(tasks) || !tasks.length) return [];
+  const review = tasks.at(-1);
+  if (!review?.goalReview || review.kind !== "review" || review.reviewOutcome !== "approved" ||
+      !Array.isArray(review.dependsOn) || tasks.some(task => task?.status !== "done" || task.note || task.missingOutputs?.length)) return [];
+  const work = tasks.slice(0, -1);
+  if (work.some(task => task.kind === "review" || task.assigneeId === review.assigneeId ||
+      !review.dependsOn.includes(task.id) || !Array.isArray(task.outputs))) return [];
+  return [...new Set(work.flatMap(task => task.outputs).filter(path => typeof path === "string" && path.length > 0 &&
+    !/[:\u0000-\u001f]/u.test(path) && !path.split(/[/\\]/u).some(segment => !segment || segment === "." || segment === "..")))];
+}
 
 export type ProjectedHistoryMessage = {
   role: "user" | "assistant";

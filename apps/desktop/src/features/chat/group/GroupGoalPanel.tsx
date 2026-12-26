@@ -11,7 +11,7 @@ function GoalPlan({ goal }: { goal: Goal }) {
   const { t } = useTranslation();
   const { plan, experts, locked, editPlan } = goal;
   if (!plan) return null;
-  const options = experts.map(e => (
+  const options = (ids?: readonly string[]) => experts.filter(e => !ids || ids.includes(e.id)).map(e => (
     <option key={e.id} value={e.id}>{e.displayName}{e.role && ` · ${e.role}`}</option>
   ));
   const order = new Map(plan.tasks.map((task, index) => [task.id, index + 1]));
@@ -29,7 +29,7 @@ function GoalPlan({ goal }: { goal: Goal }) {
             value={task.assignee} aria-invalid={task.assignee === plan.leaderId}
             onChange={event => editPlan({ ...plan, tasks: plan.tasks.map(item => item === task
               ? { ...item, assignee: event.target.value } : item) })}>
-            {options}
+            {options(goal.ownerIdsByTask?.[index])}
           </Select>
         </li>
       ))}
@@ -41,7 +41,7 @@ function GoalPlan({ goal }: { goal: Goal }) {
         </div>
         <Select aria-label={t("groupChat.goal.reviewTitle")} disabled={locked} value={plan.leaderId}
           onChange={event => editPlan({ ...plan, leaderId: event.target.value })}>
-          {options}
+          {options()}
         </Select>
       </li>
     </ol>
@@ -63,15 +63,20 @@ export function GroupGoalPanel({ goal, busy, onManage, onInstall }: {
       {!loaded ? (loading ? <p role="status">{t("groupChat.goal.loading")}</p> : (
         <div role="alert">{t("groupChat.goal.loadFailed")} <Button type="button" size="sm"
           onClick={() => void useEmployeesStore.getState().refreshEmployees()}>{t("groupChat.goal.retry")}</Button></div>
-      )) : goal.missing && !goal.retrySend ? (
+      )) : (goal.missing || goal.issue === "needsEngineer") && !goal.retrySend ? (
         <div className="group-goal-setup">
-          <p role="alert">{t("groupChat.goal.missing")}</p>
+          {goal.missing && <p role="alert">{t("groupChat.goal.missing")}</p>}
           {onInstall && <Button type="button" size="sm" className="group-install-starters" disabled={busy} onClick={onInstall}>
             <Sparkles size={13} aria-hidden />{t("groupChat.goal.install")}
           </Button>}
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onManage}>{t("groupChat.create.manage")}</Button>
         </div>
-      ) : goal.plan ? <GoalPlan goal={goal} /> : (
+      ) : goal.plan ? <>
+        <GoalPlan goal={goal} />
+        {goal.temporary && goal.plan.tasks.some(task => task.outputs.length > 0) && (
+          <p className="emp-hint group-goal-storage">{t("groupChat.goal.temporaryFiles")}</p>
+        )}
+      </> : (
         <p className="emp-hint">{t("groupChat.goal.hint")}</p>
       )}
     </div>

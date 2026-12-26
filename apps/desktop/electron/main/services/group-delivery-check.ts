@@ -7,16 +7,29 @@ import type { GroupToolRun } from "./group-tools.ts";
 const preview = /(?:样片|樣片|样段|预览|預覽|草稿|试片|試片|preview|draft|sample|rough.cut)/iu;
 const final = /(?:最终|最終|成片|正式版|交付版|完整版|final|master)/iu;
 const video = /(?:视频|影片|短片|成片|短剧|漫剧|動畫|动画|\b(?:mv|video|movie)\b)(?!\s*(?:的)?(?:脚本|文案|分镜|方案|计划|提示词|大纲|剪辑教程|script\b|storyboard\b|plan\b|prompt\b))/iu;
-const fileType = /(?:^|[^a-z0-9])(mp4|mov|webm|pdf|docx|xlsx|pptx|csv|zip|png|jpg|jpeg|wav|mp3)(?![a-z0-9])/iu;
+const fileType = /(?:^|[^a-z0-9])(mp4|mov|webm|pdf|docx|xlsx|pptx|csv|zip|png|jpg|jpeg|wav|mp3|html|svg)(?![a-z0-9])/iu;
+
+/** Prefer an explicit conversion destination, then the file being created.
+ * A later source format or an embedded drawing is not a second output. */
+function requestedFormat(target: string) {
+  const request = /(?:创建|建立|新建|撰写|编写|写个|写一个|写一份|制作|製作|生成|做个|做一个|输出|交付|导出|導出|直到完成|保存为|转成|转换为|轉成|轉換為|\b(?:create|make|build|write|implement|deliver|generate|export|render|produce|save as|convert\b[^，。;；\n]{0,36}?\bto)\b)([^，。;；\n]{0,32}?)(html|svg|mp4|mov|webm|pdf|docx|xlsx|pptx|csv|zip|png|jpg|jpeg|wav|mp3)(?![a-z0-9]|\s*(?:的)?(?:同级|所在))/iu.exec(target);
+  if (!request || /(?:基于|參考|参考|根据|\b(?:from|based on|out of)\b)/iu.test(request[1])) return;
+  const format = request[2].toLowerCase();
+  if (format === "svg" && /(?:内嵌|嵌入|包含|inline|embedded).{0,12}svg.{0,14}html/iu.test(target)) return "html";
+  return format;
+}
 
 /** A narrow delivery gate, not a new permission. Analysis, plans and preview-only requests remain distinct. */
 export function deliveryRequirement(goal: string) {
-  const onlyAdvice = /(?:只读|只讀|唯读|唯讀|(?:仅|只)(?:需|要|做|提供|写|出|想让你)?(?:分析|方案|建议|计划|规划|检查|复核|评审|审核)|(?:禁止|不要|不用|不得|无需)(?:实际)?(?:制作|执行|写入|渲染|生成|导出)|\b(?:read.only|plan only|review only|do not (?:build|implement|execute|render|export|produce|write))\b)/iu.test(goal);
+  const markupAdvice = /(?:html|svg)/iu.test(goal) &&
+    /(?:如何|怎么|怎麼|讲解|解释|解釋|不要创建|只(?:要|需|输出|貼出|提供).{0,18}(?:代码|代碼)|\b(?:how to|how do I|explain|code only|no files?)\b)/iu.test(goal);
+  const onlyAdvice = markupAdvice || /(?:只读|只讀|唯读|唯讀|(?:仅|只)(?:需|要|做|提供|写|出|想让你)?(?:分析|方案|建议|计划|规划|检查|复核|评审|审核)|(?:禁止|不要|不用|不得|无需)(?:实际)?(?:制作|执行|写入|渲染|生成|导出)|\b(?:read.only|plan only|review only|do not (?:build|implement|execute|render|export|produce|write))\b)/iu.test(goal);
   const work = !onlyAdvice && /(?:制作|製作|开始执行|执行任务|直接生成|生成(?:一段|一个)?(?:视频|影片|短片|动画|MV)|直到完成|渲染|导出|導出|交付(?:一个|一份|最终|成片|\s*[a-z0-9]+文件)|\b(?:implement|render|export|build|produce|deliver)\b)/iu.test(goal);
   // A placement instruction such as "save next to the MP3" describes an input, not an output format.
   const target = goal.replace(/(?:放在|保存到|存到|存放于|next to|alongside)[^，。;；\n]{0,64}/giu, "");
-  const type = !onlyAdvice ? /(?:交付|导出|導出|生成|制作|製作|直到完成|deliver|export|render|produce)[^，。;；\n]{0,24}?(mp4|mov|webm|pdf|docx|xlsx|pptx|csv|zip|png|jpg|jpeg|wav|mp3)(?![a-z0-9]|\s*(?:的)?(?:同级|所在))/iu.exec(target)?.[1]?.toLowerCase() : undefined;
-  const finalVideo = (work || !!type) && (video.test(goal) || !!type?.match(/^(?:mp4|mov|webm)$/u)) && (!preview.test(goal) || final.test(goal));
+  const type = onlyAdvice ? undefined : requestedFormat(target);
+  const finalVideo = type !== "html" && type !== "svg" && (work || !!type) &&
+    (video.test(goal) || !!type?.match(/^(?:mp4|mov|webm)$/u)) && (!preview.test(goal) || final.test(goal));
   return { work: work || !!type, type, finalVideo };
 }
 

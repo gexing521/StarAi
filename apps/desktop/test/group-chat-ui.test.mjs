@@ -255,7 +255,7 @@ test("a review pause names its reason in every locale and keeps the generic noti
   // Server rendering reads the store's initial state, so the fixture mutates that object.
   const store = useEmployeesStore.getInitialState();
   store.employees = [{ id: "lead", displayName: "Lead" }, { id: "writer", displayName: "Writer" }];
-  const session = { id: "group", sessionKind: "group", groupConfig: { memberIds: ["lead", "writer"], mode: "handoff" } };
+  const session = { id: "group", sessionKind: "group", groupConfig: { memberIds: ["lead", "writer"], mode: "handoff", continuousHandoff: false } };
   const paused = (state) => ({
     sessionId: "group", running: false, activeSpeakerIds: [], queuedSpeakerIds: [], round: 1, maxRounds: 4, resumable: true, ...state,
   });
@@ -280,6 +280,18 @@ test("a review pause names its reason in every locale and keeps the generic noti
       assert.ok(markup.includes(catalog.groupChat.goal.reviewTitle), locale);
       assert.ok(markup.includes(catalog.groupChat.goal.verdict[reviewOutcome]), locale);
       assert.ok(!markup.includes("Internal title") && !markup.includes(catalog.groupChat.taskBoard.notes.failed));
+      const file = { id: "page", kind: "work", title: "Page", assigneeId: "writer", dependsOn: [], outputs: ["index.html"], status: "done" };
+      const delivery = paused({ tasks: [file, { ...tasks[0], dependsOn: ["page"] }], resumable: false });
+      const finished = render(delivery, language);
+      assert.equal(finished.includes('data-testid="group-delivery"'), approved, locale);
+      if (approved) {
+        assert.ok(finished.includes(catalog.chat.downloadFile) && finished.includes(catalog.chat.previewFile), locale);
+        assert.ok(finished.includes(catalog.groupChat.goal.temporaryFiles), locale);
+        for (const overrides of [{ running: true }, { resumable: true }, { notice: "runFailed" },
+          { tasks: [{ ...file, note: "unverified" }, delivery.tasks[1]] }]) {
+          assert.ok(!render({ ...delivery, ...overrides }, language).includes('data-testid="group-delivery"'));
+        }
+      }
     }
   }
   const enText = catalogs.en.groupChat.participation;
