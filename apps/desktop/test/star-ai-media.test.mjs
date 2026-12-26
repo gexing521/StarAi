@@ -4,11 +4,13 @@ import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { uhdPng } from "./helpers/generated-image-sample.mjs";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 
 const {
   parseVideoGenerationInput,
+  STARAI_STUDIO_IMAGE_MODELS,
   STARAI_DEFAULT_IMAGE_MODEL,
   STARAI_DEFAULT_VIDEO_MODEL,
   STARAI_PROVIDER_ID,
@@ -173,6 +175,83 @@ test("GenerateImages falls back to StarAI gpt-image-2.6-sunburst when no manual 
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
+});
+
+test("Studio image resolution survives text, reference edits and batches without a paid fallback", async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), "starai-image-size-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const scratch = join(dataDir, "scratch", "test");
+  const submitted = [];
+  let defaults = { imageModel: STARAI_DEFAULT_IMAGE_MODEL };
+  const tool = createImageGenerationTool({
+    dataDir,
+    getHost: () => ({
+      async call(method) {
+        if (method === "settings.get") return {};
+        if (method === "session.getScratchPath") return { path: scratch };
+        if (method === "session.get") return { session: {} };
+        throw Error(method);
+      },
+    }),
+    getStarAi: () => ({
+      isSignedIn: async () => true,
+      studioDefaults: () => defaults,
+      studioMedia: {
+        async submit(form) {
+          submitted.push([form.get("model"), form.get("resolution"), form.get("aspect_ratio"), form.getAll("image[]").length]);
+          if (form.get("prompt") === "fail") return new Response("", { status: 503 });
+          return Response.json({ success: true, data: { id: "image", status: "completed", result_urls: ["/result"] } });
+        },
+        download: async () => new Response(PNG_BYTES),
+      },
+    }),
+  });
+  const generate = (...items) => tool({ sessionId: "test", toolCallId: "draw",
+    signal: new AbortController().signal, args: { items } });
+  const first = await generate({ prompt: "panorama", resolution: " 4k ", aspectRatio: "16:9" });
+  assert.equal(first.ok, true);
+  assert.deepEqual(submitted.shift(), [STARAI_DEFAULT_IMAGE_MODEL, "4K", "16:9", 0]);
+  assert.equal(first.content.modelId, STARAI_DEFAULT_IMAGE_MODEL);
+  const mixed = await generate(
+    { prompt: "edit", images: [first.content.results[0].path], resolution: "4K", aspectRatio: "9:16" },
+    { prompt: "standard" },
+    { prompt: "variants", model: "gemini-3-pro-image-preview", resolution: "4K", count: 2 },
+  );
+  assert.equal(mixed.content.results.length, 4);
+  assert.deepEqual(submitted.splice(0), [
+    [STARAI_DEFAULT_IMAGE_MODEL, "4K", "9:16", 1], [STARAI_DEFAULT_IMAGE_MODEL, "2K", null, 0],
+    ["gemini-3-pro-image-preview", "4K", null, 0], ["gemini-3-pro-image-preview", "4K", null, 0],
+  ]);
+  assert.equal(first.content.results[0].requestedResolution, "4K");
+  assert.deepEqual([first.content.results[0].width, first.content.results[0].height], [1, 1]);
+  for (const model of STARAI_STUDIO_IMAGE_MODELS) {
+    const pair = await generate({ prompt: "default", model }, { prompt: "explicit", model, resolution: "4K" });
+    assert.equal(pair.ok, true);
+    assert.deepEqual(submitted.splice(0), [[model, "2K", null, 0], [model, "4K", null, 0]]);
+  }
+  await assert.rejects(generate({ prompt: "invalid", resolution: "8K" }), { errorCode: "INVALID_ARGUMENT" });
+  defaults = { imageModel: "gemini-3.1-flash-image-preview" };
+  const failed = await generate({ prompt: "fail", resolution: "4K" });
+  assert.equal(failed.ok, false);
+  assert.deepEqual(submitted, [["gemini-3.1-flash-image-preview", "4K", null, 0]]);
+});
+
+test("4K Studio results preserve original UHD pixels while standard output stays bounded", async () => {
+  const uhd = uhdPng();
+  assert.ok(uhd.length > 20 * 1024 ** 2);
+  const studio = {
+    submit: async () => Response.json({ success: true, data: { id: "uhd", status: "completed", result_urls: ["/uhd"] } }),
+    download: async () => new Response(uhd),
+  };
+  const generate = resolution => runStarAiStudioGeneration(studio, {
+    kind: "image", prompt: "Gradient", resolution,
+  }, new AbortController().signal);
+  await assert.rejects(generate(undefined), { errorCode: "MEDIA_TOO_LARGE" });
+  const result = await generate("4K");
+  assert.equal(result.files[0].mimeType, "image/png");
+  assert.ok(uhd.equals(result.files[0].bytes));
+  studio.download = async () => new Response("over budget", { headers: { "content-length": String(64 * 1024 ** 2 + 1) } });
+  await assert.rejects(generate("4K"), { errorCode: "MEDIA_TOO_LARGE" });
 });
 
 test("GenerateVideo guides minimax_h3_768p without images and generates video with pi-media URL when image is provided", async () => {

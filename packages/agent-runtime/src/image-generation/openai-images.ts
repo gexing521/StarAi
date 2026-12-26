@@ -1,6 +1,6 @@
 import type { AssistantImages, ProviderImages } from "@earendil-works/pi-ai";
 import {
-  boundedBytes, downloadGeneratedImage, generatedImageType, imageError, MAX_IMAGE_BYTES,
+  boundedBytes, downloadGeneratedImage, generatedImageByteLimit, generatedImageType, imageError, MAX_IMAGE_BYTES,
   type ImageDownloadOptions,
 } from "./download.js";
 
@@ -62,17 +62,19 @@ export function openAIImagesAdapter(
         }
         const prompt = context.input.filter(item => item.type === "text").map(item => item.text).join("\n");
         const images = context.input.filter(item => item.type === "image");
+        const resolution = typeof options?.metadata?.resolution === "string" ? options.metadata.resolution : undefined;
+        const size = typeof options?.metadata?.size === "string" ? options.metadata.size : undefined;
+        const quality = typeof options?.metadata?.quality === "string" ? options.metadata.quality : undefined;
         const responseFormat = /^dall-e-[23]$/i.test(model.id) ? "b64_json" : undefined;
         let body: BodyInit;
         if (transport === "codex-json") {
           // The shape the Codex client sends: one JSON body for generation and
-          // editing alike, input images inline as data URLs, size at the
-          // backend's own auto default.
+          // editing alike, input images inline as data URLs.
           headers.set("Content-Type", "application/json");
           body = JSON.stringify({
             model: model.id,
             prompt,
-            size: "auto",
+            size: size ?? "auto",
             ...(images.length
               ? { images: images.map((image) => ({ image_url: inputImageDataUrl(image.data) })) }
               : {}),
@@ -82,6 +84,8 @@ export function openAIImagesAdapter(
           form.set("model", model.id);
           form.set("prompt", prompt);
           form.set("n", "1");
+          if (size) form.set("size", size);
+          if (quality) form.set("quality", quality);
           if (responseFormat) form.set("response_format", responseFormat);
           images.forEach((image, index) => {
             const bytes = decodeImageBase64(image.data);
@@ -94,6 +98,7 @@ export function openAIImagesAdapter(
         } else {
           headers.set("Content-Type", "application/json");
           body = JSON.stringify({ model: model.id, prompt, n: 1,
+            ...(size ? { size } : {}), ...(quality ? { quality } : {}),
             ...(responseFormat ? { response_format: responseFormat } : {}) });
         }
         const response = await (options?.fetch ?? fetch)(imageGenerationUrl(model.baseUrl, images.length > 0), {
@@ -125,12 +130,12 @@ export function openAIImagesAdapter(
           if (!item || typeof item !== "object") throw imageError("IMAGE_INVALID_RESPONSE");
           if (typeof item.revised_prompt === "string") result.output.push({ type: "text", text: item.revised_prompt });
           let bytes: Uint8Array;
-          if (typeof item.b64_json === "string") bytes = decodeImageBase64(item.b64_json);
+          if (typeof item.b64_json === "string") bytes = decodeImageBase64(item.b64_json, resolution);
           else if (typeof item.url === "string") bytes = await downloadGeneratedImage(item.url, signal, {
             ...downloadOptions, fetchImpl: downloadOptions.fetchImpl ?? options?.fetch,
-          });
+          }, resolution);
           else throw imageError("IMAGE_INVALID_RESPONSE");
-          const type = generatedImageType(bytes);
+          const type = generatedImageType(bytes, resolution);
           result.output.push({ type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: type.mimeType });
         }
       } catch (error) {
@@ -142,8 +147,8 @@ export function openAIImagesAdapter(
   };
 }
 
-export function decodeImageBase64(data: string): Uint8Array {
-  if (data.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4) throw imageError("IMAGE_TOO_LARGE");
+export function decodeImageBase64(data: string, resolution?: string): Uint8Array {
+  if (data.length > Math.ceil(generatedImageByteLimit(resolution) / 3) * 4) throw imageError("IMAGE_TOO_LARGE");
   // Whole quanta of the standard alphabet with at most two trailing `=`. The
   // length check stands in for a repeated 4-char group, which V8 matches
   // recursively and overflows the stack on multi-megabyte images (#2128).

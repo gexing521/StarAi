@@ -64,6 +64,8 @@ globalThis.imageGenerationProbe = async () => {
   const alternate = { ...provider, id: "q", name: "Images B" };
   const chatProvider = { ...provider, id: "chat", name: "Chat", models: [{ ...provider.models[0], id: "chat-model" }] };
   const providers = [provider, alternate, chatProvider];
+  // A failed catalog lookup would refresh providers across fixture scenarios.
+  api.starAiCatalog = async () => ({ account: null, groups: [], selection: null });
   api.getSettings = async () => structuredClone(settings);
   api.setSettings = async (next) => {
     settings = structuredClone(next);

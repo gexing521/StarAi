@@ -40,6 +40,54 @@ it("never retries native billable failures or falls back to the OpenAI adapter",
   }
 });
 
+it("passes explicit image geometry through native OpenRouter without changing the next request", async () => {
+  const transport = vi.fn<typeof fetch>().mockImplementation(async () => nativeResponse());
+  const results = await generateImageBatch({
+    endpoint: { ...endpoint, vendorKey: "openrouter" },
+    input: { items: [{ prompt: "wide", resolution: "4k", aspectRatio: "16:9" }, { prompt: "auto" }] },
+    signal: signal(), save, fetchImpl: transport,
+  });
+  expect(results.every(item => item.status === "succeeded")).toBe(true);
+  const bodies = transport.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+  expect(bodies).toHaveLength(2);
+  expect(bodies[0].image_config).toEqual({ image_size: "4K", aspect_ratio: "16:9" });
+  expect(bodies[1]).not.toHaveProperty("image_config");
+});
+
+it("sends the StarAI resolution and ratio to the selected Images endpoint for both request types", async () => {
+  const transport = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ data: [{ b64_json: png }] }));
+  const modelId = "gpt-image-2.6-sunburst";
+  const results = await generateImageBatch({
+    endpoint: { ...endpoint, baseUrl: "https://starlinkaisite.com/v1", modelId },
+    input: { items: [
+      { prompt: "standard" }, { prompt: "lake", resolution: "4k", aspectRatio: "16:9" },
+      { prompt: "portrait", resolution: "4K", aspectRatio: "9:16", images: ["input.png"] },
+    ] },
+    signal: signal(), save, fetchImpl: transport,
+    loadImages: async () => [{ bytes: Buffer.from(png, "base64"), mimeType: "image/png", extension: "png" }],
+  });
+  expect(results.map(item => item.status)).toEqual(["succeeded", "succeeded", "succeeded"]);
+  expect(transport).toHaveBeenCalledTimes(3);
+  const [standard, wide, edit] = transport.mock.calls.map(([, init]) => init?.body);
+  expect(JSON.parse(String(standard))).toMatchObject({ model: modelId, quality: "2K", size: "1:1" });
+  expect(JSON.parse(String(wide))).toMatchObject({ model: modelId, quality: "4K", size: "16:9" });
+  expect(edit).toBeInstanceOf(FormData);
+  expect((edit as FormData).get("model")).toBe(modelId);
+  expect((edit as FormData).get("quality")).toBe("4K");
+  expect((edit as FormData).get("size")).toBe("9:16");
+  expect((edit as FormData).get("image")).toBeInstanceOf(Blob);
+});
+
+it("uses a pixel size for a standard Images endpoint when 4K is requested", async () => {
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [{ b64_json: png }] }));
+  await generateImageBatch({ endpoint: { ...endpoint, modelId: "gpt-image-2" },
+    input: { items: [{ prompt: "lake", resolution: "4K", aspectRatio: "16:9" }] },
+    signal: signal(), save, fetchImpl: transport });
+  expect(JSON.parse(String(transport.mock.calls[0][1]?.body))).toEqual({
+    model: "gpt-image-2", prompt: "lake", n: 1, size: "3840x2160",
+  });
+});
+
 it("keeps same-vendor accounts isolated through actual Models auth resolution", async () => {
   const auths: string[] = [];
   await Promise.all(["account-a", "account-b"].map(key => generateImageBatch({

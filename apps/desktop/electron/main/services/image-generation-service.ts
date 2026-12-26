@@ -9,7 +9,9 @@ import {
   imageGenerationItems,
   imageModelOfferedByProvider,
   parseImageGenerationBinding,
+  probeImageDimensions,
   STARAI_DEFAULT_IMAGE_MODEL,
+  STARAI_DEFAULT_IMAGE_RESOLUTION,
   STARAI_PROVIDER_ID,
   type AppSettings,
   type GeneratedImageResult,
@@ -108,7 +110,11 @@ export function createImageGenerationTool(options: {
             for (const file of outcome.files) {
               const target = join(output.realDir, `generated-${randomUUID()}.${file.extension}`);
               await writeFile(target, file.bytes, { flag: "wx" });
-              results.push({ index: results.length, status: "succeeded", path: target, mimeType: file.mimeType });
+              results.push({
+                index: results.length, status: "succeeded", path: target, mimeType: file.mimeType,
+                modelId: outcome.model, requestedResolution: item.resolution ?? STARAI_DEFAULT_IMAGE_RESOLUTION,
+                ...probeImageDimensions(file.bytes),
+              });
             }
           } catch (error) {
             const code =

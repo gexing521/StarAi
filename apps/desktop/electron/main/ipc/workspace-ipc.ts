@@ -51,7 +51,7 @@ import {
   resolveUserOpenablePath,
 } from "@pi-desktop/host-runtime";
 import { openReviewedFile } from "../reviewed-file-open";
-import { readPreviewRange, withLargePreviewHint } from "../read-preview-range";
+import { readPreviewRange, readStoredImagePreview, withLargePreviewHint } from "../read-preview-range";
 import { readLocalDocument } from "../read-local-document";
 import { downscaleImageDataUrl } from "./image-preview-resize";
 import { openableAttachmentPath } from "../open-attachment-video";
@@ -1059,12 +1059,8 @@ handleWithEvent(
     IPC.invoke.fsReadImageDataUrl,
     async (input: { ref?: string; mimeType?: string; sessionId?: string; localReference?: string; maxEdge?: number } = {}) => {
       const finalize = <T,>(result: T): T =>
-        typeof input.maxEdge === "number" &&
-          input.maxEdge > 0 &&
-          typeof downscaleImageDataUrl === "function" &&
-          result !== null &&
-          typeof result === "object" &&
-          "kind" in result
+        typeof input.maxEdge === "number" && input.maxEdge > 0 &&
+          typeof downscaleImageDataUrl === "function" && result !== null && typeof result === "object" && "kind" in result
           ? (downscaleImageDataUrl(result as never, input.maxEdge) as T)
           : result;
       const ref = String(input.ref ?? "").trim();
@@ -1076,7 +1072,9 @@ handleWithEvent(
         if (!bytes) return { kind: "tooLarge", size: file.size, errorCode: "IMAGE_TOO_LARGE" };
         return finalize({ kind: "image", dataUrl: `data:${file.mimeType};base64,${bytes.toString("base64")}`, size: bytes.length });
       }
-      if (await isLocalStoredFile(ref)) return finalize(await readOpenableImage(ref, null, localFileStores, input.mimeType));
+      if (await isLocalStoredFile(ref)) return finalize(await readStoredImagePreview(
+        ref, input.mimeType, localFileStores, () => sessionScratchRoot(input.sessionId), registerPreviewImageTarget,
+      ));
       const remote = await remoteFileWorkspace(input.sessionId);
       if (remote) {
         return finalize(await readRemoteFiles(remote, "image", ref, input.mimeType));

@@ -5234,7 +5234,18 @@ command, a delegate, and an explicit Stop. Accepted input is delivered once.
 | Scenario | Acceptance | Specification | Automation |
 | --- | --- | --- | --- |
 | E2E-IMAGE-generation-and-editing | Image capability and recovery | 03-runtime/21-image-generation | Host and UI suites above |
+| E2E-IMAGE-resolution | 2K by default, explicit 4K generation and edits, original download | 03-runtime/21-image-generation | `star-ai-media.test.mjs`, `group-tools.test.mjs`, `document-preview-electron.test.mjs` |
 | E2E-IMAGES-result-download | Download and locate a generated result | 03-runtime/21-image-generation | `scripts/e2e-image-chat.mjs` |
+
+## E2E-IMAGE-resolution
+
+- **Steps**: Use a local Studio fixture to generate one image without a tier and
+  one in 4K for each image model. Edit a result at 4K in portrait orientation,
+  mix tiers and models in a batch, and simulate a failed paid submission.
+  Open a 3840x2160 PNG over 20 MiB in the conversation and save the original.
+- **Expected**: The first request uses 2K. The second submits 4K on the same
+  model, and portrait framing survives the edit. No retry or change of model
+  occurs. The viewer reports actual dimensions and the copy is byte-identical.
 
 ## E2E-IMAGES-result-download
 

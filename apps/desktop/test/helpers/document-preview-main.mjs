@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, protocol, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, shell } from "electron";
+import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import assert from "node:assert/strict";
 import { IPC } from "@pi-desktop/shared";
@@ -35,7 +36,11 @@ async function run() {
     webPreferences: { preload: join(dataDir, "preload.cjs"), sandbox: true, contextIsolation: true,
       nodeIntegration: false, backgroundThrottling: false } });
   const allowed = new Set([IPC.invoke.fsResolveRef, IPC.invoke.fsReadDocument, IPC.invoke.fsRead, IPC.invoke.fsOpen,
-    IPC.invoke.fsList, IPC.invoke.fsReadImageDataUrl, IPC.invoke.fsReadMediaUrl, IPC.invoke.fsReadPreviewRange]);
+    IPC.invoke.fsList, IPC.invoke.fsReadImageDataUrl, IPC.invoke.fsReadMediaUrl, IPC.invoke.fsReadPreviewRange, IPC.invoke.fsSaveAs]);
+  const original = join(scratch, "generated-6dfeef67-cbfb-4f0d-915a-aa777ea45432.png");
+  const saved = join(dataDir, "saved-uhd.png");
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: saved });
+  const copied = Promise.withResolvers();
   const slow = Promise.withResolvers();
   const gate = Promise.withResolvers();
   function install(channel, handler) {
@@ -44,6 +49,7 @@ async function run() {
       calls.push(channel);
       try {
         const data = await handler(event, input);
+        if (channel === IPC.invoke.fsSaveAs) copied.resolve();
         if (channel === IPC.invoke.fsReadDocument && input.path.endsWith("slow.docx")) {
           slow.resolve();
           await gate.promise;
@@ -55,7 +61,7 @@ async function run() {
       }
     });
   }
-  registerWorkspaceIpc({ dataDir, getHost: () => host, getSidecar: () => null, stripWinLongPrefix: (path) => path,
+  registerWorkspaceIpc({ dataDir, getMainWindow: () => win, getHost: () => host, getSidecar: () => null, stripWinLongPrefix: (path) => path,
     registrar: {
       ipcMain,
       handleWithEvent: install,
@@ -75,6 +81,9 @@ async function run() {
   assert.equal(result, "project.docx");
   assert.deepEqual(handoffs, ["报告.docx", "broken.docx"]);
   await win.webContents.executeJavaScript(`window.probeMedia(${JSON.stringify(project)})`, true);
+  await win.webContents.executeJavaScript(`window.probeUhd(${JSON.stringify(original)})`, true);
+  await copied.promise;
+  assert.ok((await readFile(saved)).equals(await readFile(original)));
   await win.webContents.executeJavaScript("window.probeRecovery()", true);
   assert.ok(calls.includes(IPC.invoke.fsReadMediaUrl));
   assert.ok(calls.includes(IPC.invoke.fsReadPreviewRange));

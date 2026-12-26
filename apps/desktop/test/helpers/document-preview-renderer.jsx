@@ -12,6 +12,7 @@ import { ChatFileChoiceDialog } from "../../src/components/ChatFileChoiceDialog"
 import { api } from "../../src/lib/api";
 import { SlotSessionProvider } from "../../src/plugins/renderer-slots/use-slots";
 import { ToolRow } from "../../src/features/chat/transcript/ToolRow";
+import { GeneratedImages } from "../../src/features/chat/transcript/GeneratedImages";
 import { AssistantErrorMessage } from "../../src/features/chat/transcript/shared";
 import { TranscriptDisclosureProvider } from "../../src/features/chat/transcript/disclosure";
 import "../../src/styles/globals.css";
@@ -236,6 +237,20 @@ window.probe = async ({ scratch, external, project }) => {
     await until(() => body().includes("Project contents"), "confirmed project file");
     return node(".file-viewer-path").textContent;
   };
+};
+
+window.probeUhd = async path => {
+  select("temporary");
+  const message = { toolName: "GenerateImages", toolResult: { details: {
+    kind: "generated-images", results: [{ status: "succeeded", index: 0, path, mimeType: "image/png", requestedResolution: "4K" }],
+  } } };
+  flushSync(() => view.render(<StrictMode><GeneratedImages message={message} /></StrictMode>));
+  await until(() => node(".generated-image-preview img")?.naturalWidth === 3840, "UHD result in chat");
+  if (!node(".generated-image-preview img").src.startsWith("pi-media://preview/")) throw Error("Expected large image stream");
+  node(".generated-image-preview").click();
+  await until(() => node(".generated-image-pixels")?.textContent === "3840 × 2160", "UHD pixel dimensions");
+  node(".generated-image-viewer-header a[download]").click();
+  node(".generated-image-viewer-header button").click();
 };
 
 window.probeMedia = async project => {

@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import {
   GENERATED_MEDIA_MAX_BYTES,
   IMAGE_GENERATION_TIMEOUT_MS,
+  parseImageResolution,
   STARAI_DEFAULT_IMAGE_MODEL,
+  STARAI_DEFAULT_IMAGE_RESOLUTION,
   STARAI_DEFAULT_VIDEO_MODEL,
   VIDEO_GENERATION_TIMEOUT_MS,
 } from "@pi-desktop/shared";
-import { generatedImageType, MAX_IMAGE_BYTES } from "@pi-desktop/agent-runtime";
+import { generatedImageByteLimit, generatedImageType } from "@pi-desktop/agent-runtime";
 
 export type StarAiStudioTransport = {
   submit: (form: FormData, signal: AbortSignal) => Promise<Response>;
@@ -166,7 +168,10 @@ export async function runStarAiStudioGeneration(
     form.set("kind", request.kind);
     form.set("model", model);
     form.set("prompt", request.prompt.trim());
-    if (request.resolution) form.set("resolution", request.resolution);
+    const resolution = request.kind === "image"
+      ? parseImageResolution(request.resolution) ?? STARAI_DEFAULT_IMAGE_RESOLUTION
+      : request.resolution;
+    if (resolution) form.set("resolution", resolution);
     if (request.aspectRatio) form.set("aspect_ratio", request.aspectRatio);
     if (request.kind === "video" && request.seconds !== undefined) {
       form.set("seconds", String(request.seconds));
@@ -216,7 +221,7 @@ export async function runStarAiStudioGeneration(
       throw studioError("MEDIA_INVALID_RESPONSE", "StarAI generation finished without output files.");
     }
 
-    const maxBytes = request.kind === "image" ? MAX_IMAGE_BYTES : GENERATED_MEDIA_MAX_BYTES;
+    const maxBytes = request.kind === "image" ? generatedImageByteLimit(resolution) : GENERATED_MEDIA_MAX_BYTES;
     const files: StudioMediaFile[] = [];
     for (const url of urls) {
       combined.throwIfAborted();
@@ -227,7 +232,7 @@ export async function runStarAiStudioGeneration(
       }
       const bytes = await readBounded(asset, maxBytes);
       if (request.kind === "image") {
-        files.push({ bytes, ...generatedImageType(bytes) });
+        files.push({ bytes, ...generatedImageType(bytes, resolution) });
       } else {
         files.push(detectVideoFile(bytes, asset.headers.get("content-type") ?? "video/mp4"));
       }

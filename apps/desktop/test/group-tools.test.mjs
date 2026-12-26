@@ -362,10 +362,13 @@ test("Host denials block writes and local media; interrupting an outstanding app
 });
 
 test("group media uses registered handlers once per kind across employees; free discovery and partial results stay distinct", options, async t => {
-  const f = await fixture(t, [text("brief"), tools(tool("list", "GenerateVideo", { listModels: true })), tools(image("img")), text("handoff"),
+  const draw = tool("img", "GenerateImages", { items: [{ prompt: "fixture", resolution: "4K", aspectRatio: "16:9" }] });
+  const f = await fixture(t, [text("brief"), tools(tool("list", "GenerateVideo", { listModels: true })), tools(draw), text("handoff"),
     tools(image("dup"), video("video")), tools(video("dup2")), text("review"), text("done")], "auto", ["Director", "Animator", "Animator"]);
   const calls = [];
   f.sidecar.setLocalTool("GenerateImages", async input => {
+    assert.equal(input.args.items[0].resolution, "4K");
+    assert.equal(input.args.items[0].aspectRatio, "16:9");
     calls.push([input.sessionId, "images"]);
     return { ok: true, content: { kind: "generated-images", results: [
       { status: "succeeded", path: "frame.png" }, { status: "failed", error: "private-provider-error", path: "missing.png" }] } };
@@ -375,7 +378,7 @@ test("group media uses registered handlers once per kind across employees; free 
     return input.args.listModels ? { ok: true, content: { models: ["fixture-model"] } }
       : { ok: true, content: { kind: "generated-video", result: { status: "succeeded", path: "movie.mp4", token: "private-token" } } };
   });
-  const history = await f.send("@苏禾 你来统筹调度，生成一张图片和一段视频");
+  const history = await f.send("@苏禾 你来统筹调度，生成一张 16:9 的 4K 图片和一段视频");
   assert.deepEqual(calls, ["list", "images", "video"].map(name => [f.sessionId, name]));
   assert.match(JSON.stringify(f.seen[2].messages.at(-1)), /fixture-model/);
   assert.match(JSON.stringify(f.seen[4].messages), /frame.png/);
@@ -587,8 +590,9 @@ test("Host persists a final protocol handoff review and resumes its result witho
   });
   await makeRun(false).sendAndWait({ sessionId, text: "Review the measurements together." });
   const ledger = async () => (await host.call("groupRuns.get", { sessionId })).run;
+  // The in-memory run can finish before the Host acknowledges its final upsert.
+  await t.waitFor(async () => assert.equal((await ledger())?.status, "paused"));
   const paused = await ledger();
-  assert.equal(paused.status, "paused");
   assert.equal(paused.state.notice, "reviewPending");
   assert.ok(reviews[1].includes(`"suggested":"${presets[0].id}"`));
   const next = makeRun(true);
@@ -601,7 +605,7 @@ test("Host persists a final protocol handoff review and resumes its result witho
   const messages = (await host.call("session.get", { id: sessionId })).session.messages;
   assert.deepEqual(messages.map(m => m.senderEmployeeId ?? m.role), ["user", presets[0].id, presets[1].id, presets[0].id]);
   assert.equal(messages.at(-1).routeMeta.returnReview, true);
-  assert.equal((await ledger()).status, "completed");
+  await t.waitFor(async () => assert.equal((await ledger())?.status, "completed"));
 });
 
 async function continuousFixture(t, responses) {

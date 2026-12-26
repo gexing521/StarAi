@@ -139,6 +139,13 @@
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
 }
+.generated-image-pixels {
+  margin-inline-start: 10px;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-normal);
+  font-variant-numeric: tabular-nums;
+}
 .generated-image-viewer-header-actions,
 .generated-image-viewer-navigation,
 .generated-image-viewer-zoom { display: flex; align-items: center; gap: 4px; }

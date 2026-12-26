@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { register } from "node:module";
 import { IPC } from "@pi-desktop/shared";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
-const { readPreviewRange } = await import("../electron/main/read-preview-range.ts");
+const { readPreviewRange, readStoredImagePreview } = await import("../electron/main/read-preview-range.ts");
 const { decodeTextPage, TEXT_PAGE_BYTES } = await import("../src/lib/documents/range-source.ts");
 const { guardRemoteInvocation } = await import("../src/lib/remote-ipc-safety.ts");
 
@@ -15,6 +15,23 @@ test("a retained remote pane cannot use local preview channels", () => {
     assert.throws(() => guardRemoteInvocation(channel, { sessionId: "remote:host:session", path: "a.mp4" }),
       { code: "CAPABILITY_UNAVAILABLE" });
     assert.doesNotThrow(() => guardRemoteInvocation(channel, { sessionId: "local", path: "a.mp4" }));
+  }
+});
+
+test("a large image stream belongs to its originating scratch directory and never opens arbitrary output paths", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "image-owners-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const mine = join(dir, "session-a"), other = join(dir, "session-b");
+  await Promise.all([mkdir(mine), mkdir(other)]);
+  const name = "generated-d6672e70-6342-4659-8057-1db0f453bbb0.png";
+  const preview = path => readStoredImagePreview(path, "image/png", [dir], async () => mine, () => "pi-media://preview/result");
+  for (const file of [join(mine, name), join(other, name), join(mine, "other.png")]) {
+    await writeFile(file, "");
+    await truncate(file, 22 * 1024 * 1024);
+    const result = await preview(file);
+    assert.equal(result.kind, "tooLarge");
+    assert.equal(result.dataUrl, undefined);
+    assert.equal(result.previewUrl, file === join(mine, name) ? "pi-media://preview/result" : undefined);
   }
 });
 

@@ -1,10 +1,24 @@
 import { open, realpath, stat } from "node:fs/promises";
-import { relative } from "node:path";
-import { documentFormat, type FsChatRefResolveResult, type FsPreviewRequest, type FsPreviewResult } from "@pi-desktop/shared";
-import { imageMimeFor, MAX_TEXT_BYTES } from "@pi-desktop/host-runtime";
+import { basename, relative } from "node:path";
+import { documentFormat, type FsChatRefResolveResult, type FsImageDataUrlResult, type FsPreviewRequest, type FsPreviewResult } from "@pi-desktop/shared";
+import { imageMimeFor, MAX_TEXT_BYTES, readOpenableImage, resolveRealOpenablePath } from "@pi-desktop/host-runtime";
 import { resolveLocalPreviewFile, type DocumentScope } from "./read-local-document.ts";
 
 const MAX_RANGE = 1024 * 1024;
+
+/** Only the owning session may stream an oversized, generated raster from scratch. */
+export async function readStoredImagePreview(
+  ref: string, mimeType: string | undefined, stores: readonly string[],
+  scratchRoot: () => Promise<string | null>, registerImage: (path: string, mime: string) => string,
+): Promise<FsImageDataUrlResult> {
+  const result = await readOpenableImage(ref, null, stores, mimeType);
+  if (result.kind !== "tooLarge" || !/^generated-[\da-f-]{36}\.(png|jpg|webp)$/i.test(basename(ref))) return result;
+  const scratch = await scratchRoot();
+  const target = scratch && await resolveRealOpenablePath(ref, null, [scratch]);
+  const mime = target && imageMimeFor(target);
+  if (!target || !mime || mime !== imageMimeFor(ref)) return result;
+  return { ...result, previewUrl: registerImage(target, mime), sourceMime: mime };
+}
 
 export async function withLargePreviewHint(result: FsChatRefResolveResult): Promise<FsChatRefResolveResult> {
   const match = result.match;

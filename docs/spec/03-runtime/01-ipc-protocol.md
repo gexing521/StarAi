@@ -2039,8 +2039,11 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   byte ranges with 206 or 416 responses and bounded backpressure. File size
   alone does not disqualify a local media preview. Upload and generation
   quotas are independent. Remote sessions cannot invoke these channels.
-- `fs/readImageDataUrl({ref, mimeType?})` → `FsImageDataUrlResult`
-  (`image` with `dataUrl`, or `missing` / `notImage` / `tooLarge`). Root
+- `fs/readImageDataUrl({ref, mimeType?, sessionId?, maxEdge?})` → `FsImageDataUrlResult`
+  (`image` with `dataUrl`, or `missing` / `notImage` / `tooLarge`). A
+  `tooLarge` result may include a session-scoped `previewUrl` for a generated
+  PNG, JPEG or WebP verified under the requesting session's scratch root.
+  The opaque media URL stays out of data-URL caches and model inputs. Root
   containment only: the ADR 0339 external-file rule does not apply, so a
   model-written image reference cannot render an arbitrary local image. Never returns non-image bytes. Renderer-only;
   not a plugin host API.

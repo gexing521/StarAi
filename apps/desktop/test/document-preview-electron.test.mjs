@@ -9,6 +9,7 @@ import test from "node:test";
 import { build, loadConfigFromFile } from "vite";
 import { ZipWriter, Uint8ArrayReader, Uint8ArrayWriter } from "@zip.js/zip.js";
 import { mediaSamples } from "./helpers/preview-media-samples.mjs";
+import { uhdPng } from "./helpers/generated-image-sample.mjs";
 import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
 
 const root = repositoryRoot();
@@ -90,6 +91,7 @@ async function samples(dir) {
     "word/media/unused.dat": new Uint8Array(large),
   }));
   await save("large.png", image);
+  await save("generated-6dfeef67-cbfb-4f0d-915a-aa777ea45432.png", uhdPng());
   await truncate(join(scratch, "large.png"), large);
   await save("large.log", "start log\n" + "a".repeat(large) + "end log");
   await writeFile(join(dir, "project", "huge.log"), "project log\n" + "b".repeat(large));

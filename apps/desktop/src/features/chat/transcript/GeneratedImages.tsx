@@ -18,6 +18,7 @@ import { Button, TooltipButton } from "../../../components/ui";
 import { IconDownload } from "../../../components/icons";
 import { ContextMenu } from "../../../components/ContextMenu";
 import { useChatFileMenu } from "../../../hooks/use-chat-file-menu";
+import { useDownloadChatFileRef } from "../../../hooks/use-preview-target";
 import { GeneratedImageViewer } from "./GeneratedImageViewer";
 import { GeneratedImageThumbnail, type GeneratedImageRef } from "./GeneratedImageThumbnail";
 import { generatedImageDownloadName } from "./generated-image-download";
@@ -67,6 +68,8 @@ function ImageResult({
     (originalMime ? generatedImageDownloadName(`data:${originalMime};base64,`, index) : null) ??
     generatedImageDownloadName(dataUrl, index);
   const { fileMenu, openFileMenu, closeFileMenu } = useChatFileMenu();
+  const downloadFile = useDownloadChatFileRef();
+  const streamed = dataUrl?.startsWith("pi-media://preview/");
   const cardStyle = aspectRatio
     ? ({ "--image-aspect-ratio": String(aspectRatio) } as CSSProperties)
     : undefined;
@@ -74,6 +77,10 @@ function ImageResult({
   const handleDownload = (event: ReactMouseEvent<HTMLAnchorElement>) => {
     if (!dataUrl || !downloadName) return;
     event.preventDefault();
+    if (streamed) {
+      downloadFile(path, undefined, originalMime);
+      return;
+    }
     if (downloadingRef.current) return;
     downloadingRef.current = true;
     void api
@@ -102,7 +109,7 @@ function ImageResult({
         onClick={(event) => onOpen(event.currentTarget)}
         onContextMenu={dataUrl && imageReady ? event => openFileMenu(event, {
           path,
-          quoteImage: { dataUrl, name: downloadName ?? undefined, mimeType: originalMime },
+          ...(!streamed ? { quoteImage: { dataUrl, name: downloadName ?? undefined, mimeType: originalMime } } : {}),
         }) : undefined}
         tooltip={t("settings.generatedImage", { index: index + 1 })}
       >

@@ -59,16 +59,39 @@ contains its selected chat model; otherwise the chat default is preserved.
 
 ## Agent contract
 
-`GenerateImages({items: [{prompt, count?, images?}]})` is an Agent-mode tool.
+`GenerateImages({items: [{prompt, count?, images?, model?, aspectRatio?, resolution?}]})` is an Agent-mode tool.
 `count` defaults to 1. Both distinct prompts and same-prompt variants are supported,
 with 1–10 output images total. An optional `images` array supplies 1–4 local source
 files per item for editing; a previous generated path supports iterative edits.
 Prompt length is bounded at 32,000 characters. Unsupported or excessive input is
 rejected rather than truncated. Plan and Goal cannot execute the tool.
 
-Without a configured image binding the tool returns `IMAGE_NOT_CONFIGURED` and
+Without a configured binding a signed-in StarAI account uses Studio. Otherwise
+the tool returns `IMAGE_NOT_CONFIGURED` and
 points to **Settings → Models → Image generation model**. The message explains
 that MCP image tools are separate and do not serve as this tool's backend.
+
+### Resolution
+
+Each Studio image request defaults to `2K`. A request for 4K sets
+`resolution: "4K"` on each affected item. All eight Studio models support
+that parameter for generation and reference edits, including Sunburst and
+Flare. The selected model, account and aspect ratio remain unchanged. The three
+models that offer 1K retain that option. The setting is per operation, including
+in group runs. It never becomes the next batch's default. Words in the image
+prompt alone do not change a billable parameter.
+
+Studio sends `resolution` and `aspect_ratio` in its multipart form. Direct StarAI
+Images bindings send the tier in `quality` and the aspect ratio in `size`.
+Other compatible Images bindings use an explicit pixel size when a tier is
+requested (3840x2160 for landscape 16:9 at 4K). Native OpenRouter uses
+`image_config.image_size` and `image_config.aspect_ratio`. Independent external
+providers retain their own defaults when no size is specified.
+
+Successful results may retain `modelId`, `requestedResolution` and the decoded
+header's `width` and `height`. The request tier never certifies the output
+dimensions. Show the original dimensions in the viewer. A smaller result never
+causes an automatic upscale, fallback or duplicate request.
 
 The bundled `pi-desktop/imagegen` skill is discoverable in ordinary sessions and
 loads through the existing Skill tool. It teaches prompting, batches, reference
@@ -84,7 +107,7 @@ network request; host loss or sidecar disposal aborts local work.
 
 ## OpenAI Images adapter
 
-Only OpenAI-compatible Images is supported. A root base URL acquires `/v1`; an
+For OpenAI-compatible Images, a root base URL acquires `/v1`. An
 explicit path prefix is retained. Generation uses `POST images/generations` with
 `model`, `prompt`, `n: 1`. Editing uses `POST images/edits`, multipart image files,
 the prompt, model and `n: 1`. No browser mask editor is included. A configured
@@ -102,13 +125,11 @@ Requests are never automatically retried. Authentication failure stops queued
 work. Cancellation stops queued work and aborts active HTTP; it cannot promise the
 upstream provider stopped processing or billing. Completed output files survive.
 
-Responses accept exactly one Base64 image or HTTPS image URL per request. JSON and
-download bodies are bounded; image files are capped at 16 MiB and restricted to
-PNG, JPEG and WebP signatures. Downloads use checked, pinned public DNS addresses,
-reject redirects and private destinations, and never receive provider headers. When
-Settings > General > Network explicitly enables proxy fake-IP support, a
-benchmark-range fake-IP answer uses the app's proxy-aware transport; real private,
-loopback, link-local and metadata addresses remain blocked.
+Responses may contain Base64 images or image URLs. JSON and download bodies are
+bounded. The normal per-file output limit is 16 MiB. Explicit 4K output uses the
+Studio result limit of 64 MiB. Only PNG, JPEG and WebP signatures are accepted.
+Provider URL downloads keep the existing address policy, reject redirects and
+never forward provider credentials.
 Input edits accept the session project, that session's scratch directory and the
 attachment store after realpath containment. Each edit input set is capped at
 32 MiB, with a 64 MiB input cache budget for the batch. Credentials remain outside the renderer and tool results.
@@ -126,9 +147,11 @@ Switching between loaded images keeps the card and viewer image visible without 
 blank placeholder frame. The viewer keeps fitted dimensions stable while the
 next image decodes, and the latest navigation wins during rapid input. The selected
 thumbnail uses a light gray ring. Viewer selection remains selected in chat after closing.
-A bounded
-preview can be downloaded from the card or viewer using a safe MIME-derived
-filename. The viewer's Show in folder action uses the contained `fs/reveal`
+A standard preview can be downloaded from the card or viewer using a safe
+MIME-derived filename. An oversized generated raster in its session scratch
+directory streams through an opaque URL. Both download actions use the native
+Save As operation to copy the original bytes. The viewer's Show in folder
+action uses the contained `fs/reveal`
 path. A missing or unreadable preview has no download action; revealing a
 missing file reports an error. These actions do not move or overwrite the
 original scratch file.
