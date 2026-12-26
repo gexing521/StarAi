@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -23,7 +24,7 @@ const baseUrl = "https://example.invalid/v1";
 const provider = { id: "fixture", name: "Fixture", modelId: "fixture", apiStyle: "responses", baseUrl, authKind: "none",
   supportsReasoning: false, supportedThinkingLevels: ["off"], modelConfig: genericModelConfig("fixture", baseUrl) };
 
-async function fixture(t, responses, permissionMode = "auto", roles = ["Software Engineer", "System Architect"]) {
+async function fixture(t, responses, permissionMode = "auto", roles = ["Software Engineer", "System Architect"], temporary = false) {
   const dataDir = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "group-tools-"));
   const projectPath = join(dataDir, "test workspace");
   await mkdir(projectPath);
@@ -39,9 +40,9 @@ async function fixture(t, responses, permissionMode = "auto", roles = ["Software
     const subagent = { ...starterEmployeeInput(p, "zh-CN"), permissionPreset: "auto", tools: toolsForEmployeePermissionPreset("auto") };
     await host.call("agents.create", { subagent });
   }
-  await host.call("projects.create", { path: projectPath });
+  if (!temporary) await host.call("projects.create", { path: projectPath });
   const groupConfig = { memberIds: roster.map(p => p.id), leaderId: roster[0].id, mode: "handoff", maxTurns: 4, contextBudget: 12000 };
-  const { session } = await host.call("session.create", { mode: "agent", sessionKind: "group", projectPath, groupConfig });
+  const { session } = await host.call("session.create", { mode: "agent", sessionKind: "group", projectPath: temporary ? undefined : projectPath, groupConfig });
   const sessionId = session.id;
   await host.call("session.configure", { id: sessionId, mode: "agent", permissionMode });
   const commandShell = (await host.call("commandShells.list")).effective;
@@ -65,7 +66,7 @@ async function fixture(t, responses, permissionMode = "auto", roles = ["Software
     await orchestrator.sendAndWait({ sessionId, text: content });
     return (await host.call("session.get", { id: sessionId })).session.messages;
   };
-  return { host, sidecar, projectPath, sessionId, send, events, seen, executed, orchestrator, faux };
+  return { host, sidecar, dataDir, projectPath, sessionId, send, events, seen, executed, orchestrator, faux };
 }
 
 const PROTOCOL_TOOLS = new Set(["GroupHandoff", "GroupAskUser", "GroupTaskPlan"]);
@@ -280,6 +281,49 @@ test("a goal runs the first worker with project tools and keeps its independent 
   const { run } = await host.call("groupRuns.get", { sessionId });
   assert.equal(run.status, "completed");
   assert.equal(run.state.tasks.at(-1).reviewOutcome, "approved");
+});
+
+test("a temporary goal lets its artist edit a selected image once using a verified snapshot", options, async t => {
+  const { referenceComposerFiles } = await import("../electron/main/composer-file-references.ts");
+  const { createImageGenerationTool } = await import("../electron/main/services/image-generation-service.ts");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9mQAAAAASUVORK5CYII=", "base64");
+  const ref = "attachments/" + createHash("sha256").update(png).digest("hex");
+  const edit = tool("edit", "GenerateImages", { items: [{ prompt: "A bird in flight", images: [ref], resolution: "4K" }] });
+  const f = await fixture(t, [tools(edit), text("Edited the image."), text("Verified.\nREVIEW: approved")],
+    "auto", ["Director", "Animator"], true);
+  const { host, sessionId, dataDir } = f;
+  const path = join(f.projectPath, "input.png");
+  await writeFile(path, png);
+  const attachments = await referenceComposerFiles(dataDir, sessionId, null, [path]);
+  const { session } = await host.call("session.get", { id: sessionId });
+  assert.ok(!session.projectPath);
+  await host.call("session.updateGroupConfig", { sessionId, groupConfig: { ...session.groupConfig, continuousHandoff: false } });
+  const submitted = [];
+  f.sidecar.setLocalTool("GenerateImages", createImageGenerationTool({
+    dataDir, getHost: () => host, getStarAi: () => ({
+      isSignedIn: async () => true,
+      studioMedia: {
+        submit: async form => {
+          submitted.push({ resolution: form.get("resolution"), bytes: Buffer.from(await form.get("image[]").arrayBuffer()) });
+          return Response.json({ success: true, data: { id: "fixture", status: "completed", result_urls: ["/image"] } });
+        },
+        download: async () => new Response(png),
+      },
+    }),
+  }));
+  const goalPlan = { leaderId: presets[0].id, tasks: [
+    { id: "art", title: "Edit the bird illustration", assignee: presets[1].id, dependsOn: [], outputs: [] },
+  ] };
+  await f.orchestrator.sendAndWait({ sessionId, text: "Use the reference to draw a bird in 4K", attachments, goalPlan });
+  assert.ok(hostTools(f.seen[0]).includes("GenerateImages"));
+  assert.ok(JSON.stringify(f.seen[0].messages).includes(ref), "the artist needs the session snapshot for the edit");
+  assert.ok(!JSON.stringify(f.seen).includes(path), "do not send the source's absolute path");
+  assert.deepEqual(submitted, [{ resolution: "4K", bytes: png }]);
+  assertReadOnly(f.seen.at(-1));
+  assert.ok(!JSON.stringify(f.seen.at(-1).messages).includes(ref));
+  const messages = (await host.call("session.get", { id: sessionId })).session.messages;
+  assert.equal(messages[0].attachments[0].ref, ref);
+  assert.equal(messages.at(-1).routeMeta.returnReview, true);
 });
 
 test("a direct request for visual confirmation pauses before any design handoff", options, async t => {

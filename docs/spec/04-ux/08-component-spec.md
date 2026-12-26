@@ -56,6 +56,18 @@ unarchived local projects, a local folder picker and a temporary conversation.
 Changing this selection does not activate a workspace. Preserve the goal but
 cancel pending planning and discard any proposal on a project change. Once
 created, a team's first-send retry is bound to the same session and project.
+
+The goal field supports file drops, file paste and a multi-file picker.
+Show drag feedback and removable file chips in selection order. Keep normal
+text paste editable. Accept up to 20 files and direct folders to the project
+picker. Disk-backed inputs use the same live references as the composer.
+Clipboard bytes use its existing per-file and aggregate budgets. Hold the
+selection in the dialog until launch. Adding or removing a file invalidates
+the pending preview. Plan previews use only input categories and create no
+session or file grants. At launch, bind files to the new group before sending.
+Allow replacement after import failure. Keep the usable references when
+retrying a failed send to that group.
+
 In manual mode search and choose
 2–12 members, first selected leads, choose one of four collaboration modes,
 optionally name the group and upload or generate a photo. With too few employees, offer a

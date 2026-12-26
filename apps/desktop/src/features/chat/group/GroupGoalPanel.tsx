@@ -1,8 +1,8 @@
 import { ListChecks, ShieldCheck, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { MAX_GROUP_GOAL_LENGTH } from "@pi-desktop/shared";
-import { Button, Field, Select, Textarea } from "../../../components/ui";
+import { Button, Select } from "../../../components/ui";
 import { useEmployeesStore } from "../../../stores/employees-store";
+import { GroupGoalInput } from "./GroupGoalInput";
 import type { useGroupGoal } from "./useGroupGoal";
 
 type Goal = ReturnType<typeof useGroupGoal>;
@@ -59,11 +59,7 @@ export function GroupGoalPanel({ goal, busy, onManage, onInstall }: {
   const loading = useEmployeesStore(s => s.loading);
   return (
     <div className="group-create-body group-goal-body">
-      <Field label={t("groupChat.goal.label")}>
-        <Textarea rows={goal.plan ? 2 : 4} maxLength={MAX_GROUP_GOAL_LENGTH} value={goal.goal}
-          disabled={busy || goal.locked} placeholder={t("groupChat.goal.example")}
-          onChange={event => goal.editGoal(event.target.value)} />
-      </Field>
+      <GroupGoalInput goal={goal} busy={busy} />
       {!loaded ? (loading ? <p role="status">{t("groupChat.goal.loading")}</p> : (
         <div role="alert">{t("groupChat.goal.loadFailed")} <Button type="button" size="sm"
           onClick={() => void useEmployeesStore.getState().refreshEmployees()}>{t("groupChat.goal.retry")}</Button></div>

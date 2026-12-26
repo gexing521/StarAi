@@ -314,17 +314,17 @@ function thinkingLevelMapFromModelsDev(
       if (level && typeof value === "string") map[level] = value;
     }
   }
-  // models.dev effort ladders often omit an off/none value (e.g. grok-4.6).
-  // Pin off=null so adapters omit reasoning when thinking is turned off,
-  // instead of synthesizing effort: "none" which upstream rejects (#603).
-  if (
-    Object.keys(map).length > 0 &&
-    map.off === undefined &&
-    !levels.includes("off")
-  ) {
-    map.off = null;
+  if (!Object.keys(map).length) return;
+  // Avoid synthesizing "none" (#603). Pi assumes absent basic efforts are
+  // supported, so mark gaps in explicit ladders too. Otherwise "off" can
+  // clamp to a nonexistent "minimal" instead of the published minimum.
+  if (map.off === undefined && !levels.includes("off")) map.off = null;
+  if (options.some(option => option.type === "effort" && option.values?.length)) {
+    for (const level of ["minimal", "low", "medium", "high"] as const) {
+      if (!levels.includes(level)) map[level] = null;
+    }
   }
-  return Object.keys(map).length > 0 ? map : undefined;
+  return map;
 }
 
 function parseLimit(value: unknown): ModelLimit {

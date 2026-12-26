@@ -2,17 +2,20 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   goalMemberIds, MAX_GROUP_GOAL_LENGTH, MAX_GROUP_MEMBERS, MAX_SESSION_TITLE_LENGTH,
-  MIN_GROUP_MEMBERS, type EmployeeProfile, type GroupGoalPlan,
+  MIN_GROUP_MEMBERS, type ComposerPastedFile, type EmployeeProfile, type GroupGoalPlan,
 } from "@pi-desktop/shared";
+import { api } from "../../../lib/api";
+import { importComposerTransferFiles } from "../../../lib/composer-drop";
 import { employeesApi } from "../../../lib/employees-api";
 import { groupActionErrorCode } from "../../../lib/group-action-error";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
+import { goalInputType } from "./goal-files";
 
 type Proposal = Awaited<ReturnType<typeof employeesApi.planGroupGoal>>;
 type Operation = { requestId?: string; stale: boolean };
 type GoalError = "missing" | "invalid" | "failed" | "createFailed" | "sendFailed" | "staleTeam" |
-  "workspaceRequired" | "modelRequired" | "timeout" | "rateLimit" | "connection";
+  "workspaceRequired" | "modelRequired" | "timeout" | "rateLimit" | "connection" | "providerError" | "fileFailed";
 
 function planningIssue(code: string | null): GoalError {
   switch (code) {
@@ -24,6 +27,8 @@ function planningIssue(code: string | null): GoalError {
     case "PROVIDER_UNAUTHORIZED":
     case "STARAI_LOGIN_REQUIRED": return "modelRequired";
     case "TIMEOUT": return "timeout";
+    case "PROVIDER_ERROR":
+    case "EMPTY_COMPLETION": return "providerError";
     case "PROVIDER_RATE_LIMITED": return "rateLimit";
     case "NETWORK_ERROR":
     case "STREAM_FAILED": return "connection";
@@ -47,6 +52,9 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
   const employees = useEmployeesStore(s => s.employees);
   const ready = useEmployeesStore(s => s.loaded && !s.loading);
   const [goal, setGoal] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const imported = useRef<ComposerPastedFile[] | undefined>(undefined);
+  const [replaceFiles, setReplaceFiles] = useState(false);
   const [proposal, setProposal] = useState<Proposal>();
   const [error, setError] = useState<GoalError>();
   const [phase, setPhase] = useState<"idle" | "planning" | "launching">("idle");
@@ -86,6 +94,7 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
   const staleTeam = sessionId && (!proposal || error === "staleTeam");
   const issue = staleTeam ? "staleTeam" : missing ? "missing" : invalid ?? error;
   const locked = phase === "launching" || !!sessionId;
+  const filesLocked = phase === "launching" || (!!sessionId && !replaceFiles);
   const canPlan = ready && phase === "idle" && !sessionId && !!goal.trim() && goal.length <= MAX_GROUP_GOAL_LENGTH &&
     eligibleExperts(employees).length >= MIN_GROUP_MEMBERS;
   const canLaunch = !invalid && !staleTeam && (canPlan || (!!sessionId && ready && phase === "idle"));
@@ -101,6 +110,20 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
     if (locked) return;
     resetPlan();
     setGoal(text);
+  }
+
+  function editFiles(next: File[]) {
+    if (filesLocked) return;
+    if (!sessionId) resetPlan();
+    else setError(undefined);
+    imported.current = undefined;
+    setFiles(next);
+  }
+
+  function retryFiles() {
+    imported.current = undefined;
+    setReplaceFiles(true);
+    setError("fileFailed");
   }
 
   function editPlan(plan: GroupGoalPlan) {
@@ -123,7 +146,8 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
         setPhase("planning");
         setProposal(undefined);
         op.requestId = crypto.randomUUID();
-        result = await employeesApi.planGroupGoal({ goal, projectPath: projectPath ?? undefined, requestId: op.requestId });
+        result = await employeesApi.planGroupGoal({ goal, projectPath: projectPath ?? undefined, requestId: op.requestId,
+          ...(files.length ? { inputTypes: files.map(goalInputType) } : {}) });
         if (!current()) return;
         op.requestId = undefined;
         setProposal(result);
@@ -150,7 +174,24 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
       if (!current()) return;
       // A lost IPC acknowledgement may already have produced a run in this new team.
       if (!useEmployeesStore.getState().groupRunStates[id]) {
-        const sent = await employeesApi.sendGroupMessage({ sessionId: id, text: goal, goalPlan: plan });
+        // A preview has no session. Register native files and materialize clipboard
+        // data only once the team exists, then reuse those references on send retry.
+        if (files.length && !imported.current) {
+          try {
+            const attachments = await importComposerTransferFiles(id, files, api);
+            if (!current()) return;
+            if (attachments.length !== files.length || attachments.some(file => !file?.path)) {
+              throw new Error("Incomplete goal attachment import");
+            }
+            imported.current = attachments;
+          } catch {
+            if (current()) retryFiles();
+            return;
+          }
+        }
+        setReplaceFiles(false);
+        const sent = await employeesApi.sendGroupMessage({ sessionId: id, text: goal, goalPlan: plan,
+          ...(imported.current?.length ? { attachments: imported.current } : {}) });
         if (!current()) return;
         if (!sent.ok) {
           setError("sendFailed");
@@ -163,6 +204,11 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
     } catch (err) {
       if (!current()) return;
       const code = groupActionErrorCode(err);
+      // A live selection may disappear between import and message preparation.
+      if (id && imported.current?.length && (code === "FILE_NOT_FOUND" || code === "PATH_OUTSIDE_WORKSPACE")) {
+        retryFiles();
+        return;
+      }
       if (id) setError(code === "INVALID_ARGUMENT" || code === "NOT_FOUND" ? "staleTeam" : "sendFailed");
       else if (!op.requestId) setError("createFailed");
       else setError(planningIssue(code));
@@ -176,6 +222,6 @@ export function useGroupGoal(onClose: () => void, projectPath: string | null) {
 
   return {
     goal, plan: proposal?.plan, experts, issue, missing, locked, canPlan, canLaunch, phase,
-    editGoal, editPlan, resetPlan, cancelPlanning, run, retrySend: !!sessionId,
+    files, filesLocked, editFiles, editGoal, editPlan, resetPlan, cancelPlanning, run, retrySend: !!sessionId,
   };
 }

@@ -141,6 +141,36 @@ test("goal IPC cancels only its own planning request, rejects duplicate IDs and 
   assert.equal(result.routine, undefined);
 });
 
+test("goal planning accepts only bounded file categories and never forwards names, paths or file bodies", async () => {
+  const handlers = new Map();
+  const subagents = ["lead", "writer"].map(id => ({ id, name: id, role: "Copywriter", enabled: true, tools: ["Read"] }));
+  const calls = [];
+  registerEmployeesIpc({
+    registrar: { handle: (name, handler) => handlers.set(name, handler) },
+    getHost: () => ({ call: async () => ({ subagents }) }),
+    goalPlanner: { resolveProvider: async () => ({}), completeTurn: async (_provider, context) => {
+      calls.push(context);
+      return { text: JSON.stringify({ leaderId: "lead", tasks: [
+        { id: "t1", title: "Compare options", assignee: "writer", dependsOn: [], outputs: [] },
+      ] }) };
+    } },
+  });
+  const plan = handlers.get(IPC.invoke.groupPlanGoal);
+  const input = { requestId: "plan-with-files", goal: "Compare options" };
+  for (const inputTypes of [["/private/file.pdf"], ["image", null], { name: "private" }, ["bogus"], Array(21).fill("file")]) {
+    await assert.rejects(plan({ ...input, inputTypes }), { errorCode: "INVALID_ARGUMENT" });
+  }
+  assert.equal(calls.length, 0);
+  const inputTypes = ["pdf", "image", "video", "document", "audio", "spreadsheet", "file"];
+  await plan({ ...input, inputTypes, attachments: [{ name: "private.txt", path: "/private/file", data: "secret" }] });
+  assert.equal(calls.length, 1);
+  const payload = JSON.parse(calls[0].messages[0].content);
+  assert.deepEqual(payload.inputTypes, inputTypes);
+  assert.equal(payload.workspace, false);
+  assert.doesNotMatch(JSON.stringify(calls), /private|secret/i);
+  assert.equal(calls[0].tools, undefined);
+});
+
 test("goal IPC reports stable categories and bounded diagnostics, never provider messages or private paths", async () => {
   const handlers = new Map();
   const failures = [];

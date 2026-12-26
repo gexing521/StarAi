@@ -32,6 +32,11 @@ export type ComposerCommand = {
   mcpToolName?: string;
 };
 
+/** Disk-backed selections count toward the item limit, not the clipboard byte budget. */
+export const MAX_COMPOSER_FILES = 20;
+export const MAX_COMPOSER_PASTE_FILE_BYTES = 64 * 1024 * 1024;
+export const MAX_COMPOSER_PASTE_TOTAL_BYTES = 128 * 1024 * 1024;
+
 /** One clipboard file transferred from the renderer to the composer bridge. */
 export type ComposerPasteFile = {
   name?: string;

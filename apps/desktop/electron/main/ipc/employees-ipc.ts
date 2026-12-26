@@ -340,8 +340,10 @@ export function registerEmployeesIpc({
 
   const planning = new Map<string, AbortController>();
   onQuit?.(() => { for (const controller of planning.values()) controller.abort(); });
-  handle(IPC.invoke.groupPlanGoal, async (payload: { requestId?: string; goal?: string; projectPath?: string } = {}) => {
-    const { requestId, goal, projectPath } = payload ?? {};
+  handle(IPC.invoke.groupPlanGoal, async (payload: {
+    requestId?: string; goal?: string; projectPath?: string; inputTypes?: ProposeGoalDeps["inputTypes"];
+  } = {}) => {
+    const { requestId, goal, projectPath, inputTypes } = payload ?? {};
     if (typeof requestId !== "string" || !/^[\w-]{1,80}$/u.test(requestId) || planning.has(requestId) || typeof goal !== "string" ||
         (projectPath !== undefined && (typeof projectPath !== "string" || projectPath.length > 4096 || projectPath.includes("\0")))) {
       throw invalidArgument("Invalid goal request");
@@ -350,7 +352,7 @@ export function registerEmployeesIpc({
     const controller = new AbortController();
     planning.set(requestId, controller);
     try {
-      return await proposeGoal({ ...goalPlanner, host: requireHost(getHost), project: projectPath, signal: controller.signal }, goal);
+      return await proposeGoal({ ...goalPlanner, host: requireHost(getHost), project: projectPath, inputTypes, signal: controller.signal }, goal);
     } catch (error) {
       if (isAbortError(error)) throw groupActionError(error);
       // The generic IPC wrapper includes error messages and data. Never send

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { goalMemberIds, MAX_GROUP_GOAL_LENGTH } from "@pi-desktop/shared";
 import { goalCoordination, proposeGoal, validateGoal } from "../electron/main/services/group-goal.ts";
 
@@ -108,31 +109,44 @@ test("an implicit model uses the selected group's granted chat model, not its fi
     { errorCode: "MODEL_NOT_CONFIGURED" });
 });
 
-test("a drawing goal reaches a chat endpoint without forced JSON mode and accepts one fenced plan", async t => {
-  const { completeOneShot, genericModelConfig } = await import("@pi-desktop/agent-runtime");
+test("a drawing goal in a temporary chat uses the published Astra effort ladder and one tool-free request", async t => {
+  const { completeOneShot } = await import("@pi-desktop/agent-runtime");
+  const { ModelsDevCatalog } = await import("../electron/main/models-dev-catalog.ts");
+  const { resolveGoalProvider } = await import("../electron/main/runtime/one-shot-provider.ts");
   const { EMPLOYEE_STARTER_PRESETS } = await import("@pi-desktop/shared");
   const { starterEmployeeInput } = await import("../common/starter-employee-input.ts");
   const subagents = EMPLOYEE_STARTER_PRESETS.map(p => ({ ...starterEmployeeInput(p, "zh-CN"), enabled: true }));
   const drawing = { leaderId: "suhe-pm", tasks: [{ id: "art", title: "绘制小鸟", assignee: "moran-art", dependsOn: [], outputs: [] }] };
   const model = "gpt-6.3-astra";
+  const catalog = new ModelsDevCatalog({ catalogPath: fileURLToPath(new URL("../resources/models.dev/api.json", import.meta.url)) });
+  assert.equal(await catalog.ensureLoaded(), true);
+  const provider = { id: "starai-managed-test", name: "StarAI", vendorKey: "custom", apiStyle: "chat_completions",
+    baseUrl: "https://example.invalid/v1", authKind: "none", starAiGroup: { chatModels: [model] },
+    models: [{ id: model, thinkingLevels: [], contextWindow: 256000, contextWindowSource: "user" }] };
+  catalog.configureAccount(provider);
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const body = await new Request(url, init).json();
     requests.push(body);
-    if (body.response_format) return Response.json({ error: { message: "Unsupported response_format" } }, { status: 400 });
+    if (body.response_format || !["low", "medium", "high", "xhigh", "max"].includes(body.reasoning_effort)) {
+      return Response.json({ error: { message: "Unsupported planning parameters" } }, { status: 400 });
+    }
     const content = "```json\n" + JSON.stringify(drawing) + "\n```";
     const chunk = { id: "reply", model, choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: "stop" }] };
     return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
   });
-  const result = await proposeGoal({ host: { call: async () => ({ subagents }) }, project: "/demo/private-folder",
-    resolveProvider: async () => ({ id: "starai-managed-test", name: "Test", modelId: model, baseUrl: "https://example.invalid/v1",
-      authKind: "none", apiStyle: "chat_completions", apiKey: "", modelConfig: genericModelConfig(model) }), completeTurn: completeOneShot }, "画个鸟");
+  const result = await proposeGoal({ host: { call: async () => ({ subagents }) },
+    resolveProvider: () => resolveGoalProvider({ catalog, providers: [provider], host: {}, vendorOAuth: {},
+      defaults: { defaultProviderId: provider.id, defaultModelId: model } }), completeTurn: completeOneShot }, "画个鸟");
   assert.deepEqual(result.plan, drawing);
   assert.equal(requests.length, 1);
+  assert.equal(requests[0].model, model);
+  assert.equal(requests[0].reasoning_effort, "low");
+  assert.equal(requests[0].response_format, undefined);
   assert.equal(requests[0].tools, undefined);
   const payload = JSON.parse(requests[0].messages.at(-1).content);
   assert.equal(payload.goal, "画个鸟");
-  assert.equal(payload.workspace, true);
+  assert.equal(payload.workspace, false);
   assert.equal(payload.experts.find(e => e.id === "moran-art").images, true);
   assert.ok(!payload.experts.find(e => e.id === "suhe-pm").images);
   assert.doesNotMatch(JSON.stringify(requests), /private-folder/);

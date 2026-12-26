@@ -24,7 +24,7 @@ import { scopeTransfer, settleHandoff } from "./group-handoff.ts";
 import { isNamedHandoffTask, relayCue, requestsRelayReview, retryRelayCue } from "./group-relay-cue.ts";
 import { relayHistory, relayRoute, splitRelayTargets } from "./group-return-review.ts";
 import { planCoordination, type GroupCoordination } from "./group-coordination.ts";
-import { goalCoordination } from "./group-goal.ts";
+import { checkGoalLaunch, goalCoordination, goalFileError } from "./group-goal.ts";
 import { isAbortError, isRetriableGroupTurnError } from "./group-errors.ts";
 import { groupRunFailed, GroupRunLedgerStore } from "./group-ledger.ts";
 import { groupTokenBudget } from "./group-usage.ts";
@@ -128,8 +128,7 @@ export class GroupOrchestrator {
     const sessionId = String(input.sessionId ?? "").trim();
     const text = String(input.text ?? "").trim();
     if (!sessionId || (!text && !input.attachments?.length)) throw new Error("A sessionId and message text or attachments are required");
-    if (input.goalPlan !== undefined && (this.isRunning(sessionId) || input.routine || input.attachments?.length ||
-        input.mentionedEmployeeIds?.length || input.truncateFromMessageId)) throw invalidArgument("A goal requires a new idle group");
+    if (input.goalPlan !== undefined) checkGoalLaunch(input, this.isRunning(sessionId));
     const host = this.deps.getHost();
     if (!host) throw new Error("Host process is unavailable");
 
@@ -178,7 +177,7 @@ export class GroupOrchestrator {
     // Validate and snapshot the sources before truncating any previous revision.
     const prepared = await preparePromptAttachments(
       this.deps.dataDir, sessionId, composerReferenceProject(session), input.attachments ?? [], "mixed", text,
-    );
+    ).catch(error => { throw goal ? goalFileError(error) : error; });
     controller.signal.throwIfAborted();
 
     let revisionMeta: Awaited<ReturnType<typeof truncateGroupRevision>>["revisionMeta"];

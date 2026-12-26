@@ -310,7 +310,10 @@ PI-Desktop must not permanently restrict users to a short fixed model list.
 4. Settings exposes published metadata separately from explicit binding
    overrides. Effective chat limits and thinking are resolved for sessions,
    delegates and compaction. Explicit user limits remain pinned, and no saved
-   data is rewritten.
+   data is rewritten. When a catalog publishes an explicit effort ladder,
+   mark any missing basic efforts as unsupported in the adapter map. A
+   planning request for off on an Astra ladder starting at low must send
+   low. Preserve a published minimal or none value when available.
 5. Chat, image and classifier models are selected by operation type even when
    they share a model ID. pi-ai remains responsible for OAuth, wire identity,
    transport and typed non-chat operations that models.dev does not describe.

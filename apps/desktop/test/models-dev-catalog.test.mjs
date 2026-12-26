@@ -1044,6 +1044,7 @@ test("models.dev records retain all published model parameters and modalities", 
   assert.equal(info.capabilities.includes("temperature"), false);
   assert.equal(info.catalogSource, "models.dev");
   assert.deepEqual(info.thinkingLevelMap, {
+    minimal: null,
     low: "low",
     medium: "medium",
     high: "high",
@@ -1082,6 +1083,7 @@ test("models.dev records retain all published model parameters and modalities", 
   assert.deepEqual(config.supportedThinkingLevels, ["low", "medium", "high", "xhigh", "max"]);
   assert.equal(config.thinkingProtocol, "adaptive");
   assert.deepEqual(config.thinkingLevelMap, {
+    minimal: null,
     low: "low",
     medium: "medium",
     high: "high",
@@ -1133,6 +1135,21 @@ test("models.dev parsing keeps the per-model wire API with a responses-only fall
     "https://opencode.ai/zen/go/v1",
   );
   assert.equal(config.api, "openai-responses");
+});
+
+test("explicit effort ladders exclude only missing levels and preserve real minimal and none values", () => {
+  const model = values => {
+    const [row] = parseModelsDevCatalog({ fixture: { name: "Testing", models: {
+      example: { id: "example", name: "Example", reasoning: true, reasoning_options: [{ type: "effort", values }] },
+    } } });
+    return modelConfigFromModelsDev(row.models[0], "https://example.invalid").thinkingLevelMap;
+  };
+  assert.deepEqual(model(["medium", "high"]), {
+    off: null, minimal: null, low: null, medium: "medium", high: "high",
+  });
+  assert.deepEqual(model(["none", "minimal", "high"]), {
+    off: "none", minimal: "minimal", low: null, medium: null, high: "high",
+  });
 });
 
 test("models.dev parsing retains every model in a provider", () => {
@@ -1763,6 +1780,7 @@ test("a custom gateway enriches an ambiguous Claude leaf from the official provi
     { type: "effort", values: ["low", "medium", "high", "xhigh", "max"] },
   ]);
   assert.deepEqual(config.thinkingLevelMap, {
+    minimal: null,
     low: "low",
     medium: "medium",
     high: "high",

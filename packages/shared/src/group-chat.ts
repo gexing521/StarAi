@@ -277,6 +277,11 @@ export type GroupRunState = {
 /** Tasks one coordinator plan may hold; a longer plan falls back to the fixed crew schedule. */
 export const MAX_GROUP_TASKS = 12;
 export const MAX_GROUP_GOAL_LENGTH = 3000;
+/** The planner has no session yet. It receives only these categories, never source names or bytes. */
+export const GROUP_GOAL_INPUT_TYPES = [
+  "image", "video", "audio", "pdf", "document", "spreadsheet", "presentation", "text", "archive", "file",
+] as const;
+export type GroupGoalInputType = (typeof GROUP_GOAL_INPUT_TYPES)[number];
 
 /** Editable proposals contain work only. The host owns status, review and delivery. */
 export type GroupGoalPlan = {

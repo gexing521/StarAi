@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
-import { IPC, MAX_GROUP_GOAL_LENGTH, type GroupGoalPlan } from "@pi-desktop/shared";
+import { IPC, MAX_GROUP_GOAL_LENGTH, type AgentPromptAttachment, type GroupGoalPlan } from "@pi-desktop/shared";
 import { GroupCreateDialog } from "../../src/features/chat/group/GroupCreateDialog";
 import { ChatSurface } from "../../src/components/ChatSurface";
 import { SidebarPrimaryNav } from "../../src/components/SidebarNavigation";
@@ -90,9 +90,9 @@ async function checkGoalCreation() {
     { id: "t2", title: "Compare services", assignee: "member-2", dependsOn: ["t1"], outputs: [] },
   ] };
   const proposal = { plan, eligibleIds: ["member-0", "member-1", "member-2", "member-3"] };
-  const plans: Array<{ goal: string; projectPath?: string; requestId: string }> = [];
+  const plans: Array<{ goal: string; projectPath?: string; requestId: string; inputTypes?: string[] }> = [];
   const cancelled: string[] = [];
-  const sent: Array<{ sessionId: string; text: string; goalPlan: GroupGoalPlan }> = [];
+  const sent: Array<{ sessionId: string; text: string; goalPlan: GroupGoalPlan; attachments?: AgentPromptAttachment[] }> = [];
   const created: Parameters<typeof api.createSession>[0][] = [];
   const originalCreate = api.createSession;
   const originalInvoke = window.piDesktop.invoke;
@@ -159,7 +159,7 @@ async function checkGoalCreation() {
   finishPlan();
   await paint();
   check(cancelled.at(-1) === plans[2].requestId && !find(".group-goal-plan"), "project switch cancels planning");
-  for (const code of ["MODEL_NOT_CONFIGURED", "PROVIDER_RATE_LIMITED", "WORKSPACE_REQUIRED", "TIMEOUT", "INVALID_ARGUMENT", "NOT_FOUND"]) {
+  for (const code of ["MODEL_NOT_CONFIGURED", "PROVIDER_ERROR", "PROVIDER_RATE_LIMITED", "WORKSPACE_REQUIRED", "TIMEOUT", "INVALID_ARGUMENT", "NOT_FOUND"]) {
     await click(preview);
     finishPlan(code);
     await paint();
@@ -167,6 +167,7 @@ async function checkGoalCreation() {
     check(alert && !/Private|groupChat\./.test(alert.innerText) && !created.length, `localized ${code}`);
     if (code === "WORKSPACE_REQUIRED") check(alert.innerText.includes("项目"), "workspace guidance");
     if (code === "TIMEOUT") check(alert.innerText.includes("超时"), "timeout guidance");
+    if (code === "PROVIDER_ERROR") check(alert.innerText.includes("模型"), "provider guidance");
     if (code === "PROVIDER_RATE_LIMITED") check(alert.innerText.includes("频繁"), "rate limit guidance");
   }
   hit("dialog .group-install-starters");
@@ -261,6 +262,102 @@ async function checkGoalCreation() {
   finishPlan();
   await paint();
   check(!find("dialog") && !plans.at(-1)?.projectPath && created.length === 3 && !created[2].projectPath, "explicit temporary never inherits active project");
+
+  const previousBridge = { getDroppedFilePath: api.getDroppedFilePath, getDroppedFileToken: api.getDroppedFileToken,
+    importFiles: api.importFiles, pasteFiles: api.pasteFiles };
+  const imports: string[] = [];
+  let missingFile = false;
+  Object.assign(api, {
+    getDroppedFilePath: (file: File) => file.name.endsWith(".png") ? null : "/native/" + file.name,
+    getDroppedFileToken: async (files: File[]) => files.map(file => file.name).join("|"),
+    importFiles: async (session: string, token: string, reference: boolean) => {
+      check(session === "test-group" && reference, "register native files against the new group only");
+      imports.push(token);
+      if (missingFile) throw Error("Private missing file");
+      return { files: token.split("|").map(name => ({ name, kind: "file", path: "/native/" + name, localReference: "bound-" + name })) };
+    },
+    pasteFiles: async (session: string, files: Array<{ name: string; data: ArrayBuffer }>) => {
+      check(session === "test-group" && files.length === 1 && files[0].data.byteLength === 3, "paste once for this group");
+      imports.push("bitmap");
+      return { files: files.map(({ name }) => ({ name, path: "/scratch/" + name, kind: "image" })) };
+    },
+  });
+  const input = () => hit("dialog textarea") as HTMLTextAreaElement;
+  const chips = () => Array.from(document.querySelectorAll("dialog .group-goal-files li span"), el => el.textContent);
+  const transfer = (...names: string[]) => {
+    const data = new DataTransfer();
+    for (const name of names) data.items.add(new File(["ABC"], name));
+    return data;
+  };
+  async function drop(dataTransfer: DataTransfer) {
+    for (const type of ["dragover", "drop"]) {
+      const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer });
+      input().dispatchEvent(event);
+      await paint();
+      check(event.defaultPrevented && !!find(".group-goal-input.is-dragging") === (type === "dragover"), type + " handled");
+    }
+  }
+  await click(newGroup);
+  await selectGroupProject("");
+  await typeGoal("画个鸟");
+  await drop(transfer("bird clip.mp4", "brief.pdf"));
+  await drop(transfer("brief.pdf"));
+  check(chips().join() === "bird clip.mp4,brief.pdf" && input().value === "画个鸟", "drop and deduplicate without altering goal");
+  await click(preview);
+  const pending = plans.at(-1)!;
+  const finishObsolete = finishPlan;
+  const paste = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer("bird.png") });
+  input().dispatchEvent(paste);
+  await paint();
+  finishObsolete();
+  await paint();
+  check(paste.defaultPrevented && !find(".group-goal-plan") && cancelled.includes(pending.requestId) &&
+    chips().at(-1) === "bird.png", "pasted screenshot cancels stale planning");
+  const plain = new DataTransfer();
+  plain.setData("text/plain", "editable text");
+  check(input().dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: plain })), "text paste untouched");
+  await click(preview);
+  finishPlan();
+  await paint();
+  check(plans.at(-1)?.inputTypes?.join() === "video,pdf,image" && !/bird|brief|native/.test(JSON.stringify(plans.at(-1))) &&
+    !imports.length && created.length === 3, "preview sends only categories without importing or creating");
+  await click(".group-goal-files li:nth-child(2) button");
+  check(!find(".group-goal-plan") && chips().join() === "bird clip.mp4,bird.png", "removing a file invalidates the plan");
+  const picker = find('dialog input[type="file"]') as HTMLInputElement;
+  picker.files = transfer("brief.xlsx").files;
+  picker.dispatchEvent(new Event("change", { bubbles: true }));
+  await paint();
+  check(chips().at(-1) === "brief.xlsx" && picker.value === "", "file picker adds and resets");
+  await drop(transfer(...Array.from({ length: 18 }, (_, i) => i + ".txt")));
+  check(chips().length === 3 && find("dialog [role=alert]").innerText.includes("20"), "count limit preserves current selection");
+  await drop(transfer("brief.xlsx"));
+  await click(preview);
+  finishPlan();
+  await paint();
+  const planCount = plans.length;
+  failSend = true;
+  await click(launch);
+  check(created.length === 4 && imports.join() === "bird clip.mp4|brief.xlsx,bitmap" &&
+    sent.at(-1)?.attachments?.map(item => item.name).join() === chips().join(), "ordered mixed attachments on first send");
+  failSend = false;
+  await click(launch);
+  check(!find("dialog") && imports.length === 2 && created.length === 4 && plans.length === planCount &&
+    sent.at(-1)?.text === "画个鸟" && sent.at(-1)?.attachments?.[0].localReference === "bound-bird clip.mp4", "retry reuses bound files and team");
+  await click(newGroup);
+  await typeGoal("Compare options");
+  await drop(transfer("missing.txt"));
+  missingFile = true;
+  const sentCount = sent.length;
+  await click(launch);
+  finishPlan();
+  await paint();
+  check(created.length === 5 && sent.length === sentCount && find("dialog [role=alert]").innerText.includes("读取"), "never send without a missing input");
+  missingFile = false;
+  await click(".group-goal-remove-file");
+  await drop(transfer("available.txt"));
+  await click(launch);
+  check(!find("dialog") && created.length === 5 && sent.at(-1)?.attachments?.[0].name === "available.txt", "replace an unavailable file on the existing team");
+  Object.assign(api, previousBridge);
   api.createSession = originalCreate;
   Object.assign(window.piDesktop, { invoke: originalInvoke });
   useAppStore.setState({ activeProjectPath: undefined, activeSessionId: undefined, openProjects: [], openProjectPaths: [], projectMeta: {}, sessions: [], retainedSessionIds: [] });

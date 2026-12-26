@@ -11,15 +11,16 @@ import { constants as fsConstants } from "node:fs";
 import { basename, extname, isAbsolute, join } from "node:path";
 import {
   isSvgAttachment,
+  MAX_COMPOSER_FILES as MAX_FILES,
+  MAX_COMPOSER_PASTE_FILE_BYTES as MAX_FILE_BYTES,
+  MAX_COMPOSER_PASTE_TOTAL_BYTES as MAX_TOTAL_BYTES,
   SVG_MIME_TYPE,
   type ComposerPasteFile,
   type ComposerPastedFile,
 } from "@pi-desktop/shared";
 
 const SAFE_SESSION_ID = /^[A-Za-z0-9_-]+$/;
-const MAX_FILES = 20;
-export const MAX_FILE_BYTES = 64 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
+export { MAX_FILE_BYTES };
 const IMAGE_EXTENSIONS = new Set([
   ".avif",
   ".bmp",

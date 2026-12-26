@@ -303,6 +303,47 @@ const goalConfig = { memberIds: ["member-0", "member-1"], leaderId: "member-0", 
 const goalTask = { id: "t1", title: "Compare pricing", assignee: "member-1", dependsOn: [], outputs: [] };
 const launch = (tasks = [goalTask]) => ({ sessionId: groupId, text: "Compare pricing", goalPlan: { leaderId: "member-0", tasks } });
 
+test("the first goal sends stored attachments to a temporary team without putting paths into the goal", async t => {
+  const { saveComposerPasteFiles } = await import("../electron/main/composer-paste.ts");
+  const { referenceComposerFiles } = await import("../electron/main/composer-file-references.ts");
+  const root = project(t);
+  const seen = [];
+  const h = harness({ projectPath: root, completeTurn: async (_provider, context) => {
+    seen.push(JSON.stringify(context.messages));
+    return { text: seen.length > 1 ? "Checked.\nREVIEW: approved" : "Pricing compared." };
+  } });
+  h.session.projectPath = undefined;
+  h.session.groupConfig = goalConfig;
+  const video = join(root, "native video.mp4");
+  writeFileSync(video, "do-not-decode-media-as-text");
+  const disk = await referenceComposerFiles(root, groupId, null, [video]);
+  const removed = join(root, "removed.mp4");
+  writeFileSync(removed, "test");
+  const stale = await referenceComposerFiles(root, groupId, null, [removed]);
+  rmSync(removed);
+  await assert.rejects(h.orchestrator.send({ ...launch(), attachments: stale }), { errorCode: "FILE_NOT_FOUND" });
+  const pasted = await saveComposerPasteFiles(root, groupId, [
+    { name: "reference.txt", mimeType: "text/plain", data: new TextEncoder().encode("Fixture price: 65").buffer },
+  ]);
+  for (const attachments of [
+    [{ ...pasted[0], kind: "quote", text: "quote" }],
+    Array(21).fill(pasted[0]),
+    [{ ...disk[0], path: pasted[0].path }],
+    await referenceComposerFiles(root, "another-team", null, [video]),
+  ]) {
+    await assert.rejects(h.orchestrator.send({ ...launch(), attachments }));
+  }
+  assert.equal(h.persisted.length, 0);
+  await h.orchestrator.sendAndWait({ ...launch(), attachments: [...disk, ...pasted] });
+  assert.deepEqual(h.persisted[0].attachments.map(a => a.name), ["native video.mp4", "reference.txt"]);
+  assert.equal(h.persisted[0].content, "Compare pricing");
+  assert.equal(h.persisted[0].attachments[0].localReference, disk[0].localReference);
+  assert.match(seen[0], /Fixture price: 65/);
+  assert.match(seen[0], /native video.mp4/);
+  assert.doesNotMatch(seen[0], /do-not-decode-media-as-text/);
+  assert.equal(h.states.at(-1).tasks.at(-1).reviewOutcome, "approved");
+});
+
 test("a stopped goal continues its pending review without repeating work or accepting another launch", { timeout: 8000 }, async t => {
   const reviewing = Promise.withResolvers();
   let work = 0;

@@ -85,9 +85,19 @@ creating another group. Also launch directly from a goal without previewing.
 Select another open project and a new folder without changing the active
 workspace. Check that the selected project is used for preview and creation,
 and a temporary selection never inherits it. Test a drawing with a single
-fenced JSON response from a chat endpoint that rejects forced JSON mode.
+fenced JSON response from a chat endpoint that rejects forced JSON mode
+and unsupported effort. Use the bundled GPT-6.3 Astra entry and verify
+that the temporary team's tool-free planning request uses low.
 Check that file export without a project makes no provider request, and
 timeout, rate limit and model errors show localized, non-sensitive guidance.
+
+Drop a video, paste a screenshot and pick a spreadsheet. Check drag feedback,
+order, duplicate and limit handling, removal, ordinary text paste and
+cancellation of a stale plan. Only bounded categories reach preview. Verify
+native file grants belong to the new team, an inaccessible input blocks the
+send, and retry reuses the team and already imported files. With a simulated
+image service, check the assigned artist can use a verified reference for
+one requested 4K edit and the independent reviewer stays read-only.
 
 Run a scripted group. Verify the original goal, visible running tasks, no
 second planning pass and a single independent read-only synthesis. Reject

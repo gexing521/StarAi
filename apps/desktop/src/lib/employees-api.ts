@@ -6,6 +6,7 @@ import {
   type EmployeeBundleTeamTemplate,
   type EmployeeKnowledgeSource,
   type GroupChatConfig,
+  type GroupGoalInputType,
   type GroupGoalPlan,
   type GroupKnowledgeCitation,
   type GroupRunState,
@@ -223,7 +224,7 @@ export const employeesApi = {
       { sessionId, proposal },
     ),
 
-  planGroupGoal: (payload: { goal: string; projectPath?: string; requestId: string }) =>
+  planGroupGoal: (payload: { goal: string; projectPath?: string; requestId: string; inputTypes?: GroupGoalInputType[] }) =>
     invokeResult<{ plan: GroupGoalPlan; eligibleIds: string[] }>(IPC.invoke.groupPlanGoal, payload),
 
   cancelGroupGoal: (requestId: string) =>

@@ -2,13 +2,16 @@
 
 ### Goal-first group creation
 
-- `pi-desktop/group/plan-goal` takes `{requestId, goal, projectPath?}` and
+- `pi-desktop/group/plan-goal` takes `{requestId, goal, projectPath?, inputTypes?}` and
   returns `{plan, eligibleIds}`. A goal is at most 3,000 characters. Main
   filters `agents.list` by activation and project, then uses the configured
-  default chat account for one tool-free JSON completion (thinking off,
-  2,000 output tokens, 45-second deadline). Only the redacted goal, a
-  workspace flag and short role, ID, file and image capability data are needed.
-  No profile bodies, credentials, memory or workspace paths are attached.
+  default chat account for one tool-free JSON completion (request off,
+  clamped to the model's published minimum, 2,000 output tokens, 45-second
+  deadline). The request contains the redacted goal, a workspace flag, short
+  role, ID and capability data and optionally up to 20 input categories from
+  `GROUP_GOAL_INPUT_TYPES`. These describe available sources only. No filenames,
+  file contents, local references, profile bodies, credentials, memory or
+  workspace paths are attached by the planner.
   Require a project for explicit file delivery before calling the model
   (`WORKSPACE_REQUIRED`); in-chat images need no declared project file.
   Use the selected account's chat grants, never another account or a media
@@ -20,7 +23,12 @@
   Only the matching pending request is aborted. Upgrade admission applies to
   planning, not cancellation. Quit also cancels outstanding requests.
 - `pi-desktop/group/send` accepts optional `goalPlan: {leaderId, tasks}` for
-  the first text-only send of an idle, bounded handoff group. Each of 1–11
+  the first send of an idle, bounded handoff group. A nonempty text goal can
+  include up to 20 ordinary file or image attachments. Reject quotes, line
+  ranges, inline markers and routing overrides. Use the group's existing
+  file reference ownership and image snapshot validation before persistence.
+  Only a worker with `GenerateImages` gets edit references for verified images
+  in the current turn. Reviewers have no generation tools. Each of 1–11
   work items has exactly `{id, title, assignee, dependsOn, outputs}`. Main
   checks the current scoped roster, assignments, disciplines, dependency graph
   and output claims again, including user-edited plans. Reject explicit

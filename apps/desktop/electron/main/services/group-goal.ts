@@ -1,13 +1,13 @@
 import {
-  ErrorCodes, MAX_GROUP_GOAL_LENGTH, MAX_GROUP_TASKS, MIN_GROUP_MEMBERS,
+  ErrorCodes, GROUP_GOAL_INPUT_TYPES, MAX_COMPOSER_FILES, MAX_GROUP_GOAL_LENGTH, MAX_GROUP_TASKS, MIN_GROUP_MEMBERS,
   employeeProfileFromSubagentRecord, goalMemberIds, isActiveInProject, isRetiredStarter, isStarAiProviderId, toolsForEmployeePermissionPreset,
-  type EmployeeProfile, type GroupChatConfig, type GroupGoalPlan, type GroupTask, type UserSubagentRecord,
+  type EmployeeProfile, type GroupChatConfig, type GroupGoalInputType, type GroupGoalPlan, type GroupTask, type UserSubagentRecord,
 } from "@pi-desktop/shared";
 import type { KnowledgeHostClient } from "./employee-knowledge-service.ts";
 import { employeeScope, jobAllowsTool, requestedDiscipline } from "./employee-scope.ts";
 import { restrictsDispatch, type GroupCoordination } from "./group-coordination.ts";
 import { coversDelivery, needsArtifact } from "./group-delivery-check.ts";
-import type { GroupCompletionFn, ResolvedGroupLaunch } from "./group-deps.ts";
+import type { GroupCompletionFn, GroupSendInput, ResolvedGroupLaunch } from "./group-deps.ts";
 import { validatePlan } from "./group-plan-validation.ts";
 import { invalidArgument } from "./group-session.ts";
 import { GroupTaskBoard } from "./group-task-board.ts";
@@ -22,6 +22,26 @@ function checkGoal(goal: string) {
       restrictsDispatch(goal) || /(?:^|[\s，,。:：])@(?:\{|[\p{L}\d_-])/u.test(goal)) {
     throw invalidArgument("A goal must allow team delegation without explicit recipients");
   }
+}
+
+/** A new team's first prompt can carry ordinary files, never prior-message context or routing overrides. */
+export function checkGoalLaunch(input: GroupSendInput, running: boolean) {
+  checkGoal(input.text);
+  const files = input.attachments ?? [];
+  if (running || input.routine || input.mentionedEmployeeIds?.length || input.truncateFromMessageId ||
+      !Array.isArray(files) || files.length > MAX_COMPOSER_FILES ||
+      files.some(file => !file || (file.kind !== "image" && file.kind !== "file") ||
+        file.lineRange !== undefined || file.quoted || file.inlinePath !== undefined || file.text !== undefined)) {
+    throw invalidArgument("A goal requires a new idle group and ordinary file attachments");
+  }
+}
+
+/** Keep a missing attachment distinct from a missing team or roster entry. */
+export function goalFileError(error: unknown) {
+  if (error && typeof error === "object" && "errorCode" in error && error.errorCode === ErrorCodes.NOT_FOUND) {
+    return Object.assign(new Error("A selected file is no longer available"), { errorCode: ErrorCodes.FILE_NOT_FOUND });
+  }
+  return error;
 }
 
 function exactFields(value: unknown, keys: string[]): value is Record<string, unknown> {
@@ -92,6 +112,7 @@ export function goalCoordination(raw: unknown, config: GroupChatConfig, roster: 
 export type ProposeGoalDeps = {
   host: KnowledgeHostClient;
   project?: string;
+  inputTypes?: readonly GroupGoalInputType[];
   resolveProvider: () => Promise<ResolvedGroupLaunch["provider"]>;
   completeTurn: GroupCompletionFn;
   signal?: AbortSignal;
@@ -109,6 +130,9 @@ const SYSTEM = [
 
 export async function proposeGoal(deps: ProposeGoalDeps, goal: string) {
   checkGoal(goal);
+  const types = deps.inputTypes;
+  if (types !== undefined && (!Array.isArray(types) || types.length > MAX_COMPOSER_FILES ||
+      !types.every(type => GROUP_GOAL_INPUT_TYPES.includes(type)))) throw invalidArgument("Invalid goal file types");
   if (!deps.project && needsArtifact(goal)) {
     throw Object.assign(new Error("Project outputs require a workspace"), { errorCode: ErrorCodes.WORKSPACE_REQUIRED });
   }
@@ -136,11 +160,15 @@ async function requestPlan(deps: ProposeGoalDeps, goal: string, signal: AbortSig
     id: m.id, role: safeGroupText(m.role).slice(0, 100), files: m.permissionPreset !== "readonly",
     ...(canUseMedia(m, "GenerateImages") ? { images: true } : {}),
   }));
-  const content = JSON.stringify({ goal: safeGroupText(goal), workspace: !!deps.project, experts });
+  const content = JSON.stringify({ goal: safeGroupText(goal), workspace: !!deps.project, experts,
+    ...(deps.inputTypes?.length ? { inputTypes: deps.inputTypes } : {}) });
   if (content.length > 32_000) throw invalidArgument("Expert roster exceeds planning capacity");
   const provider = await deps.resolveProvider();
   signal.throwIfAborted();
-  const { text } = await deps.completeTurn(provider, { systemPrompt: SYSTEM, messages: [{ role: "user", content, timestamp: Date.now() }] }, "off", {
+  const systemPrompt = deps.inputTypes?.length
+    ? SYSTEM + "\ninputTypes describes reference files available to the team after launch. They are inputs, not output requirements. Do not assume their contents."
+    : SYSTEM;
+  const { text } = await deps.completeTurn(provider, { systemPrompt, messages: [{ role: "user", content, timestamp: Date.now() }] }, "off", {
     signal, maxOutputTokens: 2000, maxTransientRetries: 0, maxRateLimitRetries: 0,
     ...(isStarAiProviderId(provider.id) && provider.modelId === "deepseek-v4.1-flash" ? { jsonObject: true } : {}),
   });
