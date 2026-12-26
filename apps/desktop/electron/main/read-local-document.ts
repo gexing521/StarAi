@@ -2,12 +2,21 @@ import { open, stat } from "node:fs/promises";
 import { documentFormat, type DocumentRead } from "@pi-desktop/shared";
 import { isAttachmentBlobRef, MAX_TEXT_BYTES, resolveRealOpenablePath, resolveUserOpenablePath } from "@pi-desktop/host-runtime";
 
-type DocumentScope = {
+export type DocumentScope = {
   remoteFileWorkspace: (sessionId?: string) => Promise<unknown>;
   optionalWorkspaceRoot: (sessionId?: string) => Promise<string | null>;
   fsExtraRoots: (root: string | null) => Promise<string[]>;
   localFileStores: string[];
 };
+
+export async function resolveLocalPreviewFile(ref: string, sessionId: string | undefined, scope: DocumentScope) {
+  let target = await resolveRealOpenablePath(ref, null, scope.localFileStores);
+  if (!target && !isAttachmentBlobRef(ref)) {
+    const root = await scope.optionalWorkspaceRoot(sessionId);
+    target = await resolveUserOpenablePath(ref, root, await scope.fsExtraRoots(root));
+  }
+  return target;
+}
 
 // Desktop-only: never attach Office bytes to fs/read, MCP or plugin previews.
 export async function readLocalDocument(
@@ -22,11 +31,7 @@ export async function readLocalDocument(
   if (!format || format === "md" || sessionId?.startsWith("remote:") || await scope.remoteFileWorkspace(sessionId)) {
     throw new Error("Document preview unavailable");
   }
-  let target = await resolveRealOpenablePath(ref, null, scope.localFileStores);
-  if (!target && !isAttachmentBlobRef(ref)) {
-    const root = await scope.optionalWorkspaceRoot(sessionId);
-    target = await resolveUserOpenablePath(ref, root, await scope.fsExtraRoots(root));
-  }
+  const target = await resolveLocalPreviewFile(ref, sessionId, scope);
   if (!target || !(await stat(target)).isFile() || documentFormat(target, mimeType) !== format) {
     throw new Error("Not an openable document");
   }

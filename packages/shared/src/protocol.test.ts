@@ -85,6 +85,8 @@ describe("Plan protocol contracts", () => {
     expect(IPC_WHITELIST.has(IPC.invoke.statsGetTokenUsageHistory)).toBe(true);
     expect(IPC.invoke.fsReadDocument).toBe("pi-desktop/fs/readDocument");
     expect(IPC_WHITELIST.has(IPC.invoke.fsReadDocument)).toBe(true);
+    expect(IPC.invoke.fsReadPreviewRange).toBe("pi-desktop/fs/readPreviewRange");
+    expect(IPC_WHITELIST.has(IPC.invoke.fsReadPreviewRange)).toBe(true);
     expect(IPC.invoke.fsReadMediaUrl).toBe("pi-desktop/fs/readMediaUrl");
     expect(IPC_WHITELIST.has(IPC.invoke.fsReadMediaUrl)).toBe(true);
     expect(IPC.invoke.fsSaveAs).toBe("pi-desktop/fs/saveAs");

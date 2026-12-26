@@ -4,7 +4,7 @@ import { useSlotSessionId } from "../plugins/renderer-slots/use-slots";
 import { createContext, useCallback, useContext } from "react";
 import type { ChatRefLookup, FsChatRefResolveResult, ReviewChange } from "@pi-desktop/shared";
 import { useTranslation } from "react-i18next";
-import { documentFormat, isActiveInProject, safeOutputPath } from "@pi-desktop/shared";
+import { documentFormat, isActiveInProject, resolvePreviewMediaMime, safeOutputPath } from "@pi-desktop/shared";
 import { useAppStore } from "../stores/app-store";
 import { api } from "../lib/api";
 import { isHtmlFilePath, toWorkspaceRel, type ChatPreviewTarget } from "../lib/chat-links";
@@ -159,6 +159,7 @@ export type ResolvedChatFileRef = {
   scratch: boolean;
   /** Exact absolute file outside managed project/scratch/attachment roots (ADR 0339). */
   external: boolean;
+  largePreview?: boolean;
   /** Present when the reference names a directory, not a regular file. */
   target?: "file" | "directory";
 };
@@ -415,7 +416,7 @@ function useResolveChatFileRef() {
         inProject: true,
         primary,
         scratch: false,
-        external: false,
+        external: false, largePreview: match.largePreview,
         ...(match.target ? { target: match.target } : {}),
       };
     },
@@ -595,15 +596,11 @@ export function useOpenChatFileRef() {
           openUrl(resolved.absolutePath);
           return;
         }
-        // External files (e.g. ~/Downloads/report.csv), scratch/attachment
-        // outputs, Office/PDF documents, and positioned path:line refs open
-        // directly in dedicated multi-tab host preview tabs with breadcrumb
-        // navigation, Table/Preview/Tree/Source view switchers, search, and
-        // download actions. In-project editable files keep the bundled File
-        // Manager unless the user chooses "Open in preview tab".
+        // The desktop viewer can page large files and seek media. Editable
+        // project files normally keep the File Manager and its unsaved drafts.
         const format = documentFormat(resolved.path, mimeType);
         if (!current.workspace?.remote && (
-          resolved.external ||
+          resolved.external || resolved.largePreview || resolvePreviewMediaMime(resolved.path, mimeType) ||
           (format && (!workspacePath || (format !== "md" && format !== "csv" && format !== "tsv")))
         )) {
           openFile(resolved.path, mimeType, { line, column });

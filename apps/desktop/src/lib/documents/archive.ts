@@ -1,4 +1,5 @@
-import { ZipReader, Uint8ArrayReader, type FileEntry } from "@zip.js/zip.js/index-native.js";
+import type { PreviewSource } from "./range-source";
+import { Reader, ZipReader, Uint8ArrayReader, type FileEntry } from "@zip.js/zip.js/index-native.js";
 import { SaxesParser } from "saxes";
 
 const MIB = 1024 * 1024;
@@ -81,9 +82,23 @@ function raster(bytes: Uint8Array) {
   }
 }
 
-export async function officeArchive(bytes: Uint8Array) {
-  if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error("encrypted");
-  const reader = new ZipReader(new Uint8ArrayReader(bytes), {
+class FilePartReader extends Reader<PreviewSource> {
+  private readonly source: PreviewSource;
+  constructor(source: PreviewSource) {
+    super(source);
+    this.source = source;
+    this.size = source.size;
+  }
+  readUint8Array(offset: number, length: number) {
+    return this.source.read(offset, length);
+  }
+}
+
+export async function officeArchive(bytes: Uint8Array | PreviewSource) {
+  const source = bytes instanceof Uint8Array ? new Uint8ArrayReader(bytes) : new FilePartReader(bytes);
+  const start = await source.readUint8Array(0, 2);
+  if (start[0] === 0xd0 && start[1] === 0xcf) throw new Error("encrypted");
+  const reader = new ZipReader(source, {
     useWebWorkers: false, useCompressionStream: true, checkSignature: true, checkOverlappingEntry: true,
   });
   const entries = new Map<string, FileEntry>();

@@ -1,4 +1,4 @@
-import { documentFormat } from "@pi-desktop/shared";
+import { documentFormat, resolvePreviewMediaMime } from "@pi-desktop/shared";
 
 export type FileViewCategory =
   | "csv"
@@ -16,8 +16,6 @@ export type FileViewCategory =
 
 export type FileDualMode = "rich" | "source";
 
-const VIDEO_EXTS = new Set(["mp4", "m4v", "mov", "webm", "mkv"]);
-const AUDIO_EXTS = new Set(["mp3", "wav", "m4a", "ogg", "flac", "aac", "opus"]);
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"]);
 const JSON_EXTS = new Set(["json", "jsonc", "json5", "jsonl", "ndjson"]);
 const HTML_EXTS = new Set(["html", "htm", "xhtml"]);
@@ -49,9 +47,7 @@ export function classifyFileView(path: string, mimeType?: string): FileViewCateg
   if (HTML_EXTS.has(ext) || declared === "text/html") return "html";
   if (JSON_EXTS.has(ext) || declared === "application/json") return "json";
   if (IMAGE_EXTS.has(ext) || (!ext && declared.startsWith("image/"))) return "image";
-  if (VIDEO_EXTS.has(ext) || (!ext && declared.startsWith("video/"))) return "video";
-  if (AUDIO_EXTS.has(ext) || (!ext && declared.startsWith("audio/"))) return "audio";
-  return "code";
+  return resolvePreviewMediaMime(path, mimeType)?.mediaKind ?? "code";
 }
 
 export function supportsDualMode(category: FileViewCategory): boolean {

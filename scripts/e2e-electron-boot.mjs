@@ -12,6 +12,7 @@
 import { spawn } from "node:child_process";
 import { rmSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { APP_NAME } from "../packages/shared/dist/protocol.js";
 import {
   createTempDataDir,
   desktopPaths,
@@ -55,10 +56,17 @@ for (const preloadPath of packagedExecutable ? [] : [
 const dataDir = createTempDataDir("pi-desktop-boot-");
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
-const child = spawn(executable, packagedExecutable ? [] : ["."], {
+const args = packagedExecutable ? [] : ["."];
+// The packaged renderer and the per-user employee files also need an
+// isolated profile. The Host data directory alone does not move either one.
+args.push(`--user-data-dir=${join(dataDir, "chromium")}`);
+const child = spawn(executable, args, {
   cwd: appDir,
   env: {
     ...env,
+    HOME: dataDir,
+    USERPROFILE: dataDir,
+    PI_DESKTOP_AGENTS_DIR: join(dataDir, ".agents"),
     PI_DESKTOP_DATA_DIR: dataDir,
     PI_DESKTOP_BOOT_PROBE: "1",
     PI_DESKTOP_START_MAXIMIZED: process.platform === "darwin" ? "0" : "1",
@@ -131,7 +139,7 @@ child.on("close", (code) => {
   if (
     code === 0 &&
     probe?.ok &&
-    probe.appName === "PI-Desktop" &&
+    probe.appName === APP_NAME &&
     probe.platform === process.platform &&
     (process.platform === "darwin" || probe.maximized === true) &&
     menuContractOk &&

@@ -7,32 +7,16 @@ import { Readable } from "node:stream";
 import { app, protocol, type CustomScheme } from "electron";
 import { getModuleDirectory } from "./module-path";
 import {
-  GENERATED_MEDIA_MAX_BYTES,
   GENERATED_MEDIA_SCHEME,
   isSafeEmployeeAvatarFilename,
   isBundledStarterPortrait,
-  parseByteRange,
+  resolvePreviewMediaMime,
 } from "@pi-desktop/shared";
 
-const MIME_BY_EXT: Record<string, string> = {
-  ".mp3": "audio/mpeg",
-  ".wav": "audio/wav",
-  ".ogg": "audio/ogg",
-  ".m4a": "audio/mp4",
-  ".flac": "audio/flac",
-  ".aac": "audio/aac",
-  ".opus": "audio/opus",
-  ".mp4": "video/mp4",
-  ".m4v": "video/mp4",
-  ".webm": "video/webm",
-  ".mov": "video/quicktime",
-  ".mkv": "video/x-matroska",
-};
+import { imageMimeFor } from "@pi-desktop/host-runtime";
+import { streamPreviewFile } from "./preview-stream";
+export { resolvePreviewMediaMime } from "@pi-desktop/shared";
 
-const ALLOWED_PREVIEW_MEDIA_MIME = new Set(Object.values(MIME_BY_EXT));
-
-/** Larger limit for range-streamed local audio/video previews in the side panel. */
-export const PREVIEW_MEDIA_MAX_BYTES = 512 * 1024 * 1024;
 const PREVIEW_MEDIA_TOKEN_CAP = 64;
 
 type PreviewMediaEntry = {
@@ -42,30 +26,24 @@ type PreviewMediaEntry = {
 
 const previewMediaTargets = new Map<string, PreviewMediaEntry>();
 
-/** Classify an allowlisted audio/video file for range-streamed preview. */
-export function resolvePreviewMediaMime(
-  filePath: string,
-  mimeType?: string,
-): { mimeType: string; mediaKind: "audio" | "video" } | null {
-  const ext = extname(filePath).toLowerCase();
-  const byExt = ext ? MIME_BY_EXT[ext] : undefined;
-  const declared = !ext && typeof mimeType === "string"
-    ? mimeType.split(";", 1)[0].trim().toLowerCase()
-    : undefined;
-  const resolved = byExt ?? (declared && ALLOWED_PREVIEW_MEDIA_MIME.has(declared) ? declared : undefined);
-  if (!resolved) return null;
-  return {
-    mimeType: resolved,
-    mediaKind: resolved.startsWith("video/") ? "video" : "audio",
-  };
-}
-
 /**
  * Register a validated real file path behind an opaque preview URL so the
  * renderer can stream audio/video with HTTP Range seeking without exposing raw
  * filesystem paths to custom protocol parsing.
  */
 export function registerPreviewMediaTarget(realPath: string, mimeType: string): string {
+  if (resolvePreviewMediaMime(realPath, mimeType)?.mimeType !== mimeType) throw new Error("Unsupported preview media type");
+  return registerTarget(realPath, mimeType);
+}
+
+export function registerPreviewImageTarget(realPath: string, mimeType: string): string {
+  if (mimeType === "image/svg+xml" || imageMimeFor(realPath, mimeType) !== mimeType) {
+    throw new Error("Unsupported raster preview type");
+  }
+  return registerTarget(realPath, mimeType);
+}
+
+function registerTarget(realPath: string, mimeType: string): string {
   for (const [token, entry] of previewMediaTargets) {
     if (entry.realPath === realPath && entry.mimeType === mimeType) {
       previewMediaTargets.delete(token);
@@ -160,33 +138,9 @@ export function installGeneratedMediaProtocol(dataDir: string): void {
       const token = url.pathname.replace(/^\/+/, "");
       const entry = previewMediaTargets.get(token);
       if (!entry) return notFound();
-      let size: number;
-      try {
-        const stats = await stat(entry.realPath);
-        if (!stats.isFile() || stats.size <= 0 || stats.size > PREVIEW_MEDIA_MAX_BYTES) {
-          return notFound();
-        }
-        size = stats.size;
-      } catch {
-        return notFound();
-      }
-      const range = parseByteRange(request.headers.get("range"), size);
-      const start = range?.start ?? 0;
-      const end = range?.end ?? size - 1;
-      const stream = Readable.toWeb(
-        createReadStream(entry.realPath, { start, end }),
-      ) as ReadableStream<Uint8Array>;
-      return new Response(stream, {
-        status: range ? 206 : 200,
-        headers: {
-          "content-type": entry.mimeType,
-          "content-length": String(end - start + 1),
-          "accept-ranges": "bytes",
-          ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),
-          "cache-control": "private, max-age=300",
-          "x-content-type-options": "nosniff",
-        },
-      });
+      previewMediaTargets.delete(token);
+      previewMediaTargets.set(token, entry);
+      return streamPreviewFile(request, entry.realPath, entry.mimeType);
     }
     if (url.hostname !== "scratch") return notFound();
     const parts = url.pathname
@@ -203,38 +157,15 @@ export function installGeneratedMediaProtocol(dataDir: string): void {
       return notFound();
     }
     const candidate = resolve(scratchRoot, ...parts);
-    const mime = MIME_BY_EXT[extname(candidate).toLowerCase()];
+    const mime = resolvePreviewMediaMime(candidate)?.mimeType;
     if (!mime) return notFound();
-    let realRoot: string;
-    let realTarget: string;
-    let size: number;
     try {
-      realRoot = await realpath(scratchRoot);
-      realTarget = await realpath(candidate);
+      const [realRoot, realTarget] = await Promise.all([realpath(scratchRoot), realpath(candidate)]);
       const rel = relative(realRoot, realTarget);
-      if (!rel || rel.startsWith("..") || isAbsolute(rel)) return notFound();
-      const stats = await stat(realTarget);
-      if (!stats.isFile() || stats.size <= 0 || stats.size > GENERATED_MEDIA_MAX_BYTES) return notFound();
-      size = stats.size;
+      if (!rel || rel.startsWith("..") || isAbsolute(rel) || resolvePreviewMediaMime(realTarget)?.mimeType !== mime) return notFound();
+      return streamPreviewFile(request, realTarget, mime);
     } catch {
       return notFound();
     }
-    const range = parseByteRange(request.headers.get("range"), size);
-    const start = range?.start ?? 0;
-    const end = range?.end ?? size - 1;
-    const stream = Readable.toWeb(
-      createReadStream(realTarget, { start, end }),
-    ) as ReadableStream<Uint8Array>;
-    return new Response(stream, {
-      status: range ? 206 : 200,
-      headers: {
-        "content-type": mime,
-        "content-length": String(end - start + 1),
-        "accept-ranges": "bytes",
-        ...(range ? { "content-range": `bytes ${start}-${end}/${size}` } : {}),
-        "cache-control": "private, max-age=3600",
-        "x-content-type-options": "nosniff",
-      },
-    });
   });
 }

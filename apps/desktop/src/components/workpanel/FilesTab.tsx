@@ -4,19 +4,20 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
   documentFormat,
+  resolvePreviewMediaMime,
   safeOutputPath,
   type DocumentRead,
   type FsEntry,
   type FsReadMediaUrlResult,
   type FsReadResult,
 } from "@pi-desktop/shared";
+import { openPagedFile, PagedFilePreview } from "./PagedFilePreview";
 import { DocumentPreview, Workbook } from "./DocumentPreview";
 import { JsonTreeViewer } from "./JsonTreeViewer";
 import {
@@ -26,7 +27,6 @@ import {
   supportsDualMode,
   utf8ToBase64,
   type FileDualMode,
-  type TextSearchMatch,
 } from "./file-viewer-helpers";
 import { delimited } from "../../lib/documents/tables";
 import { useAppStore } from "../../stores/app-store";
@@ -51,15 +51,7 @@ import {
 } from "../../lib/work-panel-tabs";
 import { ContextMenu, useContextMenu, type ContextMenuItem } from "../ContextMenu";
 import { Button, TooltipButton, cx } from "../ui";
-import {
-  ensureLang,
-  getHighlightVersion,
-  resolveLang,
-  subscribeHighlighter,
-  themeForMode,
-  tokenizeIncremental,
-  type LineCache,
-} from "../../lib/shiki";
+import { FileSourceView, langForPath } from "./FileSourceView";
 import {
   IconAudio,
   IconBrowser,
@@ -88,81 +80,14 @@ import {
 } from "../icons";
 import { WorkTabEmpty } from "./WorkTabEmpty";
 
-const VIEWER_LINE_CAP = 5000;
-
-const EXT_LANG: Record<string, string> = {
-  ts: "typescript",
-  tsx: "tsx",
-  js: "javascript",
-  jsx: "jsx",
-  mjs: "javascript",
-  cjs: "javascript",
-  json: "json",
-  jsonc: "jsonc",
-  json5: "json",
-  jsonl: "json",
-  ndjson: "json",
-  css: "css",
-  scss: "scss",
-  less: "less",
-  html: "html",
-  htm: "html",
-  xhtml: "html",
-  xml: "xml",
-  svg: "xml",
-  md: "markdown",
-  mdx: "markdown",
-  markdown: "markdown",
-  rs: "rust",
-  py: "python",
-  go: "go",
-  rb: "ruby",
-  php: "php",
-  lua: "lua",
-  sh: "shellscript",
-  zsh: "shellscript",
-  bash: "shellscript",
-  ps1: "powershell",
-  bat: "bat",
-  yml: "yaml",
-  yaml: "yaml",
-  toml: "toml",
-  ini: "ini",
-  properties: "properties",
-  sql: "sql",
-  swift: "swift",
-  kt: "kotlin",
-  java: "java",
-  cs: "csharp",
-  c: "c",
-  h: "c",
-  cpp: "cpp",
-  hpp: "cpp",
-  vue: "vue",
-  svelte: "svelte",
-  graphql: "graphql",
-  gql: "graphql",
-  diff: "diff",
-  patch: "diff",
-};
-
-function langForPath(path: string): string | null {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  const lang = EXT_LANG[ext] ?? ext;
-  return resolveLang(lang);
-}
-
-function isMp4(path: string, mimeType?: string): boolean {
-  return /\.mp4$/i.test(path) || (
-    /(?:^|[\\/])attachments[\\/][0-9a-f]{64}$/i.test(path) &&
-    mimeType?.toLowerCase() === "video/mp4"
-  );
+function isMediaAttachment(path: string, mimeType?: string): boolean {
+  return /(?:^|[\\/])attachments[\\/][0-9a-f]{64}$/i.test(path) && !!resolvePreviewMediaMime(path, mimeType);
 }
 
 function formatSize(size: number): string {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return size < 1024 ** 3 ? `${(size / 1024 ** 2).toFixed(1)} MB` : `${(size / 1024 ** 3).toFixed(2)} GB`;
 }
 
 function isExternalFilePath(path: string): boolean {
@@ -183,139 +108,6 @@ function fileEntryIcon(name: string) {
   if (category === "html") return IconGlobe;
   if (category === "json" || langForPath(name)) return IconCode;
   return IconFileText;
-}
-
-function useThemeMode(): "light" | "dark" {
-  return useSyncExternalStore(
-    (notify) => {
-      const observer = new MutationObserver(notify);
-      observer.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ["data-theme"],
-      });
-      return () => observer.disconnect();
-    },
-    () => (document.documentElement.dataset.theme === "light" ? "light" : "dark"),
-  );
-}
-
-function renderLineWithSearch(
-  lineText: string,
-  lineMatches: readonly TextSearchMatch[],
-  activeMatch: TextSearchMatch | undefined,
-) {
-  const parts: React.ReactNode[] = [];
-  let cursor = 0;
-  for (let i = 0; i < lineMatches.length; i++) {
-    const hit = lineMatches[i];
-    if (hit.start > cursor) parts.push(lineText.slice(cursor, hit.start));
-    const isCurrent =
-      activeMatch &&
-      activeMatch.line === hit.line &&
-      activeMatch.start === hit.start;
-    parts.push(
-      <mark
-        key={i}
-        className={cx("file-viewer-match", isCurrent && "is-current")}
-      >
-        {lineText.slice(hit.start, hit.end)}
-      </mark>,
-    );
-    cursor = hit.end;
-  }
-  if (cursor < lineText.length) parts.push(lineText.slice(cursor));
-  return parts.length ? parts : "\n";
-}
-
-function HighlightedText({
-  path,
-  content,
-  activeLine,
-  wordWrap = false,
-  matches = [],
-  activeMatch,
-}: {
-  path: string;
-  content: string;
-  activeLine?: number;
-  wordWrap?: boolean;
-  matches?: readonly TextSearchMatch[];
-  activeMatch?: TextSearchMatch;
-}) {
-  const mode = useThemeMode();
-  const highlightVersion = useSyncExternalStore(
-    subscribeHighlighter,
-    getHighlightVersion,
-  );
-  const lang = langForPath(path);
-  const lines = useMemo(() => content.split("\n"), [content]);
-  const capped = lines.length > VIEWER_LINE_CAP;
-  const visibleLines = useMemo(
-    () => (capped ? lines.slice(0, VIEWER_LINE_CAP) : lines),
-    [capped, lines],
-  );
-  const visible = useMemo(
-    () => (capped ? visibleLines.join("\n") : content),
-    [capped, visibleLines, content],
-  );
-
-  const matchesByLine = useMemo(() => {
-    const map = new Map<number, TextSearchMatch[]>();
-    for (const match of matches) {
-      const list = map.get(match.line);
-      if (list) list.push(match);
-      else map.set(match.line, [match]);
-    }
-    return map;
-  }, [matches]);
-
-  const tokens = useMemo<LineCache | null>(() => {
-    void highlightVersion;
-    if (!lang) return null;
-    ensureLang(lang);
-    return tokenizeIncremental(null, visible, lang, themeForMode(mode));
-  }, [lang, visible, mode, highlightVersion]);
-
-  const gutterChars = Math.max(2, String(visibleLines.length).length);
-
-  return (
-    <pre
-      className={cx("file-viewer-code", wordWrap && "is-wrap")}
-      style={{ "--file-gutter-ch": `${gutterChars}ch` } as React.CSSProperties}
-    >
-      {visibleLines.map((line, i) => {
-        const lineNo = i + 1;
-        const lineMatches = matchesByLine.get(lineNo);
-        const rowTokens = tokens?.tokens[i];
-        const isActive = activeLine === lineNo || activeMatch?.line === lineNo;
-        return (
-          <div
-            className={cx("file-viewer-line", isActive && "is-active-line")}
-            data-line={i + 1}
-            key={i}
-          >
-            <span className="file-viewer-gutter" aria-hidden="true">
-              {lineNo}
-            </span>
-            <span className="file-viewer-line-content">
-              {lineMatches?.length
-                ? renderLineWithSearch(line, lineMatches, activeMatch)
-                : rowTokens
-                  ? rowTokens.length === 0
-                    ? "\n"
-                    : rowTokens.map((token, j) => (
-                        <span key={j} style={{ color: token.color }}>
-                          {token.content}
-                        </span>
-                      ))
-                  : line || "\n"}
-            </span>
-          </div>
-        );
-      })}
-      {capped && <div className="file-viewer-cap">…</div>}
-    </pre>
-  );
 }
 
 function ImageStage({ src, alt, size }: { src: string; alt: string; size?: number }) {
@@ -506,7 +298,7 @@ function MediaStage({
 }
 
 type DirState = { entries: FsEntry[]; error?: boolean };
-type LoadedFile = FsReadResult | DocumentRead | FsReadMediaUrlResult;
+type LoadedFile = FsReadResult | DocumentRead | FsReadMediaUrlResult | Awaited<ReturnType<typeof openPagedFile>>;
 
 // Module-level so a chat preview request fires once, not again on every
 // files-tab remount (the tab unmounts when another tool is selected).
@@ -637,8 +429,11 @@ export function FilesTab() {
         const result = format && format !== "md" && !positionedText
           ? await api.fsReadDocument(rel, mimeType, sessionId)
           : await api.fsRead(rel, mimeType, sessionId);
-        if (request !== fileGeneration.current || scopeRef.current.root !== root || scopeRef.current.sessionId !== sessionId) return;
-        setFile(result);
+        if (request !== fileGeneration.current) return;
+        const page = result.kind === "tooLarge" || (result.kind === "document" &&
+          (format === "csv" || format === "tsv") && result.size > 8 * 1024 ** 2);
+        const loaded = page && !remote ? await openPagedFile({ path: rel, mimeType, sessionId }) : result;
+        if (request === fileGeneration.current && scopeRef.current.root === root && scopeRef.current.sessionId === sessionId) setFile(loaded);
       } catch {
         if (request !== fileGeneration.current || scopeRef.current.root !== root || scopeRef.current.sessionId !== sessionId) return;
         setFileError(true);
@@ -724,7 +519,7 @@ export function FilesTab() {
   }, [isSourceView, activeMatch]);
 
   useEffect(() => {
-    if (file?.kind !== "text" || selectedLine == null) return;
+    if (file?.kind !== "text" || selectedLine == null || activeMatch) return;
     const textForOffset = file.content ?? "";
     const frame = requestAnimationFrame(() => {
       const targetNode = isMarkdownPreview
@@ -738,7 +533,7 @@ export function FilesTab() {
       targetNode?.scrollIntoView({ block: "center" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [file, selectedLine, isMarkdownPreview, isSourceView]);
+  }, [file, selectedLine, isMarkdownPreview, isSourceView, activeMatch]);
 
   const openExternally = useCallback(async () => {
     if (!selected || remote) return;
@@ -961,7 +756,7 @@ export function FilesTab() {
         ? `data:image/svg+xml;base64,${utf8ToBase64(file.content ?? "")}`
         : null;
     const fileSize = file && "size" in file ? file.size : undefined;
-    const canOpenDefault = Boolean(!remote && (format || isMp4(selected, selectedMimeType) || safeOutputPath(leafName)));
+    const canOpenDefault = Boolean(!remote && (format || isMediaAttachment(selected, selectedMimeType) || safeOutputPath(leafName)));
 
     return (
       <div className="file-viewer" tabIndex={-1} onKeyDown={onViewerKeyDown}>
@@ -1214,6 +1009,8 @@ export function FilesTab() {
               <WorkTabEmpty icon={IconFileText} title={t("panel.files.error")} />
             ) : !file ? (
               <div className="file-tree-note">{t("panel.files.loading")}</div>
+            ) : file.kind === "paged" ? (
+              <PagedFilePreview key={fileGeneration.current} file={file} onOpen={openExternally} />
             ) : file.kind === "media" ? (
               <MediaStage
                 key={fileGeneration.current}
@@ -1256,9 +1053,10 @@ export function FilesTab() {
             ) : svgDataUrl ? (
               <ImageStage src={svgDataUrl} alt={leafName} size={fileSize} />
             ) : isSourceView && sourceText !== null ? (
-              <HighlightedText
+              <FileSourceView
+                key={fileGeneration.current}
                 path={selected}
-                content={sourceText}
+                lines={textLines}
                 activeLine={selectedLine}
                 wordWrap={wordWrap}
                 matches={textMatches}

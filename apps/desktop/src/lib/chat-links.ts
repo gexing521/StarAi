@@ -39,7 +39,7 @@ const KNOWN_EXTS = new Set([
   "proto", "diff", "patch", "tex", "xml", "ini", "cfg", "conf", "env", "lock",
   "properties", "plist",
   "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "heic", "tif", "tiff",
-  "mp4", "m4v", "mov", "webm", "mkv", "avi", "mp3", "wav", "m4a", "flac", "ogg", "aac", "opus",
+  "mp4", "m4v", "mov", "webm", "mkv", "avi", "ogv", "oga", "weba", "mp3", "wav", "m4a", "flac", "ogg", "aac", "opus",
   "pdf", "csv", "tsv", "xlsx", "xls", "ods", "docx", "doc", "pptx", "ppt", "rtf",
   "db", "sqlite", "sqlite3", "zip", "tar", "gz",
 ]);

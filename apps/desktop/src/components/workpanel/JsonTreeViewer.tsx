@@ -67,7 +67,10 @@ function JsonNode({
               ? "boolean"
               : "other";
     const formatted = kind === "string" ? JSON.stringify(value) : String(value);
-    const display = formatted.length > 260 ? `${formatted.slice(0, 260)}…` : formatted;
+    const match = needle ? formatted.toLowerCase().indexOf(needle) : -1;
+    const start = Math.max(0, match - 80);
+    const end = start + Math.max(260, needle.length + 100);
+    const display = (start ? "…" : "") + formatted.slice(start, end) + (formatted.length > end ? "…" : "");
     const hit = Boolean(needle && (label?.toLowerCase().includes(needle) || formatted.toLowerCase().includes(needle)));
     return (
       <div className={cx("json-tree-row", hit && "is-match")} style={{ paddingLeft: depth * 16 + 18 }}>
@@ -93,13 +96,21 @@ function JsonNode({
     );
   }
 
-  const entries: Array<[string, unknown]> = isArray
-    ? (value as unknown[]).map((item, idx) => [String(idx), item])
-    : Object.entries(value as Record<string, unknown>);
-  const count = entries.length;
+  const keys = isArray ? null : Object.keys(value);
+  const count = keys?.length ?? (value as unknown[]).length;
   const summary = isArray ? `[${count}]` : `{${count}}`;
-  const slice = entries.slice(0, visibleLimit);
-  const remaining = count - slice.length;
+  const slice: Array<[string, unknown]> = [];
+  let remaining = 0;
+  if (open) {
+    for (let i = 0; i < count; i++) {
+      const key = keys ? keys[i] : String(i);
+      const child = (value as Record<string, unknown>)[key];
+      if (needle && !matchesJsonSearch(key, child, needle)) continue;
+      if (slice.length < visibleLimit) slice.push([key, child]);
+      else if (needle) remaining++;
+      else { remaining = count - i; break; }
+    }
+  }
 
   return (
     <div className="json-tree-branch">
@@ -178,9 +189,10 @@ export function JsonTreeViewer({
   onCopyValue: (text: string) => void;
 }) {
   const { t } = useTranslation();
-  const [expandState, setExpandState] = useState<{ mode: "auto" | "all" | "none"; rev: number }>({
+  const [expandState, setExpandState] = useState<{ mode: "auto" | "all" | "none"; rev: number; query: string }>({
     mode: "auto",
     rev: 0,
+    query: "",
   });
   const parsed = useMemo(() => parseStructuredJson(content, path), [content, path]);
   const needle = searchQuery.trim().toLowerCase();
@@ -217,24 +229,24 @@ export function JsonTreeViewer({
           <button
             type="button"
             className="file-viewer-inline-btn"
-            onClick={() => setExpandState((prev) => ({ mode: "all", rev: prev.rev + 1 }))}
+            onClick={() => setExpandState((prev) => ({ mode: "all", rev: prev.rev + 1, query: needle }))}
           >
             {t("panel.files.expandAll")}
           </button>
           <button
             type="button"
             className="file-viewer-inline-btn"
-            onClick={() => setExpandState((prev) => ({ mode: "none", rev: prev.rev + 1 }))}
+            onClick={() => setExpandState((prev) => ({ mode: "none", rev: prev.rev + 1, query: needle }))}
           >
             {t("panel.files.collapseAll")}
           </button>
         </div>
       </div>
-      <div className="json-tree" key={expandState.rev}>
+      <div className="json-tree" key={`${expandState.rev}:${needle}`}>
         <JsonNode
           value={parsed.value}
           depth={0}
-          expandOverride={expandState.mode}
+          expandOverride={expandState.query === needle ? expandState.mode : "auto"}
           needle={needle}
           onCopyValue={onCopyValue}
         />

@@ -522,6 +522,7 @@ export const IPC = {
     fsList: "pi-desktop/fs/list",
     fsRead: "pi-desktop/fs/read",
     fsReadDocument: "pi-desktop/fs/readDocument",
+    fsReadPreviewRange: "pi-desktop/fs/readPreviewRange",
     fsReadMediaUrl: "pi-desktop/fs/readMediaUrl",
     fsReadImageDataUrl: "pi-desktop/fs/readImageDataUrl",
     statsGetTokenUsageHistory: "pi-desktop/stats/getTokenUsageHistory",

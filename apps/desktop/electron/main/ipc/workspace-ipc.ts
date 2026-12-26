@@ -51,12 +51,12 @@ import {
   resolveUserOpenablePath,
 } from "@pi-desktop/host-runtime";
 import { openReviewedFile } from "../reviewed-file-open";
+import { readPreviewRange, withLargePreviewHint } from "../read-preview-range";
 import { readLocalDocument } from "../read-local-document";
 import { downscaleImageDataUrl } from "./image-preview-resize";
 import { openableAttachmentPath } from "../open-attachment-video";
 import {
-  PREVIEW_MEDIA_MAX_BYTES,
-  registerPreviewMediaTarget,
+  registerPreviewImageTarget, registerPreviewMediaTarget,
   resolvePreviewMediaMime,
 } from "../star-ai-media-protocol";
 import { isChatRefOutsideRoots, resolveChatFileRefResult, resolveExternalChatRef } from "../chat-ref-resolve";
@@ -984,41 +984,41 @@ handleWithEvent(
     }
   };
 
+  const previewScope = { remoteFileWorkspace, optionalWorkspaceRoot, fsExtraRoots, localFileStores };
+  handleWithEvent(IPC.invoke.fsReadPreviewRange, async (event, input) => {
+    assertMainWindowSender(event);
+    return readPreviewRange(input, previewScope, registerPreviewImageTarget);
+  });
   handleWithEvent(IPC.invoke.fsReadDocument, async (event, input) => {
     assertMainWindowSender(event);
-    return readLocalDocument(input, { remoteFileWorkspace, optionalWorkspaceRoot, fsExtraRoots, localFileStores });
+    return readLocalDocument(input, previewScope);
   });
 
   handleWithEvent(
     IPC.invoke.fsReadMediaUrl,
     async (
       event,
-      input: { path?: string; mimeType?: string; sessionId?: string } = {},
+      input: { path?: string; mimeType?: string; sessionId?: string; inline?: boolean } = {},
     ): Promise<FsReadMediaUrlResult> => {
       assertMainWindowSender(event);
       const requested = String(input.path ?? "").trim();
       const stored = await isLocalStoredFile(requested);
-      const remote = await remoteFileWorkspace(input.sessionId);
-      if (remote && !stored) {
+      if (await remoteFileWorkspace(input.sessionId) && !stored) {
         throw Object.assign(new Error("remote media previews are unavailable"), {
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
-      const target = stored
-        ? await resolveRealOpenablePath(requested, null, localFileStores)
-        : await resolveUserOpenablePath(
-            requested,
-            await optionalWorkspaceRoot(input.sessionId),
-            await fsExtraRoots(await optionalWorkspaceRoot(input.sessionId)),
-          );
+      const root = stored ? null : await optionalWorkspaceRoot(input.sessionId);
+      const roots = stored ? localFileStores : await fsExtraRoots(root);
+      // Passive Markdown rendering must never open external absolute paths.
+      const resolveTarget = stored || input.inline ? resolveRealOpenablePath : resolveUserOpenablePath;
+      const target = await resolveTarget(requested, root, roots);
       if (!target) return { kind: "unsupported" };
       const info = await stat(target);
       if (!info.isFile()) return { kind: "unsupported" };
       const media = resolvePreviewMediaMime(target, input.mimeType);
       if (!media) return { kind: "unsupported" };
-      if (info.size > PREVIEW_MEDIA_MAX_BYTES) {
-        return { kind: "tooLarge", size: info.size };
-      }
+      if (info.size <= 0) return { kind: "unsupported" };
       return {
         kind: "media",
         url: registerPreviewMediaTarget(target, media.mimeType),
@@ -1340,10 +1340,10 @@ handleWithEvent(
         // the user explicitly clicked a folder link (`allowDirectory: true`).
         return resolveExternalChatRef(ref, options);
       }
-      return resolveChatFileRefResult(ref, roots, {
+      return withLargePreviewHint(await resolveChatFileRefResult(ref, roots, {
         ...options, evidence: input.evidence, search: input.search,
         suggestMoved: !remote && input.suggestMoved === true,
-      });
+      }));
     },
   );
 

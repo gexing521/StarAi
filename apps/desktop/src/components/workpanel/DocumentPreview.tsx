@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DocumentRead } from "@pi-desktop/shared";
 import type { Block, ParsedDocument, PreviewError } from "../../lib/documents/parse";
+import type { PreviewSource } from "../../lib/documents/range-source";
+import { sendDocumentSource } from "../../lib/documents/worker-source";
 import type { Sheet } from "../../lib/documents/tables";
 import { Button, Select, TooltipButton, cx } from "../ui";
 import { IconArrowUpDown, IconChevronLeft, IconChevronRight, IconFileText } from "../icons";
@@ -136,9 +138,11 @@ export function Workbook({
     return head ? [head, ...body] : body;
   }, [rawRows, needle, sort, numericCols]);
 
-  useEffect(() => {
+  // Reset before painting the new results so a fast first click cannot be
+  // undone by a pending mount effect.
+  useLayoutEffect(() => {
     setPage(0);
-  }, [index, needle, sort]);
+  }, [needle]);
 
   const pageCount = Math.max(1, Math.ceil(processedRows.length / 100));
   const safePage = Math.min(page, pageCount - 1);
@@ -211,7 +215,7 @@ function Page({ blocks, images }: { blocks: Block[]; images: Blob[] }) {
 }
 
 export function DocumentPreview({ file, onOpen, searchQuery = "" }: {
-  file: Extract<DocumentRead, { kind: "document" }>;
+  file: Extract<DocumentRead, { kind: "document" }> | { kind: "paged"; format: "pdf" | "docx" | "pptx" | "xlsx"; source: PreviewSource };
   onOpen: () => void;
   searchQuery?: string;
 }) {
@@ -223,10 +227,12 @@ export function DocumentPreview({ file, onOpen, searchQuery = "" }: {
     if (file.format === "pdf") return;
     let worker: Worker;
     let timer: ReturnType<typeof setTimeout>;
+    let disconnect: (() => void) | undefined;
     let done = false;
     function dispose() {
       done = true;
       clearTimeout(timer);
+      disconnect?.();
       worker?.terminate();
     }
     function finish(result: ParsedDocument) {
@@ -239,7 +245,8 @@ export function DocumentPreview({ file, onOpen, searchQuery = "" }: {
       worker.onmessage = ({ data }: MessageEvent<ParsedDocument>) => finish(data);
       worker.onerror = worker.onmessageerror = () => finish({ kind: "error", reason: "invalid" });
       timer = setTimeout(() => finish({ kind: "error", reason: "limit" }), 12000);
-      worker.postMessage([file.format, file.bytes]);
+      if (file.kind === "paged") disconnect = sendDocumentSource(worker, file.format, file.source);
+      else worker.postMessage([file.format, file.bytes]);
     } catch {
       finish({ kind: "error", reason: "invalid" });
     }
@@ -250,7 +257,7 @@ export function DocumentPreview({ file, onOpen, searchQuery = "" }: {
     : error === "encrypted" ? t("panel.files.encrypted") : t("panel.files.invalidDocument")}>
     <Button type="button" onClick={onOpen}>{t("chat.openFile")}</Button>
   </WorkTabEmpty>;
-  if (file.format === "pdf") return <PdfPreview bytes={file.bytes} onError={setPdfError} controls={PageControls} />;
+  if (file.format === "pdf") return <PdfPreview bytes={file.kind === "paged" ? file.source : file.bytes} onError={setPdfError} controls={PageControls} />;
   if (!preview || preview.kind === "error") return <div role="status" className="file-tree-note">{t("panel.files.loading")}</div>;
   if (preview.kind === "tables") return <Workbook sheets={preview.sheets} searchQuery={searchQuery} />;
   return <>

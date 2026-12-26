@@ -1,9 +1,12 @@
+import { resolvePreviewMediaMime } from "./preview-media.js";
+
 /** Untrusted provider mounts are aliases, never protocols for native navigation. */
 const MOUNT = /^(?:sandbox:\/(?:\/\/)?mnt\/data\/|computer:\/\/\/mnt\/user-data\/outputs\/|qw-file:\/\/workspace\/)/i;
-const OUTPUT_FILE = /\.(?:html?|pdf|docx|xlsx|pptx|md|txt|csv|tsv|json|svg|png|jpe?g|gif|webp|mp3|wav|ogg|m4a|mp4|mov|webm|zip)$/i;
+const OUTPUT_FILE = /\.(?:html?|pdf|docx|xlsx|pptx|md|txt|csv|tsv|json|svg|png|jpe?g|gif|webp|zip)$/i;
 
 export function safeOutputPath(path: string): boolean {
-  return path.length <= 512 && OUTPUT_FILE.test(path) && !/[\\:\p{Cc}]/u.test(path) && !path.startsWith("~") &&
+  return path.length <= 512 && (OUTPUT_FILE.test(path) || !!resolvePreviewMediaMime(path)) &&
+    !/[\\:\p{Cc}]/u.test(path) && !path.startsWith("~") &&
     path.split("/").every(part => part && part === part.trim() && part !== "." && part !== "..");
 }
 

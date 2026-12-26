@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { MessageAttachment, UiMessage } from "@pi-desktop/shared";
-import { fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
+import { resolvePreviewMediaMime, fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
 import { DirectoryReferenceCard } from "../DirectoryReferenceCard";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { useChatSessionCapability } from "../../../hooks/use-chat-session-capability";
@@ -23,6 +23,7 @@ import { TranscriptSearchContext } from "../../../lib/transcript-search-context"
 import { ImagePreviewOptionsContext } from "../../../lib/use-referenced-image-data-url";
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
+import { LocalMediaPreview } from "../../../components/LocalMediaPreview";
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -55,19 +56,26 @@ function InlineAttachment({ attachment, onOpen }: {
   attachment: MessageAttachment;
   onOpen: ReturnType<typeof useOpenChatFileRef>;
 }) {
+  const media = attachment.kind === "file" ? resolvePreviewMediaMime(attachment.name, attachment.mimeType) : null;
+  const mimeType = media?.mimeType ?? attachment.mimeType;
   return attachment.kind === "image" ? (
     <ImagePreviewOptionsContext.Provider value={USER_ATTACHMENT_IMAGE_OPTIONS}>
       <MessageAttachmentImage attachment={attachment} onOpenFile={onOpen} inline />
     </ImagePreviewOptionsContext.Provider>
   ) : (
-    <FileRefChip
-      name={attachment.lineRange ? fileLineLabel(attachment.name, attachment.lineRange) : attachment.name}
-      path={attachment.ref}
-      line={attachment.lineRange?.start}
-      kind="file"
-      mimeType={attachment.mimeType}
-      onOpen={onOpen}
-    />
+    <>
+      <FileRefChip
+        name={attachment.lineRange ? fileLineLabel(attachment.name, attachment.lineRange) : attachment.name}
+        path={attachment.ref}
+        line={attachment.lineRange?.start}
+        kind="file"
+        mimeType={mimeType}
+        onOpen={onOpen}
+      />
+      {media && (
+        <LocalMediaPreview path={attachment.ref} name={attachment.name} mimeType={mimeType} />
+      )}
+    </>
   );
 }
 
@@ -254,13 +262,7 @@ export const MessageRow = memo(function MessageRow({
           </ImagePreviewOptionsContext.Provider>
         ) : (
           <span key={`${attachment.ref}:${attachment.name}`} role="listitem">
-            <FileRefChip
-              name={attachment.name}
-              path={attachment.ref}
-              kind={attachment.kind}
-              mimeType={attachment.mimeType}
-              onOpen={openFileRef}
-            />
+            <InlineAttachment attachment={attachment} onOpen={openFileRef} />
           </span>
         ),
       )}

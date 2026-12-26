@@ -31,3 +31,25 @@ layout and recalculation for bounded read-only content. The user can explicitly
 open the file in the associated application. For an extensionless document
 attachment, open a fresh typed copy so edits cannot alter content-addressed
 storage; these copies consume disk space and may contain user edits.
+
+## Amendment 2026-12-26 — large previews and local media
+
+The previous whole-file ceiling protected IPC memory. It also prevented
+seeking in a long recording and opening a small document embedded in a large
+file. Retain the small-file paths and give the desktop main window a separate
+revision-checked range reader. Use bounded text pages, PDF.js ranges and an
+Office worker with a single-document MessagePort. Preserve limits on expanded
+XML, tables and decoded pixels. Read-only paging does not increase write,
+attachment, remote or provider limits.
+
+Use opaque, seekable media URLs instead of embedding a recording in an IPC
+message. Passive chat references stay inside managed roots. Explicit file
+navigation retains the existing external-file policy. Each File Manager
+partition registers a separate handler before page load. Its tokens are
+created only after the plugin's normal read checks, use the plugin's own
+workspace and range permissions, and expire when the page is destroyed.
+No plugin receives a route to the desktop's scratch or external-file handler.
+
+This adds a file revision check and repeat range calls. It avoids loading
+every byte to start playback. A changed file may require reopening. Actual
+playback still depends on the platform decoder.

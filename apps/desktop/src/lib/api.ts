@@ -56,7 +56,7 @@ import type {
   FsImageDataUrlResult,
   FsIndexResult,
   DocumentRead,
-  FsReadMediaUrlResult,
+  FsPreviewRequest, FsPreviewResult, FsReadMediaUrlResult,
   FsReadResult,
   FsSaveAsResult,
   HostHealth,
@@ -1793,10 +1793,10 @@ export const api = {
     invoke<{ entries: FsEntry[] }>(IPC.invoke.fsList, { path: path ?? "", ...(sessionId ? { sessionId } : {}) }),
   fsRead: (path: string, mimeType?: string, sessionId?: string) =>
     invoke<FsReadResult>(IPC.invoke.fsRead, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
-  fsReadDocument: (path: string, mimeType?: string, sessionId?: string) =>
-    invoke<DocumentRead>(IPC.invoke.fsReadDocument, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
-  fsReadMediaUrl: (path: string, mimeType?: string, sessionId?: string) =>
-    invoke<FsReadMediaUrlResult>(IPC.invoke.fsReadMediaUrl, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
+  fsReadDocument: (path: string, mimeType?: string, sessionId?: string) => invoke<DocumentRead>(IPC.invoke.fsReadDocument, { path, ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
+  fsReadPreviewRange: (request: FsPreviewRequest) => invoke<FsPreviewResult>(IPC.invoke.fsReadPreviewRange, request),
+  fsReadMediaUrl: (path: string, mimeType?: string, sessionId?: string, inline = false) =>
+    invoke<FsReadMediaUrlResult>(IPC.invoke.fsReadMediaUrl, { path, ...(inline ? { inline } : {}), ...(mimeType ? { mimeType } : {}), ...(sessionId ? { sessionId } : {}) }),
   fsReadImageDataUrl: (ref: string, mimeType?: string, sessionId?: string, localReference?: string) =>
     invoke<FsImageDataUrlResult>(IPC.invoke.fsReadImageDataUrl, {
       ref,

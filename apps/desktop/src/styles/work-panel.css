@@ -1199,6 +1199,15 @@
   flex-direction: column;
 }
 
+.file-viewer-paged-text {
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--text-sm) / 1.6 var(--font-mono);
+}
+
 .file-viewer-code {
   margin: 0;
   padding: 8px 0 20px;
@@ -1255,9 +1264,10 @@
   outline: 1px solid var(--ds-accent);
 }
 
-.file-viewer-cap {
-  padding: 8px 16px;
-  color: var(--ds-text-muted);
+.file-source-viewport {
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
 }
 
 .file-viewer-empty-actions {

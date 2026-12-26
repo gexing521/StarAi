@@ -1619,10 +1619,27 @@ entirely inside the plugin's isolated page:
   CSV/TSV tables with paging and sorting, a JSON tree, and read-only SQLite
   browsing with a SQL query box. The editor's CodeMirror find/replace fields
   and buttons use the plugin theme surfaces and foreground in both light and
-  dark appearances. Binaries report that they cannot be previewed rather than
-  being decoded, and every viewer names its own bound — 2 MiB for text, 8 MiB
-  for images, 24 MiB for media, none for databases, whose bytes stay out of
-  the page.
+  dark appearances. The inline editable text and
+  raster data budgets are 20 MiB each. For large local media or raster images,
+  the bundled view uses an opaque URL scoped to its own partition and the
+  current project. The existing plugin permission gate checks every range.
+  Database bytes stay out of the page.
+
+### Host preview and chat media
+
+- Explicit audio/video links, media image syntax, attachments and sanitized
+  HTML media can play inline when their source is authorized. Prepare nearby
+  media only. Use native controls, never autoplay, and keep one active chat
+  player. An unsupported codec leaves a file action available.
+- Default clicks on local media and large project files open the host viewer
+  after reference resolution. Explicit destinations still take priority.
+  Text above the inline budget uses UTF-8-safe 128 KiB pages. Source pages keep
+  original line numbers and follow search navigation. JSON filters before
+  paginating. PDF and Office workers read ranges on demand, subject to their
+  own render and decompression budgets. Unknown binary formats retain Reveal.
+
+### File Manager actions
+
 - The local Git sidebar shows changes, diffs and history. Repository setup,
   staging, commits, fetch, pull and push are explicit user actions; force push
   requires confirmation and a lease for the reviewed remote commit. Remote SSH

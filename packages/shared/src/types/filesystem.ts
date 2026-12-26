@@ -24,6 +24,21 @@ export type FsAddToChatResult =
   | { kind: "file"; file: ComposerPastedFile }
   | { kind: "directory"; path: string };
 
+/** Desktop-only. Revalidate the clicked path and revision for each bounded read. */
+export type FsPreviewRequest = {
+  path: string;
+  sessionId?: string;
+  mimeType?: string;
+  revision?: string;
+  offset?: number;
+  length?: number;
+};
+export type FsPreviewResult =
+  | { kind: "paged"; size: number; revision: string }
+  | { kind: "chunk"; bytes: Uint8Array }
+  | { kind: "image"; size: number; dataUrl: string }
+  | { kind: "binary"; size: number };
+
 export type FsReadMediaUrlResult =
   | {
       kind: "media";
@@ -150,6 +165,8 @@ export type FsChatRefMatch = {
   /** Native absolute path of the matched regular file. */
   absolutePath: string;
   matchedBy: FsChatRefMatchKind;
+  /** Local project file that needs the desktop streaming viewer. */
+  largePreview?: boolean;
   /**
    * What the match names. Absent means a regular file. `"directory"` is
    * produced only for an exact reference resolved with `allowDirectory` —

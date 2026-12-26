@@ -34,7 +34,9 @@ import {
   type ReactNode,
 } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
-import { AudioBlock, OfflineMarkdown, VideoBlock } from "./MarkdownMedia";
+import { resolvePreviewMediaMime } from "@pi-desktop/shared";
+import { LocalMediaPreview, MarkdownMediaTag } from "./LocalMediaPreview";
+import { OfflineMarkdown } from "./MarkdownMedia";
 import { rehypePlugins } from "../lib/markdown-rehype";
 import { FilenameChecks, useFilenameConfirmed, useMessageFilenameChecks } from "../hooks/use-message-filename-checks";
 import {
@@ -676,6 +678,7 @@ function Anchor({
       >
         {label}
       </a>
+      {file && !guess && resolvePreviewMediaMime(file.path) && <LocalMediaPreview path={file.path} />}
       <ContextMenu state={contextMenu} onClose={closeContextMenu} />
     </>
   );
@@ -713,10 +716,9 @@ function MarkdownImage({
       ? decoded.replace(/\\/g, "/")
       : null;
   const localRef = (inlineDataUrl || isRemote ? null : absoluteImagePath(source)) ?? rel ?? attachmentRef;
-  // Always run the hook before any branch so hook order stays stable when a
-  // streaming src flips between remote and local. Remote/inline images pass null.
+  const media = localRef && resolvePreviewMediaMime(localRef);
   const networkPath = offline && /^(?:[\\/]{2}|file:\/\/[^/])/i.test(decoded);
-  const dataUrl = useReferencedImageDataUrl(inlineDataUrl || isRemote || networkPath ? null : localRef);
+  const dataUrl = useReferencedImageDataUrl(inlineDataUrl || isRemote || networkPath || media ? null : localRef);
   if (offline && (networkPath || (!inlineDataUrl && !localRef))) return <span {...sourcePositionProps(rest)}>{alt}</span>;
   if (insideLink) {
     const src = inlineDataUrl || (isRemote ? source : dataUrl);
@@ -724,10 +726,6 @@ function MarkdownImage({
       : <span {...sourcePositionProps(rest)}>{alt || localRef || source}</span>;
   }
 
-  /*
-    A file the renderer can already show is still a file whose folder the user
-    may want, so a local image carries the same menu its chip fallback does.
-  */
   const onLocalContextMenu =
     localToolsAllowed && localRef && openFileMenu
       ? (event: React.MouseEvent<HTMLElement>) =>
@@ -773,7 +771,7 @@ function MarkdownImage({
     );
   }
   if (localRef) {
-    return (
+    const chip = (
       <button
         type="button"
         className="chat-image-chip"
@@ -786,6 +784,7 @@ function MarkdownImage({
         <span>{alt || localRef.split("/").pop()}</span>
       </button>
     );
+    return media ? <LocalMediaPreview path={localRef} name={alt || undefined} fallback={chip} /> : chip;
   }
   return <img {...rest} src={source} alt={alt ?? ""} loading="lazy" decoding="async" />;
 }
@@ -813,8 +812,8 @@ const markdownComponents: Components = {
   code: InlineCode,
   a: Anchor,
   img: MarkdownImage,
-  audio: AudioBlock,
-  video: VideoBlock,
+  audio: MarkdownMediaTag,
+  video: MarkdownMediaTag,
   table: Table,
   p: BidiParagraph,
   li: BidiListItem,

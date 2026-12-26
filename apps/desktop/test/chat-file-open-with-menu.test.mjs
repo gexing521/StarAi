@@ -886,7 +886,8 @@ test("a stale link needs a deliberate selection and an exact recheck even for a 
     state.chatFileChoice.respond(outcome === "cancel" ? null : 0);
     await flush();
     state.activeSessionId = owner;
-    assert.deepEqual(calls.tabs.map(t => t.location), outcome === "selected" ? [file.relativePath] : []);
+    assert.deepEqual(calls.tabs, []);
+    assert.deepEqual(calls.files.map(args => args[0]), outcome === "selected" ? [file.relativePath] : []);
     assert.equal(calls.resolved.length, outcome === "selected" || outcome === "gone" ? 2 : 1);
     assert.deepEqual(calls.defaultBrowsers, []);
   }

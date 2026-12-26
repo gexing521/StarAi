@@ -1,8 +1,11 @@
-import { app, BrowserWindow, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, ipcMain, protocol, session, shell } from "electron";
 import { basename, join } from "node:path";
 import assert from "node:assert/strict";
 import { IPC } from "@pi-desktop/shared";
 import { registerWorkspaceIpc } from "../../electron/main/ipc/workspace-ipc";
+
+import { GENERATED_MEDIA_SCHEME_PRIVILEGES, installGeneratedMediaProtocol } from "../../electron/main/star-ai-media-protocol";
+protocol.registerSchemesAsPrivileged([GENERATED_MEDIA_SCHEME_PRIVILEGES]);
 
 const dataDir = import.meta.dirname;
 const scratch = join(dataDir, "scratch", "temporary");
@@ -22,6 +25,7 @@ async function run() {
   app.setPath("userData", join(dataDir, "profile"));
   await app.whenReady();
   console.log("Electron ready");
+  installGeneratedMediaProtocol(dataDir);
   session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] }, (details, callback) => {
     network.push(details.url);
     callback({ cancel: true });
@@ -31,7 +35,7 @@ async function run() {
     webPreferences: { preload: join(dataDir, "preload.cjs"), sandbox: true, contextIsolation: true,
       nodeIntegration: false, backgroundThrottling: false } });
   const allowed = new Set([IPC.invoke.fsResolveRef, IPC.invoke.fsReadDocument, IPC.invoke.fsRead, IPC.invoke.fsOpen,
-    IPC.invoke.fsList, IPC.invoke.fsReadImageDataUrl]);
+    IPC.invoke.fsList, IPC.invoke.fsReadImageDataUrl, IPC.invoke.fsReadMediaUrl, IPC.invoke.fsReadPreviewRange]);
   const slow = Promise.withResolvers();
   const gate = Promise.withResolvers();
   function install(channel, handler) {
@@ -70,6 +74,10 @@ async function run() {
   const result = await win.webContents.executeJavaScript("window.finishProbe()");
   assert.equal(result, "project.docx");
   assert.deepEqual(handoffs, ["报告.docx", "broken.docx"]);
+  await win.webContents.executeJavaScript(`window.probeMedia(${JSON.stringify(project)})`, true);
+  await win.webContents.executeJavaScript("window.probeRecovery()", true);
+  assert.ok(calls.includes(IPC.invoke.fsReadMediaUrl));
+  assert.ok(calls.includes(IPC.invoke.fsReadPreviewRange));
   assert.deepEqual(network, []);
   console.log("DOCUMENT_PROBE_OK");
   app.exit(0);
@@ -77,6 +85,6 @@ async function run() {
 
 // A top-level await would prevent Electron from finishing module loading and emitting ready.
 void run().catch((error) => {
-  console.error(error, calls);
+  console.error(error, [...new Set(calls)]);
   app.exit(1);
 });

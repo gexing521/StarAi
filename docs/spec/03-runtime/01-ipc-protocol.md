@@ -2001,7 +2001,7 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
 - `fs/list({path})` → entries sorted dirs-first; ignores `.git`,
   `node_modules`, and the default ignore subset of
   [15-workspace-ignore-rules](15-workspace-ignore-rules.md)
-- `fs/read({path, mimeType?})` → text (≤512KB) / image data URL (≤5MB) /
+- `fs/read({path, mimeType?})` → local text (≤20 MiB) / local image data URL (≤20 MiB) /
   binary / tooLarge. Relative paths resolve inside the workspace root;
   `attachments/<sha256>` blobs and absolute paths already inside the
   workspace, `<data_dir>/scratch/`, or `<data_dir>/attachments/` are also
@@ -2024,6 +2024,21 @@ Renderer IPC kept for the Plan-safe preview facade and URL fallback:
   Disposable renderer workers parse the bytes. Office ZIPs are limited to
   2,048 entries, 64 MiB total expansion and 8 MiB per consumed part. Enforce
   actual output bounds as well as XML, image and expanded table budgets.
+- `fs/readPreviewRange({path, mimeType?, sessionId?, revision?, offset?, length?})`
+  is a local, main-window-only desktop preview channel. A descriptor request
+  returns `{kind: "paged", size, revision}`, a streamed raster image URL, or
+  a binary classification. A chunk requires the same revision and an exact
+  nonnegative byte offset with a length of 1 through 1,048,576 bytes. Repeat
+  the path, workspace and file identity checks for every request. Reject a
+  changed file. A revision grants no access. `fs/resolveRef` may set
+  `match.largePreview` for a workspace file above the inline read budget.
+- `fs/readMediaUrl({path, mimeType?, sessionId?, inline?})` returns an opaque
+  `pi-media://preview/<uuid>` URL for a supported audio or video file. Passive
+  inline display accepts only managed local roots. Exact external files
+  require explicit user navigation. The player uses GET, HEAD and single
+  byte ranges with 206 or 416 responses and bounded backpressure. File size
+  alone does not disqualify a local media preview. Upload and generation
+  quotas are independent. Remote sessions cannot invoke these channels.
 - `fs/readImageDataUrl({ref, mimeType?})` → `FsImageDataUrlResult`
   (`image` with `dataUrl`, or `missing` / `notImage` / `tooLarge`). Root
   containment only: the ADR 0339 external-file rule does not apply, so a

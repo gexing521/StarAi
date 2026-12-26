@@ -926,7 +926,7 @@ journeys cover successful reads, saves and directory browsing.
 ## E2E-060: Files tab browsing stays inside the workspace
 
 - **Preconditions**: Workspace with file artifacts for nested source, large
-  (>512KB), image, and binary files.
+  (>20 MiB), image, and binary files.
 - **Steps**: 1) Activate each file artifact and verify a distinct path-keyed
   resource in the header switcher; browse the tree, expanding nested folders.
   2) Open a source
@@ -934,16 +934,29 @@ journeys cover successful reads, saves and directory browsing.
   4) Attempt a traversal read (`../outside`) via devtools IPC. 5) Switch
   workspaces.
 - **Expected**: Directories list lazily, folders first, with `.git` /
-  `node_modules` / build outputs hidden; text renders with syntax highlight
-  (capped at 5000 lines), images preview inline, binary and oversized files
-  show fallbacks with reveal still available. Traversal attempts are
+  `node_modules` / build outputs hidden; text uses navigable pages and bounded highlighting.
+  Search reaches source line 5601 and JSON item 124. Large text and images
+  remain readable. Binary files keep their fallback and reveal action. Traversal attempts are
   rejected with `INVALID_ARGUMENT`; no workspace → empty state; switching
   workspaces resets the tree and viewer.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md` §13a, ADR 0019,
   `03-runtime/15-workspace-ignore-rules.md`
 - **Acceptance**: D (workspace), Security
 - **Milestone**: M5
-- **Status**: Unit-covered (`fs-panel-guard.test.mjs`); full UI scenario Draft
+- **Status**: Covered by `fs-panel-guard.test.mjs`, `large-file-preview.test.mjs`
+  and `document-preview-electron.test.mjs`.
+
+## Local media and large documents
+
+- In an isolated desktop profile, play and seek 600 MiB WAV and MP4 files in
+  chat, the host file tab and the bundled File Manager. Verify a tail read
+  beyond 500 MiB and bounded transfers. Reject a passive external reference,
+  stale file revision, invalid range and workspace switch. Cancel during a read.
+- Open a large raster image, a PDF, a Word archive and both ends of a UTF-8
+  text file above 20 MiB. No provider or external document service is needed.
+- Automated by `document-preview-electron.test.mjs`,
+  `file-manager-preview-electron.test.mjs`, `file-manager-stream.test.mjs`,
+  `media-stream.test.mjs` and `large-file-preview.test.mjs`.
 
 ---
 

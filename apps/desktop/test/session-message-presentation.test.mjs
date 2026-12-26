@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
-import { fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
+import { fileLineLabel, isRenderableAttachment, resolvePreviewMediaMime, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
 import ts from "typescript";
 import { getExtraMessageAttachments } from "../src/features/chat/transcript/extra-attachments.ts";
 import { isRemoteSession, safeSessionSummary, sessionAllows } from "../src/lib/remote-session-safety.ts";
@@ -24,7 +24,7 @@ const TooltipButton = ({ children, ariaLabel, tooltip, ...props }) =>
   React.createElement("button", { ...props, "aria-label": ariaLabel ?? tooltip }, children);
 const shared = {
   CopyButton: ({ label }) => React.createElement("button", { "aria-label": label }),
-  FileRefChip: ({ name, path }) => React.createElement("span", { "data-file": name, "data-path": path }),
+  FileRefChip: ({ name, path, mimeType }) => React.createElement("span", { "data-file": name, "data-path": path, "data-type": mimeType }),
   LinkifiedText: ({ text }) => text,
   MessageAttachmentImage: ({ attachment }) =>
     React.createElement("span", { "data-image": attachment.name }),
@@ -64,6 +64,9 @@ function loadComponent(name, extras = {}) {
     "../../../lib/text-direction": { directionAttr: () => undefined },
     "../../../lib/chat-links": { splitChatText: () => [] },
     "../../../components/Markdown": { Markdown: ({ source: text }) => text },
+    "../../../components/LocalMediaPreview": {
+      LocalMediaPreview: ({ name, path }) => React.createElement("span", { "data-media": name, "data-src": path }),
+    },
     "../../../components/icons": new Proxy({}, { get: () => Icon }),
     "../../../components/ui": { TooltipButton },
     "../DirectoryReferenceCard": { DirectoryReferenceCard: () => null },
@@ -77,7 +80,7 @@ function loadComponent(name, extras = {}) {
     "./ActionBarSlots": { ActionSlotSide: () => null },
     "../../../plugins/renderer-slots/slot-message": { slotMessage: () => undefined },
     // The row renders the user's own order through the shared placement helper.
-    "@pi-desktop/shared": { fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent },
+    "@pi-desktop/shared": { fileLineLabel, isRenderableAttachment, resolvePreviewMediaMime, splitComposerDirectoryPrompt, splitInlineContent },
     ...extras,
   };
   const module = { exports: {} };
@@ -117,6 +120,31 @@ test("a human message keeps editing, deletion and regenerate navigation", () => 
   assert.match(html, /aria-label="chat.editMessage"/);
   assert.match(html, /aria-label="chat.deleteMessage"/);
   assert.match(html, /aria-label="chat.revisions"/);
+});
+
+test("audio and video attachments keep their file action alongside an inline player", () => {
+  const names = ["mix.wav", "take.mp4", "notes.txt"];
+  const html = render({
+    ...userMessage,
+    attachments: names.map(name => ({ kind: "file", name, ref: "/project/" + name })),
+  });
+  for (const name of names) assert.ok(html.includes('data-file="' + name + '"'), html);
+  for (const name of names.slice(0, 2)) {
+    assert.ok(html.includes('data-media="' + name + '" data-src="/project/' + name + '"'), html);
+  }
+  assert.equal(html.match(/data-media=/g)?.length, 2);
+  const blob = render({
+    ...userMessage,
+    attachments: [{ kind: "file", name: "podcast.m4a", ref: "attachments/" + "b".repeat(64) }],
+  });
+  assert.match(blob, /data-file="podcast.m4a"[^>]+data-type="audio\/mp4"/);
+  const inline = render({
+    ...userMessage,
+    content: "Listen @/project/mix.wav next",
+    attachments: [{ kind: "file", name: "mix.wav", ref: "/project/mix.wav", inlinePath: "@/project/mix.wav" }],
+  });
+  assert.equal(inline.match(/data-media="mix.wav"/g)?.length, 1);
+  assert.ok(inline.indexOf("Listen") < inline.indexOf("data-media") && inline.indexOf("data-media") < inline.indexOf(" next"));
 });
 
 test("an attributed session message names its source and cannot be edited as human input", () => {

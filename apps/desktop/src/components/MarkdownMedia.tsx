@@ -19,7 +19,7 @@ export const OfflineMarkdown = createContext(false);
 export function AudioBlock({ node: _node, src, onLoadedMetadata, onTimeUpdate, onSeeked, onPlay, onPause, onEnded, ...rest }: ComponentProps<"audio"> & { node?: unknown }) {
   const offline = useContext(OfflineMarkdown);
   const mediaSrc = typeof src === "string" ? src : "";
-  const { ref: wrapRef, near } = useTranscriptMediaProximity<HTMLDivElement>(MEDIA_PROXIMITY_VIDEO_SCREENS);
+  const { ref: wrapRef, near } = useTranscriptMediaProximity<HTMLSpanElement>(MEDIA_PROXIMITY_VIDEO_SCREENS);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -31,7 +31,7 @@ export function AudioBlock({ node: _node, src, onLoadedMetadata, onTimeUpdate, o
   }, [active]);
   if (offline) return null;
   return (
-    <div
+    <span
       ref={wrapRef}
       className="chat-audio"
       onFocus={() => setFocused(true)}
@@ -77,16 +77,16 @@ export function AudioBlock({ node: _node, src, onLoadedMetadata, onTimeUpdate, o
           {...rest}
         />
       ) : (
-        <div className="generated-audio-placeholder" aria-hidden="true" />
+        <span className="generated-audio-placeholder" aria-hidden="true" />
       )}
-    </div>
+    </span>
   );
 }
 
 export function VideoBlock({ node: _node, src, onPlay, onPause, onEnded, onLoadedMetadata, onLoadedData, onTimeUpdate, onSeeked, ...rest }: ComponentProps<"video"> & { node?: unknown }) {
   const offline = useContext(OfflineMarkdown);
   const mediaSrc = typeof src === "string" ? src : "";
-  const { ref: wrapRef, near } = useTranscriptMediaProximity<HTMLDivElement>(MEDIA_PROXIMITY_VIDEO_SCREENS);
+  const { ref: wrapRef, near } = useTranscriptMediaProximity<HTMLSpanElement>(MEDIA_PROXIMITY_VIDEO_SCREENS);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -109,7 +109,7 @@ export function VideoBlock({ node: _node, src, onPlay, onPause, onEnded, onLoade
     ? ({ "--video-aspect-ratio": String(aspectRatio) } as CSSProperties)
     : undefined;
   return (
-    <div
+    <span
       ref={wrapRef}
       className="chat-video"
       style={stageStyle}
@@ -177,10 +177,10 @@ export function VideoBlock({ node: _node, src, onPlay, onPause, onEnded, onLoade
           {...rest}
         />
       ) : (
-        <div className="generated-video-placeholder" aria-hidden="true">
+        <span className="generated-video-placeholder" aria-hidden="true">
           {poster ? <img src={poster} alt="" decoding="async" /> : null}
-        </div>
+        </span>
       )}
-    </div>
+    </span>
   );
 }
