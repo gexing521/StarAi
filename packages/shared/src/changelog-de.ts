@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.30",
+    highlights: [
+      "Beschreibe ein Ziel und füge Dateien hinzu. Prüfe den Teamplan, bevor die Arbeit im ausgewählten Projekt beginnt.",
+      "Öffne per Rechtsklick auf eine Datei im Chat die Seitenvorschau. Blättere durch große Dateien und streame lokale Audio- und Videodateien.",
+      "Gib im Prompt 4K an, um mit unterstützten Modellen Bilder in 4K zu erstellen.",
+      "Links zu Ordnern und Pfaden mit Leerzeichen funktionieren unter Windows und macOS wieder. In ältere Chats eingefügte Bilder lassen sich leichter öffnen.",
+    ],
+  },
+  {
     version: "0.0.29",
     highlights: [
       "Flüssigeres Scrollen in langen Chats mit vielen Bildern und Videos: Recycling von Markdown-Abschnitten außerhalb des Sichtfelds, skalierte Vorschauen und Medienwiedergabe mit gemerkter Pausenposition.",

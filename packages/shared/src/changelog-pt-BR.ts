@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.30",
+    highlights: [
+      "Descreva um objetivo e anexe arquivos. Revise o plano da equipe antes de iniciar o trabalho no projeto selecionado.",
+      "Clique com o botão direito em um arquivo no chat para visualizá-lo no painel lateral. Navegue por arquivos grandes por página e reproduza áudios e vídeos locais enquanto carregam.",
+      "Especifique 4K no pedido para gerar imagens em 4K com modelos compatíveis.",
+      "Corrigimos links para pastas e caminhos com espaços no Windows e no macOS. Ficou mais fácil abrir imagens coladas em conversas antigas.",
+    ],
+  },
+  {
     version: "0.0.29",
     highlights: [
       "Rolagem mais fluida em conversas longas com imagens e vídeos: reciclagem de blocos Markdown fora da tela, miniaturas otimizadas e mídia que lembra o ponto e o quadro de pausa.",

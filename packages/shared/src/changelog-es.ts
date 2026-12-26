@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.30",
+    highlights: [
+      "Describe un objetivo y adjunta archivos. Revisa el plan del equipo antes de empezar a trabajar en el proyecto elegido.",
+      "Haz clic derecho en un archivo del chat para verlo en el panel lateral. Consulta archivos grandes por páginas y reproduce audio y vídeo locales mientras se cargan.",
+      "Indica 4K en tu solicitud para generar imágenes en 4K con los modelos compatibles.",
+      "Se corrigieron los enlaces a carpetas y rutas con espacios en Windows y macOS. Ahora es más fácil abrir las imágenes pegadas en chats antiguos.",
+    ],
+  },
+  {
     version: "0.0.29",
     highlights: [
       "Desplazamiento más fluido en conversaciones largas con imágenes y videos: reciclaje de bloques Markdown fuera de pantalla, vistas previas reducidas y reproducción multimedia que recuerda el punto de pausa.",
