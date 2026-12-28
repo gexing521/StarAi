@@ -1,9 +1,5 @@
-//! Recursive-descent POSIX/shell AST lexer, parser, and security classifier
-//! for `Bash` commands (Claude Code `bashSecurity.ts` parity in pure Rust).
-//!
-//! Zero external dependencies so `host-core` builds cleanly offline and locked
-//! across macOS, Linux, and Windows. Principle: **when in doubt, never classify
-//! as `ReadOnlySafe`**.
+//! Conservative command inspection for Bash. A normal classification never
+//! grants consent: the session's ordinary permission policy still applies.
 
 use std::path::Path;
 
@@ -41,7 +37,7 @@ pub fn refine_bash_decision(
             }
         }
         // Classification alone never grants shell consent, even in accept-edits.
-        ShellSafety::ReadOnlySafe | ShellSafety::Standard => match base {
+        ShellSafety::Standard => match base {
             Some(d) => BashPermissionOutcome::Decision(d),
             None => BashPermissionOutcome::Prompt {
                 reason: "Runs a shell command in your workspace".into(),
@@ -52,9 +48,6 @@ pub fn refine_bash_decision(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellSafety {
-    /// Every AST command is verified read-only with zero output redirections,
-    /// zero sensitive-path touches, and zero obfuscation/subshell mutations.
-    ReadOnlySafe,
     /// Normal developer/mutating command governed by ordinary permission mode.
     Standard,
     /// Destructive, exfiltrating, privilege-escalating, or sensitive-path
@@ -68,7 +61,7 @@ pub enum ShellSafety {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
-    Word { text: String, had_ansi_escape: bool },
+    Word(String),
     Pipe,
     AndIf,
     OrIf,
@@ -86,7 +79,6 @@ struct LexResult {
     tokens: Vec<Token>,
     embedded_commands: Vec<String>,
     unclosed_quote: bool,
-    has_process_sub: bool,
     has_ansi_escape: bool,
 }
 
@@ -156,7 +148,6 @@ fn lex_shell(input: &str) -> LexResult {
         }
         if b == b'>' {
             if i + 1 < len && bytes[i + 1] == b'(' {
-                out.has_process_sub = true;
                 if let Some((inner, next)) = extract_paren_group(input, i + 1) {
                     out.embedded_commands.push(inner);
                     i = next;
@@ -174,7 +165,6 @@ fn lex_shell(input: &str) -> LexResult {
         }
         if b == b'<' {
             if i + 1 < len && bytes[i + 1] == b'(' {
-                out.has_process_sub = true;
                 if let Some((inner, next)) = extract_paren_group(input, i + 1) {
                     out.embedded_commands.push(inner);
                     i = next;
@@ -182,6 +172,10 @@ fn lex_shell(input: &str) -> LexResult {
                 }
                 out.unclosed_quote = true;
                 break;
+            }
+            if let Some(end) = literal_document_end(input, i) {
+                i = end;
+                continue;
             }
             if i + 1 < len && bytes[i + 1] == b'>' {
                 out.tokens.push(Token::OutRedirect);
@@ -219,7 +213,7 @@ fn lex_shell(input: &str) -> LexResult {
 
         // Read a shell word, handling quotes, escapes, and nested command substitutions.
         let mut word = String::new();
-        let mut word_ansi_escape = false;
+        let start = i;
         while i < len {
             let ch = bytes[i];
             if matches!(
@@ -230,6 +224,10 @@ fn lex_shell(input: &str) -> LexResult {
             }
             if ch == b'\\' && i + 1 < len {
                 let next_ch = input[i + 1..].chars().next().unwrap();
+                if word.as_bytes().get(1) == Some(&b':') && word.as_bytes()[0].is_ascii_alphabetic()
+                {
+                    word.push('\\');
+                }
                 word.push(next_ch);
                 i += 1 + next_ch.len_utf8();
                 continue;
@@ -254,7 +252,6 @@ fn lex_shell(input: &str) -> LexResult {
                 while i < len && bytes[i] != b'\'' {
                     if bytes[i] == b'\\' && i + 1 < len {
                         if matches!(bytes[i + 1], b'x' | b'u' | b'U' | b'0'..=b'7') {
-                            word_ansi_escape = true;
                             out.has_ansi_escape = true;
                         }
                         let next_ch = input[i + 1..].chars().next().unwrap();
@@ -279,6 +276,9 @@ fn lex_shell(input: &str) -> LexResult {
                 while i < len && bytes[i] != b'"' {
                     if bytes[i] == b'\\' && i + 1 < len {
                         let next_ch = input[i + 1..].chars().next().unwrap();
+                        if !matches!(next_ch, '$' | '`' | '"' | '\\' | '\n') {
+                            word.push('\\');
+                        }
                         word.push(next_ch);
                         i += 1 + next_ch.len_utf8();
                     } else if bytes[i] == b'$' && i + 1 < len && bytes[i + 1] == b'(' {
@@ -322,6 +322,7 @@ fn lex_shell(input: &str) -> LexResult {
                     continue;
                 }
                 out.unclosed_quote = true;
+                i = len;
                 break;
             }
             if ch == b'`' {
@@ -332,21 +333,61 @@ fn lex_shell(input: &str) -> LexResult {
                     continue;
                 }
                 out.unclosed_quote = true;
+                i = len;
                 break;
             }
             let c = input[i..].chars().next().unwrap();
             word.push(c);
             i += c.len_utf8();
         }
-        if !word.is_empty() {
-            out.tokens.push(Token::Word {
-                text: word,
-                had_ansi_escape: word_ansi_escape,
-            });
+        if i > start {
+            out.tokens.push(Token::Word(word));
         }
     }
 
     out
+}
+
+/// Recognize only a plain cat with one literal stdin document. Other consumers
+/// may execute their input, so leave those bodies available for inspection.
+fn literal_document_end(input: &str, offset: usize) -> Option<usize> {
+    let rest = input.get(offset..)?.strip_prefix("<<")?;
+    let (head, body) = rest.split_once('\n')?;
+    let prefix = input[..offset].rsplit(['\n', ';', '(']).next()?.trim();
+    if prefix != "cat" {
+        return None;
+    }
+    let trim_tabs = head.starts_with('-');
+    let raw = head.strip_prefix('-').unwrap_or(head).trim();
+    let quoted = raw
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+        .or_else(|| raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')));
+    let delimiter = quoted.unwrap_or(raw);
+    if delimiter.is_empty()
+        || !delimiter
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        return None;
+    }
+    let mut index = input.len() - body.len();
+    for line in body.split_inclusive('\n') {
+        let text = line.trim_end_matches(['\r', '\n']);
+        let marker = if trim_tabs {
+            text.trim_start_matches('\t')
+        } else {
+            text
+        };
+        if marker == delimiter {
+            return Some(index + text.len());
+        }
+        if quoted.is_none() && line.contains(['$', '`', '\\']) {
+            return None;
+        }
+        index += line.len();
+    }
+    None
 }
 
 fn extract_paren_group(input: &str, open_idx: usize) -> Option<(String, usize)> {
@@ -372,6 +413,12 @@ fn extract_paren_group(input: &str, open_idx: usize) -> Option<(String, usize)> 
             continue;
         }
         if !in_single && !in_double {
+            if b == b'<' {
+                if let Some(end) = literal_document_end(input, i) {
+                    i = end;
+                    continue;
+                }
+            }
             if b == b'(' {
                 depth += 1;
             } else if b == b')' {
@@ -407,9 +454,6 @@ struct SimpleCommand {
     env_vars: Vec<(String, String)>,
     argv: Vec<String>,
     redirect_targets: Vec<String>,
-    has_output_redirect: bool,
-    has_background: bool,
-    has_ansi_escape: bool,
 }
 
 fn parse_pipelines(tokens: &[Token]) -> Vec<Vec<SimpleCommand>> {
@@ -419,35 +463,23 @@ fn parse_pipelines(tokens: &[Token]) -> Vec<Vec<SimpleCommand>> {
         env_vars: Vec::new(),
         argv: Vec::new(),
         redirect_targets: Vec::new(),
-        has_output_redirect: false,
-        has_background: false,
-        has_ansi_escape: false,
     };
     let mut expect_redirect_target = false;
 
     let finish_cmd = |cmd: &mut SimpleCommand, pipeline: &mut Vec<SimpleCommand>| {
-        if !cmd.argv.is_empty() || !cmd.env_vars.is_empty() || cmd.has_output_redirect {
+        if !cmd.argv.is_empty() || !cmd.env_vars.is_empty() || !cmd.redirect_targets.is_empty() {
             pipeline.push(cmd.clone());
         }
         *cmd = SimpleCommand {
             env_vars: Vec::new(),
             argv: Vec::new(),
             redirect_targets: Vec::new(),
-            has_output_redirect: false,
-            has_background: false,
-            has_ansi_escape: false,
         };
     };
 
     for tok in tokens {
         match tok {
-            Token::Word {
-                text,
-                had_ansi_escape,
-            } => {
-                if *had_ansi_escape {
-                    current.has_ansi_escape = true;
-                }
+            Token::Word(text) => {
                 if expect_redirect_target {
                     current.redirect_targets.push(text.clone());
                     expect_redirect_target = false;
@@ -459,11 +491,7 @@ fn parse_pipelines(tokens: &[Token]) -> Vec<Vec<SimpleCommand>> {
                     current.argv.push(text.clone());
                 }
             }
-            Token::OutRedirect => {
-                current.has_output_redirect = true;
-                expect_redirect_target = true;
-            }
-            Token::InRedirect => {
+            Token::OutRedirect | Token::InRedirect => {
                 expect_redirect_target = true;
             }
             Token::Pipe => {
@@ -472,7 +500,6 @@ fn parse_pipelines(tokens: &[Token]) -> Vec<Vec<SimpleCommand>> {
             }
             Token::Amp => {
                 expect_redirect_target = false;
-                current.has_background = true;
                 finish_cmd(&mut current, &mut current_pipeline);
                 if !current_pipeline.is_empty() {
                     pipelines.push(std::mem::take(&mut current_pipeline));
@@ -634,6 +661,7 @@ fn is_dangerous_rm(args: &[String]) -> bool {
     targets.iter().any(|t| {
         let trimmed = t.trim_end_matches('/');
         trimmed.is_empty()
+            || matches!(trimmed, "~/*" | "$HOME/*" | "${HOME}/*")
             || matches!(
                 trimmed,
                 "/" | "~" | "$HOME" | "${HOME}" | "." | ".." | "*" | "/*" | "/etc" | "/usr" | "/bin" | "/sbin" | "/System" | "/Users" | "/var" | "/home"
@@ -689,36 +717,6 @@ fn is_dangerous_git(args: &[String]) -> Option<(&'static str, &'static str)> {
     None
 }
 
-fn is_readonly_git(args: &[String]) -> bool {
-    let mut i = 0;
-    while i < args.len() {
-        let a = args[i].as_str();
-        if matches!(a, "-C" | "--git-dir" | "--work-tree") {
-            i += 2;
-        } else if matches!(a, "--no-pager" | "--literal-pathspecs" | "--version") {
-            i += 1;
-        } else if a.starts_with('-') {
-            return false;
-        } else {
-            break;
-        }
-    }
-    let Some(sub) = args.get(i).map(String::as_str) else {
-        return args.iter().any(|a| a == "--version" || a == "-v");
-    };
-    let rest = &args[i + 1..];
-    match sub {
-        "status" | "diff" | "log" | "show" | "rev-parse" | "describe" | "ls-files" | "ls-tree"
-        | "blame" | "shortlog" | "reflog" | "merge-base" | "rev-list" | "cat-file" | "grep" => true,
-        "branch" => !rest.iter().any(|a| matches!(a.as_str(), "-d" | "-D" | "-m" | "-M" | "-c" | "-C") || !a.starts_with('-')),
-        "tag" => !rest.iter().any(|a| matches!(a.as_str(), "-d" | "-a" | "-s" | "-f")),
-        "remote" => rest.is_empty() || rest.iter().all(|a| matches!(a.as_str(), "-v" | "--verbose" | "show")),
-        "worktree" => rest.first().is_some_and(|a| a == "list"),
-        "config" => rest.iter().any(|a| matches!(a.as_str(), "--get" | "--get-all" | "--list" | "-l")),
-        _ => false,
-    }
-}
-
 fn is_exfiltrating_network_cmd(base: &str, args: &[String]) -> bool {
     match base {
         "curl" => args.iter().any(|a| {
@@ -738,27 +736,31 @@ fn is_exfiltrating_network_cmd(base: &str, args: &[String]) -> bool {
     }
 }
 
-fn is_readonly_command(base: &str, args: &[String]) -> bool {
-    match base {
-        "ls" | "ll" | "pwd" | "echo" | "printf" | "cat" | "head" | "tail" | "wc" | "grep"
-        | "egrep" | "fgrep" | "rg" | "ag" | "fd" | "stat" | "file" | "which" | "whereis"
-        | "type" | "uname" | "whoami" | "id" | "date" | "sort" | "uniq" | "cut" | "tr" | "diff"
-        | "comm" | "jq" | "yq" | "tree" | "du" | "df" | "ps" | "lsof" | "readlink" | "realpath"
-        | "basename" | "dirname" | "md5" | "md5sum" | "shasum" | "sha256sum" | "nl" | "fold"
-        | "column" | "true" | "false" | "test" | "[" => true,
-        "find" => !args.iter().any(|a| {
-            matches!(
-                a.as_str(),
-                "-delete" | "-exec" | "-execdir" | "-ok" | "-okdir" | "-fprint" | "-fprintf"
-            )
-        }),
-        "sed" => !args.iter().any(|a| a == "-i" || a.starts_with("-i")),
-        "git" => is_readonly_git(args),
-        "node" | "pnpm" | "npm" | "cargo" | "rustc" | "go" | "python" | "python3" => {
-            args.len() == 1 && matches!(args[0].as_str(), "--version" | "-v" | "-V")
-        }
+/// Exclude only unambiguous literal positions, never file operands, options,
+/// redirection targets, or the protected application store.
+fn literal_argument(argv: &[String], index: usize) -> bool {
+    let Some(head) = argv.first() else {
+        return false;
+    };
+    match head.as_str() {
+        "echo" => index > 0,
+        "jq" | "rg" | "grep" => index == 1 && !argv[index].starts_with('-'),
         _ => false,
     }
+}
+
+fn inline_shell_script(args: &[String]) -> Option<&str> {
+    for (i, arg) in args.iter().enumerate() {
+        if arg == "--" || arg == "-" || !arg.starts_with('-') {
+            break;
+        }
+        if !arg.starts_with("--") && arg.contains('c') {
+            let tail = &args[i + 1..];
+            let index = usize::from(tail.first().is_some_and(|a| a == "--"));
+            return tail.get(index).map(String::as_str);
+        }
+    }
+    None
 }
 
 fn merge_verdict(current: ShellSafety, next: ShellSafety) -> ShellSafety {
@@ -767,9 +769,7 @@ fn merge_verdict(current: ShellSafety, next: ShellSafety) -> ShellSafety {
         (_, ShellSafety::Blocked { .. }) => next,
         (ShellSafety::Dangerous { .. }, _) => current,
         (_, ShellSafety::Dangerous { .. }) => next,
-        (ShellSafety::Standard, _) => current,
-        (_, ShellSafety::Standard) => next,
-        (ShellSafety::ReadOnlySafe, ShellSafety::ReadOnlySafe) => ShellSafety::ReadOnlySafe,
+        (ShellSafety::Standard, ShellSafety::Standard) => current,
     }
 }
 
@@ -787,16 +787,18 @@ fn analyze_depth(command: &str, secrets_dir: Option<&Path>, depth: usize) -> She
         };
     }
     let trimmed = command.trim();
-    if trimmed.is_empty() {
-        return ShellSafety::ReadOnlySafe;
-    }
-
     let lexed = lex_shell(trimmed);
-    let mut verdict = if lexed.unclosed_quote {
-        ShellSafety::Standard
-    } else {
-        ShellSafety::ReadOnlySafe
-    };
+    let mut verdict = ShellSafety::Standard;
+    // Inspect the original native spelling as well as parsed shell words.
+    if trimmed.contains('\\') && touches_starai_secrets(trimmed, secrets_dir) {
+        return blocked_starai_secrets();
+    }
+    if lexed.unclosed_quote {
+        verdict = dangerous(
+            "INCOMPLETE_SHELL",
+            "could not verify shell quoting or substitution",
+        );
+    }
 
     if lexed.has_ansi_escape {
         verdict = merge_verdict(verdict, dangerous("SHELL_OBFUSCATION", "uses ANSI-C hex/octal escapes that can obfuscate commands"));
@@ -849,17 +851,21 @@ fn analyze_depth(command: &str, secrets_dir: Option<&Path>, depth: usize) -> She
             }
 
             // Check every argument and redirection target for secret-store or credential touches.
-            for arg in cmd.argv.iter().chain(cmd.redirect_targets.iter()) {
+            for (index, arg) in cmd
+                .argv
+                .iter()
+                .chain(cmd.redirect_targets.iter())
+                .enumerate()
+            {
                 if touches_starai_secrets(arg, secrets_dir) {
                     return blocked_starai_secrets();
+                }
+                if index < cmd.argv.len() && literal_argument(&cmd.argv, index) {
+                    continue;
                 }
                 if let Some(reason) = touches_sensitive_credential_path(arg) {
                     verdict = merge_verdict(verdict, dangerous("SENSITIVE_PATH_ACCESS", format!("{reason} ({arg})")));
                 }
-            }
-
-            if cmd.has_output_redirect || cmd.has_background || cmd.has_ansi_escape {
-                verdict = merge_verdict(verdict, ShellSafety::Standard);
             }
 
             let (unwrapped, wrapper_danger) = unwrap_wrappers(&cmd.argv);
@@ -873,9 +879,6 @@ fn analyze_depth(command: &str, secrets_dir: Option<&Path>, depth: usize) -> She
                 continue;
             }
             let Some(head) = unwrapped.first() else {
-                if !cmd.argv.is_empty() {
-                    verdict = merge_verdict(verdict, ShellSafety::Standard);
-                }
                 continue;
             };
             let base = command_basename(head);
@@ -883,18 +886,12 @@ fn analyze_depth(command: &str, secrets_dir: Option<&Path>, depth: usize) -> She
 
             // Recurse into inline `sh -c "..."`, `bash -lc "..."`, `zsh -c "..."`, `eval ...`.
             if matches!(base.as_str(), "sh" | "bash" | "zsh" | "dash") {
-                if let Some(c_pos) = args.iter().position(|a| {
-                    a == "-c" || (a.starts_with('-') && !a.starts_with("--") && a.contains('c'))
-                }) {
-                    if let Some(script) = args.get(c_pos + 1) {
-                        verdict = merge_verdict(verdict, analyze_depth(script, secrets_dir, depth + 1));
-                        if matches!(verdict, ShellSafety::Blocked { .. }) {
-                            return verdict;
-                        }
-                        continue;
+                if let Some(script) = inline_shell_script(args) {
+                    verdict = merge_verdict(verdict, analyze_depth(script, secrets_dir, depth + 1));
+                    if matches!(verdict, ShellSafety::Blocked { .. }) {
+                        return verdict;
                     }
                 }
-                verdict = merge_verdict(verdict, ShellSafety::Standard);
                 continue;
             }
             if base == "eval" {
@@ -924,10 +921,6 @@ fn analyze_depth(command: &str, secrets_dir: Option<&Path>, depth: usize) -> She
             {
                 verdict = merge_verdict(verdict, dangerous("SYSTEM_DESTRUCTIVE", format!("runs destructive system administration command `{base}`")));
                 continue;
-            }
-
-            if !is_readonly_command(&base, args) {
-                verdict = merge_verdict(verdict, ShellSafety::Standard);
             }
         }
     }

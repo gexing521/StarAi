@@ -4,7 +4,7 @@ use super::*;
 use crate::permissions::PermissionDecision;
 
 #[test]
-fn classifies_readonly_inspection_and_git_commands_as_safe() {
+fn ordinary_inspection_keeps_the_base_policy() {
     for cmd in [
         "ls -la src/",
         "git status",
@@ -17,7 +17,7 @@ fn classifies_readonly_inspection_and_git_commands_as_safe() {
     ] {
         assert_eq!(
             analyze_shell_command(cmd, None),
-            ShellSafety::ReadOnlySafe,
+            ShellSafety::Standard,
             "cmd={cmd}"
         );
     }
@@ -90,7 +90,7 @@ fn detects_dangerous_destructive_exfil_and_nested_shell_commands() {
     }
     assert_eq!(
         analyze_shell_command("cat .env.example", None),
-        ShellSafety::ReadOnlySafe
+        ShellSafety::Standard
     );
     assert_eq!(
         analyze_shell_command("git push --force-with-lease origin feat", None),
@@ -99,7 +99,7 @@ fn detects_dangerous_destructive_exfil_and_nested_shell_commands() {
 }
 
 #[test]
-fn refine_bash_decision_enforces_blocked_dangerous_and_readonly_policies() {
+fn refine_bash_decision_enforces_blocked_dangerous_and_standard_policies() {
     let blocked = ShellSafety::Blocked {
         rule: "STARAI_SECRETS_ACCESS",
         reason: "forbidden".into(),
@@ -128,7 +128,7 @@ fn refine_bash_decision_enforces_blocked_dangerous_and_readonly_policies() {
 
     for mode in ["agent", "plan"] {
         assert!(matches!(
-            refine_bash_decision(None, &ShellSafety::ReadOnlySafe, mode, "accept-edits"),
+            refine_bash_decision(None, &ShellSafety::Standard, mode, "accept-edits"),
             BashPermissionOutcome::Prompt { .. }
         ));
     }
@@ -136,7 +136,7 @@ fn refine_bash_decision_enforces_blocked_dangerous_and_readonly_policies() {
         assert_eq!(
             refine_bash_decision(
                 Some(base.clone()),
-                &ShellSafety::ReadOnlySafe,
+                &ShellSafety::Standard,
                 "agent",
                 "accept-edits"
             ),
@@ -144,7 +144,46 @@ fn refine_bash_decision_enforces_blocked_dangerous_and_readonly_policies() {
         );
     }
     assert!(matches!(
-        refine_bash_decision(None, &ShellSafety::ReadOnlySafe, "agent", "ask"),
+        refine_bash_decision(None, &ShellSafety::Standard, "agent", "ask"),
         BashPermissionOutcome::Prompt { .. }
     ));
+}
+
+#[test]
+fn literal_patterns_and_document_text_are_not_file_arguments() {
+    for command in [
+        "jq '.key' data.json",
+        "jq '.items[].key' data.json",
+        "rg 'foo.key' src/",
+        "echo .env.local",
+        "cat <<'DOC'\ndon't treat examples as commands\nexample.key\nDOC",
+        "git commit -m \"$(cat <<'DOC'\ndon't interpret this (example)\nexample.key\nDOC\n)\"",
+    ] {
+        assert_eq!(
+            analyze_shell_command(command, None),
+            ShellSafety::Standard,
+            "{command}"
+        );
+    }
+    // File operands and redirect targets still require the stricter decision.
+    for command in [
+        "jq '.' sample.key",
+        "rg foo sample.key",
+        "echo text > sample.key",
+    ] {
+        assert!(matches!(
+            analyze_shell_command(command, None),
+            ShellSafety::Dangerous { .. }
+        ));
+    }
+}
+
+#[test]
+fn preserves_native_path_boundaries_and_ordinary_shell_escapes() {
+    let lexed = lex_shell(r#"echo "C:\work\folder\notes.txt" one\ word"#);
+    let commands = parse_pipelines(&lexed.tokens);
+    assert_eq!(
+        commands[0][0].argv,
+        ["echo", r"C:\work\folder\notes.txt", "one word"]
+    );
 }
