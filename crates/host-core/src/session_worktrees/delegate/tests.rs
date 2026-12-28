@@ -401,3 +401,66 @@ async fn a_subagent_folder_replaced_by_a_link_is_reattached_without_its_target()
     assert_eq!(read(&outside.join("KEEP_ME.txt")), "keep");
     assert!(!outside.join("g.txt").exists());
 }
+
+/// Phase 1C: a regular non-isolated session (no session worktree row in the
+/// registry) can still spawn an isolated delegate worktree branched from the
+/// project's HEAD and cleanly merge its committed changes back into the project.
+#[tokio::test]
+async fn non_isolated_session_can_create_and_settle_standalone_delegate_worktree() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = init_repo(&dir.path().join("project"));
+    fs::write(project.join("f.txt"), "one\ntwo\nthree\n").unwrap();
+    git_cmd(&project, &["add", "f.txt"]);
+    git_cmd(&project, &["commit", "-q", "-m", "initial"]);
+    let data = dir.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let state: SharedState = Arc::new(Mutex::new(AppState::open(&data).unwrap()));
+    let git = GitRunner::default();
+    let session = {
+        let st = state.lock().await;
+        crate::sessions::create_session_with_options(
+            &st.db,
+            crate::sessions::SessionCreateOptions {
+                title: Some("Non-isolated".into()),
+                mode: None,
+                provider_id: None,
+                model_id: None,
+                project_path: Some(project.to_string_lossy().into_owned()),
+                thinking_level: None,
+                permission_mode: None,
+                fast_mode: false,
+            },
+        )
+        .unwrap()
+        .id
+    };
+
+    // Confirm there is NO session-level worktree row.
+    assert!(lifecycle::tool_root(&state.lock().await.db, &session)
+        .unwrap()
+        .is_none());
+
+    let info = create_delegate_worktree(&state, &git, &session, "standalone-1")
+        .await
+        .unwrap();
+    assert_eq!(info.status, WorktreeStatus::Active);
+    let delegate_root = tool_root(&state.lock().await.db, &session, Some("standalone-1"))
+        .unwrap()
+        .unwrap();
+    assert_ne!(delegate_root, project);
+    assert_eq!(read(&delegate_root.join("f.txt")), "one\ntwo\nthree\n");
+
+    // Mutate inside delegate worktree; project working tree remains untouched until settlement.
+    fs::write(delegate_root.join("feature.txt"), "from delegate\n").unwrap();
+    assert!(!project.join("feature.txt").exists());
+
+    let settled = settle_delegate_worktree(&state, &git, &session, "standalone-1", true)
+        .await
+        .unwrap();
+    assert_eq!(settled, DelegateSettlement::Merged { commits: 1 });
+    assert_eq!(read(&project.join("feature.txt")), "from delegate\n");
+    assert!(!delegate_root.exists());
+    assert!(registry::for_owner(&state.lock().await.db, &session, Some("standalone-1"))
+        .unwrap()
+        .is_none());
+}

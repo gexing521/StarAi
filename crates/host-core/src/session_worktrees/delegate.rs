@@ -21,11 +21,11 @@ use super::git::GitRunner;
 use super::include::copy_included;
 use super::lifecycle::{
     active_setup_waiter, discard_failed_creation, ensure_branch_free, env_for, missing_error,
-    port_is_free, register_setup_waiter, run_setup, setup_command, short_id, unmerged_commits,
-    SharedState, WorktreeSummary,
+    port_is_free, project_key, register_setup_waiter, run_setup, setup_command, short_id,
+    unmerged_commits, worktrees_dir, SharedState, WorktreeSummary,
 };
 use super::merge::{self, commit_all, commits_ahead, ensure_own_branch, land, merge_in_progress};
-use super::probe::BRANCH_NAMESPACE;
+use super::probe::{probe, BRANCH_NAMESPACE};
 use super::registry::{self, NewWorktree, SetupStatus, WorktreeRow, WorktreeStatus};
 use super::remove::{
     drop_admin_entry, is_real_dir, is_real_dir_chain, remove_entry, remove_worktree,
@@ -217,18 +217,80 @@ pub fn tool_env(
     }
 }
 
-async fn session_row(state: &SharedState, session_id: &str) -> Result<WorktreeRow, WorktreeError> {
-    let st = state.lock().await;
-    let row = registry::for_owner(&st.db, session_id, None)?.ok_or_else(|| {
+enum DelegateOwner {
+    Session(WorktreeRow),
+    Project {
+        path: PathBuf,
+        toplevel: PathBuf,
+        common_dir: PathBuf,
+        prefix: String,
+        branch: String,
+    },
+}
+
+impl DelegateOwner {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Session(row) => Path::new(&row.path),
+            Self::Project { path, .. } => path.as_path(),
+        }
+    }
+
+    fn common_dir(&self) -> PathBuf {
+        match self {
+            Self::Session(row) => PathBuf::from(&row.common_dir),
+            Self::Project { common_dir, .. } => common_dir.clone(),
+        }
+    }
+
+    fn prefix(&self) -> &str {
+        match self {
+            Self::Session(row) => &row.prefix,
+            Self::Project { prefix, .. } => prefix.as_str(),
+        }
+    }
+
+    fn branch(&self) -> &str {
+        match self {
+            Self::Session(row) => &row.branch,
+            Self::Project { branch, .. } => branch.as_str(),
+        }
+    }
+}
+
+async fn resolve_owner(
+    state: &SharedState,
+    git: &GitRunner,
+    session_id: &str,
+) -> Result<DelegateOwner, WorktreeError> {
+    let (session_wt, project_path) = {
+        let st = state.lock().await;
+        let row = registry::for_owner(&st.db, session_id, None)?;
+        let project = sessions::session_summary(&st.db, session_id)?
+            .and_then(|summary| summary.project_path);
+        (row, project)
+    };
+    if let Some(row) = session_wt {
+        if row.status == WorktreeStatus::Missing || !is_real_dir(Path::new(&row.path)) {
+            return Err(missing_error());
+        }
+        return Ok(DelegateOwner::Session(row));
+    }
+    let project_path = project_path.ok_or_else(|| {
         WorktreeError::new(
             "WORKTREE_NOT_ISOLATED",
-            "the session has no isolated worktree",
+            "the session has no isolated worktree or local git project",
         )
     })?;
-    if row.status == WorktreeStatus::Missing || !is_real_dir(Path::new(&row.path)) {
-        return Err(missing_error());
-    }
-    Ok(row)
+    let project = PathBuf::from(&project_path);
+    let repo = probe(git, &project).await?;
+    Ok(DelegateOwner::Project {
+        path: project,
+        toplevel: repo.toplevel,
+        common_dir: repo.common_dir,
+        prefix: repo.prefix,
+        branch: repo.branch,
+    })
 }
 
 /// How long a merge, sync, or subagent create/merge waits for the session's
@@ -290,7 +352,7 @@ async fn checkpoint_session(
 async fn reattach(
     state: &SharedState,
     git: &GitRunner,
-    session: &WorktreeRow,
+    owner_path: &Path,
     row: WorktreeRow,
 ) -> Result<Option<WorktreeRow>, WorktreeError> {
     let common_dir = Path::new(&row.common_dir);
@@ -311,7 +373,7 @@ async fn reattach(
     }
     drop_admin_entry(common_dir, Path::new(&row.path))?;
     git.run(
-        Path::new(&session.path),
+        owner_path,
         &["worktree", "add", "-q", &row.path, &row.branch],
     )
     .await?;
@@ -331,21 +393,20 @@ async fn reattach(
     Ok(Some(registry::get(&st.db, &row.id)?.unwrap_or(row)))
 }
 /// Create (or, for a resumed subagent, reuse) a delegate worktree branched from
-/// the session's current state.
+/// either the isolated session's worktree or directly from a non-isolated
+/// session's local git project HEAD.
 pub async fn create_delegate_worktree(
     state: &SharedState,
     git: &GitRunner,
     session_id: &str,
     delegation_id: &str,
 ) -> Result<WorktreeSummary, WorktreeError> {
-    let session = session_row(state, session_id).await?;
+    let owner = resolve_owner(state, git, session_id).await?;
     let existing = registry::for_owner(&state.lock().await.db, session_id, Some(delegation_id))?;
     if let Some(row) = existing {
         let _guard = repo_lock::lock(Path::new(&row.common_dir)).await;
         if row.status != WorktreeStatus::Creating {
             if is_real_dir(Path::new(&row.path)) {
-                // A re-attach that failed after `worktree add` left the
-                // folder back but the row `missing`; the folder decides.
                 if row.status == WorktreeStatus::Missing {
                     let st = state.lock().await;
                     registry::set_status(&st.db, &row.id, WorktreeStatus::Active)?;
@@ -353,12 +414,10 @@ pub async fn create_delegate_worktree(
                 }
                 return Ok(summary(&row));
             }
-            // The registered folder was replaced by a link: drop that entry
-            // (never its target) so the branch can be re-attached there.
             if std::fs::symlink_metadata(&row.path).is_ok() {
                 remove_entry(Path::new(&row.path))?;
             }
-            if let Some(row) = reattach(state, git, &session, row.clone()).await? {
+            if let Some(row) = reattach(state, git, owner.path(), row.clone()).await? {
                 return Ok(summary(&row));
             }
         }
@@ -366,23 +425,33 @@ pub async fn create_delegate_worktree(
         registry::remove(&state.lock().await.db, &row.id)?;
     }
 
-    let _guard = repo_lock::lock(Path::new(&session.common_dir)).await;
-    {
-        // The subagent starts from what the parent has written so far.
+    let owner_common_dir = owner.common_dir();
+    let _guard = repo_lock::lock(&owner_common_dir).await;
+    if let DelegateOwner::Session(ref session) = owner {
+        // The subagent starts from what the isolated session has written so far.
         let _permit = checkpoint_session(
             state,
             git,
             session_id,
-            &session,
+            session,
             "pi: checkpoint before subagent",
         )
         .await?;
     }
 
     let name = format!("{}-{}", short_id(session_id), short_id(delegation_id));
-    let parent = Path::new(&session.path)
-        .parent()
-        .ok_or_else(|| WorktreeError::new("WORKTREE_INTERNAL", "session worktree has no parent"))?;
+    let parent = match &owner {
+        DelegateOwner::Session(session) => Path::new(&session.path)
+            .parent()
+            .ok_or_else(|| WorktreeError::new("WORKTREE_INTERNAL", "session worktree has no parent"))?
+            .to_path_buf(),
+        DelegateOwner::Project { toplevel, .. } => {
+            let data_dir = state.lock().await.data_dir.clone();
+            let dir = worktrees_dir(&data_dir).join(project_key(toplevel));
+            std::fs::create_dir_all(&dir)?;
+            crate::workspace::simple_canonicalize(&dir)?
+        }
+    };
     let root = parent.join(&name);
     if root.exists() {
         return Err(WorktreeError::new(
@@ -391,8 +460,9 @@ pub async fn create_delegate_worktree(
         ));
     }
     let branch = format!("{BRANCH_NAMESPACE}/{name}");
-    ensure_branch_free(git, Path::new(&session.path), &branch).await?;
+    ensure_branch_free(git, owner.path(), &branch).await?;
     let root_text = root.to_string_lossy().into_owned();
+    let common_dir_text = owner_common_dir.to_string_lossy().into_owned();
     let project_path = sessions::session_summary(&state.lock().await.db, session_id)?
         .and_then(|summary| summary.project_path);
 
@@ -405,19 +475,23 @@ pub async fn create_delegate_worktree(
                 session_id,
                 delegation_id: Some(delegation_id),
                 path: &root_text,
-                common_dir: &session.common_dir,
-                prefix: &session.prefix,
+                common_dir: &common_dir_text,
+                prefix: owner.prefix(),
                 branch: &branch,
-                owner_branch: &session.branch,
+                owner_branch: owner.branch(),
                 port_base: port,
             },
         )?
     };
 
-    let session_root = Path::new(&session.path);
+    let owner_root = owner.path();
+    let start_ref = match &owner {
+        DelegateOwner::Session(session) => merge::head_ref(&session.branch),
+        DelegateOwner::Project { .. } => "HEAD".to_string(),
+    };
     let created: Result<(), WorktreeError> = async {
         git.run(
-            session_root,
+            owner_root,
             &[
                 "worktree",
                 "add",
@@ -425,7 +499,7 @@ pub async fn create_delegate_worktree(
                 "-b",
                 &branch,
                 &root_text,
-                &merge::head_ref(&session.branch),
+                &start_ref,
             ],
         )
         .await?;
@@ -532,24 +606,29 @@ pub async fn settle_delegate_worktree(
         return Ok(DelegateSettlement::NoChanges);
     }
 
-    let session = session_row(state, session_id).await?;
-    let permit = match checkpoint_session(
-        state,
-        git,
-        session_id,
-        &session,
-        "pi: checkpoint before merging subagent",
-    )
-    .await
-    {
-        Ok(permit) => permit,
-        Err(error) => {
-            return Ok(DelegateSettlement::NotMerged {
-                reason: error.message,
-            })
+    let owner = resolve_owner(state, git, session_id).await?;
+    let permit = match &owner {
+        DelegateOwner::Session(session) => {
+            match checkpoint_session(
+                state,
+                git,
+                session_id,
+                session,
+                "pi: checkpoint before merging subagent",
+            )
+            .await
+            {
+                Ok(permit) => Some(permit),
+                Err(error) => {
+                    return Ok(DelegateSettlement::NotMerged {
+                        reason: error.message,
+                    })
+                }
+            }
         }
+        DelegateOwner::Project { .. } => None,
     };
-    let landed = land(git, &row, Path::new(&session.path), "pi: subagent changes").await;
+    let landed = land(git, &row, owner.path(), "pi: subagent changes").await;
     drop(permit);
     match landed {
         Ok(()) => {

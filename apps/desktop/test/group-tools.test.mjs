@@ -610,6 +610,47 @@ test("group queue isolates sessions, skips cancelled waiters and recovers after 
   assert.deepEqual(order, [1, 4, 3]);
 });
 
+test("group queue runs concurrent submitRead calls in parallel while serializing exclusive writes", async () => {
+  const { GroupToolQueue } = await import("../electron/main/services/group-tools.ts");
+  const queue = new GroupToolQueue();
+  const signal = new AbortController().signal;
+  const gate = Promise.withResolvers();
+  let activeReaders = 0;
+  let maxConcurrentReaders = 0;
+  const events = [];
+
+  const reader = (name) =>
+    queue.submitRead("s1", signal, async () => {
+      activeReaders += 1;
+      maxConcurrentReaders = Math.max(maxConcurrentReaders, activeReaders);
+      events.push(`start:${name}`);
+      await gate.promise;
+      activeReaders -= 1;
+      events.push(`end:${name}`);
+      return name;
+    });
+
+  const r1 = reader("r1");
+  const r2 = reader("r2");
+  const r3 = reader("r3");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(maxConcurrentReaders, 3, "read-only group tools should execute concurrently");
+
+  let writerStarted = false;
+  const w1 = queue.submit("s1", signal, async () => {
+    writerStarted = true;
+    events.push("write");
+    return "w1";
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(writerStarted, false, "exclusive write must wait for active concurrent readers");
+
+  gate.resolve();
+  const settled = await Promise.all([r1, r2, r3, w1]);
+  assert.deepEqual(settled, ["r1", "r2", "r3", "w1"]);
+  assert.equal(events.at(-1), "write");
+});
+
 test("concurrent speakers cannot overwrite a peer, repeat commands, or leak provider/credential data", async () => {
   const { GroupToolRun, GroupToolQueue } = await import("../electron/main/services/group-tools.ts");
   const run = new GroupToolRun(new GroupToolQueue());

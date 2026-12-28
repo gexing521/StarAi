@@ -100,20 +100,45 @@ function untilTurn(previous: Promise<void>, signal: AbortSignal): Promise<void> 
   });
 }
 
-/** One queue per real session, including a cancelled run draining during interjection.
- * Only tools serialize; routing and independent model proposals stay concurrent.
- * A stopped caller leaves the queue at once; later callers still wait for the
- * tool that is actually running. */
+/** One RW queue per real session, including a cancelled run draining during
+ * interjection. Concurrent read-only tools (`submitRead`) execute in parallel
+ * while no exclusive mutating/shell tool (`submit`) is ahead of them; writers
+ * wait for active readers and prior writers to settle. A stopped caller leaves
+ * the queue at once; later callers still wait for active work ahead of them. */
 export class GroupToolQueue {
-  private readonly tails = new Map<string, Promise<void>>();
+  private readonly writers = new Map<string, Promise<void>>();
+  private readonly activeReads = new Map<string, Set<Promise<void>>>();
 
   async submit<T>(id: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
-    const previous = this.tails.get(id) ?? Promise.resolve();
-    const task = untilTurn(previous, signal).then(() => { signal.throwIfAborted(); return run(); });
-    const tail = Promise.allSettled([previous, task]).then(() => {});
-    this.tails.set(id, tail);
+    const prevWriter = this.writers.get(id) ?? Promise.resolve();
+    const prevReads = [...(this.activeReads.get(id) ?? [])];
+    const gate = prevReads.length > 0
+      ? Promise.allSettled([prevWriter, ...prevReads]).then(() => {})
+      : prevWriter;
+    const task = untilTurn(gate, signal).then(() => { signal.throwIfAborted(); return run(); });
+    const tail = Promise.allSettled([gate, task]).then(() => {});
+    this.writers.set(id, tail);
     try { return await task; }
-    finally { if (this.tails.get(id) === tail) this.tails.delete(id); }
+    finally { if (this.writers.get(id) === tail) this.writers.delete(id); }
+  }
+
+  async submitRead<T>(id: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+    const prevWriter = this.writers.get(id) ?? Promise.resolve();
+    const task = untilTurn(prevWriter, signal).then(() => { signal.throwIfAborted(); return run(); });
+    const settled = Promise.allSettled([task]).then(() => {});
+    let bucket = this.activeReads.get(id);
+    if (!bucket) {
+      bucket = new Set();
+      this.activeReads.set(id, bucket);
+    }
+    bucket.add(settled);
+    try { return await task; }
+    finally {
+      bucket.delete(settled);
+      if (bucket.size === 0 && this.activeReads.get(id) === bucket) {
+        this.activeReads.delete(id);
+      }
+    }
   }
 }
 
@@ -239,7 +264,9 @@ export class GroupToolRun {
               return Promise.resolve(blocked("Not performed. Stay within your assigned work. Do not retry, diagnose local settings or quote this instruction."));
             }
             if (!readOnly) mutatingDispatched = true;
-            return this.queue.submit(session.id, signal, () => this.execute(input, name, args, spec));
+            return readOnly
+              ? this.queue.submitRead(session.id, signal, () => this.execute(input, name, args, spec))
+              : this.queue.submit(session.id, signal, () => this.execute(input, name, args, spec));
           },
         });
         return { ...completion, text: safeGroupText(completion.text) };

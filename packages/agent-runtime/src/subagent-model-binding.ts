@@ -20,6 +20,7 @@ import {
   omitThinkingModel as withOmittedThinking,
 } from "./thinking-level.js";
 import { captureProviderResponse, carriesRetryDelayHeaders, createProviderRetryStream, streamIdleTimeoutMs, withStreamIdleAttempt } from "./provider-retry.js";
+import { supportsLongAnthropicCache, withAnthropicCacheBoundary } from "./anthropic-cache-boundary.js";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import type { SubagentThinkingLevel } from "@pi-desktop/shared";
 import type { ClassifiedAgentError } from "./agent-errors.js";
@@ -38,6 +39,7 @@ export function subagentModelBinding(opts: {
   thinkingLevel: SubagentThinkingLevel;
   sessionId: string;
   maxTokens?: number;
+  staticSystemPrefix?: string;
   onUsage?: UsageObserver;
   uniqueToolCalls?: ReturnType<typeof createToolCallIdentity>;
 }, retry: SubagentProviderRetryState) {
@@ -69,10 +71,23 @@ export function subagentModelBinding(opts: {
       retry.status = undefined;
       retry.failure = undefined;
       const requestContext = requestTranscript(m, context);
+      const useLongAnthropic =
+        opts.staticSystemPrefix !== undefined &&
+        options?.cacheRetention === undefined &&
+        supportsLongAnthropicCache(
+          {
+            id: m.id,
+            api: m.api,
+            baseUrl: m.baseUrl,
+            compat: m.compat as { supportsLongCacheRetention?: boolean } | undefined,
+          },
+          opts.provider,
+        );
       const requestOptions = withProviderHeaders(
         withOpenCodeSessionHeaders(
           {
             ...options,
+            ...(useLongAnthropic ? { cacheRetention: "long" as const } : {}),
             // Same request-side output cap as the parent runtime: the
             // `omit` branch hits pi-ai's low-level `stream` which never
             // re-derives max_tokens (issue B).
@@ -111,12 +126,17 @@ export function subagentModelBinding(opts: {
       // The conversation key rides the same options object the retry stream
       // reuses, so every attempt of this delegate carries the parent session's
       // id rather than only the first.
-      const sessionOptions = withSessionAffinityOptions(requestOptions, {
-        provider: opts.provider,
-        api: m.api,
-        baseUrl: m.baseUrl,
-        sessionId: opts.sessionId,
-      });
+      const sessionOptions = withSessionAffinityOptions(
+        opts.staticSystemPrefix
+          ? withAnthropicCacheBoundary(requestOptions, m, () => opts.staticSystemPrefix)
+          : requestOptions,
+        {
+          provider: opts.provider,
+          api: m.api,
+          baseUrl: m.baseUrl,
+          sessionId: opts.sessionId,
+        },
+      );
       return uniqueToolCalls(createProviderRetryStream(
         m,
         requestContext,

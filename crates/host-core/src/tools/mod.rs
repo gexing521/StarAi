@@ -21,11 +21,11 @@ use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::background_tasks::{BackgroundTask, BackgroundTaskState};
-
 use crate::workspace::{
     resolve_tool_path_with_external, simple_canonicalize, ContainedRoots, ToolRoot,
 };
 
+pub mod bash_security;
 #[cfg(test)]
 mod edit_input_tests;
 #[cfg(test)]

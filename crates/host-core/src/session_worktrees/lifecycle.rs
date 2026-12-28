@@ -63,7 +63,7 @@ pub fn worktrees_dir(data_dir: &Path) -> PathBuf {
 
 /// `<sanitized repository name>-<hash of its canonical path>`: readable, and
 /// distinct for two repositories with the same folder name.
-fn project_key(toplevel: &Path) -> String {
+pub(super) fn project_key(toplevel: &Path) -> String {
     let name: String = toplevel
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())

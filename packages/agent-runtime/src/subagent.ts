@@ -195,14 +195,11 @@ export type SubagentRunOptions = {
     context: AfterToolCallContext,
   ) => SubagentToolOutcome | undefined;
   signal?: AbortSignal;
-  /**
-   * Prior chain messages that seed this run (ADR 0279). Omitted for a cold
-   * start. The original `task` is still passed to `prompt()` as the new user
-   * turn; these messages are everything that came before it.
-   */
   initialMessages?: AgentMessage[];
-  /** Internal report spillover must also respect the delegate's write scope. */
   writeScope?: readonly string[];
+  /** Static system prefix and exact parent sections for cache-sharing forked subagents. */
+  staticSystemPrefix?: string;
+  initialSystemSections?: Record<string, string>;
 };
 
 /**
@@ -364,7 +361,7 @@ export class SubagentRun {
           ),
         ),
         thinkingLevel: binding.agentThinkingLevel,
-        messages: initialSystemTranscript(opts.systemPrompt, opts.tools, [...initialMessages]),
+        messages: initialSystemTranscript(opts.systemPrompt, opts.tools, [...initialMessages], opts.initialSystemSections),
       },
       toolExecution: "parallel",
       finishTurn: async ({ message }) => {
@@ -547,6 +544,7 @@ export class SubagentRun {
       thinkingLevel,
       sessionId: this.opts.sessionId,
       maxTokens: this.opts.definition.maxTokens,
+      ...(this.opts.staticSystemPrefix ? { staticSystemPrefix: this.opts.staticSystemPrefix } : {}),
       onUsage: usage => this.recordUsage(usage),
       uniqueToolCalls: this.uniqueToolCalls,
     }, this.retryState);

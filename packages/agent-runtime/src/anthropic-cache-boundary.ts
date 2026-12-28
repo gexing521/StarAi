@@ -25,22 +25,20 @@ export function supportsLongResponsesCache(
     id: string;
     api: string;
     baseUrl: string;
-    compat?: {
-      supportsLongCacheRetention?: boolean;
-      supportsExplicitPromptCacheMode?: boolean;
-    };
+    compat?: unknown;
   },
   provider: { id?: string; vendorKey?: string },
 ): boolean {
   if (model.api !== "openai-responses") return false;
-  if (model.compat?.supportsLongCacheRetention === false) return false;
-  if (model.compat?.supportsLongCacheRetention === true) return true;
+  const compat = isRecord(model.compat) ? model.compat : undefined;
+  if (compat?.supportsLongCacheRetention === false) return false;
+  if (compat?.supportsLongCacheRetention === true) return true;
   const trustedEndpoint =
     isStarAiProviderId(provider.id) ||
     provider.vendorKey === "openai" ||
     model.baseUrl.startsWith("https://api.openai.com");
   if (!trustedEndpoint) return false;
-  if (model.compat?.supportsExplicitPromptCacheMode === true) return true;
+  if (compat?.supportsExplicitPromptCacheMode === true) return true;
   const bareId = model.id.trim().split("/").at(-1) ?? "";
   return (
     LONG_RESPONSES_CACHE_MODEL_RE.test(bareId) &&
@@ -59,15 +57,14 @@ export function supportsLongAnthropicCache(
     id: string;
     api: string;
     baseUrl: string;
-    compat?: {
-      supportsLongCacheRetention?: boolean;
-    };
+    compat?: unknown;
   },
   provider: { id?: string; vendorKey?: string },
 ): boolean {
   if (model.api !== "anthropic-messages") return false;
-  if (model.compat?.supportsLongCacheRetention === false) return false;
-  if (model.compat?.supportsLongCacheRetention === true) return true;
+  const compat = isRecord(model.compat) ? model.compat : undefined;
+  if (compat?.supportsLongCacheRetention === false) return false;
+  if (compat?.supportsLongCacheRetention === true) return true;
   const trustedEndpoint =
     isStarAiProviderId(provider.id) ||
     provider.vendorKey === "anthropic" ||

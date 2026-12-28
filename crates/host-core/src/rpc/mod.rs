@@ -4660,12 +4660,7 @@ async fn handle_request(
                                 plan_safe_actions: p.plan_safe_actions.as_deref(),
                             },
                         );
-                    // Write/Edit targeting the session scratch dir (D114) or
-                    // visualization dir (D671) never touch the user's project —
-                    // skip the prompt only while those roots remain valid.
-                    // Execution revalidates visualization roots and runs the
-                    // symlink-aware path resolver; root identity is not cached.
-                    // A contract mode's hard deny is never bypassed.
+                    // Contained scratch/visualization writes skip prompt (never bypassing contract hard deny).
                     if auto.is_none()
                         && contained_write_auto_allowed(
                             remote_workspace.is_some(),
@@ -4677,32 +4672,31 @@ async fn handle_request(
                     {
                         auto = Some(PermissionDecision::AllowOnce);
                     }
-                    if let Some(decision) = auto {
-                        (
-                            Some(decision),
-                            ws,
-                            scratch,
-                            external_path_permission,
-                            None,
-                            None,
-                            command_shell_id.clone(),
-                        )
-                    } else {
-                        let reason = if external_path_permission {
-                            "Accesses a path outside the session workspace"
-                        } else {
-                            match p.tool_name.as_str() {
-                                "Write" | "Edit" => "Modifies files in your workspace",
-                                "Bash" => "Runs a shell command in your workspace",
-                                name if name.starts_with("mcp_") => {
-                                    "MCP server tool requires approval"
-                                }
-                                name if name.starts_with("plugin_") => {
-                                    "Plugin-provided tool requires approval"
-                                }
-                                _ => "High-risk tool requires approval",
+                    let mut bash_prompt_reason: Option<String> = None;
+                    if p.tool_name == "Bash" {
+                        if let Some(cmd) = p.args.get("command").and_then(Value::as_str) {
+                            let v = tools::bash_security::analyze_shell_command(cmd, Some(&st.data_dir.join("secrets")));
+                            match tools::bash_security::refine_bash_decision(auto, &v, authorization.permission_mode(), &effective_pm) {
+                                tools::bash_security::BashPermissionOutcome::Decision(d) => auto = Some(d),
+                                tools::bash_security::BashPermissionOutcome::Prompt { reason } => { auto = None; bash_prompt_reason = Some(reason); }
                             }
-                        };
+                        }
+                    }
+                    if let Some(decision) = auto {
+                        (Some(decision), ws, scratch, external_path_permission, None, None, command_shell_id.clone())
+                    } else {
+                        let owned_reason = bash_prompt_reason.unwrap_or_else(|| {
+                            if external_path_permission { "Accesses a path outside the session workspace" } else {
+                                match p.tool_name.as_str() {
+                                    "Write" | "Edit" => "Modifies files in your workspace",
+                                    "Bash" => "Runs a shell command in your workspace",
+                                    n if n.starts_with("mcp_") => "MCP server tool requires approval",
+                                    n if n.starts_with("plugin_") => "Plugin-provided tool requires approval",
+                                    _ => "High-risk tool requires approval",
+                                }
+                            }.to_string()
+                        });
+                        let reason = owned_reason.as_str();
                         let (req, rx) = st.permissions.create_request_with_risk_and_shell(
                             crate::permissions::PermissionRequestParams {
                                 session_id: &p.session_id,
