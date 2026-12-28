@@ -209,6 +209,8 @@ export const de = {
     "upToDate": "Sie sind auf der neuesten Version.",
     "available": "Version {{version}} ist verfügbar.",
     "requiredDetail": "Sie verwenden StarAI {{current}}. Installieren Sie Version {{minimum}} oder neuer, um fortzufahren.",
+    "installFailed": "Das Update konnte nicht abgeschlossen werden. Versuchen Sie es erneut oder laden Sie StarAI von der offiziellen Website herunter.",
+    "restartWithApproval": "Eine Administratorfreigabe ist erforderlich. Starten Sie die App für das Update neu. Beim normalen Beenden wird es nicht installiert.",
     "downloading": "Update wird heruntergeladen… {{percent}}%",
     "downloaded": "Version {{version}} ist zur Installation bereit.",
     "restart": "Zum Aktualisieren neu starten",

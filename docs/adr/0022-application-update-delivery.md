@@ -50,6 +50,15 @@ from portable configuration sync, plus a persisted banner dismissal that cancels
 the download and install-on-quit for that version. D364 keeps the ambient banner
 consistent with that stored state.
 
+The StarAI fork also delivers ZIP updates to eligible installed macOS apps
+without Developer ID. A detached helper cannot report its exit to a stopped
+Main process, so Main records the previous version and consumes it on the next
+launch. This permits recovery after a failed replacement without retrying an
+obsolete binary indefinitely. The hint is not an admission decision. Main
+also sets the optional `UpdateState.requiresAdminRestart` flag so older
+renderers remain compatible and newer ones can explain why passive quit is
+not an installation path. No new IPC action or renderer-provided URL is used.
+
 ## Consequences
 
 - Update state is process-owned and identical across the menu, Settings, and the

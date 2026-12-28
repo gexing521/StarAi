@@ -208,6 +208,8 @@ export const ptBR = {
     upToDate: "Você está na versão mais recente.",
     available: "A versão {{version}} está disponível.",
     requiredDetail: "Você está usando o StarAI {{current}}. Instale a versão {{minimum}} ou uma versão mais recente para continuar.",
+    installFailed: "Não foi possível concluir a atualização. Tente novamente ou baixe o StarAI no site oficial.",
+    restartWithApproval: "É necessária a aprovação de um administrador. Reinicie para atualizar. Sair normalmente não instalará a atualização.",
     downloading: "Baixando atualização… {{percent}}%",
     downloaded: "A versão {{version}} está pronta para ser instalada.",
     restart: "Reiniciar para atualizar",

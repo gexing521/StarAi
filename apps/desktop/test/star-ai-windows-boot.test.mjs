@@ -42,7 +42,7 @@ test("Windows boot retries in-app, then lets NSIS own silent restart", async (t)
   };
   const stubs = {
     electron: "export const {app, BrowserWindow, powerMonitor, shell, dialog} = globalThis.winGate;",
-    "electron-updater": "export default { NsisUpdater: globalThis.winGate.NsisUpdater };",
+    "electron-updater": "export default { BaseUpdater: class {}, NsisUpdater: globalThis.winGate.NsisUpdater };",
     "./storage/bootstrap": "export async function prepareStorage() {}",
     "./installation": "export const defaultDataDir = '', hasSingleInstanceLock = true, singleInstanceRequired = true;",
     "./plugin-schemes": "export function registerPluginSchemes() {}",

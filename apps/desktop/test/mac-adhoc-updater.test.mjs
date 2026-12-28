@@ -119,6 +119,7 @@ test("AdhocMacUpdater downloads the architecture ZIP, caches update.zip baseline
     onQuit: () => {},
   };
 
+  await mkdir(appAdapter.userDataPath, { recursive: true });
   const updater = new AdhocMacUpdater(
     {
       baseCachePath: cacheBase,
@@ -177,9 +178,22 @@ test("AdhocMacUpdater downloads the architecture ZIP, caches update.zip baseline
   const cachedBaseline = await readFile(join(cacheBase, "starai-desktop-updater", "update.zip"));
   assert.deepEqual(cachedBaseline, archiveBytes);
 
+  const errors = [];
+  updater.on("error", (error) => errors.push(error.message));
+  await rm(files[0]);
+  updater.quitAndInstall(false, true);
+  await new Promise(setImmediate);
+  assert.equal(quitCalls, 0, "missing ZIP must not close the running app");
+  assert.equal(spawned.length, 0);
+  assert.equal(errors.length, 1);
+  await writeFile(files[0], archiveBytes);
+  updater.quitAndInstall(false, true);
   updater.quitAndInstall(false, true);
   await new Promise(setImmediate);
   assert.equal(quitCalls, 1);
+  const { consumeMacUpdateAttempt } = await import("../electron/main/mac-update-recovery.ts");
+  assert.equal(consumeMacUpdateAttempt(appAdapter.userDataPath, appAdapter.version), true);
+  assert.equal(consumeMacUpdateAttempt(appAdapter.userDataPath, appAdapter.version), false);
   assert.equal(spawned.length, 1);
   assert.equal(spawned[0].STARAI_UPDATE_TARGET, "/Applications/StarAI.app");
   assert.equal(spawned[0].STARAI_UPDATE_BUNDLE_ID, "com.starailink.desktop");
@@ -251,6 +265,35 @@ int main(void) {
     execFileSync("codesign", ["--force", "--deep", "--sign", "-", join(v2BuildDir, "StarAI.app")]);
     execFileSync("codesign", ["--force", "--deep", "--sign", "-", join(badBuildDir, "StarAI.app")]);
 
+    // The detached process may lose a file even after handoff. Wait for our
+    // temporary fixture to exit so this test needs no sleeps or real profile.
+    const missing = buildMacBundleUpdateEnv({
+      pid: 0, zipPath: join(root, "lost.zip"), targetBundlePath: installedApp,
+      bundleId: "com.starailink.desktop", stageRoot, relaunch: true, allowElevation: false,
+      logPath: join(root, "missing.log"),
+    });
+    const waitForOpen = MAC_BUNDLE_UPDATE_SCRIPT.replaceAll("/usr/bin/open -n", "/usr/bin/open -W -n");
+    assert.throws(() => execFileSync("/bin/sh", ["-c", waitForOpen], { env: missing }));
+    assert.equal(await readFile(markerFile, "utf8"), "0.0.29");
+    await rm(markerFile);
+    assert.throws(() => execFileSync("/bin/sh", ["-c", waitForOpen], {
+      env: { ...missing, STARAI_UPDATE_RELAUNCH: "0" },
+    }));
+    await assert.rejects(readFile(markerFile), { code: "ENOENT" });
+
+    // If LaunchServices rejects the replacement, restore and reopen the old
+    // app before testing browser metadata on the passive-install path.
+    const goodZip = join(root, "StarAI-0.0.30-arm64-mac.zip");
+    execFileSync("ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", join(v2BuildDir, "StarAI.app"), goodZip]);
+    const rejectNewLaunch = waitForOpen.replace('&& ! /usr/bin/open -W -n "$STARAI_UPDATE_TARGET";', '&& ! false;');
+    assert.notEqual(rejectNewLaunch, waitForOpen);
+    assert.throws(() => execFileSync("/bin/sh", ["-c", rejectNewLaunch], {
+      env: { ...missing, STARAI_UPDATE_ZIP: goodZip },
+    }));
+    assert.match(await readFile(join(installedApp, "Contents", "Info.plist"), "utf8"), /0\.0\.29/);
+    assert.equal(await readFile(markerFile, "utf8"), "0.0.29");
+    await rm(markerFile);
+
     // Simulate initial browser-downloaded install with quarantine xattr.
     execFileSync("xattr", [
       "-w",
@@ -279,8 +322,6 @@ int main(void) {
     assert.match(await readFile(join(installedApp, "Contents", "Info.plist"), "utf8"), /0\.0\.29/);
 
     // 2. Valid v0.0.30 ZIP (even if carrying browser quarantine!) swaps cleanly, strips quarantine, and launches via `open`.
-    const goodZip = join(root, "StarAI-0.0.30-arm64-mac.zip");
-    execFileSync("ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", join(v2BuildDir, "StarAI.app"), goodZip]);
     execFileSync("xattr", [
       "-w",
       "com.apple.quarantine",

@@ -209,6 +209,8 @@ export const es = {
     "upToDate": "Estás en la última versión.",
     "available": "La versión {{version}} está disponible.",
     "requiredDetail": "Estás usando StarAI {{current}}. Instala la versión {{minimum}} o una posterior para continuar.",
+    "installFailed": "No se pudo completar la actualización. Inténtalo de nuevo o descarga StarAI desde el sitio oficial.",
+    "restartWithApproval": "Se requiere autorización de administrador. Reinicia para actualizar. La actualización no se instalará al salir normalmente.",
     "downloading": "Descargando actualización... {{percent}}%",
     "downloaded": "La versión {{version}} está lista para instalarse.",
     "restart": "Reiniciar para actualizar",

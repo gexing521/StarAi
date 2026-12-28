@@ -10,20 +10,28 @@ export function meetsFloor(version: string | undefined, floor: string): boolean 
 
 /** Only use the packaged feed. The policy response is not an installer URL. */
 export async function downloadRequired(
-  engine: AppUpdater, floor: string, current: () => boolean,
+  engine: AppUpdater, floor: string, current: () => boolean, signal?: AbortSignal,
 ): Promise<boolean> {
   engine.allowPrerelease = false;
   engine.allowDowngrade = false;
   engine.autoDownload = false;
   engine.autoInstallOnAppQuit = false;
-  const result = await raceWithTimeout(engine.checkForUpdates(), 20_000, "required update check");
+  const result = await raceWithTimeout(engine.checkForUpdates(), 20_000, "required update check", signal);
   if (!result?.isUpdateAvailable || !current() || !meetsFloor(result.updateInfo.version, floor)) {
     void result?.downloadPromise?.catch(() => undefined);
     return false;
   }
   // electron-updater coalesces downloads and validates the packaged feed's checksum.
-  const paths = await raceWithTimeout(result.downloadPromise ?? engine.downloadUpdate(), 15 * 60_000, "required update download");
-  return current() && paths.length > 0;
+  try {
+    const transfer = result.downloadPromise ?? engine.downloadUpdate(signal ? result.cancellationToken : undefined);
+    const paths = await raceWithTimeout(transfer, 15 * 60_000, "required update download", signal);
+    return current() && paths.length > 0;
+  } catch (error) {
+    // A closed boot window or a timed-out transfer must not keep writing the
+    // same pending ZIP while the user retries. Runtime downloads are shared.
+    if (signal) result.cancellationToken?.cancel();
+    throw error;
+  }
 }
 
 export type RequiredController = {

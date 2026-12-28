@@ -211,6 +211,8 @@ export const zhCN = {
     upToDate: "已是最新版本。",
     available: "发现新版本 {{version}}。",
     requiredDetail: "你正在使用 StarAI {{current}}。请升级到 {{minimum}} 或更高版本后再继续使用。",
+    installFailed: "未能完成更新。请重试，或从 StarAI 官网下载安装。",
+    restartWithApproval: "此更新需要管理员授权。请选择“重启以更新”，正常退出不会安装。",
     downloading: "正在下载更新… {{percent}}%",
     downloaded: "新版本 {{version}} 已就绪，可安装。",
     restart: "重启以更新",

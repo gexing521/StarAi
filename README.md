@@ -76,7 +76,9 @@ Sign in to your StarAI account to unlock full multimodal generation out of the b
 ### 7. Native Performance & Frictionless In-App Updates
 
 - **Rust + Electron Hybrid Architecture**: Powered by a native Rust core sidecar (`pi-desktop-host-core`) for fast session indexing, SQLite/JSONL persistence, and safe process supervision, paired with bidirectional offscreen viewport recycling so thousand-message multimodal chats stay responsive.
-- **Seamless In-App Differential Updates**: Windows (NSIS), macOS (Apple Silicon & Intel), and Linux (AppImage) builds download differential `.blockmap` updates in the background and upgrade in place on restart—including quarantine-free macOS bundle replacement with persistent TCC identity across versions so Accessibility and Screen Recording grants stay intact without repeated System Settings prompts.
+- **In-app differential updates**: Windows (NSIS), installed macOS apps (Apple Silicon and Intel), and Linux (AppImage) support background `.blockmap` downloads and restart to update. On macOS, choose **Restart to update** if administrator approval is required. If an update fails, retry or open the official download page.
+
+If you're using an ad-hoc signed macOS build of 0.0.30 or earlier, install the first upgrade manually. Keeping the same signing identity across releases helps preserve permissions. When that identity changes, macOS may ask you to grant Accessibility, Screen Recording or Microphone access again.
 
 ---
 

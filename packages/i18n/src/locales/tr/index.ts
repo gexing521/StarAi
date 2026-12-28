@@ -218,6 +218,8 @@ export const tr = {
     upToDate: "En son sürümü kullanıyorsunuz.",
     available: "{{version}} sürümü kullanılabilir.",
     requiredDetail: "StarAI {{current}} sürümünü kullanıyorsunuz. Devam etmek için {{minimum}} sürümünü veya daha yeni bir sürümü yükleyin.",
+    installFailed: "Güncelleme tamamlanamadı. Tekrar deneyin veya StarAI'ı resmî web sitesinden indirin.",
+    restartWithApproval: "Yönetici onayı gerekiyor. Güncellemek için yeniden başlatın. Normal çıkışta güncelleme yüklenmez.",
     downloading: "Güncelleme indiriliyor… %{{percent}}",
     downloaded: "{{version}} sürümü kuruluma hazır.",
     restart: "Güncellemek için yeniden başlat",

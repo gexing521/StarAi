@@ -216,6 +216,8 @@ export const en = {
     upToDate: "You're on the latest version.",
     available: "Version {{version}} is available.",
     requiredDetail: "You're using StarAI {{current}}. Install version {{minimum}} or later to continue.",
+    installFailed: "The update couldn't finish. Try again or download StarAI from the official website.",
+    restartWithApproval: "Administrator approval is required. Choose Restart to update. Quitting normally won't install this update.",
     downloading: "Downloading update… {{percent}}%",
     downloaded: "Version {{version}} is ready to install.",
     restart: "Restart to update",

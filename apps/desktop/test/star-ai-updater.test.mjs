@@ -419,4 +419,54 @@ test("mandatory macOS delivery stages in-app updates for installed ad-hoc bundle
   assert.equal(await controller.stageRequiredUpdate("0.0.30"), "staged");
   assert.equal(downloads, 1);
   assert.equal(engine.autoInstallOnAppQuit, true);
+  controller.deferMacInstallForRelaunch();
+  engine.emit("update-downloaded", { version: "0.0.30" });
+  assert.equal(engine.autoInstallOnAppQuit, false, "a late event cannot rearm a competing installer");
+});
+
+test("an admin-owned macOS install requires an explicit restart, including a staged mandatory update", async (t) => {
+  const engine = makeAutoUpdater();
+  const controller = new AppUpdaterController({
+    ...await profile(t, "provider: generic\n"), logger: noopLogger, send() {},
+    currentVersion: "0.0.31", platform: "darwin", isPackaged: true, autoUpdater: engine,
+    resolveMacTarget: () => ({ bundlePath: "/Applications/StarAI.app", parentDir: "/Applications",
+      bundleId: "com.starailink.desktop", directlyWritable: false }),
+  });
+  t.after(() => controller.dispose());
+  engine.checkForUpdates = async () => {
+    engine.emit("update-available", { version: "0.0.32" });
+    return null;
+  };
+  await controller.check();
+  assert.equal(engine.autoDownload, true);
+  assert.equal(engine.autoInstallOnAppQuit, false);
+  engine.emit("update-downloaded", { version: "0.0.32" });
+  assert.equal(controller.getState().requiresAdminRestart, true);
+  assert.equal(controller.getState().status, "downloaded");
+  assert.equal(engine.autoInstallOnAppQuit, false);
+  assert.equal(await controller.stageRequiredUpdate("0.0.32"), "staged");
+  assert.equal(engine.autoInstallOnAppQuit, false);
+  const installs = [];
+  engine.quitAndInstall = (...args) => installs.push(args);
+  controller.install();
+  controller.install();
+  assert.deepEqual(installs, [[true, true]]);
+});
+
+test("failed macOS handoff releases the quit latch and reports an error to the restart action", async (t) => {
+  const paths = await profile(t, "provider: generic\n");
+  const engine = makeAutoUpdater();
+  const macBundlePath = join(paths.appPath, "StarAI.app");
+  await mkdir(macBundlePath);
+  const controller = new AppUpdaterController({
+    ...paths, macBundlePath, logger: noopLogger, send() {}, currentVersion: "0.0.31",
+    platform: "darwin", isPackaged: true, autoUpdater: engine,
+  });
+  t.after(() => controller.dispose());
+  engine.emit("update-downloaded", { version: "0.0.32" });
+  engine.quitAndInstall = () => engine.emit("error", new Error("missing ZIP"));
+  assert.throws(() => controller.install(), /missing ZIP/);
+  assert.equal(controller.isInstallingUpdate(), false);
+  assert.equal(engine.autoInstallOnAppQuit, false);
+  assert.equal(controller.getState().status, "error");
 });

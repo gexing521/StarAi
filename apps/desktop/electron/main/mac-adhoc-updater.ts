@@ -23,12 +23,13 @@
  * LaunchServices without Gatekeeper prompts.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync, statfsSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, statfsSync, statSync } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import electronUpdaterPkg from "electron-updater";
 import type { Logger } from "./logger";
 import { relocateUpdateCacheBasePath, UPDATE_MAC_ZIP_BASELINE_NAME } from "./update-cache";
+import { consumeMacUpdateAttempt, recordMacUpdateAttempt } from "./mac-update-recovery.ts";
 
 const { BaseUpdater } = electronUpdaterPkg;
 
@@ -211,7 +212,9 @@ export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 
 if [ -n "\${STARAI_UPDATE_LOG:-}" ]; then
   mkdir -p "$(dirname "$STARAI_UPDATE_LOG")" 2>/dev/null || true
-  exec >>"$STARAI_UPDATE_LOG" 2>&1
+  if ( : >>"$STARAI_UPDATE_LOG" ) 2>/dev/null; then
+    exec >>"$STARAI_UPDATE_LOG" 2>&1
+  fi
 fi
 
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] starting macOS update target=$STARAI_UPDATE_TARGET zip=$STARAI_UPDATE_ZIP"
@@ -228,16 +231,31 @@ if [ -n "\${STARAI_UPDATE_PID:-}" ]; then
   done
 fi
 
+WORK_DIR=""
+ELEVATED_HELPER=""
+BACKUP_APP=""
+cleanup() {
+  status=$?
+  trap - EXIT INT TERM
+  if [ -n "$WORK_DIR" ]; then rm -rf "$WORK_DIR" 2>/dev/null || true; fi
+  if [ -n "$ELEVATED_HELPER" ]; then rm -f "$ELEVATED_HELPER" 2>/dev/null || true; fi
+  if [ "$status" -ne 0 ]; then
+    # Never discard the only remaining copy of the installed application.
+    if [ -d "$BACKUP_APP" ] && [ ! -e "$STARAI_UPDATE_TARGET" ]; then
+      mv "$BACKUP_APP" "$STARAI_UPDATE_TARGET" || true
+    fi
+    if [ "$STARAI_UPDATE_RELAUNCH" = "1" ] && [ -d "$STARAI_UPDATE_TARGET" ]; then
+      echo "update failed; reopening the installed application for recovery"
+      /usr/bin/open -n "$STARAI_UPDATE_TARGET" || true
+    fi
+  fi
+  exit "$status"
+}
+# Only reopen after the old process has exited, never on a passive quit.
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 mkdir -p "$STARAI_UPDATE_STAGE_ROOT"
 WORK_DIR="$(mktemp -d "$STARAI_UPDATE_STAGE_ROOT/mac-stage.XXXXXX")"
-ELEVATED_HELPER=""
-cleanup() {
-  rm -rf "$WORK_DIR" 2>/dev/null || true
-  if [ -n "$ELEVATED_HELPER" ]; then
-    rm -f "$ELEVATED_HELPER" 2>/dev/null || true
-  fi
-}
-trap cleanup EXIT INT TERM
 
 /usr/bin/ditto -x -k --noqtn "$STARAI_UPDATE_ZIP" "$WORK_DIR"
 
@@ -287,6 +305,8 @@ swap_direct() {
   /usr/bin/xattr -dr com.apple.quarantine "$STAGE_APP" 2>/dev/null || true
   if [ -e "$STARAI_UPDATE_TARGET" ]; then
     if ! mv "$STARAI_UPDATE_TARGET" "$BACKUP_APP"; then
+      # Preserve the extracted copy for an interactive retry with approval.
+      if [ ! -e "$EXTRACTED_APP" ]; then mv "$STAGE_APP" "$EXTRACTED_APP" || exit 1; fi
       rm -rf "$STAGE_APP" 2>/dev/null || true
       return 1
     fi
@@ -296,10 +316,9 @@ swap_direct() {
       mv "$BACKUP_APP" "$STARAI_UPDATE_TARGET" 2>/dev/null || true
     fi
     rm -rf "$STAGE_APP" 2>/dev/null || true
-    return 1
+    exit 1
   fi
   /usr/bin/xattr -dr com.apple.quarantine "$STARAI_UPDATE_TARGET" 2>/dev/null || true
-  rm -rf "$BACKUP_APP" 2>/dev/null || true
   return 0
 }
 
@@ -353,11 +372,19 @@ if ! swap_direct; then
   fi
 fi
 
-echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] update installed to $STARAI_UPDATE_TARGET"
-
-if [ "\${STARAI_UPDATE_RELAUNCH:-0}" = "1" ]; then
-  /usr/bin/open -n "$STARAI_UPDATE_TARGET"
+if [ "$STARAI_UPDATE_RELAUNCH" = "1" ] && ! /usr/bin/open -n "$STARAI_UPDATE_TARGET"; then
+  # A failed LaunchServices handoff must not consume the previous writable bundle.
+  if [ -d "$BACKUP_APP" ] && mv "$STARAI_UPDATE_TARGET" "$STAGE_APP"; then
+    if mv "$BACKUP_APP" "$STARAI_UPDATE_TARGET"; then
+      rm -rf "$STAGE_APP" 2>/dev/null || true
+    else
+      mv "$STAGE_APP" "$STARAI_UPDATE_TARGET" || true
+    fi
+  fi
+  exit 1
 fi
+rm -rf "$BACKUP_APP" 2>/dev/null || true
+echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] update installed to $STARAI_UPDATE_TARGET"
 `;
 
 export type MacBundleUpdateEnvInput = {
@@ -492,6 +519,7 @@ export class AdhocMacUpdater extends BaseUpdater {
   }
 
   override quitAndInstall(isSilent = false, isForceRunAfter = false): void {
+    if (this.quitAndInstallCalled) return;
     const shouldForceRun = isSilent ? isForceRunAfter : this.autoRunAppAfterInstall;
     const isInstalled = this.install(isSilent, shouldForceRun);
     if (isInstalled) {
@@ -499,19 +527,17 @@ export class AdhocMacUpdater extends BaseUpdater {
         this.app.quit();
       });
     } else {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (this as any).quitAndInstallCalled = false;
+      this.quitAndInstallCalled = false;
     }
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   protected doInstall(options: { isSilent: boolean; isForceRunAfter: boolean }): boolean {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const installerPath: string | null = (this as any).installerPath;
-    if (!installerPath) {
+    const installerPath = this.installerPath;
+    if (!installerPath || !statSync(installerPath, { throwIfNoEntry: false })?.isFile()) {
       this.dispatchError(new Error("No downloaded macOS update archive available to install"));
       return false;
     }
+    accessSync(installerPath, constants.R_OK);
     const target =
       this.explicitTarget !== undefined
         ? this.explicitTarget
@@ -523,8 +549,8 @@ export class AdhocMacUpdater extends BaseUpdater {
       return false;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const cacheDir: string = (this as any).downloadedUpdateHelper?.cacheDir ?? dirname(dirname(installerPath));
+    if (!target.directlyWritable && options.isSilent && !options.isForceRunAfter) return false;
+    const cacheDir = this.downloadedUpdateHelper?.cacheDir ?? dirname(dirname(installerPath));
     const env = buildMacBundleUpdateEnv({
       pid: process.pid,
       zipPath: installerPath,
@@ -539,6 +565,9 @@ export class AdhocMacUpdater extends BaseUpdater {
       logPath: join(cacheDir, "mac-updater.log"),
     });
 
+    // A subsequent launch of this same version needs recovery, not another
+    // automatic mandatory handoff. A successful upgrade has a different version.
+    recordMacUpdateAttempt(this.app.userDataPath, this.app.version);
     try {
       if (this.spawnInstallerFn) {
         this.spawnInstallerFn(env);
@@ -548,11 +577,15 @@ export class AdhocMacUpdater extends BaseUpdater {
           stdio: "ignore",
           env,
         });
-        child.on("error", (err) => this.dispatchError(err));
+        child.once("error", (err) => this.appLogger?.app("updater", "warn", "macOS installer failed to start", {
+          data: { detail: err.message },
+        }));
+        if (!child.pid) throw new Error("Unable to start macOS update helper");
         child.unref();
       }
       return true;
     } catch (error) {
+      consumeMacUpdateAttempt(this.app.userDataPath, this.app.version);
       this.dispatchError(error instanceof Error ? error : new Error(String(error)));
       return false;
     }

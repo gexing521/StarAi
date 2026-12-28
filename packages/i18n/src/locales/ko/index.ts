@@ -218,6 +218,8 @@ export const ko = {
     upToDate: "최신 버전을 사용 중입니다.",
     available: "버전 {{version}}을(를) 사용할 수 있습니다.",
     requiredDetail: "현재 StarAI {{current}} 버전을 사용하고 있습니다. 계속 사용하려면 {{minimum}} 이상의 버전을 설치하세요.",
+    installFailed: "업데이트를 완료하지 못했습니다. 다시 시도하거나 공식 웹사이트에서 StarAI를 다운로드하세요.",
+    restartWithApproval: "관리자 승인이 필요합니다. 업데이트하려면 다시 시작하세요. 일반 종료 시에는 설치되지 않습니다.",
     downloading: "업데이트 다운로드 중… {{percent}}%",
     downloaded: "버전 {{version}}을(를) 설치할 준비가 되었습니다.",
     restart: "다시 시작하여 업데이트",

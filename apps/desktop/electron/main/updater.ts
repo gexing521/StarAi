@@ -141,6 +141,7 @@ export type UpdaterOptions = {
   resourcesPath?: string;
   appPath?: string;
   /** Overrides `.app` bundle target resolution for macOS tests. */
+  resolveMacTarget?: typeof resolveMacSelfUpdateTarget;
   macBundlePath?: string | null;
   fetchImpl?: typeof fetch;
 };
@@ -214,22 +215,10 @@ export class AppUpdaterController {
     this.env = process.env;
     this.distribution = distribution;
     const isDeveloperId = metadata?.developerId === true;
-    const macTarget =
-      platform === "darwin" && isPackaged && !isDeveloperId
-        ? options.macBundlePath !== undefined
-          ? resolveMacSelfUpdateTarget({ bundlePath: options.macBundlePath })
-          : resolveMacSelfUpdateTarget() ??
-            (options.autoUpdater
-              ? {
-                  bundlePath: "/Applications/StarAI.app",
-                  parentDir: "/Applications",
-                  bundleId: "com.starailink.desktop",
-                  directlyWritable: true,
-                }
-              : null)
-        : null;
-    // Developer ID builds use Squirrel.Mac; ad-hoc macOS builds use our
-    // quarantine-free ZIP bundle replacer whenever installed in a writable .app.
+    const macTarget = platform === "darwin" && isPackaged && !isDeveloperId
+      ? (options.resolveMacTarget ?? resolveMacSelfUpdateTarget)({ bundlePath: options.macBundlePath })
+      : null;
+    // A non-writable installation can still update with approval on restart.
     this.automaticSupported =
       supportsAutomaticUpdates(platform, isPackaged, this.env) &&
       (platform !== "darwin" || isDeveloperId || macTarget !== null);
@@ -256,18 +245,10 @@ export class AppUpdaterController {
     const requestedCacheBasePath =
       options.updateCacheDirOverride ??
       resolveUpdateCacheOverride(process.env[UPDATE_CACHE_DIR_ENV]);
-    const relocated =
-      mode !== "in-app" || !requestedCacheBasePath
-        ? null
-        : createRelocatedUpdater(platform, requestedCacheBasePath, {
-            isDeveloperId,
-            macTarget,
-            logger: this.logger,
-          });
-    const activeBasePath =
-      relocated && requestedCacheBasePath
-        ? requestedCacheBasePath
-        : defaultCacheBasePath;
+    const relocated = mode === "in-app" && requestedCacheBasePath
+      ? createRelocatedUpdater(platform, requestedCacheBasePath, { isDeveloperId, macTarget, logger: this.logger })
+      : null;
+    const activeBasePath = relocated && requestedCacheBasePath ? requestedCacheBasePath : defaultCacheBasePath;
     const legacyBasePath = relocated ? defaultCacheBasePath : null;
     if (requestedCacheBasePath && !relocated && mode !== "disabled") {
       this.logger.app(
@@ -305,6 +286,7 @@ export class AppUpdaterController {
       preference: this.preference,
       defaultPreference: this.defaultPreference,
       automaticSupported: this.automaticSupported,
+      requiresAdminRestart: macTarget?.directlyWritable === false,
       manualReminder: false,
       status: "idle",
       currentVersion: options.currentVersion,
@@ -404,7 +386,7 @@ export class AppUpdaterController {
       this.dismissedVersion === this.state.availableVersion;
     if (this.requiredFloor) return;
     this.autoUpdater.autoDownload = mode === "in-app" && !dismissed;
-    this.autoUpdater.autoInstallOnAppQuit = mode === "in-app" && !dismissed && !this.ignoreStaleDownload;
+    this.autoUpdater.autoInstallOnAppQuit = mode === "in-app" && !dismissed && !this.ignoreStaleDownload && !this.state.requiresAdminRestart;
     if (!preferenceChanged) return;
 
     const patch: Partial<UpdateState> = {
@@ -561,7 +543,7 @@ export class AppUpdaterController {
       const dismissed = this.dismissedVersion === info.version;
       const automatic = this.state.mode === "in-app" && !dismissed;
       this.autoUpdater.autoDownload = automatic;
-      this.autoUpdater.autoInstallOnAppQuit = automatic;
+      this.autoUpdater.autoInstallOnAppQuit = automatic && !this.state.requiresAdminRestart;
       this.setState({
         status: automatic ? "downloading" : "available",
         availableVersion: info.version,
@@ -602,7 +584,7 @@ export class AppUpdaterController {
       const dismissed = !this.requiredFloor && this.dismissedVersion === info.version;
       const automatic = Boolean(this.requiredFloor) || (this.state.mode === "in-app" && !dismissed);
       this.activeDownloadCancellation = undefined;
-      this.autoUpdater.autoInstallOnAppQuit = automatic;
+      this.autoUpdater.autoInstallOnAppQuit = automatic && !this.state.requiresAdminRestart;
       this.setState({
         status: automatic ? "downloaded" : "available",
         availableVersion: info.version,
@@ -620,6 +602,10 @@ export class AppUpdaterController {
       }
     });
     this.autoUpdater.on("error", (error: Error) => {
+      if (this.installRequested) {
+        this.installRequested = false;
+        this.autoUpdater.autoInstallOnAppQuit = false;
+      }
       if (this.suppressRecoverableAutoError && isRecoverableFeedMissingError(error)) {
         this.logger.app("updater", "info", "updater feed missing; falling back to GitHub releases API", {
           data: { detail: error.message },
@@ -812,15 +798,15 @@ export class AppUpdaterController {
     return this.check({ manual: true });
   }
 
-  /**
-   * True once a downloaded update was handed to the platform installer.
-   *
-   * The NSIS/AppImage installer is spawned before `app.quit()` and gives up
-   * after a few seconds when the app is still running, so the quit that follows
-   * must not be deferred — including by the explicit-quit confirmation.
-   */
+  /** The handoff owns the next restart and must not wait for quit confirmation. */
   isInstallingUpdate(): boolean {
     return this.installRequested;
+  }
+
+  deferMacInstallForRelaunch(): void {
+    if (this.platform !== "darwin") return;
+    this.ignoreStaleDownload = true;
+    this.autoUpdater.autoInstallOnAppQuit = false;
   }
 
   async stageRequiredUpdate(floor: string): Promise<RequiredResult> {
@@ -835,7 +821,7 @@ export class AppUpdaterController {
     this.resumeDismissedVersion = undefined;
     this.ignoreStaleDownload = false;
     this.autoUpdater.autoDownload = false;
-    this.autoUpdater.autoInstallOnAppQuit = ready();
+    this.autoUpdater.autoInstallOnAppQuit = ready() && !this.state.requiresAdminRestart;
     const current = () => !this.disposed && this.requiredFloor === floor;
     await this.ensureSettingsLoaded();
     if (!current()) return "failed";
@@ -860,15 +846,21 @@ export class AppUpdaterController {
 
   /** Quit and install a downloaded update (in-app mode). */
   install(): void {
+    if (this.installRequested) return;
     if ((this.state.mode !== "in-app" && !this.requiredFloor) || this.state.status !== "downloaded" ||
         (this.requiredFloor && !meetsFloor(this.state.availableVersion, this.requiredFloor))) {
       throw new Error("no downloaded update to install");
     }
-    // Marked before the call: quitAndInstall spawns the installer itself, so
-    // the shutdown handler must already know this quit is the update restart.
+    // The installer may synchronously emit an error instead of throwing.
     this.installRequested = true;
-    // Fires 'before-quit' first, so host/sidecar shutdown still runs.
-    this.autoUpdater.quitAndInstall(Boolean(this.requiredFloor), true);
+    try {
+      this.autoUpdater.quitAndInstall(Boolean(this.requiredFloor), true);
+      if (!this.installRequested) throw new Error(this.state.error ?? "Update handoff failed");
+    } catch (error) {
+      this.installRequested = false;
+      this.autoUpdater.autoInstallOnAppQuit = false;
+      throw error;
+    }
   }
   /** Adopt legacy NSIS cache files before the first update check. */
   reclaimRelocatedUpdateCache(): Promise<void> {

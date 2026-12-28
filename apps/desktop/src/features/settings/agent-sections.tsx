@@ -132,7 +132,9 @@ export function UpdatesRow({
     action = (
       <Button
         variant="primary"
-        onClick={() => void api.updatesInstall().catch(() => undefined)}
+        onClick={() => void api.updatesInstall().catch(() => {
+          showToast(t("updates.installFailed"), { variant: "error" });
+        })}
       >
         {t("updates.restart")}
       </Button>
@@ -239,6 +241,7 @@ export function UpdatesRow({
         statusBody = (
           <div className="about-update-status is-ready">
             {t("updates.downloaded", { version: update.availableVersion })}
+            {update.requiresAdminRestart && ` ${t("updates.restartWithApproval")}`}
           </div>
         );
         break;

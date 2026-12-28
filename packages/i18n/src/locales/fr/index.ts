@@ -209,6 +209,8 @@ export const fr = {
     "upToDate": "Vous utilisez la dernière version.",
     "available": "La version {{version}} est disponible.",
     "requiredDetail": "Vous utilisez StarAI {{current}}. Installez la version {{minimum}} ou une version ultérieure pour continuer.",
+    "installFailed": "La mise à jour a échoué. Réessayez ou téléchargez StarAI depuis le site officiel.",
+    "restartWithApproval": "Une autorisation administrateur est nécessaire. Redémarrez pour mettre à jour. Quitter normalement ne lancera pas l’installation.",
     "downloading": "Téléchargement de la mise à jour… {{percent}}%",
     "downloaded": "La version {{version}} est prête à être installée.",
     "restart": "Redémarrer pour mettre à jour",

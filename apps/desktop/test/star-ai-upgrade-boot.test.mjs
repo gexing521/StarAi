@@ -11,6 +11,10 @@ import { setImmediate } from "node:timers/promises";
 // relay, storage maintenance and business composition root at the boot boundary.
 const moduleURL = (src) => `data:text/javascript,${encodeURIComponent(src)}`;
 test("packaged boot cannot reach the composition root via download, activation or second launch", async (t) => {
+  // Exercise the manual-only distribution independently of the host OS.
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "linux" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
   const dir = mkdtempSync(join(tmpdir(), "starai-gate-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let version = "0.0.9", boots = 0, quits = 0, checks = 0;
