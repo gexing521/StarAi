@@ -683,9 +683,12 @@ Host execution baseline:
 
 - A project-bound session workspace is required
 - Default cwd = the originating session's `workspaceRoot`
-- Confirmation required by default. A read-only AST classification is not an
-  approval. In `accept-edits`, Bash still requires confirmation without a
-  matching grant, even for a read-only command. Existing denials still apply.
+- Confirmation required by default. Shell inspection never grants consent.
+  In `accept-edits`, Bash still requires confirmation without a matching
+  grant, even for inspection commands. Keep denials and sensitive-path
+  checks in effect. Distinguish native path separators from shell escapes,
+  literal search filters from file operands, and plain `cat` heredoc text
+  from executable input or command substitutions.
 - Set a mandatory 60s timeout; accept a 1s–21,600s override (D329)
 - A timeout returns `TOOL_TIMEOUT` with the effective `timeoutMs` budget and
   guidance to raise that budget or split the command
@@ -1097,9 +1100,13 @@ session's pending edits are checkpointed; its `tools.execute` calls carry the
 delegation chain id as `delegationId`, which re-roots path rules and Bash to
 that worktree. A completed run is merged back with the same algorithm as
 "Merge into project"; a conflict, failure, or stop keeps the delegate branch
-and the report tells the parent to resume it. Read-only and Bash-only
-delegates, and every delegate of a non-isolated session, share the owning
-session's root unchanged.
+and the report tells the parent to resume it. By default, read-only and
+Bash-only delegates and delegates of ordinary sessions share their owner's
+root. An explicit `isolation: "worktree"` requires a separate local Git
+checkout. If the owner is an ordinary project, keep changed checkouts for
+review without automatically staging, committing or merging. Report the path
+and branch. A scoped tool waiting for checkout setup can be stopped before
+permission evaluation and must not execute when setup eventually finishes.
 
 ## 11. Plugin Tools
 

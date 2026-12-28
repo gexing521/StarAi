@@ -1,5 +1,5 @@
-//! Worktrees for the Write/Edit subagents of an isolated session (ADR 0329,
-//! PRD R7/R7a).
+//! Delegate worktrees (ADR 0329). In an ordinary project, preserve changes
+//! for review without staging them or modifying the project checkout.
 //!
 //! A delegate worktree branches from the session branch; the session worktree
 //! is its owner. When the subagent ends its work is merged back with the same
@@ -52,6 +52,8 @@ pub enum DelegateSettlement {
     NotMerged { reason: String },
     /// The run did not complete; its changes are kept for a resume.
     Kept,
+    /// A standalone delegate has work awaiting explicit user review.
+    Review { path: String, branch: String },
 }
 
 /// Tool root of a delegate that has its own worktree; `None` for every other
@@ -583,11 +585,20 @@ pub async fn settle_delegate_worktree(
     }
 
     let resolving = merge_in_progress(git, worktree).await?;
-    if !merge {
+    // Only an isolated session owns a checkout that may be updated by the Host.
+    let session = registry::for_owner(&state.lock().await.db, session_id, None)?;
+    if !merge || session.is_none() {
         let changed = resolving
             || commits_ahead(git, &row).await? > 0
             || !merge::worktree_status(git, worktree).await?.is_empty();
         if changed {
+            if merge {
+                ensure_own_branch(git, &row).await?;
+                return Ok(DelegateSettlement::Review {
+                    path: row.path,
+                    branch: row.branch,
+                });
+            }
             return Ok(DelegateSettlement::Kept);
         }
         drop_row(state, git, &row).await?;
@@ -606,29 +617,27 @@ pub async fn settle_delegate_worktree(
         return Ok(DelegateSettlement::NoChanges);
     }
 
-    let owner = resolve_owner(state, git, session_id).await?;
-    let permit = match &owner {
-        DelegateOwner::Session(session) => {
-            match checkpoint_session(
-                state,
-                git,
-                session_id,
-                session,
-                "pi: checkpoint before merging subagent",
-            )
-            .await
-            {
-                Ok(permit) => Some(permit),
-                Err(error) => {
-                    return Ok(DelegateSettlement::NotMerged {
-                        reason: error.message,
-                    })
-                }
-            }
+    let session = session.ok_or_else(missing_error)?;
+    if session.status == WorktreeStatus::Missing || !is_real_dir(Path::new(&session.path)) {
+        return Err(missing_error());
+    }
+    let permit = match checkpoint_session(
+        state,
+        git,
+        session_id,
+        &session,
+        "pi: checkpoint before merging subagent",
+    )
+    .await
+    {
+        Ok(permit) => permit,
+        Err(error) => {
+            return Ok(DelegateSettlement::NotMerged {
+                reason: error.message,
+            })
         }
-        DelegateOwner::Project { .. } => None,
     };
-    let landed = land(git, &row, owner.path(), "pi: subagent changes").await;
+    let landed = land(git, &row, Path::new(&session.path), "pi: subagent changes").await;
     drop(permit);
     match landed {
         Ok(()) => {

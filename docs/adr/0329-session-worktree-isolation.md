@@ -30,8 +30,12 @@ product that offers parallel local work isolates it in a git worktree.
    `WORKTREE_BUSY`).
 5. In an isolated session, Write/Edit delegates get temporary worktrees by default.
    A Task can also explicitly request one for any delegate on a local Git project,
-   including an ordinary session. Merge back into the owning checkout, keeping
-   conflicts in the child. Isolation belongs to the delegation chain, not one run:
+   including an ordinary session. Merge only into an isolated session checkout,
+   keeping conflicts in the child. An ordinary project branch belongs to the
+   user: settlement reports the child's path and branch for explicit review
+   without staging or committing its files. This retains a checkout until the
+   work is dealt with, but avoids racing project edits or moving the user's HEAD.
+   Isolation belongs to the delegation chain, not one run:
    reusing the chain ID lets a resumed child resolve its own conflicts. Decline
    the launch if the Host cannot confirm isolation rather than risk an edit in
    the wrong checkout. Other delegates share the session workspace.

@@ -404,7 +404,7 @@ async fn a_subagent_folder_replaced_by_a_link_is_reattached_without_its_target()
 
 /// Phase 1C: a regular non-isolated session (no session worktree row in the
 /// registry) can still spawn an isolated delegate worktree branched from the
-/// project's HEAD and cleanly merge its committed changes back into the project.
+/// project's HEAD, but finishing is not permission to change that project.
 #[tokio::test]
 async fn non_isolated_session_can_create_and_settle_standalone_delegate_worktree() {
     let dir = tempfile::tempdir().unwrap();
@@ -450,17 +450,31 @@ async fn non_isolated_session_can_create_and_settle_standalone_delegate_worktree
     assert_ne!(delegate_root, project);
     assert_eq!(read(&delegate_root.join("f.txt")), "one\ntwo\nthree\n");
 
-    // Mutate inside delegate worktree; project working tree remains untouched until settlement.
+    let original = git_cmd(&project, &["rev-parse", "HEAD"]);
+    fs::write(project.join("f.txt"), "user work\n").unwrap();
     fs::write(delegate_root.join("feature.txt"), "from delegate\n").unwrap();
     assert!(!project.join("feature.txt").exists());
 
     let settled = settle_delegate_worktree(&state, &git, &session, "standalone-1", true)
         .await
         .unwrap();
-    assert_eq!(settled, DelegateSettlement::Merged { commits: 1 });
-    assert_eq!(read(&project.join("feature.txt")), "from delegate\n");
+    let report = serde_json::to_value(settled).unwrap();
+    assert_eq!(report["result"], "review");
+    assert_eq!(report["path"], delegate_root.to_string_lossy().as_ref());
+    assert_eq!(report["branch"], info.branch);
+    assert_eq!(git_cmd(&project, &["rev-parse", "HEAD"]), original);
+    assert_eq!(git_cmd(&delegate_root, &["rev-parse", "HEAD"]), original);
+    assert!(!project.join("feature.txt").exists());
+    assert_eq!(read(&project.join("f.txt")), "user work\n");
+    let resumed = create_delegate_worktree(&state, &git, &session, "standalone-1")
+        .await
+        .unwrap();
+    assert_eq!(resumed.branch, info.branch);
+    assert_eq!(read(&delegate_root.join("feature.txt")), "from delegate\n");
+    fs::remove_file(delegate_root.join("feature.txt")).unwrap();
+    let empty = settle_delegate_worktree(&state, &git, &session, "standalone-1", true)
+        .await
+        .unwrap();
+    assert_eq!(empty, DelegateSettlement::NoChanges);
     assert!(!delegate_root.exists());
-    assert!(registry::for_owner(&state.lock().await.db, &session, Some("standalone-1"))
-        .unwrap()
-        .is_none());
 }

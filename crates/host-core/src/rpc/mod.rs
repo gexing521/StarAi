@@ -4528,12 +4528,7 @@ async fn handle_request(
             if p.write_scope.is_some() && remote_workspace.is_some() {
                 return Err(remote_tools::unsupported_write_scope());
             }
-            if p.write_scope.is_some() && p.delegation_id.is_some() {
-                crate::session_worktrees::delegate::wait_delegate_setup_if_running(&state, &p.session_id, p.delegation_id.as_deref())
-                    .await
-                    .map_err(worktree_rpc::to_rpc)?;
-            }
-            // Register before permission evaluation so tools.abort cancels approval waits.
+            // Register before setup and permission evaluation so both waits can be stopped.
             let cancellation_receiver = if matches!(
                 p.tool_name.as_str(),
                 "Bash" | "GenerateImages" | "GenerateVideo" | "GenerateAudio"
@@ -4570,6 +4565,10 @@ async fn handle_request(
             };
 
             let outcome: Result<Value, JsonRpcError> = async {
+                if !worktree_rpc::wait_for_scoped_setup(&state, &p, &cancellation_receiver).await? {
+                    return serde_json::to_value(tool_aborted_result(&p, call_started))
+                        .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"));
+                }
                 let (
                     auto_decision,
                     workspace_path,

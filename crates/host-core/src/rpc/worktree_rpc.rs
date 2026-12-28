@@ -61,6 +61,26 @@ fn str_param<'a>(params: &'a Value, name: &str) -> Result<&'a str, JsonRpcError>
         .ok_or_else(|| rpc_err(1002, format!("{name} required"), "INVALID_PARAMS"))
 }
 
+/// A scoped writer must observe a ready checkout, but never outlive Stop
+/// just because the project's setup command is still running.
+pub(super) async fn wait_for_scoped_setup(
+    state: &Arc<Mutex<AppState>>,
+    params: &crate::tools::ToolsExecuteParams,
+    cancellation: &Option<tokio::sync::watch::Receiver<bool>>,
+) -> Result<bool, JsonRpcError> {
+    if params.write_scope.is_none() || params.delegation_id.is_none() {
+        return Ok(true);
+    }
+    let mut cancel = cancellation.clone();
+    tokio::select! {
+        biased;
+        _ = super::wait_for_tool_cancellation(&mut cancel) => Ok(false),
+        result = delegate::wait_delegate_setup_if_running(
+            state, &params.session_id, params.delegation_id.as_deref(),
+        ) => result.map(|()| true).map_err(to_rpc),
+    }
+}
+
 pub(super) async fn handle(
     state: &Arc<Mutex<AppState>>,
     method: &str,

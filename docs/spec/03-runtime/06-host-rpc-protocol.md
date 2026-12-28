@@ -749,8 +749,12 @@ Additive `worktree.*` methods; no protocol version bump. Failures use code
   project is `NOT_FOUND`). The command runs once in each new worktree.
 - `worktree.delegate.create({ sessionId, delegationId })` → `{ worktree }` and
   `worktree.delegate.settle({ sessionId, delegationId, merge })` →
-  `{ settlement }` — agent-runtime only, for `Write`/`Edit` delegates of an
-  isolated session (03-tools-and-permissions §10.2). Both use a 10-minute
+  `{ settlement }` — agent-runtime only, for isolated-session writers and
+  explicit local Git worktrees (03-tools-and-permissions §10.2). In an
+  ordinary project `merge: true` means successful completion, not permission
+  to update the project branch. A changed checkout returns
+  `{ result: "review", path, branch }` for the parent report; an unchanged
+  checkout is removed. Isolated-session merges are unchanged. Both use a 10-minute
   transport deadline (`WORKTREE_DELEGATE_RPC_TIMEOUT_MS`) because they may
   wait for the session's tools before committing and merging.
 

@@ -3,6 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
+/// Keep a setup pending until the test releases the guard, without a shell timer.
+pub(crate) fn hold_setup(id: &str) -> impl Drop {
+    super::lifecycle::register_setup_waiter(id)
+}
+
 pub fn git_cmd(dir: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
         .arg("-C")
