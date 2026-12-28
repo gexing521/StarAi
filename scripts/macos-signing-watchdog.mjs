@@ -69,10 +69,11 @@ const DEFAULT_HEARTBEAT_SECONDS = 60;
  * Apple ID keep a length guard so a short, innocuous value cannot rewrite
  * unrelated log text.
  */
-const REDACT_ENV_KEYS = ["CSC_LINK", "APPLE_ID"];
+const REDACT_ENV_KEYS = ["CSC_LINK", "APPLE_ID", "STARAI_MAC_SELF_SIGN_P12_BASE64"];
 const REDACT_ALWAYS_ENV_KEYS = [
   "CSC_KEY_PASSWORD",
   "APPLE_APP_SPECIFIC_PASSWORD",
+  "STARAI_MAC_SELF_SIGN_P12_PASSWORD",
 ];
 /**
  * `-k` is in the list because `security set-key-partition-list ... -k <p12
