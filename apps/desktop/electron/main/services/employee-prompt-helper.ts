@@ -35,6 +35,23 @@ export function parseEmployeeModelPin(
 
 const STOP_WORDS = /^(?:the|how|what|why|please|and|this|that|for|our|was|did|with|from|into|about|have|will|should|can|could)$/i;
 const HAN_RE = /\p{Script=Han}/u;
+const HAN_STOP_WORDS = /^(?:一下|今天|什么|帮我|请问|怎么|如何|可以|是否|查询|这个|那个|我们|你们)$/u;
+const wordSegmenter = new Intl.Segmenter("zh", { granularity: "word" });
+const MAX_KNOWLEDGE_SEARCHES = 4;
+
+function queryCandidates(token: string): string[] {
+  if (!HAN_RE.test(token)) return STOP_WORDS.test(token) ? [] : [token];
+  const words = Array.from(wordSegmenter.segment(token), part => part.segment)
+    .filter(word => word.length >= 2 && !HAN_STOP_WORDS.test(word));
+  if (token.length <= 4 && !HAN_STOP_WORDS.test(token)) words.unshift(token);
+  // ICU can split an unfamiliar compound into individual characters. Keep
+  // adjacent pairs as a fallback, behind recognized words and identifiers.
+  for (let i = token.length - 2; i >= 0 && words.length < MAX_KNOWLEDGE_SEARCHES; i--) {
+    const pair = token.slice(i, i + 2);
+    if (!words.includes(pair) && !HAN_STOP_WORDS.test(pair)) words.push(pair);
+  }
+  return [...new Set(words)].slice(0, MAX_KNOWLEDGE_SEARCHES);
+}
 
 export function extractEmployeeQueryTerms(prompt: string): string[] {
   const cleaned = prompt
@@ -42,32 +59,15 @@ export function extractEmployeeQueryTerms(prompt: string): string[] {
     .replace(/@[\w\u4e00-\u9fff-]+/g, " ")
     .toLowerCase();
   const terms: string[] = [];
-  const push = (term: string) => {
-    if (!term || terms.includes(term)) return;
-    terms.push(term);
-  };
   const matches = cleaned.match(/[a-z0-9][a-z0-9_.-]{1,47}|[\p{Script=Han}]{2,}/gu) ?? [];
-  for (const token of matches) {
-    if (terms.length >= 8) break;
-    if (HAN_RE.test(token)) {
-      if (token.length <= 4) {
-        push(token);
-      } else {
-        // Generate sliding 2- and 3-char Han grams from unspaced CJK phrases so
-        // substring search in `employee_knowledge` matches actual domain terms.
-        for (let i = token.length - 3; i >= 0 && terms.length < 8; i -= 1) {
-          push(token.slice(i, i + 3));
-        }
-        if (terms.length < 8) {
-          for (let i = token.length - 2; i >= 0 && terms.length < 8; i -= 2) {
-            push(token.slice(i, i + 2));
-          }
-        }
-      }
-      continue;
+  const groups = [...new Set(matches)].map(queryCandidates);
+  // Give each clause a first choice before any one phrase can fill the list.
+  for (let rank = 0; rank < MAX_KNOWLEDGE_SEARCHES; rank++) {
+    for (const group of groups) {
+      const term = group[rank];
+      if (term && !terms.includes(term)) terms.push(term);
+      if (terms.length === MAX_KNOWLEDGE_SEARCHES) return terms;
     }
-    if (STOP_WORDS.test(token)) continue;
-    push(token);
   }
   return terms;
 }

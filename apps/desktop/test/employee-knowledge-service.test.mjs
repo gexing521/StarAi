@@ -159,6 +159,12 @@ test("applyEmployeeMemoryIteration deduplicates, forgets outdated notes, and rot
   }
 });
 
+test("mixed queries retain short business terms, later clauses and Latin identifiers in four searches", () => {
+  const terms = extractEmployeeQueryTerms("帮我查一下今天的订单退款规则是什么，CRM，发票");
+  assert.deepEqual(new Set(terms), new Set(["订单", "退款", "crm", "发票"]));
+  assert.deepEqual(extractEmployeeQueryTerms("@demo How can I use Foo.Bar Foo.Bar?"), ["use", "foo.bar"]);
+});
+
 test("extractEmployeeQueryTerms tokenizes unspaced CJK queries and retrieves matching knowledge", async () => {
   const terms = extractEmployeeQueryTerms("@发布助手 帮我查一下企业站蓝绿发布与回滚策略");
   assert.ok(terms.length >= 2, `expected CJK grams, got ${JSON.stringify(terms)}`);
