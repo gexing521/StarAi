@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { GenericProvider } from "electron-updater/out/providers/GenericProvider.js";
 import { NsisUpdater } from "electron-updater/out/NsisUpdater.js";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { registerHooks } from "node:module";
@@ -19,7 +19,7 @@ const electronStub = "data:text/javascript," + encodeURIComponent(`
   export const shell = { openExternal: async (url) => opened.push(url) };
 `);
 const updaterStub = "data:text/javascript," + encodeURIComponent(`
-  export default { NsisUpdater: class {}, autoUpdater: {} };
+  export default { BaseUpdater: class {}, NsisUpdater: class {}, autoUpdater: {} };
 `);
 const hooks = registerHooks({
   resolve(specifier, context, next) {
@@ -308,13 +308,45 @@ test("a missing CDN manifest reports a feed error and keeps manual recovery on t
   controller.dispose();
 });
 
-test("only Developer ID releases offer in-place installation on macOS", async (t) => {
-  for (const signed of [false, true]) {
+test("macOS supports in-app updates for both Developer ID and installed ad-hoc bundles while keeping translocated mounts manual", async (t) => {
+  const bundleRoot = await mkdtemp(join(tmpdir(), "starai-mac-app-"));
+  t.after(() => rm(bundleRoot, { recursive: true, force: true }));
+  const writableApp = join(bundleRoot, "StarAI.app");
+  await mkdir(join(writableApp, "Contents", "MacOS"), { recursive: true });
+  await writeFile(
+    join(writableApp, "Contents", "Info.plist"),
+    "<plist><dict><key>CFBundleIdentifier</key><string>com.starailink.desktop</string></dict></plist>",
+  );
+  const translocatedApp = "/private/var/folders/xx/yy/T/AppTranslocation/1234/d/StarAI.app";
+
+  for (const { label, signed, macBundlePath, expectInApp, expectedFeed } of [
+    {
+      label: "developer-id",
+      signed: true,
+      macBundlePath: writableApp,
+      expectInApp: true,
+      expectedFeed: "latest-mac.yml",
+    },
+    {
+      label: "adhoc-installed",
+      signed: false,
+      macBundlePath: writableApp,
+      expectInApp: true,
+      expectedFeed: "manual-mac.yml",
+    },
+    {
+      label: "adhoc-translocated",
+      signed: false,
+      macBundlePath: translocatedApp,
+      expectInApp: false,
+      expectedFeed: "manual-mac.yml",
+    },
+  ]) {
     const paths = await profile(t, "provider: generic\n", signed ? { piMacUpdateSigning: "developer-id" } : {});
     const updater = makeAutoUpdater();
     const base = "https://download.starlinkaisite.com/updates/";
     const provider = new GenericProvider({ provider: "generic", url: base }, updater, { platform: "darwin" });
-    const file = signed ? "StarAI-0.0.2-arm64-mac.zip" : "StarAI-0.0.2-arm64.dmg";
+    const file = "StarAI-0.0.2-arm64-mac.zip";
     let manifest;
     provider.httpRequest = async (url) => {
       manifest = url.href;
@@ -322,30 +354,69 @@ test("only Developer ID releases offer in-place installation on macOS", async (t
     };
     updater.checkForUpdates = async () => {
       const info = await provider.getLatestVersion();
-      assert.equal(provider.resolveFiles(info)[0].url.href, base + file);
+      assert.equal(provider.resolveFiles(info)[0].url.href, base + file, label);
       updater.emit("update-available", info);
       return null;
     };
     const controller = new AppUpdaterController({
-      ...paths, logger: noopLogger, send() {}, currentVersion: "0.0.1",
-      platform: "darwin", isPackaged: true, autoUpdater: updater,
+      ...paths,
+      macBundlePath,
+      logger: noopLogger,
+      send() {},
+      currentVersion: "0.0.1",
+      platform: "darwin",
+      isPackaged: true,
+      autoUpdater: updater,
       readUpdateSettings: async () => ({ updatePreference: "automatic" }),
     });
     await controller.check();
     controller.setPreference("automatic");
-    assert.equal(manifest, base + (signed ? "latest-mac.yml" : "manual-mac.yml"));
-    assert.equal(updater.channel, signed ? undefined : "manual");
-    if (!signed) assert.equal(updater.allowDowngrade, false);
-    assert.equal(controller.getState().automaticSupported, signed);
-    assert.equal(controller.getState().mode, signed ? "in-app" : "manual");
-    assert.equal(controller.getState().availableVersion, "0.0.2");
-    assert.equal(updater.autoDownload, signed);
-    assert.equal(updater.autoInstallOnAppQuit, signed);
-    if (!signed) {
-      assert.equal(controller.getState().manualReminder, true);
+    assert.equal(manifest, base + expectedFeed, label);
+    assert.equal(updater.channel, signed ? undefined : "manual", label);
+    if (!signed) assert.equal(updater.allowDowngrade, false, label);
+    assert.equal(controller.getState().automaticSupported, expectInApp, label);
+    assert.equal(controller.getState().mode, expectInApp ? "in-app" : "manual", label);
+    assert.equal(controller.getState().availableVersion, "0.0.2", label);
+    assert.equal(updater.autoDownload, expectInApp, label);
+    assert.equal(updater.autoInstallOnAppQuit, expectInApp, label);
+    if (!expectInApp) {
+      assert.equal(controller.getState().manualReminder, true, label);
       await assert.rejects(controller.download(), /not supported/);
       assert.throws(() => controller.install(), /no downloaded update/);
     }
     controller.dispose();
   }
+});
+
+test("mandatory macOS delivery stages in-app updates for installed ad-hoc bundles", async (t) => {
+  const bundleRoot = await mkdtemp(join(tmpdir(), "starai-mac-req-"));
+  t.after(() => rm(bundleRoot, { recursive: true, force: true }));
+  const writableApp = join(bundleRoot, "StarAI.app");
+  await mkdir(join(writableApp, "Contents", "MacOS"), { recursive: true });
+
+  const engine = makeAutoUpdater();
+  let downloads = 0;
+  engine.checkForUpdates = async () => {
+    engine.emit("update-available", { version: "0.0.30" });
+    return { isUpdateAvailable: true, updateInfo: { version: "0.0.30" }, downloadPromise: null };
+  };
+  engine.downloadUpdate = async () => {
+    downloads++;
+    engine.emit("update-downloaded", { version: "0.0.30" });
+    return ["StarAI-0.0.30-arm64-mac.zip"];
+  };
+  const controller = new AppUpdaterController({
+    ...await profile(t, "provider: generic\n"),
+    macBundlePath: writableApp,
+    logger: noopLogger,
+    send() {},
+    currentVersion: "0.0.29",
+    platform: "darwin",
+    isPackaged: true,
+    autoUpdater: engine,
+  });
+  t.after(() => controller.dispose());
+  assert.equal(await controller.stageRequiredUpdate("0.0.30"), "staged");
+  assert.equal(downloads, 1);
+  assert.equal(engine.autoInstallOnAppQuit, true);
 });

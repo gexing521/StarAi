@@ -101,6 +101,7 @@ test("adopting a relocated cache carries the NSIS delta baseline and removes the
     const activeCache = join(root, "D-drive", "@pi-updater");
     await mkdir(join(oldCache, "pending"), { recursive: true });
     await writeFile(join(oldCache, "installer.exe"), "installed version baseline");
+    await writeFile(join(oldCache, "update.zip"), "mac zip baseline");
     await writeFile(join(oldCache, "current.blockmap"), "installed version map");
     await writeFile(join(oldCache, "pending", "old-setup.exe"), "old installer");
 
@@ -108,6 +109,7 @@ test("adopting a relocated cache carries the NSIS delta baseline and removes the
 
     assert.equal(await readFile(join(activeCache, "pending", "old-setup.exe"), "utf8"), "old installer");
     assert.equal(await readFile(join(activeCache, "installer.exe"), "utf8"), "installed version baseline");
+    assert.equal(await readFile(join(activeCache, "update.zip"), "utf8"), "mac zip baseline");
     assert.equal(await readFile(join(activeCache, "current.blockmap"), "utf8"), "installed version map");
     await assert.rejects(readdir(oldCache), { code: "ENOENT" });
   });

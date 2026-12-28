@@ -26,6 +26,8 @@ export const UPDATE_CACHE_DIR_ENV = "PI_DESKTOP_UPDATE_CACHE_DIR";
 export const UPDATE_DOWNLOAD_DIR_NAME = "pending";
 /** NSIS baseline copy (`CURRENT_APP_INSTALLER_FILE_NAME`). */
 export const UPDATE_INSTALLER_BASELINE_NAME = "installer.exe";
+/** macOS ZIP differential baseline copy (`CURRENT_MAC_APP_ZIP_FILE_NAME`). */
+export const UPDATE_MAC_ZIP_BASELINE_NAME = "update.zip";
 /** Installed-version block map used alongside the differential baseline. */
 export const UPDATE_BLOCKMAP_BASELINE_NAME = "current.blockmap";
 
@@ -130,6 +132,7 @@ export async function adoptRelocatedUpdateCache(
   await mkdir(activeCacheDir, { recursive: true });
   for (const name of [
     UPDATE_INSTALLER_BASELINE_NAME,
+    UPDATE_MAC_ZIP_BASELINE_NAME,
     UPDATE_BLOCKMAP_BASELINE_NAME,
   ]) {
     const legacyBaseline = join(legacyCacheDir, name);

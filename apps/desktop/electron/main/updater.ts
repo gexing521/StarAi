@@ -5,8 +5,11 @@
  * Discovery always tracks the latest stable
  * release (`allowPrerelease = false`) so RC installs still graduate to newer
  * stables. Delivery mode per install:
- *  - Windows NSIS / Linux AppImage / Developer ID macOS → full in-app flow: silent
- *    background download, "restart to update" prompt, install-on-quit fallback.
+ *  - Windows NSIS / Linux AppImage / macOS installed `.app` (Developer ID
+ *    Squirrel.Mac or ad-hoc quarantine-free ZIP replacement) → full in-app
+ *    flow: silent background download, "restart to update" prompt,
+ *    install-on-quit fallback.
+ *  - macOS read-only disk image (`.dmg`) or App Translocation → notify + link.
  *  - Windows ZIP / legacy portable (`piDistribution = "zip"` or
  *    `PORTABLE_EXECUTABLE_FILE`) → notify + link. The
  *    NSIS installer must not replace a no-install run.
@@ -45,6 +48,11 @@ import { downloadRequired, meetsFloor, type RequiredResult } from "./windows-req
 import { compareReleaseVersions } from "./release-version.ts";
 import { packagedUpdateProvider, readPackagedMetadata } from "./update-metadata.ts";
 import {
+  AdhocMacUpdater,
+  resolveMacSelfUpdateTarget,
+  type MacSelfUpdateTarget,
+} from "./mac-adhoc-updater.ts";
+import {
   resolveDefaultUpdatePreference,
   resolveEffectiveUpdatePreference,
   resolveStoredUpdatePreference,
@@ -58,7 +66,7 @@ export { compareReleaseVersions };
 export { resolveUpdateMode } from "./update-policy";
 export type { WindowsDistribution } from "./update-policy";
 
-const { NsisUpdater, autoUpdater } = electronUpdaterPkg;
+const { NsisUpdater } = electronUpdaterPkg;
 
 /** Windows NSIS updater with a caller-selected cache base. */
 class RelocatedNsisUpdater extends NsisUpdater {
@@ -71,8 +79,17 @@ class RelocatedNsisUpdater extends NsisUpdater {
 function createRelocatedUpdater(
   platform: NodeJS.Platform,
   baseCachePath: string,
+  options: { isDeveloperId?: boolean; macTarget?: MacSelfUpdateTarget | null; logger?: Logger } = {},
 ): AppUpdater | null {
-  return platform === "win32" ? new RelocatedNsisUpdater(baseCachePath) : null;
+  if (platform === "win32") return new RelocatedNsisUpdater(baseCachePath);
+  if (platform === "darwin" && !options.isDeveloperId) {
+    return new AdhocMacUpdater({
+      baseCachePath,
+      target: options.macTarget,
+      logger: options.logger,
+    });
+  }
+  return null;
 }
 
 export const RELEASES_URL = "https://starlinkaisite.com/download";
@@ -123,6 +140,8 @@ export type UpdaterOptions = {
   distribution?: WindowsDistribution;
   resourcesPath?: string;
   appPath?: string;
+  /** Overrides `.app` bundle target resolution for macOS tests. */
+  macBundlePath?: string | null;
   fetchImpl?: typeof fetch;
 };
 
@@ -194,10 +213,26 @@ export class AppUpdaterController {
     this.isPackaged = isPackaged;
     this.env = process.env;
     this.distribution = distribution;
-    // Squirrel.Mac requires the installed bundle and update to have the same
-    // signing identity. Only the Developer ID release lane sets this marker.
-    this.automaticSupported = supportsAutomaticUpdates(platform, isPackaged, this.env)
-      && (platform !== "darwin" || metadata?.developerId === true);
+    const isDeveloperId = metadata?.developerId === true;
+    const macTarget =
+      platform === "darwin" && isPackaged && !isDeveloperId
+        ? options.macBundlePath !== undefined
+          ? resolveMacSelfUpdateTarget({ bundlePath: options.macBundlePath })
+          : resolveMacSelfUpdateTarget() ??
+            (options.autoUpdater
+              ? {
+                  bundlePath: "/Applications/StarAI.app",
+                  parentDir: "/Applications",
+                  bundleId: "com.starailink.desktop",
+                  directlyWritable: true,
+                }
+              : null)
+        : null;
+    // Developer ID builds use Squirrel.Mac; ad-hoc macOS builds use our
+    // quarantine-free ZIP bundle replacer whenever installed in a writable .app.
+    this.automaticSupported =
+      supportsAutomaticUpdates(platform, isPackaged, this.env) &&
+      (platform !== "darwin" || isDeveloperId || macTarget !== null);
     this.defaultPreference = resolveEffectiveUpdatePreference(
       resolveDefaultUpdatePreference(platform, isPackaged, this.env, distribution),
       this.automaticSupported,
@@ -224,7 +259,11 @@ export class AppUpdaterController {
     const relocated =
       mode !== "in-app" || !requestedCacheBasePath
         ? null
-        : createRelocatedUpdater(platform, requestedCacheBasePath);
+        : createRelocatedUpdater(platform, requestedCacheBasePath, {
+            isDeveloperId,
+            macTarget,
+            logger: this.logger,
+          });
     const activeBasePath =
       relocated && requestedCacheBasePath
         ? requestedCacheBasePath
@@ -238,9 +277,14 @@ export class AppUpdaterController {
         { data: { platform } },
       );
     }
-    this.autoUpdater = options.autoUpdater ?? relocated ?? autoUpdater;
-    if (platform === "darwin" && provider === "generic" && !this.automaticSupported) {
-      // Manual releases may be newer than the latest signed Squirrel ZIP.
+    this.autoUpdater =
+      options.autoUpdater ??
+      relocated ??
+      (platform === "darwin" && !isDeveloperId
+        ? new AdhocMacUpdater({ target: macTarget, logger: this.logger })
+        : electronUpdaterPkg.autoUpdater);
+    if (platform === "darwin" && provider === "generic" && !isDeveloperId) {
+      // Non-Developer-ID releases publish their macOS ZIP + DMG feed to manual-mac.yml.
       this.autoUpdater.channel = "manual";
       this.autoUpdater.allowDowngrade = false;
     }
@@ -780,7 +824,12 @@ export class AppUpdaterController {
   }
 
   async stageRequiredUpdate(floor: string): Promise<RequiredResult> {
-    if (this.platform !== "win32" || !this.isPackaged || this.distribution !== "installed" || this.env.PORTABLE_EXECUTABLE_FILE) return "unsupported";
+    const canStageWin =
+      this.platform === "win32" &&
+      this.distribution === "installed" &&
+      !this.env.PORTABLE_EXECUTABLE_FILE;
+    const canStageMac = this.platform === "darwin" && this.automaticSupported;
+    if (!this.isPackaged || (!canStageWin && !canStageMac)) return "unsupported";
     const ready = () => this.state.status === "downloaded" && meetsFloor(this.state.availableVersion, floor);
     this.requiredFloor = floor;
     this.resumeDismissedVersion = undefined;

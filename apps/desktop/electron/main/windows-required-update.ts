@@ -40,7 +40,7 @@ export function clearRequiredUpdate() {
 }
 
 export async function stageWindowsUpdate(floor: string, running: boolean): Promise<RequiredResult> {
-  if (process.platform !== "win32") return "unsupported";
+  if (process.platform !== "win32" && process.platform !== "darwin") return "unsupported";
   if (running) return active ? active.stageRequiredUpdate(floor) : "failed";
   const { stageBeforeBoot } = await import("./windows-update-boot.ts");
   return stageBeforeBoot(floor);
