@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
   isMachOBinary,
@@ -277,5 +278,46 @@ test(
 
     // Confirm v0.0.31 (with a different binary CDHash) satisfies v0.0.30's TCC Designated Requirement!
     execFileSync("codesign", ["--verify", "--deep", "--strict", `-R=${expectedReq}`, v31App]);
+  },
+);
+
+test(
+  "a killed signing process leaves no temporary files or user search-list entry",
+  { skip: process.platform !== "darwin" },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "starai-interrupted-sign-"));
+    const list = () => execFileSync("/usr/bin/security", ["list-keychains", "-d", "user"], { encoding: "utf8" });
+    const before = list();
+    t.after(async () => {
+      for (const name of await readdir(root)) {
+        if (name.startsWith("starai-selfsign-")) {
+          spawnSync("/usr/bin/security", ["delete-keychain", join(root, name, "signing.keychain-db")]);
+        }
+      }
+      await rm(root, { recursive: true, force: true });
+    });
+
+    // Interrupt at the PKCS#12 import boundary, after registration but before
+    // any signing material is needed. SIGKILL cannot run the signer's finally.
+    const signing = new URL("../build/after-pack-macos-adhoc-sign.mjs", import.meta.url);
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+      import { execFileSync } from "node:child_process";
+      import { signMacAppWithSelfSignedCert } from ${JSON.stringify(signing.href)};
+      signMacAppWithSelfSignedCert({
+        credentials: {
+          p12Bytes: Buffer.from("test fixture"),
+          get password() {
+            const list = execFileSync("/usr/bin/security", ["list-keychains", "-d", "user"], { encoding: "utf8" });
+            if (!list.includes(process.env.TMPDIR)) throw new Error("Test keychain not registered");
+            process.kill(process.pid, "SIGKILL");
+          },
+        },
+      });
+    `], { env: { ...process.env, TMPDIR: root }, encoding: "utf8", timeout: 15_000 });
+    assert.equal(child.signal, "SIGKILL", child.stderr);
+    const deadline = Date.now() + 10_000;
+    while ((await readdir(root)).length && Date.now() < deadline) await delay(50);
+    assert.deepEqual(await readdir(root), []);
+    assert.equal(list(), before);
   },
 );

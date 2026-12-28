@@ -24,11 +24,11 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync, statfsSync, statSync } from "node:fs";
-import { copyFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import electronUpdaterPkg from "electron-updater";
 import type { Logger } from "./logger";
-import { relocateUpdateCacheBasePath, UPDATE_MAC_ZIP_BASELINE_NAME } from "./update-cache";
+import { relocateUpdateCacheBasePath, UPDATE_BLOCKMAP_BASELINE_NAME, UPDATE_MAC_ZIP_BASELINE_NAME } from "./update-cache";
 import { consumeMacUpdateAttempt, recordMacUpdateAttempt } from "./mac-update-recovery.ts";
 
 const { BaseUpdater } = electronUpdaterPkg;
@@ -332,6 +332,8 @@ TARGET_APP="$2"
 STAGE_APP="$3"
 BACKUP_APP="$4"
 ORIG_OWNER="$5"
+GUI_UID="$6"
+RELAUNCH="$7"
 
 rm -rf "$STAGE_APP" "$BACKUP_APP" 2>/dev/null || true
 /usr/bin/ditto --noqtn "$EXTRACTED_APP" "$STAGE_APP"
@@ -348,10 +350,22 @@ if ! mv "$STAGE_APP" "$TARGET_APP"; then
   exit 1
 fi
 /usr/bin/xattr -dr com.apple.quarantine "$TARGET_APP" 2>/dev/null || true
+# Launch in the requesting user's GUI session, never as the administrator.
+# Keep the same authorization to undo the swap if LaunchServices refuses it.
+if [ "$RELAUNCH" = "1" ] && ! /bin/launchctl asuser "$GUI_UID" /usr/bin/sudo -u "#$GUI_UID" /usr/bin/open -n "$TARGET_APP"; then
+  if [ -d "$BACKUP_APP" ] && mv "$TARGET_APP" "$STAGE_APP"; then
+    if mv "$BACKUP_APP" "$TARGET_APP"; then
+      rm -rf "$STAGE_APP" 2>/dev/null || true
+    else
+      mv "$STAGE_APP" "$TARGET_APP" || true
+    fi
+  fi
+  exit 1
+fi
 rm -rf "$BACKUP_APP" 2>/dev/null || true
 EOS
   chmod 700 "$ELEVATED_HELPER"
-  /usr/bin/osascript - "$ELEVATED_HELPER" "$EXTRACTED_APP" "$STARAI_UPDATE_TARGET" "$STAGE_APP" "$BACKUP_APP" "$ORIG_OWNER" <<'APPLESCRIPT'
+  /usr/bin/osascript - "$ELEVATED_HELPER" "$EXTRACTED_APP" "$STARAI_UPDATE_TARGET" "$STAGE_APP" "$BACKUP_APP" "$ORIG_OWNER" "$(id -u)" "$STARAI_UPDATE_RELAUNCH" <<'APPLESCRIPT'
 on run argv
   set cmd to "/bin/sh"
   repeat with arg in argv
@@ -366,6 +380,7 @@ if ! swap_direct; then
   if [ "\${STARAI_UPDATE_ALLOW_ELEVATION:-0}" = "1" ]; then
     echo "direct bundle swap lacked permission; requesting macOS administrator elevation"
     swap_elevated
+    STARAI_UPDATE_RELAUNCH=0
   else
     echo "direct bundle swap failed during silent quit; keeping existing app and staged archive"
     exit 1
@@ -384,6 +399,15 @@ if [ "$STARAI_UPDATE_RELAUNCH" = "1" ] && ! /usr/bin/open -n "$STARAI_UPDATE_TAR
   exit 1
 fi
 rm -rf "$BACKUP_APP" 2>/dev/null || true
+# Only a successful swap can replace the installed differential baseline.
+# A hard link avoids duplicating the archive and survives pending cleanup.
+if [ "\${STARAI_UPDATE_CACHE_BASELINE:-0}" = "1" ]; then
+  if ! (ln "$STARAI_UPDATE_ZIP" "$WORK_DIR/installed.zip" &&
+        rm -f "$STARAI_UPDATE_STAGE_ROOT/${UPDATE_BLOCKMAP_BASELINE_NAME}" &&
+        mv -f "$WORK_DIR/installed.zip" "$STARAI_UPDATE_STAGE_ROOT/${UPDATE_MAC_ZIP_BASELINE_NAME}"); then
+    echo "could not promote macOS differential baseline; full downloads remain available"
+  fi
+fi
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] update installed to $STARAI_UPDATE_TARGET"
 `;
 
@@ -395,6 +419,7 @@ export type MacBundleUpdateEnvInput = {
   stageRoot: string;
   relaunch: boolean;
   allowElevation: boolean;
+  cacheBaseline?: boolean;
   logPath?: string;
   baseEnv?: NodeJS.ProcessEnv;
 };
@@ -410,6 +435,7 @@ export function buildMacBundleUpdateEnv(input: MacBundleUpdateEnvInput): NodeJS.
   env.STARAI_UPDATE_STAGE_ROOT = input.stageRoot;
   env.STARAI_UPDATE_RELAUNCH = input.relaunch ? "1" : "0";
   env.STARAI_UPDATE_ALLOW_ELEVATION = input.allowElevation ? "1" : "0";
+  env.STARAI_UPDATE_CACHE_BASELINE = input.cacheBaseline === false ? "0" : "1";
   if (input.logPath) {
     env.STARAI_UPDATE_LOG = input.logPath;
   } else {
@@ -466,16 +492,13 @@ export class AdhocMacUpdater extends BaseUpdater {
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const helper = (this as any).downloadedUpdateHelper;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (this as any).executeDownload({
       fileExtension: "zip",
       fileInfo: zipFileInfo,
       downloadUpdateOptions,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       task: async (destinationFile: string, downloadOptions: any) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const cacheDir: string | undefined = ((this as any).downloadedUpdateHelper ?? helper)?.cacheDir;
+        const cacheDir = this.downloadedUpdateHelper?.cacheDir;
         const baselineZipPath = cacheDir
           ? join(cacheDir, UPDATE_MAC_ZIP_BASELINE_NAME)
           : null;
@@ -502,18 +525,9 @@ export class AdhocMacUpdater extends BaseUpdater {
             downloadOptions,
           );
         }
-        if (!downloadUpdateOptions.disableDifferentialDownload && baselineZipPath) {
-          try {
-            await copyFile(destinationFile, baselineZipPath);
-          } catch (error) {
-            this.appLogger?.app(
-              "updater",
-              "warn",
-              "unable to cache macOS update.zip differential baseline",
-              { data: { detail: String(error) } },
-            );
-          }
-        }
+        // AppUpdater otherwise promotes the pending map on download, before
+        // the ZIP is installed. The next delta can fetch the installed map.
+        await rm(join(dirname(destinationFile), UPDATE_BLOCKMAP_BASELINE_NAME), { force: true });
       },
     });
   }
@@ -557,6 +571,7 @@ export class AdhocMacUpdater extends BaseUpdater {
       targetBundlePath: target.bundlePath,
       bundleId: target.bundleId,
       stageRoot: cacheDir,
+      cacheBaseline: !this.disableDifferentialDownload,
       relaunch: Boolean(options.isForceRunAfter),
       // Allow interactive macOS administrator prompt when the user explicitly
       // chose "Restart to update" (or during a mandatory boot upgrade), never

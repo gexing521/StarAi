@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   closeSync,
@@ -216,15 +216,6 @@ function collectMachOFiles(rootDir, { skipBundleDirs = false } = {}) {
   return results;
 }
 
-function parseKeychainList(output) {
-  const paths = [];
-  for (const line of output.split(/\r?\n/)) {
-    const trimmed = line.trim().replace(/^"|"$/g, "");
-    if (trimmed) paths.push(trimmed);
-  }
-  return paths;
-}
-
 function listCodeSigningIdentities() {
   try {
     return execFileSync("security", ["find-identity", "-v", "-p", "codesigning"], {
@@ -253,13 +244,9 @@ export function signMacAppWithSelfSignedCert({
   const keychainPath = path.join(tempDir, "signing.keychain-db");
   const keychainPassword = randomBytes(24).toString("hex");
 
-  const originalKeychainsOutput = execFileSync(
-    "security",
-    ["list-keychains", "-d", "user"],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  );
-  const originalKeychains = parseKeychainList(originalKeychainsOutput);
-
+  // codesign still needs this keychain in the search list on some macOS
+  // versions. A separate process observes EOF even on SIGKILL of the build.
+  const cleanup = watchSigningDirectory(tempDir);
   try {
     writeFileSync(p12Path, credentials.p12Bytes, { mode: 0o600 });
     execFileSync("security", ["create-keychain", "-p", keychainPassword, keychainPath], {
@@ -271,11 +258,14 @@ export function signMacAppWithSelfSignedCert({
     execFileSync("security", ["unlock-keychain", "-p", keychainPassword, keychainPath], {
       stdio: ["ignore", "pipe", "pipe"],
     });
-    execFileSync(
-      "security",
-      ["list-keychains", "-d", "user", "-s", keychainPath, ...originalKeychains],
-      { stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const current = execFileSync("/usr/bin/security", ["list-keychains", "-d", "user"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    }).split(/\r?\n/).map(line => line.trim().replace(/^"|"$/g, "")).filter(Boolean);
+    if (!current.includes(keychainPath)) {
+      execFileSync("/usr/bin/security", ["list-keychains", "-d", "user", "-s", keychainPath, ...current], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    }
     execFileSync(
       "security",
       [
@@ -392,26 +382,33 @@ export function signMacAppWithSelfSignedCert({
     });
     return { identitySha1, identityName };
   } finally {
-    if (originalKeychains.length > 0) {
-      try {
-        execFileSync(
-          "security",
-          ["list-keychains", "-d", "user", "-s", ...originalKeychains],
-          { stdio: ["ignore", "pipe", "pipe"] },
-        );
-      } catch {
-        // ignore cleanup failure
-      }
-    }
+    // delete-keychain removes only this entry, preserving concurrent changes.
     try {
-      execFileSync("security", ["delete-keychain", keychainPath], {
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      execFileSync("/usr/bin/security", ["delete-keychain", keychainPath], { stdio: "ignore" });
+      rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // ignore cleanup failure
+      console.warn("Retrying temporary signing keychain cleanup in the build guard");
+    } finally {
+      cleanup.end();
     }
-    rmSync(tempDir, { recursive: true, force: true });
   }
+}
+
+function watchSigningDirectory(tempDir) {
+  const guard = spawn("/bin/sh", ["-c", `
+    /bin/cat >/dev/null
+    [ -d "$1" ] || exit 0
+    /usr/bin/security delete-keychain "$1/signing.keychain-db" >/dev/null 2>&1 || true
+    /bin/rm -f "$1/cert.p12" "$1/signing.keychain-db"
+    /bin/rmdir "$1" 2>/dev/null || true
+  `, "signing-cleanup", tempDir], {
+    detached: true, stdio: ["pipe", "ignore", "ignore"],
+    env: { HOME: os.homedir(), PATH: "/usr/bin:/bin" },
+  });
+  guard.on("error", error => console.warn("Signing cleanup guard failed:", error.code));
+  if (!guard.pid) throw new Error("Unable to start signing cleanup guard");
+  guard.unref();
+  return guard.stdin;
 }
 
 export default async function afterPack(context) {

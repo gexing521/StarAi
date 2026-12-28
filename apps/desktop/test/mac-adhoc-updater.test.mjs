@@ -89,7 +89,7 @@ test("selectMacZipUpdateFile picks architecture-matching ZIP archives over DMGs"
   assert.equal(selectMacZipUpdateFile(files, false)?.info.url, "StarAI-0.0.30-x64-mac.zip");
 });
 
-test("AdhocMacUpdater downloads the architecture ZIP, caches update.zip baseline, and hands off install on quit", async (t) => {
+test("AdhocMacUpdater stages the architecture ZIP without changing the installed baseline", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "starai-adhoc-updater-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cacheBase = join(root, "cache-base");
@@ -169,14 +169,24 @@ test("AdhocMacUpdater downloads the architecture ZIP, caches update.zip baseline
     downloadedVersion = ev.version;
   });
 
+  const cache = join(cacheBase, "starai-desktop-updater");
+  await mkdir(cache, { recursive: true });
+  await writeFile(join(cache, "update.zip"), "installed archive");
+  await writeFile(join(cache, "current.blockmap"), "installed map");
+  updater.differentialDownloadInstaller = async (_file, _options, destination) => {
+    await writeFile(destination, archiveBytes);
+    await writeFile(join(dirname(destination), "current.blockmap"), "pending map");
+    return false;
+  };
   await updater.checkForUpdates();
   const files = await updater.downloadUpdate();
   assert.equal(downloadedVersion, "0.0.30");
   assert.equal(files.length, 1);
   assert.match(files[0], /StarAI-0\.0\.30-arm64-mac\.zip$/);
 
-  const cachedBaseline = await readFile(join(cacheBase, "starai-desktop-updater", "update.zip"));
-  assert.deepEqual(cachedBaseline, archiveBytes);
+  assert.equal(await readFile(join(cache, "update.zip"), "utf8"), "installed archive");
+  assert.equal(await readFile(join(cache, "current.blockmap"), "utf8"), "installed map");
+  assert.deepEqual(await readFile(files[0]), archiveBytes);
 
   const errors = [];
   updater.on("error", (error) => errors.push(error.message));
@@ -200,6 +210,7 @@ test("AdhocMacUpdater downloads the architecture ZIP, caches update.zip baseline
   assert.equal(spawned[0].STARAI_UPDATE_RELAUNCH, "1");
   assert.equal(spawned[0].STARAI_UPDATE_ALLOW_ELEVATION, "1");
   assert.equal(spawned[0].STARAI_UPDATE_ZIP, files[0]);
+  assert.equal(spawned[0].STARAI_UPDATE_CACHE_BASELINE, "1");
 });
 
 test(
@@ -285,6 +296,9 @@ int main(void) {
     // app before testing browser metadata on the passive-install path.
     const goodZip = join(root, "StarAI-0.0.30-arm64-mac.zip");
     execFileSync("ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", join(v2BuildDir, "StarAI.app"), goodZip]);
+    await writeFile(join(stageRoot, "update.zip"), "installed");
+    await writeFile(join(stageRoot, "current.blockmap"), "old map");
+    const archive = await readFile(goodZip);
     const rejectNewLaunch = waitForOpen.replace('&& ! /usr/bin/open -W -n "$STARAI_UPDATE_TARGET";', '&& ! false;');
     assert.notEqual(rejectNewLaunch, waitForOpen);
     assert.throws(() => execFileSync("/bin/sh", ["-c", rejectNewLaunch], {
@@ -293,6 +307,23 @@ int main(void) {
     assert.match(await readFile(join(installedApp, "Contents", "Info.plist"), "utf8"), /0\.0\.29/);
     assert.equal(await readFile(markerFile, "utf8"), "0.0.29");
     await rm(markerFile);
+    assert.equal(await readFile(join(stageRoot, "update.zip"), "utf8"), "installed");
+    assert.equal(await readFile(join(stageRoot, "current.blockmap"), "utf8"), "old map");
+
+    // Exercise the elevated helper on user-owned fixtures without requesting
+    // authorization. Only replace its LaunchServices handoff with a rejection.
+    const helper = MAC_BUNDLE_UPDATE_SCRIPT.match(/<<'EOS'\n([\s\S]+?)\nEOS\n/)?.[1];
+    assert.ok(helper);
+    const rejected = helper.replace(/! \/bin\/launchctl asuser [^\n]+?; then/, "! false; then");
+    assert.notEqual(rejected, helper);
+    const uid = String(process.getuid());
+    const backup = join(installDir, "backup.app");
+    assert.throws(() => execFileSync("/bin/sh", [
+      "-c", rejected, "test-helper", join(v2BuildDir, "StarAI.app"), installedApp,
+      join(installDir, "stage.app"), backup, `${uid}:${process.getgid()}`, uid, "1",
+    ]), error => error.status === 1);
+    assert.match(await readFile(join(installedApp, "Contents", "Info.plist"), "utf8"), /0\.0\.29/);
+    await assert.rejects(readFile(join(backup, "Contents", "Info.plist")), { code: "ENOENT" });
 
     // Simulate initial browser-downloaded install with quarantine xattr.
     execFileSync("xattr", [
@@ -343,6 +374,8 @@ int main(void) {
     });
 
     assert.match(await readFile(join(installedApp, "Contents", "Info.plist"), "utf8"), /0\.0\.30/);
+    assert.deepEqual(await readFile(join(stageRoot, "update.zip")), archive);
+    await assert.rejects(readFile(join(stageRoot, "current.blockmap")), { code: "ENOENT" });
     const xattrs = execFileSync("xattr", [installedApp], { encoding: "utf8" });
     assert.doesNotMatch(xattrs, /com\.apple\.quarantine/);
     execFileSync("codesign", ["--verify", "--deep", "--strict", installedApp]);

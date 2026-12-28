@@ -71,9 +71,16 @@ test("macOS startup offers manual recovery, never admits an old binary and clean
     }
     install(...args) { installs.push(args); return false; }
   }
+  const autoUpdater = Object.assign(new EventEmitter(), {
+    checkForUpdates() { queueMicrotask(() => this.emit("update-downloaded")); },
+  });
+  t.after(() => app.emit("will-quit"));
+  class MacUpdater extends BaseUpdater {
+    quitAndInstall() { installs.push(["squirrel"]); }
+  }
   const answers = [];
   globalThis.macBoot = {
-    app, BrowserWindow, powerMonitor: new EventEmitter(), BaseUpdater,
+    app, BrowserWindow, powerMonitor: new EventEmitter(), BaseUpdater, MacUpdater, autoUpdater,
     shell: { async openExternal(url) { pages.push(url); } },
     dialog: { async showMessageBox(box) {
       dialogs.push(box);
@@ -83,8 +90,8 @@ test("macOS startup offers manual recovery, never admits an old binary and clean
     } },
   };
   const stubs = {
-    electron: "export const {app, BrowserWindow, powerMonitor, shell, dialog} = globalThis.macBoot;",
-    "electron-updater": "export default {BaseUpdater: globalThis.macBoot.BaseUpdater, NsisUpdater: class {}};",
+    electron: "export const {app, BrowserWindow, powerMonitor, shell, dialog, autoUpdater} = globalThis.macBoot;",
+    "electron-updater": "export default {BaseUpdater: globalThis.macBoot.BaseUpdater, MacUpdater: globalThis.macBoot.MacUpdater, NsisUpdater: class {}};",
   };
   const hooks = registerHooks({ resolve(id, context, next) {
     if (Object.hasOwn(stubs, id)) return { url: `data:text/javascript,${encodeURIComponent(stubs[id])}`, shortCircuit: true };
@@ -136,5 +143,19 @@ test("macOS startup offers manual recovery, never admits an old binary and clean
   assert.equal(await checkInstalledStarAiVersion(), true);
   assert.match(dialogs.at(-1).message, /更新/);
   assert.equal(dialogs.at(-1).buttons.length, 2);
+  writeFileSync(join(resources, "package.json"), JSON.stringify({ piMacUpdateSigning: "developer-id" }));
+  const signed = await import("../electron/main/windows-update-boot.ts?signed");
+  attempts.push("success", "success");
+  const check = autoUpdater.checkForUpdates;
+  autoUpdater.checkForUpdates = () => queueMicrotask(() => autoUpdater.emit("error", new Error("Native verification failed")));
+  await assert.rejects(signed.stageBeforeBoot("0.0.32"), /Native verification failed/);
+  assert.deepEqual(installs, [[true, true]], "ZIP staging alone must not quit the app");
+  assert.equal(autoUpdater.listenerCount("update-downloaded"), 0);
+  autoUpdater.checkForUpdates = check;
+  assert.equal(await signed.stageBeforeBoot("0.0.32"), "installing");
+  assert.equal(autoUpdater.listenerCount("error"), 0);
+  assert.ok(engine instanceof MacUpdater);
+  assert.equal(engine.channel, undefined);
+  assert.deepEqual(installs.at(-1), ["squirrel"]);
   app.emit("will-quit");
 });

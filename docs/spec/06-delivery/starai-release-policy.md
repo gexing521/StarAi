@@ -17,6 +17,10 @@ Only a packaged Windows installation marked `piDistribution: installed` without 
 
 ## macOS delivery
 
+- Select the engine from the installed build at both startup and runtime. Developer ID builds use Squirrel.Mac; at startup wait for native verification before quitting. Other eligible builds use the bundle replacement helper.
+- Staging a replacement must preserve the installed ZIP and blockmap. Promote the ZIP only after a successful swap and any requested relaunch. Both direct and administrator-assisted swaps keep a rollback copy until the launch handoff succeeds. Relaunch in the original user's GUI session.
+- Self-signing uses a temporary keychain registered only for the build. Delete that keychain, not a restored snapshot of the entire search list. A separate cleanup process watches for an interrupted build.
+
 - Before admission, eligible installed macOS apps show a sandboxed progress window with installed and minimum versions. Closing it stops the wait and requests transfer cancellation. A missing, insufficient or unusable ZIP, cancellation or failed handoff offers Retry, Open download page and Quit (Close at runtime). Use only the fixed official download page. Opening it neither retries the installer nor admits the old version. Unsupported locations retain manual delivery.
 - For bundle replacement, record the running version in `userData/starai-mac-update-attempt` before handoff. Consume it on next launch. Reopening the same version shows recovery instead of an automatic restart loop; a changed version clears the hint without an error. The minimum is always checked independently. Explicit handoffs try to reopen the installed app on failure; a passive quit must not reopen it.
 - A non-writable installation requires explicit restart and approval; the banner and Info row explain why normal quit will not install. During a storage, permission or second-instance relaunch, defer passive replacement. An already requested installer owns restart instead of Electron.
