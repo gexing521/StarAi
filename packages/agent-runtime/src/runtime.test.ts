@@ -9906,7 +9906,9 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     const host = {
       call: vi.fn(async (method: string) => {
         if (method === "project.instructions.resolve") return { entries: [] };
-        if (method === "tools.execute") return { ok: true, content: "x ".repeat(6_000) };
+        // Exceed the calibrated limit with just the five protected recent
+        // results, even when microcompaction clears every older read.
+        if (method === "tools.execute") return { ok: true, content: "x ".repeat(15_000) };
         return undefined;
       }),
       onNotification: vi.fn(() => () => {}),

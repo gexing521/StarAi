@@ -40,18 +40,8 @@ pub fn refine_bash_decision(
                 },
             }
         }
-        ShellSafety::ReadOnlySafe => {
-            if base.is_none() && permission_mode == "accept-edits" {
-                return BashPermissionOutcome::Decision(PermissionDecision::AllowOnce);
-            }
-            match base {
-                Some(d) => BashPermissionOutcome::Decision(d),
-                None => BashPermissionOutcome::Prompt {
-                    reason: "Runs a shell command in your workspace".into(),
-                },
-            }
-        }
-        ShellSafety::Standard => match base {
+        // Classification alone never grants shell consent, even in accept-edits.
+        ShellSafety::ReadOnlySafe | ShellSafety::Standard => match base {
             Some(d) => BashPermissionOutcome::Decision(d),
             None => BashPermissionOutcome::Prompt {
                 reason: "Runs a shell command in your workspace".into(),

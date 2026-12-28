@@ -28,9 +28,13 @@ product that offers parallel local work isolates it in a git worktree.
    state. The preview token covers the project branch tip and untracked content, every
    write re-checks both branches, and the session's tools are held for the merge (then
    `WORKTREE_BUSY`).
-5. A subagent whose tools include Write or Edit gets its own temporary worktree and is
-   merged back with the same algorithm, with conflicts reported to the parent; other
-   subagents share the session worktree.
+5. In an isolated session, Write/Edit delegates get temporary worktrees by default.
+   A Task can also explicitly request one for any delegate on a local Git project,
+   including an ordinary session. Merge back into the owning checkout, keeping
+   conflicts in the child. Isolation belongs to the delegation chain, not one run:
+   reusing the chain ID lets a resumed child resolve its own conflicts. Decline
+   the launch if the Host cannot confirm isolation rather than risk an edit in
+   the wrong checkout. Other delegates share the session workspace.
 6. Deleting an isolated session removes its worktrees and branches after a loss
    warning, deleting links as links before calling git because Git for Windows follows
    directory junctions during `git worktree remove --force`.

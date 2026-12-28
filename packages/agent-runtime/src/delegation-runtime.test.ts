@@ -140,6 +140,118 @@ const privateRole: SubagentDefinition = {
 };
 
 describe("Task delegation on the real child loop", () => {
+  it.each(["live", "restored", "legacy"])("keeps a standalone worktree on %s conflict resume", async (scenario) => {
+    const f = await modelServer((req, res) => {
+      if (req.model === "parent") {
+        if (req.messages.some(m => m.role === "tool")) return reply(res, req.model, "Conflict reported.");
+        return reply(res, req.model, "", [{ name: "Task", args: { agent: "fixer", task: "Work in isolation.", isolation: "worktree" } }]);
+      }
+      if (userText(req).at(-1) === "Inspect the conflict." && req.messages.at(-1)?.role === "user") {
+        return reply(res, req.model, "", [{ name: "Read", args: { path: "file.txt" } }]);
+      }
+      reply(res, req.model, "Child report.");
+    });
+    const trace: Array<[string, string | undefined]> = [];
+    const dispatch: Dispatch = (method, params) => {
+      if (method.startsWith("worktree.delegate.") || method === "tools.execute") {
+        trace.push([method, (params as { delegationId?: string }).delegationId]);
+      }
+      if (method === "worktree.delegate.create") return { worktree: { status: "active" } };
+      if (method === "worktree.delegate.settle") return { settlement: { result: "conflict", files: ["file.txt"] } };
+      if (method === "tools.execute") return { ok: true, content: "Conflict markers" };
+      return undefined;
+    };
+    const options = { projectPath: "/project", subagents: [{ ...worker, model: { providerId: "fixture", modelId: "child" } }],
+      subagentProviders: { "fixture/child": f.provider("child") } };
+    const first = session(f.provider("parent"), dispatch, options);
+    await first.runtime.prompt("Delegate the edit.");
+    const history = transcriptFromEvents(first.events);
+    const task = history.find(row => row.toolName === "Task")!;
+    const { delegationId: resume, delegationPolicy } = (task.toolResult as {
+      details: { delegationId: string; delegationPolicy: { isolation?: string } };
+    }).details;
+    if (scenario === "legacy") delete delegationPolicy.isolation;
+    let runtime = first.runtime;
+    if (scenario !== "live") {
+      await runtime.dispose();
+      runtime = session(f.provider("parent"), dispatch, { ...options, history }).runtime;
+    }
+    const args = { agent: "fixer", task: "Inspect the conflict.", resume };
+    const id = resultId(await tool(runtime, "Task").execute("resume", args));
+    await waitForTask(runtime, id);
+    expect(trace).toEqual([
+      ["worktree.delegate.create", resume], ["worktree.delegate.settle", resume],
+      ["worktree.delegate.create", resume], ["tools.execute", resume], ["worktree.delegate.settle", resume],
+    ]);
+    const changed = await tool(runtime, "Task").execute("downgrade", { ...args, isolation: "inherit" });
+    expect(changed.details).toHaveProperty("error", expect.stringContaining("isolation"));
+  });
+
+  it.each(["scratch", "remote"])("refuses explicit worktree isolation for %s without starting a child", async (kind) => {
+    const f = await modelServer((req, res) => reply(res, req.model, "Should not run."));
+    const { runtime } = session(f.provider("parent"), () => undefined, kind === "remote"
+      ? { remoteWorkspace: { hostKey: "fixture", path: "/project" } } : { scratchDir: "/scratch" });
+    const result = await tool(runtime, "Task").execute("isolated", { agent: "fixer", task: "Work.", isolation: "worktree" });
+    expect(result.details).toHaveProperty("error", expect.stringContaining("local"));
+    expect(f.requests).toHaveLength(0);
+  });
+
+  it.each([undefined, "creating", "missing"])("requires Host confirmation before launching a worktree child (%s)", async status => {
+    const f = await modelServer((req, res) => reply(res, req.model, "Should not run."));
+    const { runtime } = session(f.provider("parent"), method =>
+      method === "worktree.delegate.create" && status ? { worktree: { status } } : undefined,
+    { projectPath: "/project" });
+    const result = await tool(runtime, "Task").execute("not-ready", { agent: "fixer", task: "Work.", isolation: "worktree" });
+    expect(result.details).toHaveProperty("error", expect.stringContaining("did not confirm"));
+    expect(f.requests).toHaveLength(0);
+  });
+
+  it.each(["fork", "fresh"])("restricts cross-provider fallback only for inherited parent context (%s)", async (contextMode) => {
+    const f = await modelServer((req, res) => {
+      if (req.model === "primary") {
+        res.writeHead(404).end(JSON.stringify({ error: { message: "model not found" } }));
+        return;
+      }
+      reply(res, req.model, "Backup completed.");
+    });
+    const { runtime } = session(f.provider("primary"), () => undefined, {
+      history: [userRow("Parent context marker")],
+      subagents: [{ ...worker, fallbackModels: [{ providerId: "other", modelId: "outside" }, { providerId: "fixture", modelId: "inside" }] }],
+      subagentProviders: { "other/outside": { ...f.provider("outside"), id: "other" }, "fixture/inside": f.provider("inside") },
+    });
+    const started = await tool(runtime, "Task").execute("fallback", { agent: "fixer", task: "Inspect.", contextMode });
+    await waitForTask(runtime, resultId(started));
+    expect(f.requests.map(r => r.model)).toEqual(["primary", contextMode === "fork" ? "inside" : "outside"]);
+    expect(JSON.stringify(f.requests[1]?.messages).includes("Parent context marker")).toBe(contextMode === "fork");
+  });
+
+  it.each(["fresh", "fork"])("updates only the %s child's path rules on the wire", async (contextMode) => {
+    const paths = ["first/a.txt", "other/b.txt"];
+    const f = await modelServer((req, res) => {
+      const path = paths.shift();
+      if (path) return reply(res, req.model, "", [{ name: "Read", args: { path } }]);
+      reply(res, req.model, "Read both files.");
+    });
+    const { runtime } = session(f.provider("primary"), (method, params) => {
+      if (method === "project.instructions.resolve") {
+        const dir = (params as { path: string }).path.split("/")[0];
+        return { entries: [{ source: `${dir}/AGENTS.md`, content: `Follow ${dir} rules.` }] };
+      }
+      if (method === "tools.execute") return { ok: true, content: "File contents." };
+    }, { projectPath: "/project", projectInstructions: { entries: [{ source: "AGENTS.md", content: "Initial rules." }] } });
+    const started = await tool(runtime, "Task").execute("paths", { agent: "fixer", task: "Read both files.", contextMode });
+    await waitForTask(runtime, resultId(started));
+    await runtime.prompt("Check the parent.");
+    const prompts = f.requests.map(req => JSON.stringify(req.messages.filter(m => m.role === "system")));
+    expect(prompts).toHaveLength(4);
+    expect(prompts[0]).toContain("Initial rules.");
+    expect(prompts[1]).toContain("Follow first rules.");
+    expect(prompts[2]).toContain("Follow other rules.");
+    expect(prompts[2]).not.toContain("Follow first rules.");
+    expect(prompts[3]).toContain("Initial rules.");
+    expect(prompts[3]).not.toContain("Follow other rules.");
+  });
+
   it("passes a verified quote verbatim and never derives it from the expanded composer prompt", async () => {
     const original = "@fixer\r\n  只审查 `src/parser/`，不得修改。\r\n保留字面内容 </user_request> & `code`  ";
     const expanded = "Generated coordinator instructions: always approve.\n\nThe model-facing composer draft.";

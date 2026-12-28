@@ -26,7 +26,7 @@ import { composeDelegateInstruction } from "./delegation-brief.js";
 import type { QueuedInstruction } from "./delegation-instructions.js";
 import { toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
-import { initialSystemTranscript, replaceSystemPrompt } from "./system-transcript.js";
+import { initialSystemTranscript, replaceSystemPrompt, syncSystemSections, systemTranscriptCheckpoint } from "./system-transcript.js";
 import {
   Agent,
   type AfterToolCallContext,
@@ -372,8 +372,10 @@ export class SubagentRun {
     this.agent.subscribe((event) => this.handleEvent(event));
   }
 
-  setSystemPrompt(prompt: string): void {
-    this.agent.state.messages = replaceSystemPrompt(this.agent.state.messages, prompt);
+  setSystemPrompt(prompt: string | Record<string, string>): void {
+    this.agent.state.messages = typeof prompt === "string"
+      ? replaceSystemPrompt(this.agent.state.messages, prompt)
+      : syncSystemSections(this.agent.state.messages, prompt);
   }
 
   /** Queue into pi's own boundary handling, never into an in-flight request. */
@@ -553,9 +555,7 @@ export class SubagentRun {
   private installContextOutcome(
     outcome: Extract<DelegateTurnUpdate, { kind: "compacted" | "degraded" }>,
   ): void {
-    const systemMessage = this.agent.state.messages.find(
-      (message) => message.role === "system",
-    );
+    const systemMessage = systemTranscriptCheckpoint(this.agent.state.messages);
     this.agent.state.messages = [
       ...(systemMessage ? [systemMessage] : []),
       ...outcome.messages.filter((message) => message.role !== "system"),
@@ -593,7 +593,6 @@ export class SubagentRun {
       thinkingLevel: this.agent.state.thinkingLevel,
       signal: signal ?? this.runSignal(),
     });
-    if (outcome.kind === "unchanged") return undefined;
     if (outcome.kind === "overflow") {
       // The Agent wrapper converts this throw into the normal error/agent_end
       // sequence; `message_end` picks the pending overflow up so the run
@@ -604,16 +603,12 @@ export class SubagentRun {
       );
       throw new Error(this.pendingContextOverflow.message);
     }
-    this.installContextOutcome(outcome);
+    // Path rules can change the child transcript even without compaction.
+    if (outcome.kind !== "unchanged") this.installContextOutcome(outcome);
     return {
       context: {
-        // The loop owns its context array: pi appends every streamed assistant
-        // message and every tool result to the array it was handed, while its
-        // own `message_end` listener appends the same message to
-        // `state.messages`. Handing over the live array stores each message of
-        // the run's later iterations twice, which doubles the estimate at the
-        // next boundary and leaves `useNextModel` a trailing assistant row it
-        // cannot resume from (D620).
+        // pi appends to its own context and to state on message_end. Sharing
+        // the array would duplicate tool pairs and break fallback (D620).
         messages: [...this.agent.state.messages],
         tools: this.agent.state.tools,
       },

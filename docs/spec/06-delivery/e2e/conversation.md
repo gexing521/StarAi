@@ -4154,6 +4154,15 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 ## E2E-164: Context compaction preserves the active task boundary
 
+- **Request pruning regression:** With a 65,536-token window, return eight
+  bulky Reads together under soft pressure but below the summary threshold.
+  Verify all eight original results reach the next provider request. Restore
+  history with a later successful reply and a stale high usage count. Check
+  that pruning reduces the estimate before the first request, survives another
+  tool turn and does not rewrite stored output or usage. Complete or interrupt
+  an approved plan, then compact an unrelated task. Its checkpoint must not
+  inject the previous plan as an active approval.
+
 - **Preconditions**: A provider fixture can complete multiple sequential tasks,
   trigger inline automatic compaction at 90% of `hardLimit` (before the hard
   boundary), exercise an active-turn checkpoint during a tool loop, and restart
@@ -4163,7 +4172,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Steps**:
   1. Complete task A and task B in one session with distinct instructions and
      visible completion replies.
-  2. Advance the context estimate to 91% of `hardLimit`, send task C, and capture
+  2. Keep the post-pruning estimate at 91% of `hardLimit`, send task C, and capture
      the first provider request; assert that compaction is installed first.
   3. Trigger compaction during task D after tool results cross the 90% trigger
      while remaining below the hard limit; capture the follow-up provider

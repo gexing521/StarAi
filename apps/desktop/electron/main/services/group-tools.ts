@@ -118,8 +118,9 @@ export class GroupToolQueue {
     const task = untilTurn(gate, signal).then(() => { signal.throwIfAborted(); return run(); });
     const tail = Promise.allSettled([gate, task]).then(() => {});
     this.writers.set(id, tail);
-    try { return await task; }
-    finally { if (this.writers.get(id) === tail) this.writers.delete(id); }
+    // An aborted waiter rejects immediately, but its predecessor still owns the session.
+    void tail.then(() => { if (this.writers.get(id) === tail) this.writers.delete(id); });
+    return task;
   }
 
   async submitRead<T>(id: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {

@@ -1,5 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
+import { estimateContextTokens } from "./pi-runtime-estimates.js";
+import { usageToPi } from "./agent-messages.js";
 import {
   CompactionCircuitBreaker,
   MICROCOMPACT_CLEARED_PREFIX,
@@ -88,6 +90,33 @@ describe("microcompactMessages", () => {
     expect(byId.get("c5")).toContain(`${MICROCOMPACT_CLEARED_PREFIX}mcp_demo_query result`);
     expect(byId.get("c6")).toBe(big); // Recent preserved
     expect(byId.get("c7")).toBe(big); // Recent preserved
+  });
+
+  it("keeps an entire unseen batch even with trailing system, user or failed assistant rows", () => {
+    const messages = buildHistory();
+    const unseen = Array.from({ length: 8 }, (_, i) => toolResult(`now-${i}`, "Read", big, 100 + i));
+    const batch = assistantCall("now-0", "Read", {}, 99);
+    if (batch.role !== "assistant") throw new Error("missing carrier");
+    batch.content = unseen.map((_, i) => ({ type: "toolCall", id: `now-${i}`, name: "Read", arguments: { path: `${i}` } }));
+    messages.push(batch, ...unseen, { role: "system", content: "", timestamp: 109 },
+      { role: "user", content: "continue", timestamp: 110 }, { ...batch, content: [], stopReason: "error", timestamp: 111 });
+    const res = microcompactMessages(messages, { budget: { tokens: 90_000, hardLimit: 100_000 } });
+    expect(res.clearedCount).toBeGreaterThan(0);
+    for (const result of unseen) expect(res.messages).toContain(result);
+  });
+
+  it("discards usage measurements of a replaced prefix without changing the original history", () => {
+    const messages = buildHistory();
+    const carrier = messages.at(-2)!;
+    if (carrier.role !== "assistant") throw new Error("missing usage carrier");
+    carrier.usage = usageToPi({ inputTokens: 44_500, outputTokens: 10, totalTokens: 44_510 });
+    const before = estimateContextTokens(messages);
+    const res = microcompactMessages(messages, { budget: { tokens: before.tokens, hardLimit: 49_152 } });
+    expect(res.clearedCount).toBeGreaterThan(0);
+    expect(estimateContextTokens(res.messages).tokens).toBeLessThan(20_000);
+    expect(estimateContextTokens(messages)).toEqual(before);
+    const reply = { ...carrier, timestamp: 120, usage: usageToPi({ inputTokens: 8888, outputTokens: 1, totalTokens: 8889 }) };
+    expect(estimateContextTokens([...res.messages, reply]).tokens).toBe(8889);
   });
 
   it("triggers for free when prompt cache TTL has elapsed (cold_cache)", () => {

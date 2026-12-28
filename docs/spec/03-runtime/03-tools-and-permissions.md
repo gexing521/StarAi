@@ -21,7 +21,10 @@ anything. Regeneration preserves the optional handoff `brief` flag; missing
 flags on old first-round multi-stage handoffs default to a brief. A worker
 answering a clarification is not automatically a coordinator.
 
-Serialize calls per group, reject competing same-round file edits and identical
+Within a group, read-only file calls may overlap. Exclusive operations wait
+for earlier readers and writers. Cancelling a queued writer releases that
+waiter, not the running work ahead of it. Different groups remain independent.
+Reject competing same-round file edits and identical
 commands, and allow only one image batch and one video generation attempt per
 send, including failures. Video model discovery does not consume the attempt.
 Keep the Host authorization gate for both media tools and the existing local
@@ -50,6 +53,12 @@ this request only, not diagnostics or interrupted responses.
 ## 0. Frozen policy summary
 
 ### Parallel file batches
+
+Stream progress immediately but do not issue file execution RPCs from partial
+tool calls. Resolve final call IDs and validate the complete assistant batch
+before dispatch. An invalid mode transition cannot run an earlier read in the
+same batch. Reused provider IDs get separate final identities and execute once
+per accepted call, through the same admission path as other file operations.
 
 Read, Glob and Grep are parallel candidates. Write and Edit join them only
 when the runtime negotiates version 1 of the actual local Host file-batch
@@ -674,7 +683,9 @@ Host execution baseline:
 
 - A project-bound session workspace is required
 - Default cwd = the originating session's `workspaceRoot`
-- Confirmation required by default
+- Confirmation required by default. A read-only AST classification is not an
+  approval. In `accept-edits`, Bash still requires confirmation without a
+  matching grant, even for a read-only command. Existing denials still apply.
 - Set a mandatory 60s timeout; accept a 1s–21,600s override (D329)
 - A timeout returns `TOOL_TIMEOUT` with the effective `timeoutMs` budget and
   guidance to raise that budget or split the command

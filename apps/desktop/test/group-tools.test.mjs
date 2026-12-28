@@ -610,6 +610,31 @@ test("group queue isolates sessions, skips cancelled waiters and recovers after 
   assert.deepEqual(order, [1, 4, 3]);
 });
 
+test("group queue retains the active writer after its last queued successor is cancelled", async () => {
+  const { GroupToolQueue } = await import("../electron/main/services/group-tools.ts");
+  const queue = new GroupToolQueue();
+  const signal = new AbortController().signal;
+  const started = Promise.withResolvers();
+  const hold = Promise.withResolvers();
+  const order = [];
+  const first = queue.submit("s", signal, async () => {
+    started.resolve();
+    await hold.promise;
+    order.push("write finished");
+  });
+  await started.promise;
+  const waiter = new AbortController();
+  const cancelled = queue.submit("s", waiter.signal, async () => order.push("cancelled"));
+  waiter.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  const read = queue.submitRead("s", signal, async () => order.push("read"));
+  const write = queue.submit("s", signal, async () => order.push("next write"));
+  await new Promise(resolve => setImmediate(resolve));
+  hold.resolve();
+  await Promise.all([first, read, write]);
+  assert.deepEqual(order, ["write finished", "read", "next write"]);
+});
+
 test("group queue runs concurrent submitRead calls in parallel while serializing exclusive writes", async () => {
   const { GroupToolQueue } = await import("../electron/main/services/group-tools.ts");
   const queue = new GroupToolQueue();
@@ -751,6 +776,8 @@ test("continuous handoff restores a paged Host history and rechecks the tail bef
     return { text: JSON.stringify(delivered >= 65 ? { action: "done" } : { action: "continue", next: presets[delivered % 2].id }) };
   };
   await makeRun(complete, false).sendAndWait({ sessionId, text: "Compare all observations to goal-X." });
+  // The loop can finish before the final Host ledger write has settled.
+  await t.waitFor(async () => assert.equal((await ledger())?.status, "paused"));
   const paused = await ledger();
   assert.equal(paused.status, "paused");
   assert.equal(paused.resume.round, 65);
@@ -773,7 +800,7 @@ test("continuous handoff restores a paged Host history and rechecks the tail bef
   assert.equal(last.routeMeta.round, 65);
   assert.equal(last.routeMeta.maxRounds, undefined);
   assert.equal(last.routeMeta.returnReview, true);
-  assert.equal((await ledger()).status, "completed");
+  await t.waitFor(async () => assert.equal((await ledger())?.status, "completed"));
 });
 
 test("continuous handoff allows a fresh scoped Edit only after Read, without replay across Host recovery", options, async t => {

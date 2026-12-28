@@ -126,14 +126,23 @@ fn refine_bash_decision_enforces_blocked_dangerous_and_readonly_policies() {
         BashPermissionOutcome::Prompt { reason } if reason.contains("CATASTROPHIC_DELETE")
     ));
 
-    assert_eq!(
-        refine_bash_decision(None, &ShellSafety::ReadOnlySafe, "agent", "accept-edits"),
-        BashPermissionOutcome::Decision(PermissionDecision::AllowOnce)
-    );
-    assert_eq!(
-        refine_bash_decision(None, &ShellSafety::ReadOnlySafe, "plan", "accept-edits"),
-        BashPermissionOutcome::Decision(PermissionDecision::AllowOnce)
-    );
+    for mode in ["agent", "plan"] {
+        assert!(matches!(
+            refine_bash_decision(None, &ShellSafety::ReadOnlySafe, mode, "accept-edits"),
+            BashPermissionOutcome::Prompt { .. }
+        ));
+    }
+    for base in [PermissionDecision::AllowSession, PermissionDecision::Deny] {
+        assert_eq!(
+            refine_bash_decision(
+                Some(base.clone()),
+                &ShellSafety::ReadOnlySafe,
+                "agent",
+                "accept-edits"
+            ),
+            BashPermissionOutcome::Decision(base)
+        );
+    }
     assert!(matches!(
         refine_bash_decision(None, &ShellSafety::ReadOnlySafe, "agent", "ask"),
         BashPermissionOutcome::Prompt { .. }

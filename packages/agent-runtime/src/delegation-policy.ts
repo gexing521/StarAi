@@ -14,6 +14,8 @@ export type DelegationPolicy = {
   toolNames: string[];
   writeScope?: string[];
   inheritedThinkingLevel?: SubagentThinkingLevel;
+  /** Explicit worktree requests persist across runs, including ordinary sessions. */
+  isolation?: "worktree";
   workspaceHash: string;
   toolHash: string;
 };
@@ -43,11 +45,13 @@ export function readDelegationPolicy(value: unknown): DelegationPolicy | undefin
       !Array.isArray(value.toolNames) || !value.toolNames.every((name): name is string => typeof name === "string")) return undefined;
   const scope = parseWriteScope(value.writeScope === undefined ? undefined : { write: value.writeScope });
   if (scope.kind === "invalid") return undefined;
+  if (value.isolation !== undefined && value.isolation !== "worktree") return undefined;
   const inheritedThinkingLevel = SUBAGENT_THINKING_LEVELS.find((level) => level === value.inheritedThinkingLevel);
   if (value.inheritedThinkingLevel !== undefined && inheritedThinkingLevel === undefined) return undefined;
   return {
     mode: value.mode, roleHash: value.roleHash, workspaceHash: value.workspaceHash,
     toolHash: value.toolHash, toolNames: [...value.toolNames],
+    ...(value.isolation === "worktree" ? { isolation: value.isolation } : {}),
     ...(scope.kind === "scoped" ? { writeScope: scope.entries } : {}),
     ...(inheritedThinkingLevel ? { inheritedThinkingLevel } : {}),
   };
@@ -72,6 +76,7 @@ export function matchesDelegationModel(provider: RuntimeProviderConfig | undefin
 export function canResumeDelegation(prior: DelegationPolicy, next: DelegationPolicy): boolean {
   return prior.mode === next.mode && prior.roleHash === next.roleHash &&
     prior.workspaceHash === next.workspaceHash && prior.toolHash === next.toolHash &&
+    prior.isolation === next.isolation &&
     isDeepStrictEqual(prior.toolNames, next.toolNames) && sameWriteScope(prior.writeScope, next.writeScope);
 }
 

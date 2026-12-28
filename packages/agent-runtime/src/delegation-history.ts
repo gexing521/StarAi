@@ -571,8 +571,11 @@ export function rebuildChainsFromTranscript(
     const resume = typeof args?.resume === "string" ? args.resume.trim() : "";
     const task = briefFromTaskArgs(args);
     const policy = readDelegationPolicy(details?.delegationPolicy);
+    // Early worktree-capable clients only persisted the request in Task args.
+    if (policy && args?.isolation === "worktree") policy.isolation = "worktree";
     const model = readDelegationModel(details?.delegationModel);
-    const incompleteSnapshot = (details?.delegationPolicy !== undefined || details?.delegationModel !== undefined || args?.scope !== undefined || args?.userRequest !== undefined) && (!policy || !model);
+    const incompleteSnapshot = (details?.delegationPolicy !== undefined || details?.delegationModel !== undefined ||
+      args?.scope !== undefined || args?.userRequest !== undefined || args?.isolation === "worktree") && (!policy || !model);
     const modelId =
       typeof details?.modelId === "string" ? details.modelId : undefined;
     const call: RebuiltTaskCall = {
@@ -637,6 +640,8 @@ export function rebuildChainsFromTranscript(
     });
     const reads = extractReadFiles(rows);
     const latest = ordered[ordered.length - 1];
+    // A legacy continuation could omit isolation; never downgrade a retained branch.
+    const isolated = ordered.some(call => call.policy?.isolation === "worktree");
     chains.push({
       delegateSessionId: root.delegationId,
       toolCallIds,
@@ -648,9 +653,9 @@ export function rebuildChainsFromTranscript(
       latestDelegationId: latest?.delegationId,
       latestObjective: latest?.objective ?? root.objective,
       latestModelId: latest?.modelId,
-      policy: latest?.policy,
+      policy: isolated && latest?.policy ? { ...latest.policy, isolation: "worktree" } : latest?.policy,
       latestModel: latest?.model,
-      incompleteSnapshot: ordered.some((call) => call.incompleteSnapshot),
+      incompleteSnapshot: (isolated && !latest?.policy) || ordered.some((call) => call.incompleteSnapshot),
       latestStatus: latest?.status,
       lastActivityAt: latest?.createdAt ?? root.createdAt,
     });

@@ -48,10 +48,9 @@ import {
   CONTEXT_REMINDER_RATIO,
   contextBudgetReminder,
   contextFallbackReminder,
-  microcompactMessages,
+  MicrocompactWindow,
 } from "./microcompact.js";
 import { buildPostCompactionRestoration, type ActiveApprovedPlanSnapshot } from "./compaction-restoration.js";
-import { StreamingToolExecutor } from "./streaming-tool-executor.js";
 import {
   buildForkedSubagentTools,
   canForkParentCache,
@@ -1997,13 +1996,7 @@ export class DesktopAgentRuntime {
   private lastProviderResponseAt?: number;
   private readonly compactionCircuitBreaker = new CompactionCircuitBreaker();
   private activeApprovedPlan?: ActiveApprovedPlanSnapshot;
-  private readonly streamingExecutor = new StreamingToolExecutor<{
-    ok: boolean;
-    content: unknown;
-    isError?: boolean;
-    errorCode?: string;
-    denied?: boolean;
-  }>();
+  private readonly microcompactWindow = new MicrocompactWindow();
   private progressTurnRerunInProgress = false;
   private suppressProgressTurnRunEnd = false;
   private bashYieldCalls = new Set<string>();
@@ -2376,50 +2369,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             },
           },
         );
-        return this.streamingExecutor.wrapStream(
-          this.uniqueToolCalls(retryStream, context.messages),
-          {
-            normalizeArgs: (name, raw) => normalizeToolParams(name, raw),
-            canSpeculate: (tc, normalized) => {
-              if (this.remoteWorkspace || this.pendingSteering.size > 0 || this.runCancelled) return false;
-              if (!this.isToolAllowedInMode(tc.name)) return false;
-              if (!isRecord(normalized)) return false;
-              // Never speculate on external paths that could trigger a permission prompt mid-stream.
-              const rawPath = typeof normalized.path === "string" ? normalized.path.trim() : "";
-              if (rawPath && (rawPath.startsWith("/") || rawPath.startsWith("~") || rawPath.includes("..") || /^[a-zA-Z]:/.test(rawPath))) {
-                const ws = this.workspaceRoot ?? this.projectPath;
-                if (!ws || !rawPath.startsWith(ws)) return false;
-              }
-              return true;
-            },
-            execute: (tc, normalized, specSignal) => {
-              const run = this.host.call<{
-                ok: boolean;
-                content: unknown;
-                isError?: boolean;
-                errorCode?: string;
-                denied?: boolean;
-              }>("tools.execute", {
-                sessionId: this.sessionId,
-                turnId: this.turnId,
-                toolCallId: tc.id,
-                toolName: tc.name,
-                args: normalized,
-                mode: this.mode,
-              });
-              if (specSignal.aborted) return Promise.reject(new Error("speculative read aborted"));
-              return run;
-            },
-            onDiscard: (tc) => {
-              void this.host
-                .call("tools.abort", {
-                  sessionId: this.sessionId,
-                  toolCallId: tc.id,
-                })
-                .catch(() => {});
-            },
-          },
-        );
+        // Stream progress immediately, not file RPCs. Only the final message
+        // has stable IDs and a complete batch for validation and Host admission.
+        return this.uniqueToolCalls(retryStream, context.messages);
       },
       // A vendor account has no long-lived key. Leaving it unset keeps pi-ai
       // from overriding the auth the provider just resolved for this request.
@@ -2623,20 +2575,31 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       : this.agent.state.systemPrompt;
   }
 
-  private composeSystemPrompt(): string {
-    const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
+  private contextSectionBuilder() {
+    const { mode, scratchDir, commandShell } = this;
+    const modeInstructions = this.modeState.instructions();
+    const custom = this.customSystemPrompt?.append;
     const effectiveWorkspaceRoot = this.workspaceRoot ?? this.projectPath;
     const environmentPrompt = effectiveWorkspaceRoot
       ? [
           "# Environment",
           `- Workspace root: \`${effectiveWorkspaceRoot}\``,
           this.remoteWorkspace
-            ? `- Execution: remote workspace (${this.commandShell.dialect})`
-            : `- Platform: ${process.platform}/${process.arch} (${this.commandShell.dialect})`,
+            ? `- Execution: remote workspace (${commandShell.dialect})`
+            : `- Platform: ${process.platform}/${process.arch} (${commandShell.dialect})`,
         ].join("\n")
       : undefined;
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
+    const scratch = scratchDir
+      ? `Your scratch directory for this session is \`${formatScratchDirForShell(commandShell, scratchDir)}\` (in Bash: ${shellScratchVariable(commandShell)}).`
+      : undefined;
+    return (instructions?: ProjectInstructions) => composeModeSystemPrompt(mode, [
+      custom, projectInstructionsPrompt(instructions), environmentPrompt, scratch, memoryPrompt, optionalToolsPrompt,
+    ].filter(Boolean).join("\n\n"), modeInstructions);
+  }
+
+  private composeSystemPrompt(): string {
     this.composedSections = {
       runtime: this.baseSystemPrompt,
       ...pluginSkillsPromptSections(this.pluginSkills),
@@ -2646,16 +2609,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // instead, so the parent pays for it only when it reads it.
       // Order context subsections from most static to most volatile so memory
       // or on-demand tool catalog changes preserve the maximum cache prefix.
-      context: composeModeSystemPrompt(this.mode, [
-        ...(this.customSystemPrompt?.append ? [this.customSystemPrompt.append] : []),
-        ...(projectPrompt ? [projectPrompt] : []),
-        ...(environmentPrompt ? [environmentPrompt] : []),
-        ...(this.scratchDir ? [
-          `Your scratch directory for this session is \`${formatScratchDirForShell(this.commandShell, this.scratchDir)}\` (in Bash: ${shellScratchVariable(this.commandShell)}).`,
-        ] : []),
-        ...(memoryPrompt ? [memoryPrompt] : []),
-        ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
-      ].join("\n\n"), this.modeState.instructions()),
+      context: this.contextSectionBuilder()(this.projectInstructions),
       ...(this.trackToolActivation && this.declarationPolicy ? {
         [TOOL_ACTIVATION_SECTION]: toolActivationSection(this.declarationPolicy.key, this.activeDeferredToolNames),
       } : {}),
@@ -3843,11 +3797,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         let executionError: unknown;
         let executionFailed = false;
         try {
-          const prefetched =
-            !delegate && !this.fileLineReadCalls.has(toolCallId) && !this.remoteWorkspace
-              ? this.streamingExecutor.consume(toolCallId, toolName, params, signal)
-              : undefined;
-          const execution = prefetched ?? this.host.call<{
+          const execution = this.host.call<{
               ok: boolean;
               content: unknown;
               isError?: boolean;
@@ -5140,9 +5090,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           : [
               `No delegation model overrides are configured. ${DELEGATION_DEFAULT_MODEL_GUIDANCE} ${DELEGATION_MODEL_OPT_IN_GUIDANCE}`,
             ]),
-        "The delegate cannot see this conversation. If the user explicitly names an expert, use that exact role and copy only the relevant, contiguous user text into `userRequest` (required for @expert). Put your paths, assumptions and reporting instructions in `task`, not in `userRequest`. Preserve all user restrictions; report conflicts, and ask for clarification rather than inventing a quote or substituting a role.",
+        "A fresh delegate cannot see this conversation. If the user explicitly names an expert, use that exact role and copy only the relevant, contiguous user text into `userRequest` (required for @expert). Put your paths, assumptions and reporting instructions in `task`, not in `userRequest`. Preserve all user restrictions; report conflicts, and ask for clarification rather than inventing a quote or substituting a role.",
         "Use `scope.write` on a new Task to enforce a one-off write boundary. It only narrows the role's existing access; tools such as Bash that cannot enforce the boundary are withheld. An empty write list forbids writing; omitting scope keeps existing behavior.",
-        "Make several Task calls in one assistant message to run them concurrently. Use TaskSend for corrections to a running delegate, TaskWait to converge and TaskStop to cancel. For a settled delegate, pass its `resume` delegationId and omit `model` and `scope`; its original role and restrictions still apply.",
+        "Make several Task calls in one assistant message to run them concurrently. Use TaskSend for corrections to a running delegate, TaskWait to converge and TaskStop to cancel. For a settled delegate, pass its `resume` delegationId and omit `model`, `scope` and `isolation`; its original role, workspace and restrictions still apply.",
         `Available subagents:\n${catalog}`,
       ].join("\n\n"),
       parameters: Type.Object({
@@ -5178,13 +5128,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         contextMode: Type.Optional(
           Type.Union([Type.Literal("fresh"), Type.Literal("fork")], {
             description:
-              "Use 'fork' to share the parent conversation prefix and warm prompt cache when the subagent needs existing context; default 'fresh' starts clean. Forbidden on resume.",
+              "Use 'fork' to share settled parent context with the same provider and model. A fork can only fall back within that provider. Default 'fresh' starts clean. Forbidden on resume.",
           }),
         ),
         isolation: Type.Optional(
           Type.Union([Type.Literal("inherit"), Type.Literal("worktree")], {
             description:
-              "Use 'worktree' to run the subagent in an isolated git worktree (even in non-isolated sessions or Bash-only delegates); default 'inherit'.",
+              "Use 'worktree' for an isolated local Git checkout, including Bash-only delegates. Default 'inherit'. Omit on resume to keep the original isolation.",
           }),
         ),
       }),
@@ -5208,7 +5158,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         const resume = typeof args.resume === "string" ? args.resume.trim() : "";
         const modelOverride = typeof args.model === "string" ? args.model.trim() : "";
         const contextMode: SubagentContextMode = args.contextMode === "fork" ? "fork" : "fresh";
-        const isolation: SubagentIsolationMode = args.isolation === "worktree" ? "worktree" : "inherit";
         const fail = (message: string) => this.subagentToolError(toolCallId, message);
         const launchEpoch = this.turnEpoch;
         const launchMode = this.mode;
@@ -5233,6 +5182,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         if (resumedChain?.incompleteSnapshot || (resumedChain && !prior && (definition.catalogMode || definition.modeOwner))) {
           return fail("This delegation has no verifiable role and scope snapshot. Start a new delegation instead.");
         }
+        const isolation: SubagentIsolationMode = resume ? prior?.isolation ?? "inherit"
+          : args.isolation === "worktree" ? "worktree" : "inherit";
+        if (resume && args.isolation !== undefined && args.isolation !== isolation) {
+          return fail("Resuming a delegation cannot change its isolation. Omit `isolation` or start a new delegation.");
+        }
+        if (isolation === "worktree" && (this.remoteWorkspace || !(this.workspaceRoot || this.projectPath))) {
+          return fail("Worktree isolation requires a local Git project. No work was started.");
+        }
         if (resume && parsedScope.kind === "scoped" && (!prior || !sameWriteScope(prior.writeScope, parsedScope.entries))) {
           return fail("Resuming a delegation cannot change its write scope. Omit `scope` to keep its original limits.");
         }
@@ -5248,6 +5205,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         const declaredToolNames = tools.map((tool) => tool.name);
         const policy: DelegationPolicy = {
           mode: launchMode, roleHash,
+          ...(isolation === "worktree" ? { isolation } : {}),
           workspaceHash: delegationPolicyHash([this.projectPath, this.workspaceRoot, this.remoteWorkspace]),
           toolHash: delegationPolicyHash(tools.map((tool) => [tool.name, this.builtinTools.has(tool), tool.parameters])),
           toolNames: declaredToolNames,
@@ -5354,7 +5312,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         if (worktreeKey) this.preparingDelegateWorktrees.add(worktreeKey);
         try {
           if (worktreeKey) {
-            await this.host.call("worktree.delegate.create", { sessionId: this.sessionId, delegationId: worktreeKey });
+            const created = await this.host.call<{ worktree?: { status?: string } }>("worktree.delegate.create", {
+              sessionId: this.sessionId, delegationId: worktreeKey,
+            });
+            if (created?.worktree?.status !== "active" && created?.worktree?.status !== "conflict") {
+              throw new Error("Host did not confirm a ready worktree");
+            }
             preparedWorktree = true;
             const error = launchError();
             if (error) return fail(error);
@@ -5461,8 +5424,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             toolNames: declaredToolNames,
             writeScope,
           });
+          // A fork retains the launch-time prompt prefix, not a sibling's path rules.
+          const forkContext = useFork ? this.contextSectionBuilder() : undefined;
+          const forkSections = useFork ? { ...this.composedSections } : undefined;
           const applyInstructions = (instructions: ProjectInstructions | undefined) => {
-            if (!useFork) subagentRun.setSystemPrompt(delegatePrompt(instructions));
+            subagentRun.setSystemPrompt(forkContext
+              ? { ...forkSections, context: forkContext(instructions) }
+              : delegatePrompt(instructions ?? null));
           };
           const builtinToolNames = new Set(tools.filter((tool) => this.builtinTools.has(tool)).map((tool) => tool.name));
           const scopedTools = this.scopeDelegateTools(tools, definition, delegationId, worktreeKey, applyInstructions, writeScope);
@@ -5502,7 +5470,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               key: subagentModelKey(pin),
               provider: this.subagentProviders[subagentModelKey(pin)],
               thinkingLevel: pin.thinkingLevel,
-            })),
+            })).filter((candidate) => !useFork || candidate.provider?.id === this.provider.id),
             inheritedThinkingLevel,
             onModelChange: (next, level, key) => {
               record.modelId = next.modelId;
@@ -5521,12 +5489,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             systemPrompt: childSystemPrompt,
             tools: forked ? forked.tools : scopedTools,
             ...(childStaticPrefix ? { staticSystemPrefix: childStaticPrefix } : {}),
-            ...(useFork ? { initialSystemSections: { ...this.composedSections } } : {}),
+            initialSystemSections: forkSections,
             beforeToolCall: async (context) => {
               if (forked && !forked.allowedNames.has(context.toolCall.name)) {
                 return { block: true, reason: `Tool "${context.toolCall.name}" is disabled for this forked subagent.` };
               }
-              await this.preparePathToolCall(context, useFork ? () => undefined : applyInstructions, builtinToolNames);
+              await this.preparePathToolCall(context, applyInstructions, builtinToolNames);
               await this.registerBatchCall(context, builtinToolNames, worktreeKey);
               return undefined;
             },
@@ -5641,9 +5609,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     toolNames: readonly string[],
     isolation: SubagentIsolationMode = "inherit",
   ): boolean {
-    if (isolation === "worktree") {
-      return !this.remoteWorkspace && Boolean(this.workspaceRoot ?? this.projectPath);
-    }
+    if (isolation === "worktree") return true;
     return (
       this.workspaceRoot !== undefined &&
       toolNames.some((name) => name === "Write" || name === "Edit")
@@ -7493,16 +7459,28 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
   }
 
-  private automaticCompactionNeeded(
-    additionalMessages: AgentMessage[] = [],
-  ): boolean {
-    const context = this.liveSessionContext();
-    const messages = [...context.messages, ...additionalMessages];
-    const budget = this.contextBudget(messages);
-    return (
-      this.compactionEnabled &&
-      budget.tokens >= automaticCompactionThresholdFor(budget)
-    );
+  private pruneForRequest(messages: AgentMessage[], budget: ContextBudget): boolean {
+    const micro = this.microcompactWindow.prune(messages, {
+      budget,
+      lastProviderResponseAt: this.lastProviderResponseAt,
+      useLongCache: supportsLongResponsesCache(this.model, this.provider) ||
+        supportsLongAnthropicCache(this.model, this.provider),
+    });
+    if (!micro.clearedCount) return false;
+    this.agent.state.messages = this.microcompactWindow.project(this.agent.state.messages);
+    return true;
+  }
+
+  private automaticCompactionNeeded(additionalMessages: AgentMessage[] = []): boolean {
+    if (!this.compactionEnabled) return false;
+    // The first request of a prompt never goes through prepareNextTurn. Count
+    // pending input, but don't install it before pi appends it to the loop.
+    const messages = this.liveSessionContext().messages;
+    let budget = this.contextBudget([...messages, ...additionalMessages]);
+    if (this.pruneForRequest(messages, budget)) {
+      budget = this.contextBudget([...this.microcompactWindow.project(messages), ...additionalMessages]);
+    }
+    return budget.tokens >= automaticCompactionThresholdFor(budget);
   }
 
   private automaticCompactionWouldExceedHardLimit(
@@ -7652,10 +7630,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   ): Promise<AgentLoopTurnUpdate> {
     let context = this.rebuiltAgentContext();
     let budget = this.contextBudget(context.messages);
-    const hardLimitReached = budget.tokens >= budget.hardLimit;
     if (!this.compactionEnabled) {
       this.pendingModelCompaction = false;
-      if (hardLimitReached) {
+      if (budget.tokens >= budget.hardLimit) {
         throw new Error(
           "CONTEXT_TOO_LARGE: context exceeds the safe model budget while automatic compaction is disabled",
         );
@@ -7665,16 +7642,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
 
     // Tier 1: Cache-aware microcompaction prunes stale bulky tool outputs on
     // cold cache or soft context pressure (72%) before invoking full compaction.
-    const micro = microcompactMessages(context.messages, {
-      budget,
-      lastProviderResponseAt: this.lastProviderResponseAt,
-      useLongCache:
-        supportsLongResponsesCache(this.model, this.provider) ||
-        supportsLongAnthropicCache(this.model, this.provider),
-    });
-    if (micro.clearedCount > 0) {
-      context = { ...context, messages: micro.messages };
-      this.setAgentMessages(micro.messages);
+    if (this.pruneForRequest(context.messages, budget)) {
+      context = { ...context, messages: [...this.agent.state.messages] };
       budget = this.contextBudget(context.messages);
     }
     const automaticThresholdReached =
@@ -7696,7 +7665,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       retentionMode,
     );
     if (!compacted) {
-      if (!hardLimitReached) return { context };
+      if (budget.tokens < budget.hardLimit) return { context };
       // A user Stop that lands during the checkpoint aborts the compaction;
       // pi's loop is already aborting, so surface it as the abort it is.
       if (this.compactionAborted) {
@@ -7931,10 +7900,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private liveSessionContext(
     checkpoint: ContextCompactionRecord | undefined = this.activeCompaction,
   ): { messages: AgentMessage[] } {
-    return buildSessionContext(
+    const context = buildSessionContext(
       this.entriesWithCompaction(checkpoint),
       this.reasoningReplayIdentity(),
     );
+    return checkpoint === this.activeCompaction
+      ? { messages: this.microcompactWindow.project(context.messages) }
+      : context;
   }
 
   /**
@@ -9655,9 +9627,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         errorCode: "TURN_NOT_FOUND",
       });
     }
-    return this.trackTurnOperation(durableTurnId, () =>
-      this.executeApprovedPlanTurn(execution, durableTurnId),
-    );
+    return this.trackTurnOperation(durableTurnId, async () => {
+      try { return await this.executeApprovedPlanTurn(execution, durableTurnId); }
+      finally { this.activeApprovedPlan = undefined; }
+    });
   }
 
   private async executeApprovedPlanTurn(
@@ -10107,7 +10080,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.pendingSteering.set(queued, { id: message.id, toolNames, delegationPrompt: delegationUserPrompt(message) });
     this.agent.steer(queued);
     this.steeringWaitAbort?.abort();
-    this.streamingExecutor.discardAll();
     for (const abortTool of this.steeringToolAborts.values()) abortTool();
     if ([...this.activeToolCalls.values()].some((call) => call.toolName !== SUBAGENT_WAIT_TOOL_NAME)) {
       this.setAgentActivity({ phase: "waiting-tool-stop", since: Date.now() });
@@ -10175,10 +10147,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.gracefulStopRequested = false;
     this.runCancelled = true;
     this.steeringWaitAbort?.abort();
-    this.streamingExecutor.discardAll();
     this.extensionRunner?.cancelPending();
     this.resolvePendingAskTools();
-    this.streamingExecutor.discardAll();
     this.abortRunningDelegations();
     this.turnSubagentUsage = undefined;
     this.agent.abort();
@@ -10285,7 +10255,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.runCancelled = true;
     this.steeringWaitAbort?.abort();
     this.resolvePendingAskTools();
-    this.streamingExecutor.discardAll();
     this.abortRunningDelegations();
     this.delegationWaitTargets = undefined;
     this.pathInstructionClaims.clear();

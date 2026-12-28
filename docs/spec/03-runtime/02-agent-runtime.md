@@ -567,12 +567,26 @@ the follow-up model request. A new user prompt is checked before its first
 provider request through `automaticCompactionNeeded` in `prompt()`, including
 the pending user message.
 
+**Request-only pruning.** With automatic compaction enabled, check for bulky
+historical tool output before the first request and at subsequent turn
+boundaries. At 72% of `hardLimit` or after cache expiry, replace eligible old
+text with a short placeholder. Preserve the five newest results and every
+result not yet followed by a successful assistant response, even if the batch
+is larger than five. Errors, images, edits, skills and Task reports stay intact.
+Keep call/result pairs and discard usage estimates measured against a replaced
+prefix. Recalculate the budget before deciding whether to summarize or stop.
+The projection survives live context rebuilds; a restart derives it anew from
+the original transcript. Neither billed usage nor stored results are rewritten.
+
+Only a running approved plan or goal can supply a restoration snapshot to a
+checkpoint. Completion, failure and Stop all end that eligibility.
+
 For every pi loop turn:
 
 1. pi emits and awaits `turn_end` after the assistant message and all tool
    results for that turn are complete
 2. PI-Desktop rebuilds the context from the full transcript plus the newest
-   valid checkpoint and estimates the next request budget
+   valid checkpoint, applies request-only pruning and estimates the next request budget
 3. below 90% of `hardLimit`, and with no pending model request, the next turn
    proceeds unchanged (a budget reminder may be added to that request)
 4. at or above the 90% trigger, or when the model called `new_context`,
@@ -1105,12 +1119,19 @@ intentional override.
 job controls belong to the core set, not the on-demand catalog of §7.1.
 Execution requires an agent-level mode or stage:
 
-- `Task(agent, task, description?, model?, resume?, userRequest?, scope?)` — validates its arguments (an
+- `Task(agent, task, description?, model?, resume?, userRequest?, scope?, contextMode?, isolation?)` — validates its arguments (an
   unknown `agent`, an empty `task`, an unresolvable model pin and a definition
   whose tools are all unavailable each return a tool error explaining the
   failure rather than throwing), starts the delegate **in the background**, and
   returns immediately with a `delegationId`. Starting fails with a tool error
   when the session already runs `MAX_SUBAGENT_CONCURRENCY` (10) delegates.
+
+  `contextMode` defaults to `fresh`. A new `fork` with the same provider and
+  model can reuse the settled parent prefix, never an unfinished tool batch.
+  Parent tool declarations do not grant permission: the child's role and scope
+  still govern execution. A run carrying this prefix may fall back only within
+  that provider. A mismatched binding starts fresh with normal fallback rules.
+  A resume uses its own transcript, not a new fork.
 
   The `Task` tool accepts an optional `model` parameter
   (`"provider/modelId"`) that overrides the delegate's model for that run.
@@ -1447,8 +1468,15 @@ changes, and the outcome (merged, no changes, conflict with files, not merged
 with reason, or kept) is appended to the report so the parent knows whether to
 resume the delegate. Host-core briefly holds the session's own tools while it
 commits and merges in the session worktree, waiting at most a few seconds for
-tools already running. Read-only and Bash-only delegates, and every delegate
-of a non-isolated session, are unchanged.
+tools already running. This is the default `isolation: "inherit"` behavior.
+
+An explicit `isolation: "worktree"` also applies to ordinary local Git projects
+and read-only or Bash-only delegates. Require a Host-confirmed active or
+conflicted checkout before launch. Never silently substitute a shared root in
+a temporary or remote session or on setup failure. Record explicit isolation in
+the existing Task policy; recover older requests from the chain's Task arguments.
+A resume cannot change isolation. Reuse the chain ID so the child can read and
+resolve conflict markers before the next merge attempt.
 
 ### 5f.1 Delegate permission scope (ADR 0089)
 
@@ -1894,7 +1922,7 @@ boundary blocks it.
 
 ### 7.2b Subagent prompt composition (D201, ADR 0062)
 
-A delegate's system prompt is composed in the sidecar from three parts, in this
+A fresh delegate's system prompt is composed in the sidecar from three parts, in this
 order: the delegation framing, the definition's Markdown body, and the tool
 guidance its resolved tools earn. The body sits ahead of the workspace guidance
 so a project's own instructions still have the last word.
@@ -1914,7 +1942,10 @@ Read/Grep/Glob, edit discipline for Edit/Write, the command shell contract for
 Bash, the `# Skills` catalog when `Skill` is present, and the scratch-directory
 rule when the session has a scratch directory and the delegate can write. The
 project instruction chain (§7.3) is appended last, so a delegate follows the
-same project rules as its session.
+same project rules as its session. Fresh and forked delegates apply resolved
+path instructions to their own next request, replacing the previous directory's
+chain without changing the parent. A child checkpoint folds the current system
+sections rather than restoring its original launch instructions.
 
 ### 7.3 Project instruction chain
 

@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ContextBudget } from "./context-budget.js";
+import { usageToPi } from "./agent-messages.js";
 
 export const MICROCOMPACT_SOFT_THRESHOLD_RATIO = 0.72;
 export const MICROCOMPACT_KEEP_RECENT_TOOL_RESULTS = 5;
@@ -166,21 +167,26 @@ export function microcompactMessages(
   const keepRecent = Math.max(1, opts.keepRecent ?? MICROCOMPACT_KEEP_RECENT_TOOL_RESULTS);
   const minClearChars = Math.max(200, opts.minClearChars ?? MICROCOMPACT_MIN_CLEAR_CHARS);
 
+  // A successful assistant reply is evidence that preceding tool results have
+  // had a chance to reach the model. Never split the next, still-unseen batch,
+  // even when steering or a failed request follows it.
   const toolResultIndices: number[] = [];
+  let seenCount = 0;
   for (let i = 0; i < messages.length; i += 1) {
-    if (messages[i]?.role === "toolResult") {
-      toolResultIndices.push(i);
+    const msg = messages[i];
+    if (msg.role === "toolResult") toolResultIndices.push(i);
+    if (msg.role === "assistant" && msg.stopReason !== "error" && msg.stopReason !== "aborted") {
+      seenCount = toolResultIndices.length;
     }
   }
-  if (toolResultIndices.length <= keepRecent) {
-    return { messages, clearedCount: 0, bytesFreed: 0 };
-  }
-
-  const candidateIndices = toolResultIndices.slice(0, toolResultIndices.length - keepRecent);
+  const candidateCount = Math.min(seenCount, toolResultIndices.length - keepRecent);
+  if (candidateCount <= 0) return { messages, clearedCount: 0, bytesFreed: 0 };
+  const candidateIndices = toolResultIndices.slice(0, candidateCount);
   const targets = indexToolCallTargets(messages);
   let nextMessages: AgentMessage[] | undefined;
   let clearedCount = 0;
   let bytesFreed = 0;
+  let firstChanged = messages.length;
 
   for (const index of candidateIndices) {
     const msg = messages[index] as AgentMessage & {
@@ -201,7 +207,10 @@ export function microcompactMessages(
     const replacementText = clearedPlaceholder(toolName, target, textChars);
     if (replacementText.length >= textChars) continue;
 
-    if (!nextMessages) nextMessages = [...messages];
+    if (!nextMessages) {
+      nextMessages = [...messages];
+      firstChanged = index;
+    }
     nextMessages[index] = {
       ...msg,
       content: [{ type: "text", text: replacementText }],
@@ -213,12 +222,41 @@ export function microcompactMessages(
   if (!nextMessages || clearedCount === 0) {
     return { messages, clearedCount: 0, bytesFreed: 0 };
   }
+  // Usage after the first replacement measured a different prefix. Keep any
+  // earlier valid anchor and re-estimate the changed tail. Never edit billed
+  // usage on the transcript or invalidate a later, newly received response.
+  for (let i = firstChanged + 1; i < nextMessages.length; i++) {
+    const message = nextMessages[i];
+    if (message.role === "assistant") {
+      nextMessages[i] = { ...message, usage: usageToPi(undefined) };
+    }
+  }
   return {
     messages: nextMessages,
     clearedCount,
     bytesFreed,
     trigger,
   };
+}
+
+/** Keep the request-only projection stable through live transcript rebuilds.
+ * Original messages remain available for durable checkpoints and the UI. */
+export class MicrocompactWindow {
+  private readonly projected = new WeakMap<AgentMessage, AgentMessage>();
+
+  project(messages: AgentMessage[]): AgentMessage[] {
+    return messages.map(message => this.projected.get(message) ?? message);
+  }
+
+  prune(messages: AgentMessage[], options: MicrocompactOptions): MicrocompactResult {
+    const result = microcompactMessages(messages, options);
+    if (result.clearedCount) {
+      for (let i = 0; i < messages.length; i++) {
+        if (result.messages[i] !== messages[i]) this.projected.set(messages[i], result.messages[i]);
+      }
+    }
+    return result;
+  }
 }
 
 /**
