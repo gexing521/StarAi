@@ -14,6 +14,8 @@ export type DelegationPolicy = {
   toolNames: string[];
   writeScope?: string[];
   inheritedThinkingLevel?: SubagentThinkingLevel;
+  /** A resumed fork replays delegate history only, never a newer parent prefix. */
+  contextMode?: "fork";
   /** Explicit worktree requests persist across runs, including ordinary sessions. */
   isolation?: "worktree";
   workspaceHash: string;
@@ -46,12 +48,14 @@ export function readDelegationPolicy(value: unknown): DelegationPolicy | undefin
   const scope = parseWriteScope(value.writeScope === undefined ? undefined : { write: value.writeScope });
   if (scope.kind === "invalid") return undefined;
   if (value.isolation !== undefined && value.isolation !== "worktree") return undefined;
+  if (value.contextMode !== undefined && value.contextMode !== "fork") return undefined;
   const inheritedThinkingLevel = SUBAGENT_THINKING_LEVELS.find((level) => level === value.inheritedThinkingLevel);
   if (value.inheritedThinkingLevel !== undefined && inheritedThinkingLevel === undefined) return undefined;
   return {
     mode: value.mode, roleHash: value.roleHash, workspaceHash: value.workspaceHash,
     toolHash: value.toolHash, toolNames: [...value.toolNames],
     ...(value.isolation === "worktree" ? { isolation: value.isolation } : {}),
+    ...(value.contextMode === "fork" ? { contextMode: value.contextMode } : {}),
     ...(scope.kind === "scoped" ? { writeScope: scope.entries } : {}),
     ...(inheritedThinkingLevel ? { inheritedThinkingLevel } : {}),
   };
@@ -77,6 +81,7 @@ export function canResumeDelegation(prior: DelegationPolicy, next: DelegationPol
   return prior.mode === next.mode && prior.roleHash === next.roleHash &&
     prior.workspaceHash === next.workspaceHash && prior.toolHash === next.toolHash &&
     prior.isolation === next.isolation &&
+    prior.contextMode === next.contextMode &&
     isDeepStrictEqual(prior.toolNames, next.toolNames) && sameWriteScope(prior.writeScope, next.writeScope);
 }
 

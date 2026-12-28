@@ -2,11 +2,13 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ContextBudget } from "./context-budget.js";
 import { usageToPi } from "./agent-messages.js";
 
-export const MICROCOMPACT_SOFT_THRESHOLD_RATIO = 0.72;
+export const MICROCOMPACT_SOFT_THRESHOLD_RATIO = 0.82;
+const MIN_PRESSURE_RELIEF_RATIO = 0.15;
+const PRESSURE_COOLDOWN_RESPONSES = 3;
 export const MICROCOMPACT_KEEP_RECENT_TOOL_RESULTS = 5;
 export const MICROCOMPACT_MIN_CLEAR_CHARS = 1_500;
 export const MICROCOMPACT_SHORT_CACHE_TTL_MS = 5 * 60 * 1000;
-export const MICROCOMPACT_LONG_CACHE_TTL_MS = 55 * 60 * 1000;
+export const MICROCOMPACT_LONG_CACHE_TTL_MS = 60 * 60 * 1000;
 export const MAX_CONSECUTIVE_COMPACTION_FAILURES = 3;
 export const MICROCOMPACT_CLEARED_PREFIX = "[Cleared old ";
 
@@ -134,8 +136,8 @@ function clearedPlaceholder(
  * Fires only when either:
  * 1. The provider prompt cache has already gone cold (`idle > cacheTtlMs`),
  *    making clearing free of cache-invalidation cost; or
- * 2. Context occupancy crosses `softThresholdRatio` (72% of `hardLimit`),
- *    reclaiming bulky historical outputs to defer expensive full compaction.
+ * 2. At least 82% of the safe budget is in use and pruning can reclaim at
+ *    least 15% in one pass. Never rewrite a hot prefix for a tiny saving.
  *
  * Never mutates persisted transcripts; preserves `toolCallId` / `toolName`
  * pairing and never touches the newest `keepRecent` tool results or errors.
@@ -155,11 +157,7 @@ export function microcompactMessages(
     opts.lastProviderResponseAt !== undefined &&
     now - opts.lastProviderResponseAt > cacheTtlMs;
 
-  const trigger: MicrocompactTrigger | undefined = softPressure
-    ? "soft_pressure"
-    : coldCache
-      ? "cold_cache"
-      : undefined;
+  const trigger = coldCache ? "cold_cache" : softPressure ? "soft_pressure" : undefined;
   if (!trigger) {
     return { messages, clearedCount: 0, bytesFreed: 0 };
   }
@@ -219,7 +217,10 @@ export function microcompactMessages(
     bytesFreed += textChars - replacementText.length;
   }
 
-  if (!nextMessages || clearedCount === 0) {
+  // Four text characters per token is a conservative lower estimate for
+  // CJK-heavy results. Count the replacement cost before committing a batch.
+  if (!nextMessages || clearedCount === 0 ||
+      (trigger === "soft_pressure" && bytesFreed / 4 < opts.budget.hardLimit * MIN_PRESSURE_RELIEF_RATIO)) {
     return { messages, clearedCount: 0, bytesFreed: 0 };
   }
   // Usage after the first replacement measured a different prefix. Keep any
@@ -243,13 +244,20 @@ export function microcompactMessages(
  * Original messages remain available for durable checkpoints and the UI. */
 export class MicrocompactWindow {
   private readonly projected = new WeakMap<AgentMessage, AgentMessage>();
+  private coolingDown = 0;
+
+  noteResponse(): void {
+    if (this.coolingDown > 0) this.coolingDown--;
+  }
 
   project(messages: AgentMessage[]): AgentMessage[] {
     return messages.map(message => this.projected.get(message) ?? message);
   }
 
   prune(messages: AgentMessage[], options: MicrocompactOptions): MicrocompactResult {
-    const result = microcompactMessages(messages, options);
+    const result = microcompactMessages(messages, this.coolingDown > 0
+      ? { ...options, softThresholdRatio: Infinity } : options);
+    if (result.trigger === "soft_pressure") this.coolingDown = PRESSURE_COOLDOWN_RESPONSES;
     if (result.clearedCount) {
       for (let i = 0; i < messages.length; i++) {
         if (result.messages[i] !== messages[i]) this.projected.set(messages[i], result.messages[i]);

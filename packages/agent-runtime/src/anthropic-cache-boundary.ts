@@ -65,10 +65,11 @@ export function supportsLongAnthropicCache(
   const compat = isRecord(model.compat) ? model.compat : undefined;
   if (compat?.supportsLongCacheRetention === false) return false;
   if (compat?.supportsLongCacheRetention === true) return true;
-  const trustedEndpoint =
-    isStarAiProviderId(provider.id) ||
-    provider.vendorKey === "anthropic" ||
-    model.baseUrl.startsWith("https://api.anthropic.com");
+  // A managed relay can route the same model name to different backends.
+  // Its vendor label is not a guarantee of one-hour retention support.
+  if (isStarAiProviderId(provider.id)) return false;
+  const trustedEndpoint = provider.vendorKey === "anthropic" ||
+    /^https:\/\/api\.anthropic\.com(?:\/|$)/i.test(model.baseUrl);
   if (!trustedEndpoint) return false;
   const bareId = model.id.trim().split("/").at(-1) ?? "";
   return LONG_ANTHROPIC_CACHE_MODEL_RE.test(bareId);

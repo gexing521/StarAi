@@ -129,10 +129,13 @@ journeys cover successful reads, saves and directory browsing.
 ## E2E-WORKTREE-isolated-session-lifecycle
 
 - **Standalone delegation:** In an ordinary local Git project, start a Task
-  with `isolation: "worktree"`. Commit a competing parent edit before child
-  settlement. Resume without isolation, both live and after transcript reload.
-  Confirm the same chain ID is used and the next provider request sees both
-  sides of the conflict in the child checkout. Reject an isolation downgrade,
+  with `isolation: "worktree"`. Leave an unstaged child change and edit the
+  parent before settlement. Check that `review` reports the checkout and
+  branch, the project HEAD and files remain unchanged by settlement and the
+  child's change is still unstaged. Resume without isolation, both live and
+  after transcript reload. Confirm the same chain ID and retained files.
+  Stop a scoped write while setup is pending; it must not execute later.
+  Reject an isolation downgrade,
   a missing Host checkout confirmation, and explicit requests from scratch or
   remote sessions without starting child work.
 
@@ -2015,8 +2018,11 @@ journeys cover successful reads, saves and directory browsing.
 - **Context isolation:** Start fresh and forked children against a local model.
   Fail the primary and offer cross-provider and same-provider backups in that
   order. Only the fork receives settled parent history and must skip the other
-  provider. Have each child read files in sibling directories. Verify its next
-  request reflects the new path rules and the parent retains its own rules.
+  provider. Reject a fork on a different role binding without sending a request.
+  Resume a fork and verify the child sees its prior report, not the parent
+  prefix, and both agents receive the replay notice. Have each child read files
+  in sibling directories. Verify its next request reflects the new path rules
+  and the parent retains its own rules.
 
 - **Preconditions**: A project-bound Agent session whose permission mode can be
   switched between `ask`, `accept-edits`, and `auto`, with a provider whose

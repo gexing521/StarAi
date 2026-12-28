@@ -7,6 +7,7 @@ import { LocalRequestError } from "@earendil-works/pi-ai";
 import { validateHostedSearchMessages } from "@earendil-works/pi-ai/utils/hosted-search";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import { contextOccupancyTokens } from "@pi-desktop/shared";
+import { estimateOutputCapInputTokens } from "./output-cap.js";
 
 /** Keep character caps aligned with pi-ai 1.1.0's text-token estimator. */
 export const ESTIMATED_TEXT_CHARS_PER_TOKEN = 3.5;
@@ -54,7 +55,9 @@ export function estimateTokens(
     case "branchSummary":
     case "compactionSummary": {
       const summary = (message as { summary?: unknown }).summary;
-      return typeof summary === "string" ? Math.ceil(summary.length / 4) : 0;
+      return typeof summary === "string"
+        ? estimateOutputCapInputTokens({ messages: [{ role: "user", content: summary }] })
+        : 0;
     }
     default:
       throw new LocalRequestError("context-validation");

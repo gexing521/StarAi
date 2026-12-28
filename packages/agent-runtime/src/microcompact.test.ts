@@ -54,10 +54,10 @@ describe("microcompactMessages", () => {
     return msgs;
   }
 
-  it("does nothing when cache is warm and usage is below the 72% soft threshold", () => {
+  it("leaves a warm prefix intact below the pressure threshold", () => {
     const messages = buildHistory();
     const res = microcompactMessages(messages, {
-      budget: { tokens: 50_000, hardLimit: 100_000 },
+      budget: { tokens: 75_000, hardLimit: 100_000 },
       lastProviderResponseAt: 10_000,
       now: 15_000,
       keepRecent: 2,
@@ -66,10 +66,19 @@ describe("microcompactMessages", () => {
     expect(res.messages).toBe(messages);
   });
 
+  it("does not trade a warm cache for a small result even near automatic compaction", () => {
+    const messages = buildHistory();
+    const res = microcompactMessages(messages, {
+      budget: { tokens: 89_000, hardLimit: 100_000 },
+      lastProviderResponseAt: 0, now: 56 * 60_000, useLongCache: true,
+    });
+    expect(res.messages).toBe(messages);
+  });
+
   it("clears eligible old tool results under soft pressure while keeping Skill, errors, and recent results", () => {
     const messages = buildHistory();
     const res = microcompactMessages(messages, {
-      budget: { tokens: 75_000, hardLimit: 100_000 },
+      budget: { tokens: 14_000, hardLimit: 16_000 },
       lastProviderResponseAt: 10_000,
       now: 15_000,
       keepRecent: 2,
@@ -100,7 +109,7 @@ describe("microcompactMessages", () => {
     batch.content = unseen.map((_, i) => ({ type: "toolCall", id: `now-${i}`, name: "Read", arguments: { path: `${i}` } }));
     messages.push(batch, ...unseen, { role: "system", content: "", timestamp: 109 },
       { role: "user", content: "continue", timestamp: 110 }, { ...batch, content: [], stopReason: "error", timestamp: 111 });
-    const res = microcompactMessages(messages, { budget: { tokens: 90_000, hardLimit: 100_000 } });
+    const res = microcompactMessages(messages, { budget: { tokens: 90_000, hardLimit: 100_000 }, lastProviderResponseAt: 0 });
     expect(res.clearedCount).toBeGreaterThan(0);
     for (const result of unseen) expect(res.messages).toContain(result);
   });
@@ -111,7 +120,7 @@ describe("microcompactMessages", () => {
     if (carrier.role !== "assistant") throw new Error("missing usage carrier");
     carrier.usage = usageToPi({ inputTokens: 44_500, outputTokens: 10, totalTokens: 44_510 });
     const before = estimateContextTokens(messages);
-    const res = microcompactMessages(messages, { budget: { tokens: before.tokens, hardLimit: 49_152 } });
+    const res = microcompactMessages(messages, { budget: { tokens: before.tokens, hardLimit: 49_152 }, lastProviderResponseAt: 0 });
     expect(res.clearedCount).toBeGreaterThan(0);
     expect(estimateContextTokens(res.messages).tokens).toBeLessThan(20_000);
     expect(estimateContextTokens(messages)).toEqual(before);

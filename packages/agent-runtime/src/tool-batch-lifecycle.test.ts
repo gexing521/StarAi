@@ -16,6 +16,7 @@ const stall = Symbol("wait for stop");
 function fixture(responses: Array<Call[] | string | typeof stall>, size = 0, history?: UiMessage[]) {
   const requests: WireMessage[][] = [];
   const checkpoints: string[] = [];
+  const checkpointTokens: number[] = [];
   const dispatched: Array<{ toolCallId: string; fileBatchTicket?: string }> = [];
   const trace: string[] = [];
   const baseUrl = "http://fixture.invalid/v1";
@@ -61,13 +62,17 @@ function fixture(responses: Array<Call[] | string | typeof stall>, size = 0, his
         dispatched.push(call);
         return { ok: true, content: `Result ${call.toolCallId}: ${"x".repeat(size)}` } as T;
       }
-      if (method === "session.appendCompaction") checkpoints.push((params as { compaction: { summary: string } }).compaction.summary);
+      if (method === "session.appendCompaction") {
+        const { compaction } = params as { compaction: { summary: string; details: { contextTokens: number } } };
+        checkpoints.push(compaction.summary);
+        checkpointTokens.push(compaction.details.contextTokens);
+      }
       return undefined as T;
     } },
     onEvent: () => {},
   });
   runtimes.push(runtime);
-  return { runtime, requests, dispatched, trace, checkpoints };
+  return { runtime, requests, dispatched, trace, checkpoints, checkpointTokens };
 }
 
 describe("streamed tool batch lifecycle", () => {
@@ -130,6 +135,16 @@ it("rebuilds a pruned request from restored history before full compaction and r
   expect(history.at(-1)?.usage?.totalTokens).toBe(48_510);
 });
 
+it.each(["", "I will read the file now."])("consumes a recovery nudge before the tool follow-up (%s)", async first => {
+  const f = fixture([[read("initial")], first, [read("recovered")], "Finished."]);
+  await f.runtime.prompt("Inspect the file and report.");
+  expect(f.dispatched).toHaveLength(2);
+  expect(f.requests).toHaveLength(4);
+  expect(JSON.stringify(f.requests[2])).toMatch(/<(?:no_output|progress_only)_recovery>/);
+  expect(f.requests[3]?.at(-1)?.role).toBe("tool");
+  expect(JSON.stringify(f.requests[3])).not.toMatch(/<(?:no_output|progress_only)_recovery>/);
+});
+
 const execution: PlanExecution = {
   id: "first", proposalId: "proposal", sessionId: "fixture", kind: "plan", title: "Plan A",
   plan: "Do the first task.", question: "Proceed?", targetPermissionMode: "ask", state: "running",
@@ -139,10 +154,12 @@ const execution: PlanExecution = {
 it("restores an approved plan only during its own execution, never on a later checkpoint", async () => {
   const f = fixture([[{ id: "new", name: "new_context", args: {} }], "In progress.", "Done.", "Completed B.", "Task B summary."]);
   await f.runtime.executeApprovedPlan(execution, "turn-a");
-  expect(f.checkpoints[0]).toContain("Restored Approved Plan (plan-a.md: Plan A)");
+  expect(JSON.stringify(f.requests[2])).toContain("Restored Approved Plan (plan-a.md: Plan A)");
+  expect(f.checkpoints[0]).not.toContain("<post-compaction-context>");
   await f.runtime.prompt("Unrelated task B.", "b", "turn-b");
   await f.runtime.compactManually();
   expect(f.checkpoints).toHaveLength(2);
+  expect(JSON.stringify(f.requests.slice(3))).not.toContain("Restored Approved Plan");
   expect(f.checkpoints[1]).not.toContain("Restored Approved Plan");
 });
 
@@ -156,4 +173,17 @@ it("expires the approved snapshot when Stop interrupts the executing request", a
   await f.runtime.compactManually();
   expect(f.checkpoints).toHaveLength(1);
   expect(f.checkpoints[0]).not.toContain("Restored Approved Plan");
+});
+
+it("counts the rendered CJK summary in the post-compaction budget", async () => {
+  const measure = async (summary: string) => {
+    const f = fixture(["Finished.", summary]);
+    await f.runtime.prompt("Describe the result.");
+    await f.runtime.compactManually();
+    expect(f.checkpoints[0]).toContain(summary);
+    return f.checkpointTokens[0];
+  };
+  const baseline = await measure("Done.");
+  const cjk = await measure(`Done.${"总结".repeat(2500)}`);
+  expect(cjk - baseline).toBeGreaterThanOrEqual(4_900);
 });

@@ -20,7 +20,7 @@ import {
   omitThinkingModel as withOmittedThinking,
 } from "./thinking-level.js";
 import { captureProviderResponse, carriesRetryDelayHeaders, createProviderRetryStream, streamIdleTimeoutMs, withStreamIdleAttempt } from "./provider-retry.js";
-import { supportsLongAnthropicCache, withAnthropicCacheBoundary } from "./anthropic-cache-boundary.js";
+import { supportsLongAnthropicCache, supportsLongResponsesCache, withAnthropicCacheBoundary } from "./anthropic-cache-boundary.js";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import type { SubagentThinkingLevel } from "@pi-desktop/shared";
 import type { ClassifiedAgentError } from "./agent-errors.js";
@@ -71,23 +71,13 @@ export function subagentModelBinding(opts: {
       retry.status = undefined;
       retry.failure = undefined;
       const requestContext = requestTranscript(m, context);
-      const useLongAnthropic =
-        opts.staticSystemPrefix !== undefined &&
-        options?.cacheRetention === undefined &&
-        supportsLongAnthropicCache(
-          {
-            id: m.id,
-            api: m.api,
-            baseUrl: m.baseUrl,
-            compat: m.compat as { supportsLongCacheRetention?: boolean } | undefined,
-          },
-          opts.provider,
-        );
+      const useLongCache = opts.staticSystemPrefix !== undefined && options?.cacheRetention === undefined &&
+        (supportsLongAnthropicCache(m, opts.provider) || supportsLongResponsesCache(m, opts.provider));
       const requestOptions = withProviderHeaders(
         withOpenCodeSessionHeaders(
           {
             ...options,
-            ...(useLongAnthropic ? { cacheRetention: "long" as const } : {}),
+            ...(useLongCache ? { cacheRetention: "long" as const } : {}),
             // Same request-side output cap as the parent runtime: the
             // `omit` branch hits pi-ai's low-level `stream` which never
             // re-derives max_tokens (issue B).

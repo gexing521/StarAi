@@ -3,9 +3,33 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildPostCompactionRestoration,
   extractLoadedSkills,
+  withoutLegacyRestoration,
 } from "./compaction-restoration.js";
+import { estimateOutputCapInputTokens } from "./output-cap.js";
 
 describe("compaction-restoration", () => {
+  it.each([8000, 16384, 49152])("fits long CJK plans with headers into one fifth of %i tokens", async hardLimit => {
+    const block = await buildPostCompactionRestoration({
+      sessionId: "s", mode: "agent", host: { call: vi.fn() }, budget: { hardLimit },
+      fileOps: { edited: new Set(), written: new Set(), read: new Set() },
+      messagesToSummarize: [],
+      activeApprovedPlan: { title: "实施计划", relativePath: "plan.md", plan: "中文计划".repeat(3000) },
+    });
+    expect(block).toContain("Restored Approved Plan");
+    expect(block).toContain("中文计划");
+    expect(block).toMatch(/<\/post-compaction-context>$/);
+    expect(estimateOutputCapInputTokens({ messages: [{ role: "user", content: block! }] }))
+      .toBeLessThanOrEqual(Math.floor(hardLimit * 0.2));
+  });
+
+  it("removes only the generated snapshot suffix from a legacy summary", () => {
+    const summary = "Keep this example: <post-compaction-context>text</post-compaction-context>";
+    const legacy = `${summary}\n\n<post-compaction-context>\nAutomatically restored working state (plan, loaded skills, and fresh snapshots of active files):\n\nOld plan\n</post-compaction-context>`;
+    expect(withoutLegacyRestoration(legacy)).toBe(summary);
+    expect(withoutLegacyRestoration(summary)).toBe(summary);
+    expect(withoutLegacyRestoration(`${legacy}\nNew text`)).toBe(`${legacy}\nNew text`);
+  });
+
   it("extracts deduplicated non-error Skill tool documents", () => {
     const messages: AgentMessage[] = [
       {

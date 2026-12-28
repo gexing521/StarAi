@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ContextBudget } from "./context-budget.js";
 import type { RuntimeHost } from "./host-client.js";
 import { SKILL_TOOL_NAME } from "./plugin-skills-prompt.js";
+import { charBudgetWithinOutputCap, estimateOutputCapInputTokens } from "./output-cap.js";
 
 export const MAX_RESTORED_FILES = 5;
 export const MAX_RESTORED_FILE_LINES = 120;
@@ -12,7 +13,14 @@ export const MAX_RESTORED_PLAN_CHARS = 8_000;
 export const MAX_TOTAL_RESTORATION_CHARS = 28_000;
 const RESTORE_FILE_READ_TIMEOUT_MS = 1_500;
 const MAX_RESTORATION_BUDGET_RATIO = 0.2;
-const APPROX_CHARS_PER_TOKEN = 3.5;
+const RESTORATION_START = "<post-compaction-context>\nAutomatically restored working state (plan, loaded skills, and fresh snapshots of active files):\n\n";
+const RESTORATION_END = "\n</post-compaction-context>";
+
+/** Legacy checkpoints appended transient snapshots to the durable summary. */
+export function withoutLegacyRestoration(summary: string): string {
+  const start = summary.indexOf(`\n\n${RESTORATION_START}`);
+  return start >= 0 && summary.trimEnd().endsWith(RESTORATION_END) ? summary.slice(0, start) : summary;
+}
 
 export type ActiveApprovedPlanSnapshot = {
   title: string;
@@ -146,52 +154,54 @@ export async function buildPostCompactionRestoration(opts: {
   remoteWorkspace?: boolean;
   signal?: AbortSignal;
 }): Promise<string | undefined> {
-  const budgetCharCap = Math.min(
-    MAX_TOTAL_RESTORATION_CHARS,
-    Math.floor(opts.budget.hardLimit * MAX_RESTORATION_BUDGET_RATIO * APPROX_CHARS_PER_TOKEN),
-  );
-  if (budgetCharCap < 512) return undefined;
-
-  let remaining = budgetCharCap;
+  const tokenCap = Math.floor(opts.budget.hardLimit * MAX_RESTORATION_BUDGET_RATIO);
+  if (tokenCap < 128) return undefined;
+  const wrap = (content: string) => `${RESTORATION_START}${content}${RESTORATION_END}`;
   const sections: string[] = [];
-
-  if (opts.activeApprovedPlan && remaining > 256) {
-    const planBudget = Math.min(MAX_RESTORED_PLAN_CHARS, remaining);
-    const planBody = clipText(opts.activeApprovedPlan.plan.trim(), planBudget);
-    const block = [
-      `### Restored Approved Plan (${opts.activeApprovedPlan.relativePath}: ${opts.activeApprovedPlan.title})`,
-      planBody,
-    ].join("\n");
-    if (block.length <= remaining) {
-      sections.push(block);
-      remaining -= block.length;
+  let remaining = MAX_TOTAL_RESTORATION_CHARS - wrap("").length;
+  // Charge headers, separators and markup against the same estimator used to
+  // cap requests. Earlier sections have priority; never split the wrapper.
+  function append(header: string, body: string, ceiling: number): number {
+    const prefix = `${sections.length ? "\n\n" : ""}${header}\n`;
+    const maxChars = Math.min(ceiling, remaining - prefix.length, body.length);
+    if (maxChars <= 0) return 0;
+    const render = (n: number) => `${prefix}${clipText(body, n)}`;
+    const current = sections.join("");
+    const n = charBudgetWithinOutputCap(tokenCap, maxChars, size => wrap(current + render(size)));
+    const entry = render(n);
+    if (entry.length > remaining || (n < body.length && n <= 32) ||
+        estimateOutputCapInputTokens({ messages: [{ role: "user", content: wrap(current + entry) }] }) > tokenCap) {
+      remaining = 0;
+      return 0;
     }
+    sections.push(entry);
+    remaining = n < maxChars ? 0 : remaining - entry.length;
+    return entry.length;
+  }
+  if (opts.activeApprovedPlan) {
+    const { relativePath, title, plan } = opts.activeApprovedPlan;
+    append(`### Restored Approved Plan (${relativePath}: ${title})`, plan.trim(), MAX_RESTORED_PLAN_CHARS);
   }
 
   const loadedSkills = extractLoadedSkills(opts.messagesToSummarize);
   if (loadedSkills.length > 0 && remaining > 256) {
     let skillRemaining = Math.min(MAX_RESTORED_SKILLS_TOTAL_CHARS, remaining);
-    const skillBlocks: string[] = [];
+    let heading = "### Restored Loaded Skills\n\n";
     for (const skill of [...loadedSkills].reverse()) {
-      if (skillRemaining < 200) break;
-      const body = clipText(skill.content, skillRemaining - 64);
-      const entry = `#### Skill \`${skill.id}\`\n${body}`;
-      skillBlocks.push(entry);
-      skillRemaining -= entry.length;
-    }
-    if (skillBlocks.length > 0) {
-      const block = ["### Restored Loaded Skills", ...skillBlocks].join("\n\n");
-      sections.push(block);
-      remaining -= block.length;
+      if (remaining < 200 || skillRemaining < 200) break;
+      const header = `${heading}#### Skill \`${skill.id}\``;
+      const used = append(header, skill.content, skillRemaining - header.length - 3);
+      if (used) heading = "";
+      skillRemaining -= used;
     }
   }
 
   if (!opts.remoteWorkspace && opts.workspaceRoot && remaining > 512) {
     const paths = selectRestorationFilePaths(opts.fileOps);
     let filesRemaining = Math.min(MAX_RESTORED_FILES_TOTAL_CHARS, remaining);
-    const fileBlocks: string[] = [];
+    let heading = "### Restored Active Workspace Files (live tags refreshed)\n\n";
     for (const path of paths) {
-      if (opts.signal?.aborted || filesRemaining < 256) break;
+      if (opts.signal?.aborted || remaining < 256 || filesRemaining < 256) break;
       try {
         const res = await opts.host.call<{
           ok?: boolean;
@@ -214,30 +224,17 @@ export async function buildPostCompactionRestoration(opts: {
         if (!res?.ok || res.isError || res.denied) continue;
         const text = readResultText(res.content)?.trim();
         if (!text) continue;
-        const snippet = clipText(text, Math.min(MAX_RESTORED_FILE_CHARS, filesRemaining - 64));
-        const entry = `#### File \`${path}\`\n${snippet}`;
-        fileBlocks.push(entry);
-        filesRemaining -= entry.length;
+        const total = isRecord(res.content) && typeof res.content.totalLines === "number"
+          ? ` (${res.content.totalLines} lines total)` : "";
+        const header = `${heading}#### File \`${path}\`${total}`;
+        const used = append(header, text, Math.min(MAX_RESTORED_FILE_CHARS, filesRemaining - header.length - 3));
+        if (used) heading = "";
+        filesRemaining -= used;
       } catch {
         // Best-effort: missing, binary, or timed-out files are simply skipped.
       }
     }
-    if (fileBlocks.length > 0) {
-      sections.push(
-        [
-          "### Restored Active Workspace Files (live tags refreshed)",
-          ...fileBlocks,
-        ].join("\n\n"),
-      );
-    }
   }
 
-  if (sections.length === 0) return undefined;
-  return [
-    "<post-compaction-context>",
-    "Automatically restored working state (plan, loaded skills, and fresh snapshots of active files):",
-    "",
-    ...sections,
-    "</post-compaction-context>",
-  ].join("\n");
+  return sections.length ? wrap(sections.join("")) : undefined;
 }

@@ -569,8 +569,13 @@ the pending user message.
 
 **Request-only pruning.** With automatic compaction enabled, check for bulky
 historical tool output before the first request and at subsequent turn
-boundaries. At 72% of `hardLimit` or after cache expiry, replace eligible old
-text with a short placeholder. Preserve the five newest results and every
+boundaries. After cache expiry, replace eligible old text with a short
+placeholder. While the cache is warm, require at least 82% of `hardLimit` in
+use and estimated net relief of at least 15% of `hardLimit` in one batch.
+Wait three successful non-silent responses before another pressure batch.
+For Anthropic Messages through StarAI, select one-hour retention only when
+`compat.supportsLongCacheRetention` explicitly opts in. Use the same cache
+policy for a fork sharing the parent's prefix. Preserve the five newest results and every
 result not yet followed by a successful assistant response, even if the batch
 is larger than five. Errors, images, edits, skills and Task reports stay intact.
 Keep call/result pairs and discard usage estimates measured against a replaced
@@ -578,8 +583,13 @@ prefix. Recalculate the budget before deciding whether to summarize or stop.
 The projection survives live context rebuilds; a restart derives it anew from
 the original transcript. Neither billed usage nor stored results are rewritten.
 
-Only a running approved plan or goal can supply a restoration snapshot to a
-checkpoint. Completion, failure and Stop all end that eligibility.
+**Working state.** Restore the running approved plan or goal, recently loaded
+skills and fresh local file excerpts in memory only. Charge headers and markup
+against the same CJK-aware estimate as the request, up to 20% of `hardLimit`
+and 28,000 characters. Drop the supplement before discarding a valid summary.
+Never copy it to another checkpoint. Completion, failure and Stop remove the
+plan snapshot before a later task. A recovery nudge lasts through retries of
+one request, not through the tool loop after a successful response.
 
 For every pi loop turn:
 
@@ -1130,8 +1140,10 @@ Execution requires an agent-level mode or stage:
   model can reuse the settled parent prefix, never an unfinished tool batch.
   Parent tool declarations do not grant permission: the child's role and scope
   still govern execution. A run carrying this prefix may fall back only within
-  that provider. A mismatched binding starts fresh with normal fallback rules.
-  A resume uses its own transcript, not a new fork.
+  that provider. Reject mismatched bindings before starting work; never silently
+  switch to `fresh`. Persist the fork policy across resumes. Both agents are
+  told that a resume replays only the delegate transcript and may need to
+  re-read missing context; it never imports a later parent prefix.
 
   The `Task` tool accepts an optional `model` parameter
   (`"provider/modelId"`) that overrides the delegate's model for that run.
@@ -1475,8 +1487,11 @@ and read-only or Bash-only delegates. Require a Host-confirmed active or
 conflicted checkout before launch. Never silently substitute a shared root in
 a temporary or remote session or on setup failure. Record explicit isolation in
 the existing Task policy; recover older requests from the chain's Task arguments.
-A resume cannot change isolation. Reuse the chain ID so the child can read and
-resolve conflict markers before the next merge attempt.
+A resume cannot change isolation. In an ordinary project, a completed child
+with changes returns `review` with its checkout path and branch. The Host
+neither stages nor commits those changes and does not merge them into the
+project. Empty checkouts are removed. Reuse the chain ID to continue in a
+retained checkout, including for conflict resolution in an isolated session.
 
 ### 5f.1 Delegate permission scope (ADR 0089)
 

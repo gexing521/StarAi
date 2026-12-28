@@ -50,7 +50,7 @@ import {
   contextFallbackReminder,
   MicrocompactWindow,
 } from "./microcompact.js";
-import { buildPostCompactionRestoration, type ActiveApprovedPlanSnapshot } from "./compaction-restoration.js";
+import { buildPostCompactionRestoration, withoutLegacyRestoration, type ActiveApprovedPlanSnapshot } from "./compaction-restoration.js";
 import {
   buildForkedSubagentTools,
   canForkParentCache,
@@ -787,8 +787,8 @@ function stripCompactionFallbackNotice(
 ): string | undefined {
   if (!summary) return undefined;
   const markerIndex = summary.indexOf(COMPACTION_FALLBACK_MARKER);
-  if (markerIndex === -1) return summary;
-  const carried = summary.slice(0, markerIndex).trim();
+  if (markerIndex === -1) return withoutLegacyRestoration(summary);
+  const carried = withoutLegacyRestoration(summary.slice(0, markerIndex).trim());
   if (carried.length === 0 || carried === COMPACTION_FALLBACK_NO_SUMMARY) {
     return undefined;
   }
@@ -1197,6 +1197,7 @@ type ShapedPreparation = CompactionPreparation & {
 type CheckpointBuildSuccess = {
   ok: true;
   checkpoint: ContextCompactionRecord;
+  restoration?: string;
   entries: Entry[];
   budget: ContextBudget;
   preparation: ShapedPreparation;
@@ -1760,6 +1761,8 @@ function estimateVisibleResponseOutputTokens(
   return Math.max(1, Math.ceil(Array.from(visible).length / 4));
 }
 
+const FORK_RESUME_NOTICE = "Resumed fork: the parent prefix is not replayed. Use the delegate history and re-read missing context as needed.";
+
 /** host-core's `worktree.delegate.settle` result (ADR 0329). */
 export type DelegateWorktreeSettlement =
   | { result: "none" }
@@ -1767,6 +1770,7 @@ export type DelegateWorktreeSettlement =
   | { result: "merged"; commits: number }
   | { result: "conflict"; files: string[] }
   | { result: "notMerged"; reason: string }
+  | { result: "review"; path: string; branch: string }
   | { result: "kept" };
 
 /** The line appended to a delegate's report about its worktree. */
@@ -1780,6 +1784,8 @@ export function delegateWorktreeNote(settlement: DelegateWorktreeSettlement, res
       return `Isolated worktree: NOT merged. These files conflict with the session workspace: ${settlement.files.join(", ")}. Continue with ${resume} to resolve them in the subagent's worktree; the merge is retried when it ends.`;
     case "notMerged":
       return `Isolated worktree: not merged yet (${settlement.reason}). Continue with ${resume} to retry.`;
+    case "review":
+      return `Isolated worktree kept for user review: ${settlement.path} (branch ${settlement.branch}). No automatic commit or merge into the project. Report this location to the user; do not merge without their approval. Continue with ${resume} in the same checkout.`;
     case "kept":
       return `Isolated worktree: the run did not complete, so its changes were kept unmerged. Continue with ${resume} to finish them.`;
     default:
@@ -2023,6 +2029,7 @@ export class DesktopAgentRuntime {
   private readonly systemJournal = new SystemTranscriptJournal();
   private composedSections: Record<string, string> = {};
   private activeCompaction?: ContextCompactionRecord;
+  private activeRestoration?: string;
   private compactionEnabled: boolean;
   private readonly compactionStrategy: CompactionStrategy;
   private pendingUserMessageId?: string;
@@ -2130,7 +2137,8 @@ export class DesktopAgentRuntime {
     this.transcriptHistory = [...(opts.history ?? [])];
     this.fullEntries = this.historyToEntries(this.transcriptHistory, opts.compaction);
     this.uniqueToolCalls = createToolCallIdentity(this.fullEntries.map((entry) => entry.message));
-    this.activeCompaction = opts.compaction;
+    this.activeCompaction = opts.compaction && isRecord(opts.compaction.details) && opts.compaction.details.workingSetRestored
+      ? { ...opts.compaction, summary: withoutLegacyRestoration(opts.compaction.summary) } : opts.compaction;
     this.delegationChains.hydrate(
       rebuildChainsFromTranscript(this.transcriptHistory),
     );
@@ -2209,31 +2217,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           m,
         );
         this.providerFetchFailure = undefined;
-        const useLongCache =
-          options?.cacheRetention === undefined &&
-          (supportsLongResponsesCache(
-            {
-              id: m.id,
-              api: m.api,
-              baseUrl: m.baseUrl,
-              compat: m.compat as
-                | {
-                    supportsLongCacheRetention?: boolean;
-                    supportsExplicitPromptCacheMode?: boolean;
-                  }
-                | undefined,
-            },
-            this.provider,
-          ) ||
-            supportsLongAnthropicCache(
-              {
-                id: m.id,
-                api: m.api,
-                baseUrl: m.baseUrl,
-                compat: m.compat as { supportsLongCacheRetention?: boolean } | undefined,
-              },
-              this.provider,
-            ));
+        const useLongCache = options?.cacheRetention === undefined &&
+          (supportsLongResponsesCache(m, this.provider) || supportsLongAnthropicCache(m, this.provider));
         const requestOptions: SimpleStreamOptions = withProviderHeaders(
           withOpenCodeSessionHeaders(
             {
@@ -5051,7 +5036,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // request fits the window instead of overflowing on arrival.
     const model = buildProviderModel(provider);
     return seedDelegateMessages({
-      originalTask,
+      originalTask: chain.policy?.contextMode === "fork" ? `${FORK_RESUME_NOTICE}\n\n${originalTask}` : originalTask,
       rows,
       provider,
       model,
@@ -5128,13 +5113,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         contextMode: Type.Optional(
           Type.Union([Type.Literal("fresh"), Type.Literal("fork")], {
             description:
-              "Use 'fork' to share settled parent context with the same provider and model. A fork can only fall back within that provider. Default 'fresh' starts clean. Forbidden on resume.",
+              "Use 'fork' to share settled parent context with the same provider and model, otherwise the launch fails. A fork can only fall back within that provider. Default 'fresh' starts clean. Omit on resume: only the delegate transcript is replayed.",
           }),
         ),
         isolation: Type.Optional(
           Type.Union([Type.Literal("inherit"), Type.Literal("worktree")], {
             description:
-              "Use 'worktree' for an isolated local Git checkout, including Bash-only delegates. Default 'inherit'. Omit on resume to keep the original isolation.",
+              "Use 'worktree' for an isolated local Git checkout, including Bash-only delegates. In ordinary projects changes stay there for user review; in isolated sessions they merge into the session. Default 'inherit'. Omit on resume.",
           }),
         ),
       }),
@@ -5206,6 +5191,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         const policy: DelegationPolicy = {
           mode: launchMode, roleHash,
           ...(isolation === "worktree" ? { isolation } : {}),
+          ...(contextMode === "fork" || prior?.contextMode === "fork" ? { contextMode: "fork" } : {}),
           workspaceHash: delegationPolicyHash([this.projectPath, this.workspaceRoot, this.remoteWorkspace]),
           toolHash: delegationPolicyHash(tools.map((tool) => [tool.name, this.builtinTools.has(tool), tool.parameters])),
           toolNames: declaredToolNames,
@@ -5263,6 +5249,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           }
           return fail(`The ${definition.name} subagent pins ${pinKey}, which is not configured in StarAI.`);
         }
+        const useFork = contextMode === "fork";
+        if (useFork && !canForkParentCache({
+          parentProviderId: this.provider.id, parentModelId: this.provider.modelId,
+          childProviderId: provider.id, childModelId: provider.modelId,
+        })) return fail("A fork requires the same provider and model as the parent. Use fresh with a self-contained task or choose a matching role. No work was started.");
         if (definition.modeOwner && definition.model && selected.source !== "pin" &&
             !matchesDelegationModel(this.subagentProvider(definition), selected)) {
           const approved = await approveRoleModelChange({
@@ -5409,15 +5400,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         this.delegations.set(delegationId, record);
         let subagentRun: SubagentRun;
         try {
-          const useFork =
-            contextMode === "fork" &&
-            !resumedChain &&
-            canForkParentCache({
-              parentProviderId: this.provider.id,
-              parentModelId: this.provider.modelId,
-              childProviderId: provider.id,
-              childModelId: provider.modelId,
-            });
           const delegatePrompt = (instructions: ProjectInstructions | null | undefined) => composeSubagentSystemPrompt({
             definition,
             guidance: this.subagentGuidance(declaredToolNames, instructions, writeScope !== undefined),
@@ -5470,7 +5452,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               key: subagentModelKey(pin),
               provider: this.subagentProviders[subagentModelKey(pin)],
               thinkingLevel: pin.thinkingLevel,
-            })).filter((candidate) => !useFork || candidate.provider?.id === this.provider.id),
+            })).filter(candidate => policy.contextMode !== "fork" || candidate.provider?.id === provider.id),
             inheritedThinkingLevel,
             onModelChange: (next, level, key) => {
               record.modelId = next.modelId;
@@ -5559,11 +5541,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           });
 
         const scopeNote = withheld.length ? ` Write scope withheld these tools: ${withheld.join(", ")}.` : "";
+        const contextNote = prior?.contextMode === "fork" ? ` ${FORK_RESUME_NOTICE}` : "";
         return {
           content: [
             {
               type: "text",
-              text: `Delegation ${delegationId} started: the ${definition.name} subagent is working in the background${label ? ` (${label})` : ""}. Use TaskSend to correct it, TaskWait to converge or TaskStop to stop it.${scopeNote} Job reference: ${JSON.stringify({ kind: "delegation", id: delegationId })}.`,
+              text: `Delegation ${delegationId} started: the ${definition.name} subagent is working in the background${label ? ` (${label})` : ""}. Use TaskSend to correct it, TaskWait to converge or TaskStop to stop it.${scopeNote}${contextNote} Job reference: ${JSON.stringify({ kind: "delegation", id: delegationId })}.`,
             },
           ],
           details: {
@@ -7402,13 +7385,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     );
     const requestTokens = estimateOutputCapInputTokens(
       {
-        messages: messages.filter(
-          (message): message is Extract<AgentMessage, { content: unknown }> =>
-            message.role !== "system" && "content" in message,
-        ),
-        ...(typeof this.agent.state.systemPrompt === "string"
-          ? { systemPrompt: this.agent.state.systemPrompt }
-          : {}),
+        // Summary rows have `summary`, not `content`. Charge the actual wire
+        // text (including CJK and the resume wrapper), not just raw chat rows.
+        messages: convertToLlm(messages).filter(message => message.role !== "system"),
+        systemPrompt: this.agentSystemPromptContent(),
         tools: this.declaredTools(),
       },
       this.model,
@@ -7641,7 +7621,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
 
     // Tier 1: Cache-aware microcompaction prunes stale bulky tool outputs on
-    // cold cache or soft context pressure (72%) before invoking full compaction.
+    // cold cache or substantial context pressure before invoking full compaction.
     if (this.pruneForRequest(context.messages, budget)) {
       context = { ...context, messages: [...this.agent.state.messages] };
       budget = this.contextBudget(context.messages);
@@ -7901,7 +7881,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     checkpoint: ContextCompactionRecord | undefined = this.activeCompaction,
   ): { messages: AgentMessage[] } {
     const context = buildSessionContext(
-      this.entriesWithCompaction(checkpoint),
+      this.entriesWithCompaction(checkpoint && checkpoint === this.activeCompaction && this.activeRestoration
+        ? { ...checkpoint, summary: `${checkpoint.summary}\n\n${this.activeRestoration}` } : checkpoint),
       this.reasoningReplayIdentity(),
     );
     return checkpoint === this.activeCompaction
@@ -8187,15 +8168,22 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     willRetry: boolean,
     mustFitSafeBudget: boolean,
     fallback?: ContextCompactionFallback,
+    restoration?: string,
   ): Promise<CheckpointPersistResult> {
     const systemMessage = systemTranscriptCheckpoint(this.agent.state.messages);
     checkpoint = {
       ...checkpoint,
       details: { ...(isRecord(checkpoint.details) ? checkpoint.details : {}), ...(systemMessage ? { systemMessageJson: JSON.stringify(systemMessage) } : {}) },
     };
-    const compactedBudget = this.contextBudget(
-      this.liveSessionContext(checkpoint).messages,
+    const withRestoration = restoration && { ...checkpoint, summary: `${checkpoint.summary}\n\n${restoration}` };
+    let compactedBudget = this.contextBudget(
+      this.liveSessionContext(withRestoration || checkpoint).messages,
     );
+    // A working set is optional. Never lose a successful summary to fit it.
+    if (restoration && compactedBudget.tokens >= compactedBudget.hardLimit) {
+      restoration = undefined;
+      compactedBudget = this.contextBudget(this.liveSessionContext(checkpoint).messages);
+    }
     if (
       mustFitSafeBudget &&
       compactedBudget.tokens >= compactedBudget.hardLimit
@@ -8224,6 +8212,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
 
     this.activeCompaction = checkpoint;
+    this.activeRestoration = restoration;
     // A new window means both reminders are available again, matching Codex
     // resetting its `claim_*` flags when the context window turns over.
     this.contextReminderClaimed = false;
@@ -8617,9 +8606,6 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       remoteWorkspace: Boolean(this.remoteWorkspace),
       signal,
     });
-    const summaryText = restoration
-      ? `${result.value.summary}\n\n${restoration}`
-      : result.value.summary;
     return {
       ok: true,
       entries,
@@ -8628,16 +8614,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       checkpoint: this.createCheckpoint(
         preparation.value,
         throughMessageId,
-        summaryText,
+        result.value.summary,
         result.value.usage,
         {
           ...(isRecord(result.value.details) ? result.value.details : {}),
           strategy: "summary" satisfies CompactionStrategy,
           retainedTailMode: retentionMode,
-          ...(restoration ? { workingSetRestored: true } : {}),
           ...this.retainedReasoningForCheckpoint(preparation.value),
         },
       ),
+      restoration,
     };
   }
 
@@ -8706,6 +8692,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       reason,
       willRetry,
       mustFitSafeBudget,
+      undefined,
+      build.restoration,
     );
     if (persisted === "persisted" || persisted === "failed") {
       return persisted === "persisted";
@@ -9121,11 +9109,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           const exemptSilence = silence && this.allowSilentCompletion;
           if (!failed && !aborted) this.allowSilentCompletion = false;
           const silentTurn = silence && !exemptSilence;
+          if (!failed && !aborted) this.activeRecoveryNudge = undefined;
           // Only a completed non-silent response replenishes the budgets.
           // Headers, partial output, and empty turns must not let a broken
           // stream retry forever.
           if (!failed && !aborted && !silentTurn) {
             this.lastProviderResponseAt = Date.now();
+            this.microcompactWindow.noteResponse();
             this.compactionCircuitBreaker.recordSuccess();
             this.providerTransientRetryAttempt = 0;
             this.providerRateLimitRetryAttempt = 0;
@@ -9629,7 +9619,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
     return this.trackTurnOperation(durableTurnId, async () => {
       try { return await this.executeApprovedPlanTurn(execution, durableTurnId); }
-      finally { this.activeApprovedPlan = undefined; }
+      finally {
+        this.activeApprovedPlan = undefined;
+        if (this.activeRestoration) {
+          this.activeRestoration = undefined;
+          this.setAgentMessages(this.liveSessionContext().messages);
+        }
+      }
     });
   }
 

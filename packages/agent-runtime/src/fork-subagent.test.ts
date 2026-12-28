@@ -202,7 +202,7 @@ describe("fork-subagent", () => {
             return { worktree: { branch: "pi-desktop/fork-1", status: "active" } } as T;
           }
           if (method === "worktree.delegate.settle") {
-            return { settlement: { kind: "noChanges" } } as T;
+            return { settlement: { result: "review", path: "/checkouts/fork-1", branch: "pi-desktop/fork-1" } } as T;
           }
           return undefined as T;
         },
@@ -238,7 +238,10 @@ describe("fork-subagent", () => {
         delegationIds: [delegationId],
         timeoutSeconds: 5,
       });
-      expect((waited.content[0] as { text: string }).text).toContain("Forked analysis complete.");
+      const report = (waited.content[0] as { text: string }).text;
+      expect(report).toContain("Forked analysis complete.");
+      expect(report).toContain("/checkouts/fork-1 (branch pi-desktop/fork-1)");
+      expect(report).toContain("No automatic commit or merge");
 
       // Standalone delegate worktree was created AND settled even without session workspaceRoot.
       expect(hostCalls.some((c) => c.method === "worktree.delegate.create")).toBe(true);
@@ -251,7 +254,8 @@ describe("fork-subagent", () => {
       expect(Array.isArray(body.system)).toBe(true);
       const sysBlocks = body.system as Array<{ text?: string; cache_control?: { ttl?: string } }>;
       expect(sysBlocks.length).toBeGreaterThanOrEqual(2);
-      expect(sysBlocks[0]?.cache_control?.ttl).toBe("1h");
+      expect(sysBlocks[0]?.cache_control).toBeDefined();
+      expect(sysBlocks[0]?.cache_control?.ttl).toBeUndefined();
 
       const wireToolNames = (body.tools as Array<{ name: string }>).map((t) => t.name);
       expect(wireToolNames).toEqual(tools.map((t) => t.name));

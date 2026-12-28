@@ -33,7 +33,7 @@ describe("supportsLongAnthropicCache", () => {
   const anthropic = { id: "account", vendorKey: "anthropic" };
   const custom = { id: "custom" };
 
-  it("enables 1h cache retention for Claude 4+ models on StarAI relay and direct Anthropic", () => {
+  it("defaults to 1h only on direct Claude 4+ bindings and respects explicit relay capabilities", () => {
     for (const id of [
       "claude-sonnet-4-5-20250929",
       "claude-opus-4-6",
@@ -41,7 +41,10 @@ describe("supportsLongAnthropicCache", () => {
       "anthropic/claude-opus-4-7",
       "claude-fable-5-2",
     ]) {
-      expect(supportsLongAnthropicCache(anthropicModel(id, { baseUrl: "https://starailink.top/v1" }), starai)).toBe(true);
+      const relay = { ...starai, vendorKey: "anthropic" };
+      const baseUrl = "https://starailink.top/v1";
+      expect(supportsLongAnthropicCache(anthropicModel(id, { baseUrl }), relay)).toBe(false);
+      expect(supportsLongAnthropicCache(anthropicModel(id, { baseUrl, compat: { supportsLongCacheRetention: true } }), relay)).toBe(true);
       expect(supportsLongAnthropicCache(anthropicModel(id), anthropic)).toBe(true);
     }
   });

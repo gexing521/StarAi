@@ -4159,9 +4159,14 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   Verify all eight original results reach the next provider request. Restore
   history with a later successful reply and a stale high usage count. Check
   that pruning reduces the estimate before the first request, survives another
-  tool turn and does not rewrite stored output or usage. Complete or interrupt
-  an approved plan, then compact an unrelated task. Its checkpoint must not
-  inject the previous plan as an active approval.
+  tool turn and does not rewrite stored output or usage. While warm, a small
+  old result must not trigger pruning; a batch must reclaim at least 15% of
+  the safe budget at 82% pressure and then wait three responses. Verify that
+  recovery instructions disappear after the first successful response.
+  Compact during a long CJK plan and check the estimated request includes the
+  summary and bounded supplement. No persistent checkpoint may include the
+  generated supplement. Complete or interrupt the plan, then compact an
+  unrelated task. Neither its request nor its checkpoint may restore that plan.
 
 - **Preconditions**: A provider fixture can complete multiple sequential tasks,
   trigger inline automatic compaction at 90% of `hardLimit` (before the hard

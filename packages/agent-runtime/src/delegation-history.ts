@@ -573,6 +573,7 @@ export function rebuildChainsFromTranscript(
     const policy = readDelegationPolicy(details?.delegationPolicy);
     // Early worktree-capable clients only persisted the request in Task args.
     if (policy && args?.isolation === "worktree") policy.isolation = "worktree";
+    if (policy && args?.contextMode === "fork") policy.contextMode = "fork";
     const model = readDelegationModel(details?.delegationModel);
     const incompleteSnapshot = (details?.delegationPolicy !== undefined || details?.delegationModel !== undefined ||
       args?.scope !== undefined || args?.userRequest !== undefined || args?.isolation === "worktree") && (!policy || !model);
@@ -642,6 +643,7 @@ export function rebuildChainsFromTranscript(
     const latest = ordered[ordered.length - 1];
     // A legacy continuation could omit isolation; never downgrade a retained branch.
     const isolated = ordered.some(call => call.policy?.isolation === "worktree");
+    const forked = ordered.some(call => call.policy?.contextMode === "fork");
     chains.push({
       delegateSessionId: root.delegationId,
       toolCallIds,
@@ -653,7 +655,11 @@ export function rebuildChainsFromTranscript(
       latestDelegationId: latest?.delegationId,
       latestObjective: latest?.objective ?? root.objective,
       latestModelId: latest?.modelId,
-      policy: isolated && latest?.policy ? { ...latest.policy, isolation: "worktree" } : latest?.policy,
+      policy: latest?.policy && {
+        ...latest.policy,
+        ...(isolated ? { isolation: "worktree" } : {}),
+        ...(forked ? { contextMode: "fork" } : {}),
+      },
       latestModel: latest?.model,
       incompleteSnapshot: (isolated && !latest?.policy) || ordered.some((call) => call.incompleteSnapshot),
       latestStatus: latest?.status,

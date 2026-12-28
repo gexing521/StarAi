@@ -206,6 +206,34 @@ describe("Task delegation on the real child loop", () => {
     expect(f.requests).toHaveLength(0);
   });
 
+  it("rejects an explicit fork on a different role binding before starting work", async () => {
+    const f = await modelServer((req, res) => reply(res, req.model, "Unexpected request."));
+    const { runtime } = session(f.provider("parent"), () => undefined, {
+      subagents: [{ ...worker, model: { providerId: "fixture", modelId: "child" } }],
+      subagentProviders: { "fixture/child": f.provider("child") },
+    });
+    const result = await tool(runtime, "Task").execute("fork", { agent: "fixer", task: "Inspect.", contextMode: "fork" });
+    expect(result.details).toHaveProperty("error", expect.stringContaining("same provider and model"));
+    expect(f.requests).toHaveLength(0);
+  });
+
+  it("makes the original context boundary explicit when resuming a fork", async () => {
+    const f = await modelServer((req, res) => reply(res, req.model, "Child report."));
+    const { runtime } = session(f.provider("parent"), () => undefined, { history: [userRow("Parent context marker")] });
+    const task = tool(runtime, "Task");
+    const first = await task.execute("fork", { agent: "fixer", task: "Inspect.", contextMode: "fork" });
+    await waitForTask(runtime, resultId(first));
+    expect(first.details).toHaveProperty("delegationPolicy.contextMode", "fork");
+    const resumed = await task.execute("resume", { agent: "fixer", task: "Verify.", resume: resultId(first) });
+    await waitForTask(runtime, resultId(resumed));
+    expect(JSON.stringify(f.requests[0]?.messages)).toContain("Parent context marker");
+    const replay = JSON.stringify(f.requests[1]?.messages);
+    expect(replay).toContain("Child report.");
+    expect(replay).not.toContain("Parent context marker");
+    expect(replay).toContain("parent prefix is not replayed");
+    expect(JSON.stringify(resumed.content)).toContain("parent prefix is not replayed");
+  });
+
   it.each(["fork", "fresh"])("restricts cross-provider fallback only for inherited parent context (%s)", async (contextMode) => {
     const f = await modelServer((req, res) => {
       if (req.model === "primary") {
