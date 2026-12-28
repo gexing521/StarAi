@@ -1,4 +1,12 @@
 import { appendLocalFileReferenceContext } from "@pi-desktop/shared";
+import {
+  appendRequestTailNudge,
+  staticDesktopSystemPrefix,
+  supportsLongAnthropicCache,
+  supportsLongResponsesCache,
+  withAnthropicCacheBoundary,
+} from "./anthropic-cache-boundary.js";
+import { boundExternalToolOutput } from "./tool-output-spill.js";
 import { buildJobTools } from "./background-job-tools.js";
 import {
   mutationFailureKey, isPatchCommand,
@@ -881,43 +889,7 @@ const AGENT_CORE_TOOL_NAMES = new Set([
 const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 24;
 const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
 
-const LONG_RESPONSES_CACHE_MODEL_RE =
-  /^(?:gpt-4\.1(?=$|-\d{4})|gpt-5\.[1-9]\d*(?:$|[-_])|gpt-[6-9]\d*(?:\.\d+)?(?:$|[-_]))/i;
-const SHORT_CACHE_TIER_SUFFIX_RE = /(?:^|[-_])(?:mini|nano)(?:$|[-_])/i;
-
-/**
- * Only opt into `cacheRetention: "long"` on OpenAI Responses models known to
- * accept extended prompt-cache retention (`prompt_cache_retention: "24h"` or
- * `prompt_cache_options: { ttl: "30m" }`), avoiding HTTP 400 rejections on
- * older/smaller models (`gpt-4o`, `o3`, `gpt-5-mini`) or non-GPT models.
- */
-export function supportsLongResponsesCache(
-  model: {
-    id: string;
-    api: string;
-    baseUrl: string;
-    compat?: {
-      supportsLongCacheRetention?: boolean;
-      supportsExplicitPromptCacheMode?: boolean;
-    };
-  },
-  provider: { id?: string; vendorKey?: string },
-): boolean {
-  if (model.api !== "openai-responses") return false;
-  if (model.compat?.supportsLongCacheRetention === false) return false;
-  if (model.compat?.supportsLongCacheRetention === true) return true;
-  const trustedEndpoint =
-    isStarAiProviderId(provider.id) ||
-    provider.vendorKey === "openai" ||
-    model.baseUrl.startsWith("https://api.openai.com");
-  if (!trustedEndpoint) return false;
-  if (model.compat?.supportsExplicitPromptCacheMode === true) return true;
-  const bareId = model.id.trim().split("/").at(-1) ?? "";
-  return (
-    LONG_RESPONSES_CACHE_MODEL_RE.test(bareId) &&
-    !SHORT_CACHE_TIER_SUFFIX_RE.test(bareId)
-  );
-}
+export { supportsLongAnthropicCache, supportsLongResponsesCache };
 
 
 /** Tools that ask the host to switch this session into a contract mode (D198). */
@@ -2193,6 +2165,7 @@ export class DesktopAgentRuntime {
   private recoveringFileDelivery = false;
   private pendingProgressTurnRerun = false;
   private progressTurnRerunAttempted = false;
+  private activeRecoveryNudge?: string;
   private progressTurnRerunInProgress = false;
   private suppressProgressTurnRunEnd = false;
   private bashYieldCalls = new Set<string>();
@@ -2404,13 +2377,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           context.messages ?? [],
           m,
         );
-        // A new model request starts a new transport streak: the evidence that
-        // justified a rebuild does not carry into the next request (issue #234).
         this.providerFetchFailure = undefined;
-        this.providerTransportHealth.reset();
-        const useLongResponsesCache =
+        const useLongCache =
           options?.cacheRetention === undefined &&
-          supportsLongResponsesCache(
+          (supportsLongResponsesCache(
             {
               id: m.id,
               api: m.api,
@@ -2423,18 +2393,23 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
                 | undefined,
             },
             this.provider,
-          );
+          ) ||
+            supportsLongAnthropicCache(
+              {
+                id: m.id,
+                api: m.api,
+                baseUrl: m.baseUrl,
+                compat: m.compat as { supportsLongCacheRetention?: boolean } | undefined,
+              },
+              this.provider,
+            ));
         const requestOptions: SimpleStreamOptions = withProviderHeaders(
           withOpenCodeSessionHeaders(
             {
               ...options,
-              ...(useLongResponsesCache ? { cacheRetention: "long" as const } : {}),
+              ...(useLongCache ? { cacheRetention: "long" as const } : {}),
               maxRetries: PROVIDER_REQUEST_MAX_RETRIES,
               sessionId: this.sessionId,
-              // pi-ai only exposes onResponse after a request succeeds. Capture the
-              // failed response separately so a 429 can honor Retry-After headers,
-              // and capture the transport cause of a rejection while the original
-              // Error still exists (issue #234).
               fetch: providerRequestFetch(
                 m.api,
                 captureProviderResponse(
@@ -2443,9 +2418,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
                     this.providerResponseStatus = response?.status;
                     this.providerRequestBytes = requestBytes;
                     this.providerFetchFailure = failure;
+                    if (response) this.providerTransportHealth.observeResponse();
                     if (failure) this.recoverProviderTransport(failure);
-                    // A gateway 502/503 can also state Retry-After, so keep headers
-                    // for every status whose delay is usable, not only for 429.
                     this.providerRetryHeaders = carriesRetryDelayHeaders(
                       response?.status,
                     )
@@ -2457,6 +2431,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
               ),
               onResponse: async (response, responseModel) => {
                 this.providerResponseStatus = response.status;
+                this.providerTransportHealth.observeResponse();
                 await options?.onResponse?.(response, responseModel);
               },
             },
@@ -2471,12 +2446,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           ),
           m.api,
         );
-        // Only main turns ask for the priority tier: subagents, compaction and
-        // one-shot requests build their own options and keep the default.
         const hookedOptions = withFastModeOptions(
           withSessionAffinityOptions(
             this.withExtensionProviderHooks(
-              withCodexDefaultVerbosity(withCodexCacheableInstructions(requestOptions, m), m),
+              withAnthropicCacheBoundary(
+                withCodexDefaultVerbosity(withCodexCacheableInstructions(requestOptions, m), m),
+                m,
+                () => staticDesktopSystemPrefix(this.composedSections),
+              ),
               m,
             ),
             {
@@ -2489,9 +2466,16 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           m.api,
           this.fastMode,
         );
-        // Both output clamps, ours and pi-ai's inside `streamSimple`, must see
-        // the instructions the adapter sends, not every superseded snapshot.
-        const requestContext = requestTranscript(m, context);
+        const baseRequestContext = requestTranscript(m, context);
+        const nudgedMessages = appendRequestTailNudge(
+          baseRequestContext.messages,
+          m,
+          this.activeRecoveryNudge,
+        );
+        const requestContext =
+          nudgedMessages === baseRequestContext.messages
+            ? baseRequestContext
+            : { ...baseRequestContext, messages: nudgedMessages };
         const attemptOptions: SimpleStreamOptions = {
           ...hookedOptions,
           // Cap the output budget at the pi-desktop layer so the estimate
@@ -2599,6 +2583,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // without treating an error or abort as a graceful stop.
       finishTurn: async ({ message }) => {
         if (message.stopReason === "error" || message.stopReason === "aborted") return;
+        if (this.pendingMutationTermination) return { action: "end" };
         // A paused run's turn has used its wrap-up requests (ADR mode-definitions).
         if (this.modeState.closeoutExhausted()) return { action: "end" };
         if (!this.gracefulStopRequested) return;
@@ -4190,6 +4175,18 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             : undefined;
           text = JSON.stringify(receipt ?? rawContent, null, 2);
         }
+        if (toolName.startsWith("mcp_") || toolName.startsWith("plugin_")) {
+          const bounded = await boundExternalToolOutput({
+            text,
+            toolName,
+            scratchDir: this.scratchDir,
+            remoteWorkspace: Boolean(this.remoteWorkspace),
+          });
+          text = bounded.text;
+          if (bounded.truncated && isRecord(details)) {
+            details = { ...details, truncated: true, ...(bounded.spillPath ? { outputSpillPath: bounded.spillPath } : {}) };
+          }
+        }
         if (recovery?.hint) text += `\n\n${recovery.hint}`;
         if (!result.ok) this.failedHostToolCalls.add(toolCallId);
         // A visualization fragment gets one cheap static check in its Write
@@ -4628,14 +4625,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private activeTools(): AgentTool[] {
-    return [...this.toolCatalog.entries()]
-      .filter(
-        ([name]) =>
-          this.isCoreTool(name) ||
-          name === TOOL_SEARCH_NAME ||
-          this.activeDeferredToolNames.has(name),
-      )
-      .map(([, tool]) => tool);
+    const core: AgentTool[] = [];
+    const dynamic: AgentTool[] = [];
+    for (const [name, tool] of this.toolCatalog.entries()) {
+      if (this.isCoreTool(name) || name === TOOL_SEARCH_NAME) {
+        core.push(tool);
+      } else if (this.activeDeferredToolNames.has(name)) {
+        dynamic.push(tool);
+      }
+    }
+    dynamic.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return [...core, ...dynamic];
   }
 
   private optionalToolsPrompt(): string {
@@ -6999,7 +6999,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private applyProjectInstructions(resolved: ProjectInstructions | undefined): void {
+    const previous = projectInstructionsPrompt(this.projectInstructions);
     this.projectInstructions = resolved;
+    if (projectInstructionsPrompt(resolved) === previous) return;
     this.setAgentSystemPrompt(this.composeSystemPrompt());
   }
 
@@ -7239,7 +7241,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.providerRateLimitRetryAttempt = 0;
     this.providerRetryHeaders = undefined;
     this.providerFetchFailure = undefined;
-    this.providerTransportHealth.reset();
+    this.activeRecoveryNudge = undefined;
     this.activeProviderRetryAttempt = 0;
     this.providerRetryInProgress = false;
     this.suppressProviderRetryRunEnd = false;
@@ -7344,29 +7346,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return true;
   }
 
-  /**
-   * Re-run the request that came back silent, with SILENT_TURN_NUDGE
-   * appended. The first re-run starts immediately; consecutive ones back off
-   * on the provider setup schedule (1s, 2s, 4s, then 8s) and stop at once when
-   * the user stops the turn. The nudge goes on `agent.state.systemPrompt`
-   * rather than through `prepareNextTurn`, because that hook only shapes turns
-   * inside a live run and this run has already ended; `continue()` rebuilds its
-   * context from state. It is restored afterwards unless a path-scoped
-   * instruction reload rewrote the prompt in the meantime — that rebuild is
-   * newer, so it wins.
-   */
   private async rerunSilentTurn(): Promise<void> {
     if (!this.pendingSilentTurnRerun) return;
     this.pendingSilentTurnRerun = false;
     this.suppressSilentTurnRunEnd = false;
 
-    // agentLoopContinue refuses a transcript ending in an assistant message,
-    // and this one carries nothing worth resending anyway.
     const messages = removeTrailingAssistantMessages(this.agent.state.messages);
     this.setAgentMessages(messages);
 
-    const promptBefore = this.agentSystemPromptContent();
-    const promptWithNudge = `${promptBefore}\n\n${SILENT_TURN_NUDGE}`;
     this.silentTurnRerunInProgress = true;
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
     const delayMs =
@@ -7376,13 +7363,12 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     const abort = delayMs > 0 ? new AbortController() : undefined;
     if (abort) {
       this.providerRetryAbort = abort;
-      // A stop that landed before this controller existed still wins.
       if (this.runCancelled) abort.abort();
     }
     try {
       if (abort) await delayWithAbort(delayMs, abort.signal);
       if (this.disposed) throw new Error("runtime disposed");
-      this.setAgentSystemPrompt(promptWithNudge);
+      this.activeRecoveryNudge = SILENT_TURN_NUDGE;
       this.requestStartedAt = Date.now();
       await this.agent.continue();
       await this.waitForIdleAndSteering();
@@ -7390,9 +7376,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       if (abort && this.providerRetryAbort === abort) {
         this.providerRetryAbort = undefined;
       }
-      if (this.agentSystemPromptContent() === promptWithNudge) {
-        this.setAgentSystemPrompt(promptBefore);
-      }
+      this.activeRecoveryNudge = undefined;
       this.silentTurnRerunInProgress = false;
       this.suppressSilentTurnRunEnd = false;
     }
@@ -7472,27 +7456,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return true;
   }
 
-  /**
-   * Continue once after an autonomous progress-only assistant message
-   * (text, no toolCall). Mirrors `rerunSilentTurn` but keeps the visible
-   * text and only appends PROGRESS_TURN_NUDGE (#43).
-   */
   private async rerunProgressOnlyTurn(): Promise<void> {
     if (!this.pendingProgressTurnRerun) return;
     this.pendingProgressTurnRerun = false;
     this.suppressProgressTurnRunEnd = false;
 
-    // pi-agent-core refuses `continue()` when the transcript ends in an
-    // assistant message. The progress text is already visible in the reused
-    // bubble, so it must not be sent back as model context.
     const messages = removeTrailingAssistantMessages(this.agent.state.messages);
     this.setAgentMessages(messages);
 
-    const promptBefore = this.agentSystemPromptContent();
     const nudge = this.recoveringFileDelivery ? FILE_DELIVERY_NUDGE
       : this.autonomousExecution ? PROGRESS_TURN_NUDGE : AGENT_PROGRESS_TURN_NUDGE;
-    const promptWithNudge = `${promptBefore}\n\n${nudge}`;
-    this.setAgentSystemPrompt(promptWithNudge);
+    this.activeRecoveryNudge = nudge;
     this.progressTurnRerunInProgress = true;
     this.requestStartedAt = Date.now();
     this.setAgentActivity({ phase: "recovering", since: Date.now() });
@@ -7502,9 +7476,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       await this.agent.continue();
       await this.waitForIdleAndSteering();
     } finally {
-      if (this.agentSystemPromptContent() === promptWithNudge) {
-        this.setAgentSystemPrompt(promptBefore);
-      }
+      this.activeRecoveryNudge = undefined;
       this.progressTurnRerunInProgress = false;
       this.suppressProgressTurnRunEnd = false;
     }
@@ -9084,32 +9056,50 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           // prompt normally, so this is where provider/model errors surface.
           const stopReason = event.message.stopReason;
           const localError = readLocalRequestErrorDetails(event.message);
-          const overflow = !localError && isContextOverflow(
-            event.message,
-            effectiveModelContextWindow(this.model) || DEFAULT_CONTEXT_WINDOW,
-          );
           const aborted = stopReason === "aborted" || localError?.causeName === "AbortError";
-          const failed = !aborted && (stopReason === "error" || overflow);
-          const errorMessage =
-            failed &&
+          const rawErrorMessage =
+            !aborted &&
+            stopReason === "error" &&
             typeof (event.message as any).errorMessage === "string" &&
             (event.message as any).errorMessage
               ? ((event.message as any).errorMessage as string)
-              : failed
-                ? "provider stream failed"
-                : undefined;
-          let classifiedError = overflow
-            ? errorMessage
-              ? classifyAgentError(errorMessage)
-              : {
-                  code: "CONTEXT_TOO_LARGE",
-                  message:
-                    "The provider rejected or truncated an oversized model context",
-                  retriable: false,
-                }
-            : errorMessage
-              ? classifyProviderError(event.message, this.providerResponseStatus)
               : undefined;
+          const rawClassified =
+            !aborted && !localError && (stopReason === "error" || this.providerResponseStatus === 413)
+              ? rawErrorMessage
+                ? classifyProviderError(event.message, this.providerResponseStatus)
+                : this.providerResponseStatus === 413
+                  ? {
+                      code: "CONTEXT_TOO_LARGE",
+                      message: "The provider rejected or truncated an oversized model context",
+                      retriable: false,
+                    }
+                  : undefined
+              : undefined;
+          const overflow =
+            !localError &&
+            (isContextOverflow(
+              event.message,
+              effectiveModelContextWindow(this.model) || DEFAULT_CONTEXT_WINDOW,
+            ) ||
+              (!aborted &&
+                (this.providerResponseStatus === 413 ||
+                  rawClassified?.code === "CONTEXT_TOO_LARGE")));
+          const failed = !aborted && (stopReason === "error" || overflow);
+          const errorMessage =
+            rawErrorMessage ?? (failed ? "provider stream failed" : undefined);
+          let classifiedError = overflow
+            ? rawClassified?.code === "CONTEXT_TOO_LARGE"
+              ? rawClassified
+              : errorMessage
+                ? classifyAgentError(errorMessage)
+                : {
+                    code: "CONTEXT_TOO_LARGE",
+                    message:
+                      "The provider rejected or truncated an oversized model context",
+                    retriable: false,
+                  }
+            : rawClassified ?? (errorMessage ? classifyProviderError(event.message, this.providerResponseStatus) : undefined);
           const nextText = content.hasText
             ? content.text
             : this.currentAssistant.content;

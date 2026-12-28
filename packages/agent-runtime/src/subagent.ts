@@ -367,6 +367,10 @@ export class SubagentRun {
         messages: initialSystemTranscript(opts.systemPrompt, opts.tools, [...initialMessages]),
       },
       toolExecution: "parallel",
+      finishTurn: async ({ message }) => {
+        if (message.stopReason === "error" || message.stopReason === "aborted") return;
+        if (this.mutationTermination) return { action: "end" };
+      },
     });
     this.agent.subscribe((event) => this.handleEvent(event));
   }
@@ -702,10 +706,13 @@ export class SubagentRun {
       }
       return ++this.providerRateLimitRetryAttempt;
     }
-    // Setup and stream failures share one bounded budget, exactly as the main
-    // session does, so a delegate is not abandoned on a single gateway 502.
     // Pre-request network failures surface immediately instead of looping retries.
-    if (error.code === "NETWORK_ERROR" && phase === "request") {
+    if (
+      error.code === "NETWORK_ERROR" &&
+      (phase === "request" ||
+        error.details?.phase === "request" ||
+        this.retryState.failure !== undefined)
+    ) {
       return undefined;
     }
     if (!isTransientProviderRetryCode(error.code)) return undefined;
@@ -719,10 +726,7 @@ export class SubagentRun {
     const retryError = this.pendingProviderRetry;
     if (!retryError) return;
     this.pendingProviderRetry = undefined;
-    // A failed provider stream can leave more than one assistant row after a
-    // tool round. Compaction may already have replaced the failed assistant
-    // with a summary or retained user message, so an assistant tail is
-    // optional. Remove any failed suffix before continuing.
+    // Strip failed assistant suffix before retrying.
     const messages = removeTrailingAssistantMessages(this.agent.state.messages);
     this.agent.state.messages = messages;
     this.providerRetryInProgress = true;
@@ -971,11 +975,7 @@ export class SubagentRun {
         const message = event.message as AssistantMessage;
         const content = assistantContent(message.content);
         const stopReason = message.stopReason as string | undefined;
-        // Read the cancel off the settled message, the same way the session
-        // runtime does: pi-ai wraps an AbortError that fired before the signal
-        // flipped in a local marker whose preserved cause name is the only
-        // trace of the Stop. An abort is not a failure, so it neither retries
-        // nor produces an error row; other local errors stay terminal below.
+        // Same cancel check as session runtime: local AbortError stays aborted.
         const localError = readLocalRequestErrorDetails(message);
         const aborted =
           stopReason === "aborted" || localError?.causeName === "AbortError";

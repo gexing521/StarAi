@@ -20,8 +20,9 @@ use serde::Serialize;
 use super::git::GitRunner;
 use super::include::copy_included;
 use super::lifecycle::{
-    discard_failed_creation, ensure_branch_free, env_for, missing_error, port_is_free, run_setup,
-    setup_command, short_id, unmerged_commits, SharedState, WorktreeSummary,
+    active_setup_waiter, discard_failed_creation, ensure_branch_free, env_for, missing_error,
+    port_is_free, register_setup_waiter, run_setup, setup_command, short_id, unmerged_commits,
+    SharedState, WorktreeSummary,
 };
 use super::merge::{self, commit_all, commits_ahead, ensure_own_branch, land, merge_in_progress};
 use super::probe::BRANCH_NAMESPACE;
@@ -73,6 +74,45 @@ pub fn tool_root(
         return Err(missing_error());
     }
     Ok(Some(root))
+}
+
+/// If the delegate worktree's setup command is actively running in this host
+/// process, wait for it to settle before validating `scoped_tool_root` so a
+/// newly launched scoped writer does not race with `SetupStatus::Running`.
+pub(crate) async fn wait_delegate_setup_if_running(
+    state: &SharedState,
+    session_id: &str,
+    delegation_id: Option<&str>,
+) -> Result<(), WorktreeError> {
+    let Some(id) = delegation_id else {
+        return Ok(());
+    };
+    loop {
+        let waiter = {
+            let st = state.lock().await;
+            match registry::for_owner(&st.db, session_id, Some(id))? {
+                Some(row) if row.setup_status == Some(SetupStatus::Running) => {
+                    active_setup_waiter(&row.id)
+                }
+                _ => None,
+            }
+        };
+        let Some(notify) = waiter else {
+            return Ok(());
+        };
+        let notified = notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        let still_running = {
+            let st = state.lock().await;
+            registry::for_owner(&st.db, session_id, Some(id))?
+                .is_some_and(|row| row.setup_status == Some(SetupStatus::Running))
+        };
+        if !still_running {
+            return Ok(());
+        }
+        notified.await;
+    }
 }
 
 /// A scoped writer may not silently fall back to the parent checkout when its
@@ -430,7 +470,14 @@ pub async fn create_delegate_worktree(
         (registry::get(&st.db, &row.id)?.unwrap_or(row), command)
     };
     if let (Some(command), Some(project)) = (command, project_path) {
-        tokio::spawn(run_setup(state.clone(), row.clone(), project, command));
+        let waiter = register_setup_waiter(&row.id);
+        tokio::spawn(run_setup(
+            state.clone(),
+            row.clone(),
+            project,
+            command,
+            waiter,
+        ));
     }
     Ok(summary(&row))
 }

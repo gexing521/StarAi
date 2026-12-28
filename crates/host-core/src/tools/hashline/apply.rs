@@ -377,8 +377,7 @@ fn position_stable(ops: &ParsedOps) -> bool {
         ParsedOp::Put { locator, .. } => {
             matches!(locator, Locator::Before { line: 1 } | Locator::End)
         }
-        ParsedOp::Cut { .. } => false,
-        ParsedOp::Rem | ParsedOp::Mv { .. } => true,
+        ParsedOp::Cut { .. } | ParsedOp::Rem | ParsedOp::Mv { .. } => false,
     })
 }
 
@@ -716,6 +715,20 @@ mod tests {
         .unwrap();
         assert_eq!(ok.text, "a\nb\nc\n");
         assert!(!success.warnings.is_empty());
+
+        for destructive in ["REM\n", "MV moved.txt\n"] {
+            let err = apply_edit(
+                "f.txt",
+                "/ws/f.txt",
+                "0000",
+                destructive,
+                bytes,
+                None,
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(err.code, "EDIT_TAG_MISMATCH", "op={destructive}");
+        }
     }
 
     #[test]

@@ -1611,7 +1611,7 @@ describe("system transcript reconstruction", () => {
   it.each([
     ["pendingSilentTurnRerun", "rerunSilentTurn", "no_output_recovery"],
     ["pendingProgressTurnRerun", "rerunProgressOnlyTurn", "progress_only_recovery"],
-  ])("preserves structured system state through %s and its cleanup", async (pending, method, marker) => {
+  ])("preserves structured system state and prompt cache prefix through %s and its cleanup", async (pending, method, marker) => {
     const runtime = createRuntime();
     const internals = runtime as any;
     const agent = internals.agent as Agent;
@@ -1623,8 +1623,9 @@ describe("system transcript reconstruction", () => {
     vi.spyOn(internals, "waitForIdleAndSteering").mockResolvedValue(undefined);
     const response = assistantMessage({ content: [{ type: "text", text: "Recovered answer" }] });
     vi.spyOn(agent, "continue").mockImplementation(async () => {
-      expect(agent.state.systemPrompt).toContain(marker);
-      expect(agent.state.systemPrompt.split("SECTION_MARKER")).toHaveLength(2);
+      // Recovery nudges ride at the request tail rather than mutating systemPrompt.
+      expect(agent.state.systemPrompt).toBe(before);
+      expect(internals.activeRecoveryNudge).toContain(marker);
       expect(getCurrentSystemMessage(agent.state.messages)?.sections).toMatchObject({ rules: "SECTION_MARKER" });
       expect(getCurrentTools(agent.state.messages)).toEqual(tools);
       response.timestamp = agent.state.messages[0]!.timestamp + 10;
@@ -1636,9 +1637,9 @@ describe("system transcript reconstruction", () => {
 
     expect(agent.continue).toHaveBeenCalledOnce();
     expect(agent.state.systemPrompt).toBe(before);
+    expect(internals.activeRecoveryNudge).toBeUndefined();
     expect(getCurrentSystemMessage(agent.state.messages)?.sections).toMatchObject({ rules: "SECTION_MARKER" });
     expect(getCurrentTools(agent.state.messages)).toEqual(tools);
-    expect(agent.state.messages.at(-1)?.timestamp).toBeGreaterThan(response.timestamp);
     await runtime.dispose();
   });
 });
@@ -5330,10 +5331,11 @@ describe("DesktopAgentRuntime plan transitions", () => {
           silentMessage,
         ];
       } else {
-        // The silent assistant is popped before the re-run, and the nudge is
-        // on the prompt that re-run actually sends.
+        // The silent assistant is popped before the re-run, and the nudge rides
+        // on the request tail rather than mutating the leading system prompt.
         expect(agent.state.messages.filter((message: any) => message.role !== "system")).toHaveLength(1);
-        expect(agent.state.systemPrompt).toContain("<no_output_recovery>");
+        expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
+        expect((runtime as any).activeRecoveryNudge).toContain("<no_output_recovery>");
       }
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });
@@ -5425,7 +5427,8 @@ describe("DesktopAgentRuntime plan transitions", () => {
         // removed before continue() rebuilds the model context.
         expect(agent.state.messages.filter((message: any) => message.role !== "system")).toHaveLength(1);
         expect(agent.state.messages.filter((message: AgentMessage) => message.role !== "system").at(-1)?.role).toBe("user");
-        expect(agent.state.systemPrompt).toContain("<progress_only_recovery>");
+        expect(agent.state.systemPrompt).not.toContain("<progress_only_recovery>");
+        expect((runtime as any).activeRecoveryNudge).toContain("<progress_only_recovery>");
       }
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });
@@ -5514,7 +5517,9 @@ describe("DesktopAgentRuntime plan transitions", () => {
       } else {
         expect(agent.state.messages.filter((message: any) => message.role !== "system")).toHaveLength(1);
         expect(agent.state.messages.filter((message: AgentMessage) => message.role !== "system").at(-1)?.role).toBe("user");
-        expect(agent.state.systemPrompt).toContain(
+        expect(agent.state.systemPrompt).not.toContain("<progress_only_recovery>");
+        expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
+        expect((runtime as any).activeRecoveryNudge).toContain(
           attempts === 2 ? "<progress_only_recovery>" : "<no_output_recovery>",
         );
       }
@@ -7775,7 +7780,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       content: [{ type: "text", text: "provider B, because …" }],
     });
 
-    let promptDuringRerun: string | undefined;
+    let nudgeDuringRerun: string | undefined;
     agent.prompt = vi.fn(async () => {
       agent.state.messages = [
         { role: "user", content: "which provider?", timestamp: 1 },
@@ -7788,7 +7793,8 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     agent.continue = vi.fn(async () => {
-      promptDuringRerun = agent.state.systemPrompt;
+      nudgeDuringRerun = (runtime as any).activeRecoveryNudge;
+      expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
       // The silent assistant must be gone: agentLoopContinue rejects a
       // transcript that ends with one.
       expect(agent.state.messages.filter((message: any) => message.role !== "system")).toHaveLength(1);
@@ -7810,8 +7816,9 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
 
     const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
     expect(agent.continue).toHaveBeenCalledOnce();
-    expect(promptDuringRerun).toContain("<no_output_recovery>");
+    expect(nudgeDuringRerun).toContain("<no_output_recovery>");
     // One-shot: the nudge does not ride along on later prompts.
+    expect((runtime as any).activeRecoveryNudge).toBeUndefined();
     expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
     expect(events.some((event) => event.type === "error")).toBe(false);
     // One bubble, and the user never sees the empty turn it replaced.

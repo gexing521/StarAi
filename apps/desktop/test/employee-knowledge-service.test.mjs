@@ -16,6 +16,10 @@ import {
   saveEmployeeMemory,
   searchEmployeeKnowledge,
 } from "../electron/main/services/employee-knowledge-service.ts";
+import {
+  buildEmployeeSystemContext,
+  extractEmployeeQueryTerms,
+} from "../electron/main/services/employee-prompt-helper.ts";
 
 test("always-on knowledge respects the 8KB byte cap and produces citations", async () => {
   const dir = mkdtempSync(join(tmpdir(), "starai-know-always-"));
@@ -152,5 +156,34 @@ test("applyEmployeeMemoryIteration deduplicates, forgets outdated notes, and rot
     assert.ok(!rotated.record.content.includes("用户偏好三段式 PRD 输出"));
   } finally {
     rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("extractEmployeeQueryTerms tokenizes unspaced CJK queries and retrieves matching knowledge", async () => {
+  const terms = extractEmployeeQueryTerms("@发布助手 帮我查一下企业站蓝绿发布与回滚策略");
+  assert.ok(terms.length >= 2, `expected CJK grams, got ${JSON.stringify(terms)}`);
+  assert.ok(terms.some((term) => term.includes("发布") || term.includes("回滚")));
+
+  const root = mkdtempSync(join(tmpdir(), "starai-know-cjk-"));
+  try {
+    const doc = join(root, "deploy-runbook.md");
+    writeFileSync(doc, "# 发布手册\n企业站采用蓝绿发布并在失败时执行一键回滚策略。\n", "utf8");
+    const ctx = await buildEmployeeSystemContext({
+      employee: {
+        id: "ops-helper",
+        displayName: "运维助手",
+        role: "发布运维",
+        category: "engineering",
+        description: "负责发布与回滚",
+        knowledgeSources: [{ path: root, label: "Runbooks", alwaysOn: false }],
+        memoryEnabled: false,
+      },
+      body: "遵循发布规范。",
+      queryHint: "帮我查一下企业站蓝绿发布与回滚策略",
+    });
+    assert.ok(ctx.systemPrompt.includes("与当前议题相关的本地知识检索摘录"));
+    assert.ok(ctx.systemPrompt.includes("一键回滚策略"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

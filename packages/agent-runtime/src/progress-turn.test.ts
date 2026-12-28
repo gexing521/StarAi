@@ -217,8 +217,11 @@ describe("isAgentProgressOnlyAssistantTurn", () => {
       expect(round).toBe(scenario === "explanation" ? 1 : scenario === "repeated" ? 2 : 3);
       if (scenario === "explanation") return;
       const retry = requests[scenario === "progress" || scenario === "read-only" ? 2 : 1];
+      const expectedMarker = scenario === "progress" ? "<progress_only_recovery>" : "<file_delivery_recovery>";
       const system = retry.systemPrompt || systemPromptContent(retry.messages);
-      expect(system).toContain(scenario === "progress" ? "<progress_only_recovery>" : "<file_delivery_recovery>");
+      // Cache hygiene: recovery nudges ride at the request tail rather than mutating the leading system prompt.
+      expect(system).not.toContain(expectedMarker);
+      expect(JSON.stringify(retry.messages.at(-1))).toContain(expectedMarker);
       if (scenario === "missing") {
         expect(ended.at(-1)?.content).toContain("/workspace/page.html");
         expect(ended.some(m => m.content.includes("qw-file:"))).toBe(false);

@@ -33,22 +33,43 @@ export function parseEmployeeModelPin(
   };
 }
 
-function extractQueryTerms(prompt: string): string[] {
+const STOP_WORDS = /^(?:the|how|what|why|please|and|this|that|for|our|was|did|with|from|into|about|have|will|should|can|could)$/i;
+const HAN_RE = /\p{Script=Han}/u;
+
+export function extractEmployeeQueryTerms(prompt: string): string[] {
   const cleaned = prompt
+    .slice(0, 1500)
     .replace(/@[\w\u4e00-\u9fff-]+/g, " ")
-    .replace(/[^\p{L}\p{N}_-]+/gu, " ")
-    .trim();
-  if (!cleaned) return [];
-  const rawTokens = cleaned
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 2);
-  const unique: string[] = [];
-  for (const token of rawTokens) {
-    if (!unique.includes(token)) unique.push(token);
-    if (unique.length >= 4) break;
+    .toLowerCase();
+  const terms: string[] = [];
+  const push = (term: string) => {
+    if (!term || terms.includes(term)) return;
+    terms.push(term);
+  };
+  const matches = cleaned.match(/[a-z0-9][a-z0-9_.-]{1,47}|[\p{Script=Han}]{2,}/gu) ?? [];
+  for (const token of matches) {
+    if (terms.length >= 8) break;
+    if (HAN_RE.test(token)) {
+      if (token.length <= 4) {
+        push(token);
+      } else {
+        // Generate sliding 2- and 3-char Han grams from unspaced CJK phrases so
+        // substring search in `employee_knowledge` matches actual domain terms.
+        for (let i = token.length - 3; i >= 0 && terms.length < 8; i -= 1) {
+          push(token.slice(i, i + 3));
+        }
+        if (terms.length < 8) {
+          for (let i = token.length - 2; i >= 0 && terms.length < 8; i -= 2) {
+            push(token.slice(i, i + 2));
+          }
+        }
+      }
+      continue;
+    }
+    if (STOP_WORDS.test(token)) continue;
+    push(token);
   }
-  return unique;
+  return terms;
 }
 
 export async function buildEmployeeSystemContext(params: {
@@ -117,7 +138,7 @@ export async function buildEmployeeSystemContext(params: {
     }
 
     if (queryHint?.trim()) {
-      const terms = extractQueryTerms(queryHint);
+      const terms = extractEmployeeQueryTerms(queryHint);
       const excerpts: string[] = [];
       for (const term of terms) {
         const found = await searchEmployeeKnowledge(mergedSources, term, { limit: 4 }, host);

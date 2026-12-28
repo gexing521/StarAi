@@ -6,13 +6,13 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::Result;
 use rusqlite::params;
 use serde::Serialize;
 use serde_json::json;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 use super::git::GitRunner;
 use super::include::{copy_included, IncludeReport};
@@ -383,11 +383,13 @@ pub async fn create_session_worktree(
         (row, command)
     };
     if let Some(command) = command {
+        let waiter = register_setup_waiter(&row.id);
         tokio::spawn(run_setup(
             state.clone(),
             row.clone(),
             project_path.to_string(),
             command,
+            waiter,
         ));
     }
     Ok(CreatedWorktree {
@@ -397,11 +399,51 @@ pub async fn create_session_worktree(
     })
 }
 
+fn setup_waiters() -> &'static std::sync::Mutex<HashMap<String, Arc<Notify>>> {
+    static WAITERS: OnceLock<std::sync::Mutex<HashMap<String, Arc<Notify>>>> = OnceLock::new();
+    WAITERS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+pub(super) struct SetupWaiterGuard {
+    worktree_id: String,
+    notify: Arc<Notify>,
+}
+
+impl Drop for SetupWaiterGuard {
+    fn drop(&mut self) {
+        if let Ok(mut map) = setup_waiters().lock() {
+            if map
+                .get(&self.worktree_id)
+                .is_some_and(|n| Arc::ptr_eq(n, &self.notify))
+            {
+                map.remove(&self.worktree_id);
+            }
+        }
+        self.notify.notify_waiters();
+    }
+}
+
+pub(super) fn register_setup_waiter(worktree_id: &str) -> SetupWaiterGuard {
+    let notify = Arc::new(Notify::new());
+    if let Ok(mut map) = setup_waiters().lock() {
+        map.insert(worktree_id.to_string(), notify.clone());
+    }
+    SetupWaiterGuard {
+        worktree_id: worktree_id.to_string(),
+        notify,
+    }
+}
+
+pub(super) fn active_setup_waiter(worktree_id: &str) -> Option<Arc<Notify>> {
+    setup_waiters().lock().ok()?.get(worktree_id).cloned()
+}
+
 pub(super) async fn run_setup(
     state: SharedState,
     row: WorktreeRow,
     project_path: String,
     command: String,
+    _waiter: SetupWaiterGuard,
 ) {
     let shell_id = {
         let st = state.lock().await;

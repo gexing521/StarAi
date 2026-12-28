@@ -4524,16 +4524,16 @@ async fn handle_request(
                 authorization
             };
             let durable_mode = authorization.mode.clone();
-            // The current relay does not negotiate scoped-write enforcement with
-            // the remote Host. Never forward the mutation without its boundary.
+            // Never forward scoped-write enforcement to remote Host without its boundary.
             if p.write_scope.is_some() && remote_workspace.is_some() {
                 return Err(remote_tools::unsupported_write_scope());
             }
-
-            // Register before permission evaluation so tools.abort can cancel
-            // an approval wait even when the tool does not own a process.
-            // Bash and media generation retain their existing process registry;
-            // all other calls use a typed registry to avoid cross-tool ID reuse.
+            if p.write_scope.is_some() && p.delegation_id.is_some() {
+                crate::session_worktrees::delegate::wait_delegate_setup_if_running(&state, &p.session_id, p.delegation_id.as_deref())
+                    .await
+                    .map_err(worktree_rpc::to_rpc)?;
+            }
+            // Register before permission evaluation so tools.abort cancels approval waits.
             let cancellation_receiver = if matches!(
                 p.tool_name.as_str(),
                 "Bash" | "GenerateImages" | "GenerateVideo" | "GenerateAudio"

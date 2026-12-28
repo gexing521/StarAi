@@ -19,7 +19,7 @@ import {
   agentThinkingLevel as agentThinkingLevelFor,
   omitThinkingModel as withOmittedThinking,
 } from "./thinking-level.js";
-import { captureProviderResponse, carriesRetryDelayHeaders, createProviderRetryStream } from "./provider-retry.js";
+import { captureProviderResponse, carriesRetryDelayHeaders, createProviderRetryStream, streamIdleTimeoutMs, withStreamIdleAttempt } from "./provider-retry.js";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import type { SubagentThinkingLevel } from "@pi-desktop/shared";
 import type { ClassifiedAgentError } from "./agent-errors.js";
@@ -121,14 +121,19 @@ export function subagentModelBinding(opts: {
         m,
         requestContext,
         sessionOptions,
-        (retryOptions) => accountModelStream(m, () =>
-          omitThinking
-            ? models.stream(omitThinkingModel, requestContext, retryOptions)
-            : models.streamSimple(m, requestContext, retryOptions), {
-              providerId: opts.provider.id,
-              nativeCost: opts.provider.modelConfig?.nativeCost,
-              onUsage: opts.onUsage,
-            }),
+        (attemptOptions) => withStreamIdleAttempt(
+          m,
+          attemptOptions,
+          streamIdleTimeoutMs(),
+          (retryOptions) => accountModelStream(m, () =>
+            omitThinking
+              ? models.stream(omitThinkingModel, requestContext, retryOptions)
+              : models.streamSimple(m, requestContext, retryOptions), {
+                providerId: opts.provider.id,
+                nativeCost: opts.provider.modelConfig?.nativeCost,
+                onUsage: opts.onUsage,
+              }),
+        ),
         {
           claim: (error, phase) => retry.claim(error, phase),
           headers: () => retry.headers,
