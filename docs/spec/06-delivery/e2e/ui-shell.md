@@ -13,6 +13,11 @@
   then generate linked frames and a five-second video. Check the source,
   rate and total before confirming. Decline once and verify no submission.
   Stop a pending turn, ignore its late result and reopen without replaying jobs.
+- Generate two character sheets, clear selection and request one clip of both
+  characters sparring. Refresh the same transcript while the plan is pending.
+  Check both titles in one review, one video after approval and both images in
+  the authorized upload in order. A missing second image or unsupported count
+  must prevent submission. Stopping planning shows only the cancellation.
 - Request a landscape from the command rail. Verify a pending board node,
   then a project-backed preview without a chat prompt or chat image. Edit it,
   simulate a failure, retry manually and verify the original remains. Reopen

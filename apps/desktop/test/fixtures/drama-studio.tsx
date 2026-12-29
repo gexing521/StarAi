@@ -112,11 +112,31 @@ async function run() {
   };
   let submitted = 0, stops = 0;
   const delayed = Promise.withResolvers<Awaited<ReturnType<typeof api.canvasAgent>>>();
-  api.canvasStop = async () => { stops++; delayed.resolve({ reply: "", actions: [{ op: "remove", ids: ["sky"] }] }); };
+  const canceled = Promise.withResolvers<Awaited<ReturnType<typeof api.canvasAgent>>>();
+  const pair = Promise.withResolvers<Awaited<ReturnType<typeof api.canvasAgent>>>();
+  const portraits: string[] = [];
+  api.canvasStop = async () => {
+    stops++;
+    if (stops === 1) delayed.resolve({ reply: "", actions: [{ op: "remove", ids: ["sky"] }] });
+    else canceled.reject(Object.assign(Error("Canceled"), { code: "TURN_ABORTED" }));
+  };
   api.canvasAgent = async turn => {
     check(turn.sessionId === "a" && turn.models.providerId === "fixture" && !turn.nodes.some(n => "path" in n || "job" in n), "invalid context");
     if (turn.instruction === "feedback") return { reply: "Try a sunset.", actions: [] };
     if (turn.instruction === "wait") return delayed.promise;
+    if (turn.instruction === "abort") return canceled.promise;
+    if (turn.instruction === "invalid") throw Object.assign(Error("Invalid plan"), { code: "CANVAS_INVALID_PLAN" });
+    if (turn.instruction === "limited") return { reply: "", actions: [
+      { op: "generate", id: "limited", kind: "video", title: "Test", prompt: "Limited", sources: ["song", "yu"] },
+    ] };
+    if (turn.instruction === "生成一个帅哥和美女的古风人物三视图") return { reply: "", actions: [
+      { op: "generate", id: "song", kind: "image", title: "松风公子", prompt: "Song" },
+      { op: "generate", id: "yu", kind: "image", title: "玉兰佳人", prompt: "Yu" },
+    ] };
+    if (turn.instruction === "生成一段他俩打架的视频") {
+      check(turn.selection.length === 0 && turn.nodes.slice(-2).every(n => n.status === "ready"), "wrong character context");
+      return pair.promise;
+    }
     if (turn.instruction === "shots") return { reply: "", actions: [
       { op: "create", id: "one", kind: "shot", title: "Arrival", text: "Station" },
       { op: "create", id: "two", kind: "shot", title: "Departure", text: "Train" },
@@ -132,7 +152,10 @@ async function run() {
       ...(edit ? { source: turn.selection[0] } : {}) }] };
   };
   api.canvasQuote = async request => {
-    check(request.reference === original && request.seconds === 5, "wrong clip source");
+    if (request.prompt === "Limited") throw Object.assign(Error("Unsupported count"), { code: "CANVAS_VIDEO_IMAGE_COUNT" });
+    if (request.prompt === "Sparring") {
+      check(portraits.length === 2 && JSON.stringify(request.references) === JSON.stringify(portraits), "lost character references");
+    } else check(request.reference === original && request.seconds === 5, "wrong clip source");
     return { token: "approved", price: 0.11, unit: "second", seconds: 5, resolution: "720p" };
   };
   api.canvasRender = async request => {
@@ -147,6 +170,7 @@ async function run() {
     if (images.length === 1) return render.promise;
     if (images.length === 2) throw Error("offline");
     const path = `Canvas/image-1798534118364-${crypto.randomUUID()}.png`;
+    if (request.prompt === "Song" || request.prompt === "Yu") portraits.push(path);
     projects.a[path] = "variation";
     return path;
   };
@@ -225,9 +249,30 @@ async function run() {
   await command("clip");
   await click(".canvas-quote button:last-child");
   check(submitted === 1 && find(".image-world video") && !find(".canvas-commands video"), "wrong video destination");
+  await command("生成一个帅哥和美女的古风人物三视图");
+  await click(".canvas-commands form > button");
+  await command("生成一段他俩打架的视频");
+  useAppStore.setState({ selectingSessionId: "a" });
+  await frame();
+  await frame();
+  check(stops === 0 && find(".image-plane"), "same-session refresh canceled the canvas request");
+  pair.resolve({ reply: "", actions: [{ op: "generate", id: "duel", kind: "video", title: "Duel", prompt: "Sparring", sources: ["song", "yu"] }] });
+  await until(() => find(".canvas-quote"), "missing two-character quote");
+  useAppStore.setState({ selectingSessionId: undefined });
+  const review = find(".canvas-quote")!.innerText;
+  check(submitted === 1 && review.includes("松风公子") && review.includes("玉兰佳人"), "incomplete video review");
+  await click(".canvas-quote button:last-child");
+  check(submitted === 2 && document.querySelectorAll(".image-world video").length === 2, "expected one more clip");
   await command("wait");
   await click(".canvas-commands form footer button");
-  check(stops === 1 && document.querySelectorAll(".image-world img").length === 2, "late reply applied after stop");
+  check(stops === 1 && document.querySelectorAll(".image-world img").length === 4, "late reply applied after stop");
+  await command("abort");
+  await click(".canvas-commands form footer button");
+  check(stops === 2 && find(".canvas-log > div:last-child > div")?.innerText === "已取消", "canceled request reported a failure");
+  await command("limited");
+  check(find('.image-world [data-status="failed"]')?.innerText.includes("参考图数量") && !find(".canvas-quote"), "missing model limit");
+  await command("invalid");
+  check(find(".canvas-log > div:last-child > div")?.innerText.includes("未提交生成任务") && submitted === 2, "invalid plan misreported");
   await click(".canvas-episodes");
   await until(() => find(".oh-drama-overview"), "no overview");
   await click(".studio-folder-button");
@@ -323,9 +368,9 @@ async function run() {
   finish();
   await click(nav);
   await click('.canvas-picker [type="submit"]');
-  await until(() => document.querySelectorAll('.image-world img').length === 2, "canvas files lost on reopen");
-  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 2 && find(".image-world video")
-    && !find('.image-world [data-status="skipped"]') && submitted === 1, "lost board or replayed a job");
+  await until(() => document.querySelectorAll('.image-world img').length === 4, "canvas files lost on reopen");
+  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 2 && document.querySelectorAll(".image-world video").length === 2
+    && !find('.image-world [data-status="skipped"]') && submitted === 2, "lost board or replayed a job");
   await click(".canvas-episodes");
   await until(() => find(".studio-model-button"), "no models after reopen");
   await settings(custom);

@@ -1,6 +1,6 @@
 import { canvasFileKind, type CanvasOwner, type CanvasQuote } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
-import type { Card } from "./canvas-graph";
+import { sourceIds, type Card } from "./canvas-graph";
 
 export type Review = { card: Card; quote: CanvasQuote; referenceTitle?: string; decide: (accepted: boolean) => void };
 
@@ -22,13 +22,14 @@ export async function runCanvasJobs(cards: Card[], queue: Queue) {
     if (!job) continue;
     const skip = () => patch(id, { status: "skipped", problem: "skipped" });
     if (!live()) { skip(); continue; }
-    const source = job.source ? queue.find(job.source) : undefined;
-    if (job.source && (source?.status !== "ready" || (!source.text && !source.path))) {
+    const sources = sourceIds(job).map(queue.find);
+    if (!sources.every((source): source is Card => source?.status === "ready" &&
+      (job.sources ? source.kind === "image" && !!source.path : !!(source.text || source.path)))) {
       patch(id, { status: "failed", problem: "reference" });
       continue;
     }
     const { kind, prompt, model, ratio, seconds, instrumental } = job;
-    const reference = source?.path;
+    const reference = sources[0]?.path;
     let submitted = false;
     let path: string;
     try {
@@ -37,19 +38,23 @@ export async function runCanvasJobs(cards: Card[], queue: Queue) {
         submitted = true;
         path = await api.canvasImage({ ...owner, prompt, model, aspectRatio: ratio!, reference });
       } else {
-        const quote = await api.canvasQuote({ ...owner, kind, model, prompt, reference,
+        const quote = await api.canvasQuote({ ...owner, kind, model, prompt,
+          ...(job.sources ? { references: sources.map(source => source.path!) } : { reference }),
           ...(kind === "video" ? { ratio, seconds } : kind === "music" ? { instrumental } : {}) });
         if (!live()) { skip(); continue; }
         patch(id, { status: "review" });
-        if (!await queue.review(card, quote, source?.title) || !live()) { skip(); continue; }
+        const titles = sources.map(source => source.title).join(" · ");
+        if (!await queue.review(card, quote, titles) || !live()) { skip(); continue; }
         patch(id, { status: "running" });
         submitted = true;
         path = await api.canvasRender({ ...owner, token: quote.token });
       }
       if (canvasFileKind(path) !== kind) throw Error("Unexpected media result");
     } catch (error) {
-      const expired = (error as { code?: string })?.code === "CANVAS_QUOTE_EXPIRED";
-      patch(id, { status: "failed", problem: submitted && !expired ? "failed" : "quote" });
+      const code = (error as { code?: string })?.code;
+      const problem = code === "CANVAS_VIDEO_IMAGE_COUNT" ? "imageCount" : code === "CANVAS_REFERENCE_UNAVAILABLE" ? "reference"
+        : submitted && code !== "CANVAS_QUOTE_EXPIRED" ? "failed" : "quote";
+      patch(id, { status: "failed", problem });
       continue;
     }
     patch(id, { status: "ready", path, problem: undefined });

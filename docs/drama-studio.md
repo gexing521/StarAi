@@ -4,6 +4,8 @@ Choose **Infinite canvas** below **Plugin marketplace** and select a local proje
 
 Use the right rail to discuss an idea or ask for a change. Try **Create three shots in a row**, **Generate a first frame for each shot**, then **Turn the second image into a five-second clip**. The text model receives board text, titles, positions, connections, selection and recent conversation, not the pixels. Only a structured tool call can edit the board. Shift-click to select several cards, drag to move, and double-click media to open it. You can ask to connect, rearrange or remove cards. Removing a card keeps its file.
 
+For one video with two characters, try **Make a five-second video of them sparring** after generating both portraits. If the board contains several possible pairs, Shift-click the two images first. Check that the review lists both names before confirming. If the model cannot accept that many images, choose a compatible video model and send the request again.
+
 Image generation uses credits directly. Variations keep the original. Check the price and confirm each video, voiceover or original music job in the rail. Stopping skips remaining work; previously submitted jobs can still complete and incur charges. Check generation history before retrying. Results appear on the board, not in regular chat.
 
 The project’s `Canvas/` folder stores media and board data. Reopening restores up to 200 cards and their links, including older generated images, without resubmitting jobs. Commands and approvals are not saved in the board file. Refresh reloads the saved board and discards unsaved changes.

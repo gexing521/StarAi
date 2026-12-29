@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants, copyFile, realpath } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import {
-  canvasFileKind, canvasImageDirectory, canvasVideoModels, STUDIO_VOICE_MODELS,
+  CANVAS_VIDEO_IMAGE_LIMIT, canvasFileKind, canvasImageDirectory, canvasVideoModels, isCanvasImage, STUDIO_VOICE_MODELS,
   type CanvasMediaRequest, type CanvasQuote, type CanvasRender,
 } from "@pi-desktop/shared";
 import type { StarAiAccount } from "../star-ai-account";
@@ -17,7 +17,27 @@ const expired = () => starAiError("CANVAS_QUOTE_EXPIRED", "Refresh the price bef
 type Terms = Omit<CanvasQuote, "token">;
 type Login = Awaited<ReturnType<StarAiAccount["studioAudio"]>>;
 
-async function terms(account: StarAiAccount, login: Login, request: CanvasMediaRequest): Promise<Terms> {
+/** Copy the ordered inputs before the first await. Only video accepts a list. */
+function mediaRequest(input: unknown) {
+  const request = (input ?? {}) as CanvasMediaRequest;
+  const { reference, references, kind } = request;
+  if (references !== undefined && (kind !== "video" || reference !== undefined || !Array.isArray(references)
+    || !references.length || references.length > CANVAS_VIDEO_IMAGE_LIMIT)) throw invalid();
+  const paths = references ? [...references] : reference !== undefined ? [reference] : [];
+  if (new Set(paths).size !== paths.length || (kind === "video" && !paths.every(isCanvasImage))) throw invalid();
+  return { ...request, paths };
+}
+type MediaRequest = ReturnType<typeof mediaRequest>;
+
+async function checkReferences(root: string, paths: string[]) {
+  try {
+    for (const path of paths) await canvasReference(root, path);
+  } catch {
+    throw starAiError("CANVAS_REFERENCE_UNAVAILABLE", "Check the linked canvas files.");
+  }
+}
+
+async function terms(account: StarAiAccount, login: Login, request: MediaRequest): Promise<Terms> {
   login.check();
   const { model, kind, prompt, reference, seconds, ratio, instrumental } = request;
   if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 8000 || !model || typeof model !== "string") throw invalid();
@@ -25,13 +45,14 @@ async function terms(account: StarAiAccount, login: Login, request: CanvasMediaR
   if (reference !== undefined && !ref) throw invalid();
   if (kind === "video") {
     const profile = account.videoModels()?.find(item => item.model === model);
-    if (!profile || !canvasVideoModels([model]).length || !ratio || !profile.ratios.includes(ratio)
-      || (reference && ref !== "image") || instrumental !== undefined) throw invalid();
+    if (!profile || !canvasVideoModels([model]).length || !ratio || !profile.ratios.includes(ratio) || instrumental !== undefined) throw invalid();
     const duration = seconds ?? profile.default_seconds;
     const resolution = profile.resolutions[0];
-    const count = reference ? 1 : 0;
-    if (!Number.isInteger(duration) || duration < profile.min_seconds || duration > profile.max_seconds || !resolution
-      || count < profile.min_images || count > profile.max_images) throw invalid();
+    const count = request.paths.length;
+    if (count < profile.min_images || count > profile.max_images) {
+      throw starAiError("CANVAS_VIDEO_IMAGE_COUNT", "The selected model does not support this image count.");
+    }
+    if (!Number.isInteger(duration) || duration < profile.min_seconds || duration > profile.max_seconds || !resolution) throw invalid();
     const price = profile.prices[resolution];
     if (price === undefined || !Number.isFinite(price) || price < 0) throw invalid();
     return { seconds: duration, resolution, price, unit: profile.billing_mode === "per-second" ? "second" : "request" };
@@ -50,31 +71,31 @@ async function terms(account: StarAiAccount, login: Login, request: CanvasMediaR
   return { price: row.price, unit: row.unit };
 }
 
-function toolArgs(request: CanvasMediaRequest, quote: Terms) {
+function toolArgs(request: MediaRequest, quote: Terms) {
   const { kind, model, prompt, reference } = request;
   if (kind === "video") return { model, prompt, resolution: quote.resolution, seconds: quote.seconds, aspectRatio: request.ratio,
-    ...(reference ? { images: [reference] } : {}) };
+    ...(request.paths.length ? { images: request.paths } : {}) };
   if (kind === "music") return { model, prompt, confirm: true, instrumental: request.instrumental ?? true };
   return { model, prompt, confirm: true, ...(reference ? canvasFileKind(reference) === "image" ? { image: reference } : { audio: [reference] } : {}) };
 }
 
 /** An approval can only consume the exact quoted input once. No model-supplied consent. */
 export function canvasMediaHandlers(getHost: CanvasHost, account: StarAiAccount, dataDir: string, busy: Set<string>) {
-  const pending = new Map<string, { request: CanvasMediaRequest; terms: Terms; expires: number; login: Login }>();
+  const pending = new Map<string, { request: MediaRequest; terms: Terms; expires: number; login: Login }>();
   return {
     async quote(input: unknown): Promise<CanvasQuote> {
-      const request = input as CanvasMediaRequest;
+      const request = mediaRequest(input);
       const project = await canvasProject(getHost, request);
       // The account's scoped studio facade invalidates its check on sign-out or account changes.
       const login = await account.studioAudio();
       const price = await terms(account, login, request);
-      if (request.reference) await canvasReference(project.root, request.reference);
+      await checkReferences(project.root, request.paths);
       await project.check();
       login.check();
       for (const [id, row] of pending) if (row.expires <= Date.now() || row.request.sessionId === request.sessionId) pending.delete(id);
       if (pending.size >= 32) throw expired();
       const token = randomUUID();
-      pending.set(token, { request: { ...request }, terms: price, expires: Date.now() + 300000, login });
+      pending.set(token, { request, terms: price, expires: Date.now() + 300000, login });
       return { token, ...price };
     },
     async render(input: unknown): Promise<string> {
@@ -94,7 +115,7 @@ export function canvasMediaHandlers(getHost: CanvasHost, account: StarAiAccount,
         if (!gate.ok) throw starAiError("PERMISSION_DENIED", "Canvas request denied.");
         await check();
         await checkCanvasDirectory(dir, true);
-        if (request.reference) await canvasReference(root, request.reference);
+        await checkReferences(root, request.paths);
         login.check();
         if (Date.now() >= row.expires) throw expired();
         const options = { getHost, dataDir, studioRoot: () => root, getStarAi: () => account };

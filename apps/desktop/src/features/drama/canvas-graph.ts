@@ -6,7 +6,7 @@ import {
 export type Card = CanvasNode & {
   status: "ready" | "queued" | "running" | "review" | "failed" | "skipped";
   job?: CanvasGenerate & { model: string };
-  problem?: "reference" | "quote" | "failed" | "skipped" | "missing";
+  problem?: "reference" | "imageCount" | "quote" | "failed" | "skipped" | "missing";
 };
 export type Graph = { nodes: Card[]; edges: CanvasEdge[]; selection: string[]; hidden: string[] };
 
@@ -50,8 +50,14 @@ function requireValid(value: unknown): asserts value {
   if (!value) throw Error("Invalid canvas operation");
 }
 
-function validateSource(action: CanvasGenerate, model: string, source?: Card) {
-  requireValid(!source || source.status === "ready" || source.status === "queued");
+export function sourceIds(job: CanvasGenerate) {
+  return job.sources ?? (job.source ? [job.source] : []);
+}
+
+function validateSources(action: CanvasGenerate, model: string, sources: Card[]) {
+  requireValid(sources.every(source => source.status === "ready" || source.status === "queued"));
+  if (action.sources) requireValid(sources.every(source => source.kind === "image"));
+  const source = sources[0];
   const media = source && !source.text ? source.kind : undefined;
   requireValid(action.kind === "video" || action.seconds === undefined);
   requireValid(action.kind === "music" || action.instrumental === undefined);
@@ -87,17 +93,17 @@ export function planCanvas(graph: Graph, actions: CanvasAction[], models: Studio
       case "create": case "generate": {
         const { id, kind, title } = action;
         requireValid(!ids.has(id) && title.trim());
-        const source = action.op === "generate" && action.source ? lookup(action.source) : undefined;
-        const base = { id, kind, title, ...vacant([...map.values()], source) };
+        const sources = action.op === "generate" ? sourceIds(action).map(lookup) : [];
+        const base = { id, kind, title, ...vacant([...map.values()], sources[0]) };
         if (action.op === "create") {
           requireValid(action.text.trim());
           map.set(id, { ...base, text: action.text, status: "ready" });
         } else {
           requireValid(action.prompt.trim());
           const model = canvasModel(action.kind, models);
-          validateSource(action, model, source);
+          validateSources(action, model, sources);
           map.set(id, { ...base, status: "queued", job: { ...action, model, ratio: action.ratio ?? ratio } });
-          if (source) link(source.id, id, true);
+          for (const source of sources) link(source.id, id, true);
         }
         ids.add(id);
         created.push(id);
@@ -150,7 +156,7 @@ export function planCanvas(graph: Graph, actions: CanvasAction[], models: Studio
   requireValid(nodes.length <= 200 && edges.length <= 600 && validCanvasDocument(savedCanvas(next)));
   for (const n of nodes) {
     requireValid(Number.isFinite(n.x) && Number.isFinite(n.y) && Math.abs(n.x) <= 1e6 && Math.abs(n.y) <= 1e6);
-    if (n.status === "queued" && n.job?.source) lookup(n.job.source);
+    if (n.status === "queued" && n.job) sourceIds(n.job).forEach(lookup);
   }
   return next;
 }

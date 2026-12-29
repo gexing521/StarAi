@@ -48,3 +48,9 @@
 - Added a bounded native CanvasApply tool in shared and agent-runtime. Discussion stays text-only; edits use node IDs, writing, selection, links and recent turns. This is not an external MCP server.
 - Reworked the desktop canvas and command rail for writing, shots, linked media, batch edits, persistence, cancellation and manual retry. Kept the episode studio separate. Video and audio require an account-bound, single-use quote and Host authorization.
 - Verified the changes on top of `d560f151a` with 112 targeted desktop tests (including the offline Electron user path), 3 canvas runtime tests, 1,568 shared tests and 32 localization tests. Typecheck, lint and production build passed on macOS arm64. No paid provider calls or installer build.
+
+## Fix two-character video requests in Infinite canvas
+
+- Reproduced rejection of a paired video plan and cancellation during same-session transcript refresh. Extended shared CanvasApply, the agent prompt, the desktop graph and the media queue to carry ordered image references through a single review and video submission.
+- Kept single-source requests, account checks, Host authorization and the v1 board format. Missing or unsupported references block submission. Stopping a planner no longer also reports an instruction failure.
+- On macOS arm64 against `7bb346422`, 62 desktop tests including isolated Electron, 14 runtime tests, 1,568 shared tests and 32 localization tests passed. Typecheck, lint and production build passed. The architecture check flagged only three unchanged Rust computer modules. No live model, paid video or installer was used.

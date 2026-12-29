@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useSyncExternalStore } from "react";
-import { imageBoard } from "./image-board";
+import { activeStudio, imageBoard } from "./image-board";
 import { useStudioModels } from "./useStudioModels";
 import { headAsk } from "../../lib/pending-asks";
 import { headPermission } from "../../lib/pending-permissions";
@@ -8,11 +8,6 @@ import { useAppStore, type AppState } from "../../stores/app-store";
 import type { WorkPanelTab } from "../../lib/work-panel-tabs";
 
 const noBoard = () => () => {};
-
-function activeStudio(state: AppState) {
-  return state.page === "chat" && state.activeSessionId && !state.selectingSessionId && state.workPanelOpen
-    && state.activeWorkPanelTabId === "drama" ? state.workPanelTabs.find(tab => tab.kind === "drama") : undefined;
-}
 
 // Studio navigation is independent of the user's regular sidebar preference. Native menu
 // callbacks retain the same stable setter even when the active surface changes.

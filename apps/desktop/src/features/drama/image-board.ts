@@ -3,7 +3,7 @@ import i18n from "i18next";
 import { createStore } from "zustand";
 import { api } from "../../lib/api";
 import type { WorkPanelTab } from "../../lib/work-panel-tabs";
-import { useAppStore } from "../../stores/app-store";
+import { useAppStore, type AppState } from "../../stores/app-store";
 import type { CanvasViewport } from "./oh-story/canvas-viewport";
 import type { InfiniteCanvasPatch } from "./oh-story/use-infinite-canvas";
 import { planCanvas, restoreCanvas, savedCanvas, type Card, type Graph } from "./canvas-graph";
@@ -22,6 +22,14 @@ export interface Board extends Graph {
   history: CanvasTurn["history"];
 }
 
+// Refreshing the current transcript is not navigation away from its canvas.
+export function activeStudio(state: AppState) {
+  const { activeSessionId, selectingSessionId } = state;
+  if (!activeSessionId || (selectingSessionId && selectingSessionId !== activeSessionId)) return;
+  return state.page === "chat" && state.workPanelOpen && state.activeWorkPanelTabId === "drama"
+    ? state.workPanelTabs.find(tab => tab.kind === "drama") : undefined;
+}
+
 function createBoard(tab: WorkPanelTab, sessionId: string, projectPath: string) {
   const owner = { sessionId, projectPath };
   const store = createStore<Board>(() => ({ ...restoreCanvas(undefined, []), draft: "", ratio: "16:9", loading: true, episodes: false, history: [] }));
@@ -34,8 +42,7 @@ function createBoard(tab: WorkPanelTab, sessionId: string, projectPath: string) 
   function active() {
     const state = useAppStore.getState();
     const session = state.sessions.find(item => item.id === sessionId);
-    return state.activeSessionId === sessionId && session?.projectPath === projectPath && !state.selectingSessionId && state.page === "chat"
-      && state.workPanelOpen && state.activeWorkPanelTabId === "drama" && state.workPanelTabs.includes(tab) && !current().episodes;
+    return state.activeSessionId === sessionId && session?.projectPath === projectPath && activeStudio(state) === tab && !current().episodes;
   }
   async function restore() {
     if (current().pending) return;
@@ -120,8 +127,10 @@ function createBoard(tab: WorkPanelTab, sessionId: string, projectPath: string) 
       });
       reply = [edits && i18n.t("drama.applied", { n: edits }), jobs.length && i18n.t("drama.rendered", { done, total: jobs.length })].filter(Boolean).join(" · ");
     } catch (error) {
-      reply = i18n.t((error as { code?: string })?.code === "VOICE_REFERENCE" ? "drama.needVoice" : "drama.agentError");
-      if (!retry && !current().draft && live()) update({ draft: user });
+      if (!live()) return;
+      const code = (error as { code?: string })?.code;
+      reply = i18n.t(code === "VOICE_REFERENCE" ? "drama.needVoice" : code === "CANVAS_INVALID_PLAN" ? "drama.invalidPlan" : "drama.agentError");
+      if (!retry && !current().draft) update({ draft: user });
     } finally {
       planning = undefined;
       if (current().error) reply = i18n.t("drama.boardError.save");

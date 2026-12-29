@@ -18,6 +18,11 @@ never submit a dependent job without its source. Video and audio need an explici
 price review in the rail. Stop cancels planning and remaining work, not media
 already submitted. Only the main window can request generation through Host
 authorization. Keep the episode studio behind an explicit switch.
+For one clip of multiple characters, link each reference image to the clip
+and list all titles in input order in one price review. If any image is
+unavailable or the model rejects the count, report that instead of dropping
+references. Refreshing the same session's transcript must not cancel planning.
+An explicit stop during planning shows cancellation, not an instruction error.
 
 **Models** edits folder-local image, video, voiceover and text choices. Save,
 cancel and restore defaults are explicit. The canvas composer opens the same

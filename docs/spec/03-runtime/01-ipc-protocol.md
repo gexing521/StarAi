@@ -6,6 +6,8 @@ Under `pi-desktop/starai/`, `canvas-agent` takes a bounded `CanvasTurn` and retu
 
 `canvas-document` reads or conditionally saves the project graph. `canvas-image` now requires `projectPath` alongside `sessionId` to reject stale requests. `canvas-quote` prices a video or audio request. `canvas-render` consumes the matching single-use, five-minute approval token after user review. Main checks the Host-owned local Agent/auto project, current account and price, then requests Host tool authorization. The model cannot supply approvals, output paths or executable code.
 
+Video generation accepts either the existing `source` or `sources` (1–50 distinct image node IDs in reference order). Only video quotes accept `references`, an ordered list of distinct canvas image paths, instead of `reference`. Main snapshots the list, checks the live model's image count and each project-local file at quote and again before submission, and passes the same ordered `images` to the Host and video tool. Missing inputs and unsupported counts fail closed; links alone never authorize file uploads. There is no change to board storage or the render token payload.
+
 ### Goal-first group creation
 
 - `pi-desktop/group/plan-goal` takes `{requestId, goal, projectPath?, inputTypes?}` and

@@ -12,7 +12,7 @@ import { episodeReader, type EpisodeSnapshot } from "./workspace";
 import { studioProfile } from "./studio-profile";
 
 export function projectOwner(state: AppState, sessionId: string) {
-  if (!sessionId || state.activeSessionId !== sessionId || state.selectingSessionId) return;
+  if (!sessionId || state.activeSessionId !== sessionId || (state.selectingSessionId && state.selectingSessionId !== sessionId)) return;
   const session = state.sessions.find(item => item.id === sessionId);
   if (!session?.projectPath || session.remoteWorkspace || session.projectPath.startsWith("remote-project:")
     || !sessionAllows(session, "canUseLocalTools") || !sessionAllows(session, "canReadWorkspace")) return;

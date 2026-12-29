@@ -11,6 +11,7 @@ const { canvasMediaHandlers } = await import("../electron/main/services/canvas-m
 const { planCanvas, savedCanvas, restoreCanvas } = await import("../src/features/drama/canvas-graph.ts");
 const models = { ...CANVAS_DEFAULT_MODELS, providerId: "fixture" };
 const frame = "Canvas/image-1798534118363-0b1fe9e7-8e91-4daa-9acd-383166b45919.png";
+const secondFrame = frame.replace("8363-", "8364-");
 const shots = ["a", "b", "c"].map(id => ({ op: "create", kind: "shot", id, title: id, text: "Shot " + id }));
 const start = () => restoreCanvas(undefined, []);
 const plan = (state, actions) => planCanvas(state, actions, models, "16:9");
@@ -31,6 +32,20 @@ test("storyboard, layout, batch frames and a dependent clip use stable links wit
   assert.throws(() => plan(base, [{ ...shots[0], id: "new", path: "../secret" }]));
   assert.throws(() => plan(base, [{ op: "generate", kind: "image", id: "new", source: "missing", title: "Rain", prompt: "Rain" }]));
   assert.throws(() => plan(base, [{ op: "connect", from: "a", to: "a" }]));
+});
+
+test("a paired clip links both frames in input order and cannot lose either dependency", () => {
+  const base = restoreCanvas(undefined, [frame, secondFrame]);
+  const [a, b] = base.nodes.map(n => n.id);
+  const clip = { op: "generate", id: "duel", kind: "video", title: "Duel", prompt: "Sparring", sources: [b, a] };
+  const result = plan(base, [clip]);
+  assert.deepEqual(result.edges, [{ from: b, to: "duel" }, { from: a, to: "duel" }]);
+  assert.deepEqual(result.nodes.at(-1).job.sources, [b, a]);
+  assert.deepEqual(savedCanvas(result).edges, []);
+  assert.throws(() => plan(base, [clip, { op: "remove", ids: [a] }]));
+  assert.throws(() => plan(base, [shots[0], { ...clip, sources: [b, "a"] }]));
+  assert.throws(() => plan(base, [{ ...clip, sources: [a, "unknown"] }]));
+  assert.throws(() => plan(restoreCanvas(savedCanvas(base), [secondFrame]), [clip]));
 });
 
 test("drag, text updates and connections survive reopening; removing a card never reimports its file", () => {
@@ -86,19 +101,27 @@ test("project document is revision checked, local only, and never overwrites a f
   await assert.rejects(io(owner));
 });
 
-test("a quoted five-second video is authorized once against the selected frame; price changes invalidate approval", async t => {
+async function videoFixture(t) {
   const { root, owner, gates, getHost } = await fixture(t);
   await mkdir(join(root, "Canvas"));
-  await writeFile(join(root, frame), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  await writeFile(join(root, frame), png);
+  await writeFile(join(root, secondFrame), Buffer.concat([png, Buffer.of(1)]));
   const prices = { "720p": 0.11 };
   const submissions = [];
-  const account = { isSignedIn: async () => true, studioAudio: async () => ({ check() {} }),
-    videoModels: () => [{ model: models.video, ratios: ["16:9"], resolutions: ["720p"], min_seconds: 3, max_seconds: 10,
-      min_images: 1, max_images: 2, prices, billing_mode: "per-second" }],
+  const profile = { model: models.video, ratios: ["16:9"], resolutions: ["720p"], min_seconds: 3, max_seconds: 10,
+    default_seconds: 5, min_images: 1, max_images: 2, prices, billing_mode: "per-second" };
+  const account = { isSignedIn: async () => true, studioAudio: async () => ({ check() {} }), videoModels: () => [profile],
     studioMedia: { async submit(form) { submissions.push(form); return Response.json({ success: true, data: { status: "completed", id: "1", result_urls: ["local"] } }); },
       download: async () => new Response(Buffer.from("0000ftypisom00000000000000"), { headers: { "content-type": "video/mp4" } }) } };
   const media = canvasMediaHandlers(getHost, account, root, new Set());
-  const args = { ...owner, kind: "video", model: models.video, seconds: 5, ratio: "16:9", prompt: "Rain", reference: frame };
+  const video = { ...owner, kind: "video", model: models.video, ratio: "16:9", prompt: "Sparring" };
+  return { root, owner, gates, media, video, profile, prices, submissions };
+}
+
+test("a quoted five-second video is authorized once against the selected frame; price changes invalidate approval", async t => {
+  const { owner, gates, media, video, prices, submissions } = await videoFixture(t);
+  const args = { ...video, seconds: 5, reference: frame };
   await assert.rejects(media.quote({ ...args, reference: "../private.png" }));
   const first = await media.quote(args);
   assert.equal(first.price, 0.11);
@@ -114,6 +137,40 @@ test("a quoted five-second video is authorized once against the selected frame; 
   assert.deepEqual(gates[0].args.images, [frame]);
   assert.equal(submissions[0].get("seconds"), "5");
   await assert.rejects(media.render({ ...owner, token }));
+  assert.equal(submissions.length, 1);
+});
+
+test("one approval binds both reviewed images in order through the Host and multipart submission", async t => {
+  const { root, owner, gates, media, video, profile, submissions } = await videoFixture(t);
+  const references = [secondFrame, frame];
+  const args = { ...video, references };
+  for (const invalid of [{ reference: frame }, { references: [frame, frame] }, { references: [] }, { references: frame },
+    { references: [frame, "../private.png"] }, { references: [frame, frame.replace("8363-", "8372-")] },
+    { references: [frame, frame.replace("image-", "voice-").replace(".png", ".wav")] }]) {
+    await assert.rejects(media.quote({ ...args, ...invalid }));
+  }
+  const quote = await media.quote(args);
+  assert.equal(quote.seconds, 5);
+  profile.max_images = 1;
+  await assert.rejects(media.render({ ...owner, token: quote.token }));
+  await assert.rejects(media.quote(args), { errorCode: "CANVAS_VIDEO_IMAGE_COUNT" });
+  profile.max_images = 2;
+  const { token } = await media.quote(args);
+  assert.equal(gates.length, 0);
+  references.reverse();
+  const path = await media.render({ ...owner, token });
+  assert.equal(canvasFileKind(path), "video");
+  assert.deepEqual(gates[0].args.images, [secondFrame, frame]);
+  const images = submissions[0].getAll("image[]");
+  assert.equal(images.length, 2);
+  for (const [index, file] of [secondFrame, frame].entries()) {
+    assert.deepEqual(Buffer.from(await images[index].arrayBuffer()), await readFile(join(root, file)));
+  }
+  await assert.rejects(media.render({ ...owner, token }));
+  const stale = await media.quote(args);
+  await rm(join(root, secondFrame));
+  await symlink(join(root, frame), join(root, secondFrame));
+  await assert.rejects(media.render({ ...owner, token: stale.token }));
   assert.equal(submissions.length, 1);
 });
 
@@ -142,6 +199,7 @@ test("voice references and original music require separate live quotes and yield
   signedIn = false;
   await assert.rejects(media.render({ ...owner, token: old.token }));
   signedIn = true;
+  await assert.rejects(media.quote({ ...args, reference, references: [frame, secondFrame] }), { errorCode: "CANVAS_MEDIA_INVALID" });
   const quote = await media.quote({ ...args, reference });
   assert.equal(quote.unit, "second");
   assert.equal(forms.length, 0);
@@ -178,7 +236,21 @@ test("the board never submits a dependent movie after a failed frame, stale proj
   assert.equal(board.store.getState().nodes[2].problem, "reference");
   assert.equal(quotes.mock.callCount(), 0);
   assert.equal(images.mock.callCount(), 1);
+  const pair = [{ ...plan.actions[1], source: undefined, id: "first" }, { ...plan.actions[1], source: undefined, id: "second" },
+    { ...plan.actions[2], source: undefined, sources: ["first", "second"] }];
+  model.mock.mockImplementationOnce(async () => ({ reply: "", actions: pair }));
+  images.mock.mockImplementationOnce(async () => frame);
+  board.update({ draft: "two characters", ...start() });
+  await board.send(models);
+  assert.equal(board.store.getState().nodes[0].path, frame);
+  assert.equal(board.store.getState().nodes[2].problem, "reference");
+  assert.equal(quotes.mock.callCount(), 0);
   board.update({ draft: "more", ...start() });
+  model.mock.mockImplementationOnce(async () => { useAppStore.setState({ selectingSessionId: "other" }); return plan; });
+  await board.send(models);
+  assert.equal(board.store.getState().nodes.length, 0);
+  useAppStore.setState({ selectingSessionId: undefined });
+  board.update({ draft: "switch" });
   model.mock.mockImplementationOnce(async () => { useAppStore.setState({ activeSessionId: "other" }); return plan; });
   await board.send(models);
   assert.equal(board.store.getState().nodes.length, 0);
@@ -187,6 +259,6 @@ test("the board never submits a dependent movie after a failed frame, stale proj
   board.update({ draft: "again" });
   await board.send(models);
   assert.equal(board.store.getState().error, "save");
-  assert.equal(images.mock.callCount(), 1);
+  assert.equal(images.mock.callCount(), 3);
   assert.equal(quotes.mock.callCount(), 0);
 });

@@ -6,6 +6,9 @@ import type { StudioTurnModels } from "./types/agent.js";
 const strict = { additionalProperties: false };
 const id = Type.String({ pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$" });
 const ids = Type.Array(id, { minItems: 1, maxItems: 200, uniqueItems: true });
+export const CANVAS_VIDEO_IMAGE_LIMIT = 50;
+const videoSources = Type.Array(id, { minItems: 1, maxItems: CANVAS_VIDEO_IMAGE_LIMIT, uniqueItems: true,
+  description: "Video only: ordered reference image node IDs for one clip. Use instead of source, never together." });
 const title = Type.String({ minLength: 1, maxLength: 120 });
 const text = Type.String({ minLength: 1, maxLength: 8000 });
 const point = Type.Number({ minimum: -1000000, maximum: 1000000 });
@@ -22,6 +25,7 @@ const action = Type.Union([
   Type.Object({ op: Type.Union([Type.Literal("connect"), Type.Literal("disconnect")]), from: id, to: id }, strict),
   Type.Object({ op: Type.Union([Type.Literal("remove"), Type.Literal("select")]), ids }, strict),
   Type.Object({ op: Type.Literal("generate"), id, kind: media, title, prompt: text, source: Type.Optional(id),
+    sources: Type.Optional(videoSources),
     seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 45 })), ratio: Type.Optional(ratio), instrumental: Type.Optional(Type.Boolean()) }, strict),
 ]);
 export const CanvasApplySchema = Type.Object({ actions: Type.Array(action, { minItems: 1, maxItems: 64 }) }, strict);
@@ -29,7 +33,9 @@ export type CanvasAction = Type.Static<typeof action>;
 export type CanvasGenerate = Extract<CanvasAction, { op: "generate" }>;
 export type CanvasEdge = Type.Static<typeof edge>;
 export function validCanvasBatch(value: unknown): value is Type.Static<typeof CanvasApplySchema> {
-  return Value.Check(CanvasApplySchema, value) && value.actions.filter(item => item.op === "generate").length <= 10;
+  if (!Value.Check(CanvasApplySchema, value)) return false;
+  const jobs = value.actions.filter(item => item.op === "generate");
+  return jobs.length <= 10 && jobs.every(job => !job.sources || (job.kind === "video" && job.source === undefined));
 }
 
 const node = { id, kind: Type.Union([writing, media]), title, x: point, y: point };
@@ -75,7 +81,7 @@ export type CanvasOwner = Pick<CanvasTurn, "sessionId" | "projectPath">;
 export type CanvasFileRequest = CanvasOwner & { document?: CanvasDocument; revision?: string | null };
 export type CanvasFileResult = { document?: CanvasDocument; revision: string | null };
 export type CanvasMediaRequest = CanvasOwner & { kind: "video" | "voice" | "music"; model: string; prompt: string;
-  reference?: string; ratio?: string; seconds?: number; instrumental?: boolean };
+  reference?: string; references?: string[]; ratio?: string; seconds?: number; instrumental?: boolean };
 export type CanvasQuote = { token: string; price: number; unit: "request" | "second"; resolution?: string; seconds?: number };
 export type CanvasRender = CanvasOwner & { token: string };
 export function canvasModel(kind: CanvasGenerate["kind"], models: Pick<StudioTurnModels, "image" | "video" | "voice">) {
