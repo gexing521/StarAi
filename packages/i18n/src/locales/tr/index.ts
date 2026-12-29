@@ -2,6 +2,8 @@ import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const tr = {
+  drama: en.drama,
+  dramaBoards: en.dramaBoards,
   worktree: {
     menu: { group: "Git" },
     newIsolatedSession: "Yeni yalıtılmış oturum",
@@ -1145,6 +1147,7 @@ export const tr = {
     sidebarModule: {
       newTask: "Yeni görev",
       employees: employeesEn.employees.title,
+      drama: "Dizi stüdyosu",
       scheduled: "Zamanlanmış",
       pluginMarket: "Eklenti pazarı",
       pinnedSessions: "Sabitlenmiş oturumlar",

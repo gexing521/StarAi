@@ -1,5 +1,21 @@
 # 08. Component Spec
 
+**Drama studio.** The optional `drama` sidebar module opens one native work
+panel tab beside the owning local conversation (ADR 0028). The sidebar
+preference defaults to visible. If necessary, pick a local project and
+materialize its draft conversation. Never use the active global project as a
+substitute for a session or worktree root.
+
+The studio projects Oh Story `short-drama/v1` Markdown into overview, shot,
+asset, canvas, edit and job views. Open a source at its line in the regular
+file viewer. Ask the owning Agent to revise a selected ID; review generation
+or cut requests before sending. Sending a message is not proof of generation:
+match the requested target and job in the episode's files. Missing output is
+unverified, not a reason to resubmit. Keep the chosen episode, versions,
+references, canvas layout, shot order and job history in memory for the
+lifetime of the tab. Project files remain the durable source of truth.
+See the [studio guide](../../drama-studio.md) for filenames and limits.
+
 **Retired team entry points.** Star Command and Star Atlas are not available
 in the desktop shell. Do not register a directory route, sidebar destinations,
 visibility toggle, group upgrades or directory links. Ignore the legacy sidebar

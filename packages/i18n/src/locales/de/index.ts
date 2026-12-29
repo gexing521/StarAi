@@ -2,6 +2,8 @@ import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const de = {
+  drama: en.drama,
+  dramaBoards: en.dramaBoards,
   "worktree": {
     "menu": { "group": "Git" },
     "newIsolatedSession": "Neue isolierte Sitzung",
@@ -1138,6 +1140,7 @@ export const de = {
     sidebarModule: {
       newTask: "Neue Aufgabe",
       employees: employeesEn.employees.title,
+      drama: "Serienstudio",
       scheduled: "Geplant",
       pluginMarket: "Plugin-Marktplatz",
       pinnedSessions: "Angeheftete Sitzungen",

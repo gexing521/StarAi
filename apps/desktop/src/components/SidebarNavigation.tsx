@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { sidebarModuleVisible } from "@pi-desktop/shared";
+import { Clapperboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useUpdateState } from "../hooks/use-update-state";
 import { api } from "../lib/api";
 import { unreadAutomationNotificationCount } from "../lib/session-origin";
+import { useOpenDrama } from "../features/drama/useOpenDrama";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
 import { useAppStore } from "../stores/app-store";
 import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
 import { StarAiBalanceControl } from "./StarAiBalanceControl";
-import { cx, TooltipButton } from "./ui";
+import { Button, cx, TooltipButton } from "./ui";
 
 /**
- * The sidebar's primary destinations, above the session lists: start a new
- * task, the Scheduled page and the plugin marketplace. Labelled rows rather
- * than footer icons, so each destination reads without a tooltip.
+ * The sidebar's primary destinations use labelled rows above the session lists.
  */
 export function SidebarPrimaryNav({
   onNewTask,
@@ -39,6 +39,11 @@ export function SidebarPrimaryNav({
   );
   const modules = useAppStore((s) => s.settings?.sidebarModules);
   const showNewTask = sidebarModuleVisible(modules, "newTask");
+  const showDrama = sidebarModuleVisible(modules, "drama");
+  const openDrama = useOpenDrama();
+  const dramaActive = useAppStore(
+    (s) => s.page === "chat" && s.workPanelOpen && s.activeWorkPanelTabId === "drama",
+  );
   const showScheduled =
     scheduledTasksEnabled && sidebarModuleVisible(modules, "scheduled");
   const showPluginMarket = sidebarModuleVisible(modules, "pluginMarket");
@@ -47,7 +52,7 @@ export function SidebarPrimaryNav({
     setPage("plugins");
   };
 
-  if (!showNewTask && !showScheduled && !showPluginMarket) return null;
+  if (!showNewTask && !showDrama && !showScheduled && !showPluginMarket) return null;
 
   return (
     <nav className="sidebar-primary-nav" aria-label={t("nav.primary")}>
@@ -64,6 +69,22 @@ export function SidebarPrimaryNav({
           <IconNewSession size={15} aria-hidden />
           <span className="sidebar-primary-label">{t("nav.newTask")}</span>
         </button>
+      )}
+      {showDrama && (
+        <Button
+          type="button"
+          variant="ghost"
+          className={cx("sidebar-primary-item", dramaActive && "active")}
+          data-nav="drama"
+          aria-current={dramaActive ? "true" : undefined}
+          onClick={() => {
+            onBeforeNavigate?.();
+            void openDrama();
+          }}
+        >
+          <Clapperboard size={15} strokeWidth={1.65} aria-hidden />
+          <span className="sidebar-primary-label">{t("settings.sidebarModule.drama")}</span>
+        </Button>
       )}
       {showScheduled && (
         <button

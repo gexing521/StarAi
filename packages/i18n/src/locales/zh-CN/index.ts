@@ -1,7 +1,11 @@
+import { dramaZhCN } from "../drama.js";
+import { dramaBoardsZhCN } from "../drama-boards.js";
 import { employeesZhCN } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const zhCN = {
+  drama: dramaZhCN,
+  dramaBoards: dramaBoardsZhCN,
   worktree: {
     menu: { group: "Git" },
     newIsolatedSession: "新建隔离会话",
@@ -1141,6 +1145,7 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
     sidebarModule: {
       newTask: "新任务",
       employees: employeesZhCN.employees.title,
+      drama: "漫剧工作台",
       scheduled: "定时任务",
       pluginMarket: "插件市场",
       pinnedSessions: "置顶会话",

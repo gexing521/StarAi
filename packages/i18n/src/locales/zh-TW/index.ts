@@ -1,7 +1,11 @@
+import { dramaZhTW } from "../drama.js";
+import { dramaBoardsZhTW } from "../drama-boards.js";
 import { employeesZhTW } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const zhTW = {
+  drama: dramaZhTW,
+  dramaBoards: dramaBoardsZhTW,
   worktree: {
     menu: { group: "Git" },
     newIsolatedSession: "新增隔離工作階段",
@@ -1141,6 +1145,7 @@ deleteRunningSessionBlocked: "請先停止執行中的會話，再刪除它。",
     sidebarModule: {
       newTask: "新任務",
       employees: employeesZhTW.employees.title,
+      drama: "漫劇工作臺",
       scheduled: "排程任務",
       pluginMarket: "外掛市集",
       pinnedSessions: "置頂會話",

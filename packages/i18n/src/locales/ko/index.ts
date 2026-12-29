@@ -2,6 +2,8 @@ import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const ko = {
+  drama: en.drama,
+  dramaBoards: en.dramaBoards,
   worktree: {
     menu: { group: "Git" },
     newIsolatedSession: "새 격리 세션",
@@ -1145,6 +1147,7 @@ export const ko = {
     sidebarModule: {
       newTask: "새 작업",
       employees: employeesEn.employees.title,
+      drama: "드라마 스튜디오",
       scheduled: "예약됨",
       pluginMarket: "플러그인 마켓",
       pinnedSessions: "고정된 세션",

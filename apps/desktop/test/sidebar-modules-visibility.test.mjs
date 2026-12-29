@@ -84,6 +84,7 @@ test("settings sidebar modules hide and restore each sidebar module", async () =
       );
     const markers = {
       newTask: 'data-nav="new-task"',
+      drama: 'data-nav="drama"',
       scheduled: 'data-nav="scheduled"',
       pluginMarket: 'data-nav="plugins"',
       pinnedSessions: 'data-sidebar-session-section="pinned"',
@@ -111,6 +112,9 @@ test("settings sidebar modules hide and restore each sidebar module", async () =
       assert.ok(defaults.includes(marker), `${id} visible by default`);
     }
     assert.ok(defaults.includes('data-nav="settings"'));
+    const onlyDrama = renderSidebar({ sidebarModules: { newTask: false, scheduled: false, pluginMarket: false } });
+    assert.ok(onlyDrama.includes(markers.drama));
+    assert.ok(onlyDrama.includes(label("drama")));
     const defaultCard = renderSettings({});
     assert.ok(defaultCard.includes(catalogs.en.settings.sidebarModules));
     for (const settings of [{}, { sidebarModules: { employees: true } }]) {

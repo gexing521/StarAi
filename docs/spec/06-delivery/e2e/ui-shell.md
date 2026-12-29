@@ -3,11 +3,28 @@
 > Part of the [E2E test plan](../04-e2e-test-plan.md). Visual shell scenarios (US-UI), sidebar, settings, task dock, and work panel.
 > Scenario template, gates, and traceability live in the plan.
 
+## E2E-SIDEBAR-drama-studio
+
+- In an isolated local project open Drama studio. A draft becomes a session;
+  reopening shows the same tab beside chat. Canceling the folder picker or
+  navigating away while it is open must not attach a studio to another session.
+- With no episode, submit a brief. With an existing episode, request a revision
+  on one shot. Verify the owning chat receives the directory, file, ID and
+  instruction. Change its duration on disk; check the second shot is unchanged.
+- Cancel keyframe generation and verify nothing is sent. Confirm it once and
+  check references, job identity, queue and result. Only the matching output
+  completes it. Inspect assets, canvas links and the proposed cut sources.
+- Switch episodes and sessions while reads are pending; verify no late preview,
+  selection or result leaks across owners. Deny local access, close the tab,
+  and hide the sidebar module. No live paid provider is needed.
+- Automated coverage: `drama-studio.test.mjs`, `drama-workbench.test.mjs`,
+  `work-panel-tabs.test.mjs` and `sidebar-modules-visibility.test.mjs`.
+
 ## E2E-SIDEBAR-retired-team-entry-points
 
 - With default settings and with the legacy employees preference enabled,
   verify that neither Star Command nor Star Atlas appears in the sidebar or
-  sidebar settings. New Task, Scheduled and Plugins remain available by default.
+  sidebar settings. New Task, Drama studio, Scheduled and Plugins remain available by default.
 - Open existing employee and group chats. Verify that their history remains
   accessible and no directory link or group upgrade is offered. Check idle
   and running task headers as well.
@@ -1227,7 +1244,7 @@
 
 ## US-UI-03 Sidebar destinations
 - Expect the expanded home sidebar to show, top to bottom: New task,
-  Scheduled, Plugin market, then Sessions and Projects. The footer holds only
+  Drama studio, Scheduled, Plugin market, then Sessions and Projects. The footer holds only
   Settings and the version chip; there is no notification entry.
 - Click Plugin market and expect the Extensions page to replace the main pane
   on its Market tab, with the Installed tab and enable/disable controls still

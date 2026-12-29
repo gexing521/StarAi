@@ -40,6 +40,59 @@ test("work panel tabs open on demand and deduplicate by resource", () => {
   assert.equal(reopened.activeTabId, "review");
 });
 
+test("drama belongs to one session and preserves tab identity across switches", () => {
+  const drama = toolWorkPanelTab("drama");
+  assert.deepEqual(drama, { id: "drama", kind: "drama" });
+  assert.equal(isKnownWorkPanelTab({ id: "drama:2", kind: "drama" }), false);
+  const first = { ...emptyWorkPanelContext(), open: true, tabs: [drama], activeTabId: drama.id };
+  const away = switchWorkPanelContextState({}, "first", first, "second");
+  assert.deepEqual(away.visible, emptyWorkPanelContext());
+  const back = switchWorkPanelContextState(away.contexts, "second", away.visible, "first");
+  assert.deepEqual(back.visible, first);
+  assert.equal(back.visible.tabs[0], drama);
+});
+
+test("the drama sidebar action materializes a local draft and reuses its tab", async (t) => {
+  const { register } = await import("node:module");
+  register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+  const { openDrama } = await import("../src/features/drama/useOpenDrama.ts");
+  const { useAppStore } = await import("../src/stores/app-store.ts");
+  const { api } = await import("../src/lib/api.ts");
+  const initial = useAppStore.getState();
+  t.after(() => useAppStore.setState(initial, true));
+  const workspace = { path: "/studio", name: "Studio" };
+  useAppStore.setState({ page: "chat", workspace, activeProjectPath: workspace.path });
+  t.mock.method(api, "createSession", async (config) => ({
+    session: { ...config, id: "story", title: "Story", updatedAt: "2025-01-01T00:00:00Z", messages: [] },
+  }));
+  await openDrama();
+  const state = useAppStore.getState();
+  assert.equal(state.activeSessionId, "story");
+  assert.equal(state.activeWorkPanelTabId, "drama");
+  const tab = state.workPanelTabs[0];
+  state.openWorkPanelTab(toolWorkPanelTab("review"));
+  state.collapseWorkPanel();
+  state.setPage("plugins");
+  await openDrama();
+  const reopened = useAppStore.getState();
+  assert.equal(reopened.page, "chat");
+  assert.equal(reopened.workPanelOpen, true);
+  assert.equal(reopened.activeWorkPanelTabId, "drama");
+  assert.deepEqual(reopened.workPanelTabs.map((item) => item.id), ["drama", "review"]);
+  assert.equal(reopened.workPanelTabs[0], tab);
+
+  // A stale folder choice must not displace a newer destination.
+  useAppStore.setState({ activeSessionId: undefined, activeProjectPath: undefined, workspace: null });
+  const pick = Promise.withResolvers();
+  t.mock.method(api, "pickProjectFolders", () => pick.promise);
+  const pending = openDrama();
+  state.setPage("scheduled");
+  pick.resolve({ folders: ["/other"] });
+  await pending;
+  assert.equal(useAppStore.getState().page, "scheduled");
+  assert.equal(useAppStore.getState().workspace, null);
+});
+
 test("new tabs are unique launcher pages and replace themselves with a tool", () => {
   const first = newWorkPanelTab();
   const second = newWorkPanelTab();

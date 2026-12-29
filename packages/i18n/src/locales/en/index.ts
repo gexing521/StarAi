@@ -1,5 +1,9 @@
+import { dramaEn } from "../drama.js";
+import { dramaBoardsEn } from "../drama-boards.js";
 import { employeesEn } from "../employees-catalog.js";
 export const en = {
+  drama: dramaEn,
+  dramaBoards: dramaBoardsEn,
   worktree: {
     menu: { group: "Git" },
     newIsolatedSession: "New isolated session",
@@ -1148,6 +1152,7 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     sidebarModule: {
       newTask: "New task",
       employees: employeesEn.employees.title,
+      drama: "Drama studio",
       scheduled: "Scheduled",
       pluginMarket: "Plugin marketplace",
       pinnedSessions: "Pinned sessions",
