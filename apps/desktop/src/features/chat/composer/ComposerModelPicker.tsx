@@ -21,7 +21,7 @@ export type ComposerModelPickerProps = {
   selectedProviderId?: string;
   selectedModelId?: string;
   controlsBlocked: boolean;
-  onCloseOtherMenus: () => void;
+  onCloseOtherMenus?: () => void;
   rootActions?: ReactNode;
   /** Opens the Models settings destination; omitted where Settings is the host. */
   onOpenModelSettings?: () => void;
@@ -95,7 +95,7 @@ export function ComposerModelPicker({
           aria-expanded={open}
           disabled={controlsBlocked}
           onClick={() => {
-            onCloseOtherMenus();
+            onCloseOtherMenus?.();
             if (!open) {
               setQuery("");
               setModelHighlight(-1);

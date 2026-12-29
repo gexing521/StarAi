@@ -19,8 +19,6 @@ import { parseProbe, probed, propsProbe, slotMounts, slotSsr } from "./helpers/s
 // Every label-driven trigger states its control and its current value.
 const HOST_LEFT = [
   "chat.addFiles",
-  "settings.mode: settings.modeAgent",
-  "chat.permissionMode",
   "Switch project: Temporary chat",
 ];
 const HOST_RIGHT = ["context", "chat.model: Model. chat.reasoningLevel: Off", "chat.send"];

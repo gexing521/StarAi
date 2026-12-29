@@ -9,10 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  Mode,
-  PermissionMode,
-} from "@pi-desktop/shared";
+import type { Mode } from "@pi-desktop/shared";
 import {
   DEFAULT_BUILTIN_MODE,
   defaultThinkingLevelForProvider,
@@ -45,7 +42,6 @@ import {
   COMPOSER_MIN_HEIGHT_PX,
   PLACEHOLDER_KEYS,
   cssPixels,
-  isPermissionMode,
   isThinkingLevel,
   thinkingLevelForProvider,
   thinkingProviderForModel,
@@ -98,9 +94,6 @@ export function Composer({
   const sendQueuedNow = useAppStore((s) => s.sendQueuedNow);
   const abort = useAppStore((s) => s.abort);
   const isRunning = useAppStore((s) => s.isRunning);
-  const planningState = useAppStore((s) =>
-    s.activeSessionId ? s.planningStates[s.activeSessionId] : undefined,
-  );
   const settings = useAppStore((s) => s.settings);
   const plugins = useAppStore((s) => s.plugins);
   const imageGenerationCandidates = useMemo(
@@ -168,8 +161,6 @@ export function Composer({
       : EMPTY_QUEUED_PROMPTS,
   );
 
-  const [modeOpen, setModeOpen] = useState(false);
-  const [permissionOpen, setPermissionOpen] = useState(false);
   const composerTransformInvalidateRef = useRef<() => void>(() => {});
   const composerShellRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
@@ -339,26 +330,6 @@ export function Composer({
   const mode: Mode = activeSession
     ? activeSession.mode
     : (draftConfiguration?.mode ?? settings?.defaultMode ?? DEFAULT_BUILTIN_MODE);
-  // Only the builtin Plan negotiates a proposal; Goal runs as a staged mode.
-  const planningLive =
-    isRunning && planningState === "planning" && mode === "plan";
-  // Permission mode (D115/D132): inherited sessions still resolve through the
-  // global setting, but the composer presents only the effective mode.
-  const globalPermissionMode: PermissionMode =
-    settings?.defaultPermissionMode ?? "auto";
-  const sessionPermissionMode: PermissionMode = activeSession
-    ? isPermissionMode(activeSession.permissionMode)
-      ? activeSession.permissionMode
-      : "inherit"
-    : isPermissionMode(draftConfiguration?.permissionMode)
-      ? draftConfiguration.permissionMode
-      : "inherit";
-  const effectivePermissionMode: Exclude<PermissionMode, "inherit"> =
-    sessionPermissionMode === "inherit"
-      ? (globalPermissionMode as Exclude<PermissionMode, "inherit">)
-      : sessionPermissionMode;
-  const composerPermissionMode: Exclude<PermissionMode, "inherit"> =
-    mode === "goal" ? "auto" : effectivePermissionMode;
   const recentModels = useAppStore((s) => s.recentModels);
   const selectedModel = remoteSession ? { providerId: activeSession?.providerId, modelId: activeSession?.modelId } : inheritedSessionModelBinding({
     draft: activeSession ?? draftConfiguration,
@@ -451,12 +422,6 @@ export function Composer({
       (provider.hasSecret || provider.authKind === "none");
   const enterToSend = settings?.enterToSend ?? true;
   const hasDraftContent = Boolean(value.trim() || activeFileReferences.some(item => item.kind !== "quote"));
-
-  useEffect(() => {
-    if (!controlsBlocked) return;
-    setModeOpen(false);
-    setPermissionOpen(false);
-  }, [controlsBlocked]);
 
   const composerTransformController = useComposerTransforms({
     transforms: composerTransforms,
@@ -680,23 +645,15 @@ export function Composer({
           />
           <ComposerToolbar
             t={t}
-            mode={mode}
-            planningLive={planningLive}
             providerId={provider?.id}
             modelId={modelId}
             thinkingLevel={thinkingLevel}
-            composerPermissionMode={composerPermissionMode}
-            modeOpen={modeOpen}
-            setModeOpen={setModeOpen}
-            permissionOpen={permissionOpen}
-            setPermissionOpen={setPermissionOpen}
             controlsBlocked={controlsBlocked}
             localToolsAllowed={localToolsAllowed}
             attachmentsAllowed={attachmentsAllowed}
             stopAllowed={sessionAllows(capabilitySession, "canStop")}
             pasting={pasting}
             pickAndAttach={pickAndAttach}
-            configureActiveSession={configureActiveSession}
             showToast={showToast}
             modelMenu={modelMenu}
             modelLabel={modelLabel}

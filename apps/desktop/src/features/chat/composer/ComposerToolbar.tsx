@@ -1,18 +1,12 @@
-import type { Dispatch, SetStateAction } from "react";
 import type { TFunction } from "i18next";
 import {
   keybindingDisplayParts,
-  type Mode,
-  type PermissionMode,
   type ShortcutPlatform,
   type SessionThinkingLevel,
   type PluginComposerTransformMeta,
 } from "@pi-desktop/shared";
 import { type AppState, useAppStore } from "../../../stores/app-store";
-import { ComposerModePicker } from "./ComposerModePicker";
 import { ComposerProjectPicker } from "./ComposerProjectPicker";
-import { modeErrorMessage } from "../../modes/mode-run-model";
-import { ComposerPermissionPicker } from "./ComposerPermissionPicker";
 import { ContextUsageInspector } from "../../../components/ContextUsageInspector";
 import { ComposerControlSlots } from "./ComposerControlSlots";
 import { TooltipButton } from "../../../components/ui";
@@ -32,23 +26,15 @@ type ContextUsage = Parameters<typeof ContextUsageInspector>[0];
 
 export type ComposerToolbarProps = {
   t: TFunction;
-  mode: Mode;
-  planningLive: boolean;
   providerId?: string;
   modelId?: string;
   thinkingLevel: SessionThinkingLevel;
-  composerPermissionMode: Exclude<PermissionMode, "inherit">;
-  modeOpen: boolean;
-  setModeOpen: Dispatch<SetStateAction<boolean>>;
-  permissionOpen: boolean;
-  setPermissionOpen: Dispatch<SetStateAction<boolean>>;
   controlsBlocked: boolean;
   localToolsAllowed?: boolean;
   attachmentsAllowed?: boolean;
   stopAllowed?: boolean;
   pasting: boolean;
   pickAndAttach: () => Promise<void>;
-  configureActiveSession: AppState["configureActiveSession"];
   showToast: AppState["showToast"];
   canvas?: ReturnType<typeof import("../../drama/useStudioModels").useStudioModels>;
   modelMenu: ModelMenuController;
@@ -74,26 +60,18 @@ export type ComposerToolbarProps = {
   workSessionLabel?: string;
 };
 
-/** Composer controls: mode, permission, model, plugin actions, and send/stop. */
+/** Chat attachments, model selection, plugin actions, and send/stop. */
 export function ComposerToolbar({
   t,
-  mode,
-  planningLive,
   providerId,
   modelId,
   thinkingLevel,
-  composerPermissionMode,
-  modeOpen,
-  setModeOpen,
-  permissionOpen,
-  setPermissionOpen,
   controlsBlocked,
   localToolsAllowed = true,
   attachmentsAllowed = true,
   stopAllowed = true,
   pasting,
   pickAndAttach,
-  configureActiveSession,
   showToast,
   canvas,
   modelMenu,
@@ -130,7 +108,6 @@ export function ComposerToolbar({
             ariaLabel={t("chat.addFiles")}
             disabled={controlsBlocked || pasting || !attachmentsAllowed}
             onClick={() => {
-              setPermissionOpen(false);
               void pickAndAttach();
             }}
           >
@@ -138,59 +115,7 @@ export function ComposerToolbar({
           </TooltipButton>
         </div>
         {localToolsAllowed ? <LiveVoiceControls t={t} workSessionId={workSessionId} /> : null}
-        {!canvas && <>
-        <ComposerModePicker
-          t={t}
-          mode={mode}
-          planningLive={planningLive}
-          open={modeOpen}
-          setOpen={setModeOpen}
-          controlsBlocked={controlsBlocked}
-          onCloseOtherMenus={() => {
-            modelMenu.setOpen(false);
-            setPermissionOpen(false);
-          }}
-          onSelect={async (next) => {
-            try {
-              await configureActiveSession({
-                mode: next,
-                providerId,
-                modelId,
-                thinkingLevel,
-              });
-            } catch (error) {
-              // MODE_RUN_ACTIVE / MODE_NOT_FOUND are named, not shown raw.
-              showToast(modeErrorMessage(t, error), {
-                variant: "error",
-              });
-            }
-          }}
-        />
-        <ComposerPermissionPicker t={t} mode={mode}
-          composerPermissionMode={composerPermissionMode}
-          permissionOpen={permissionOpen} setPermissionOpen={setPermissionOpen}
-          controlsBlocked={controlsBlocked}
-          onCloseOtherMenus={() => {
-            modelMenu.setOpen(false);
-            setModeOpen(false);
-          }}
-          onSelect={async (candidate) => {
-                try {
-                  await configureActiveSession({
-                    mode,
-                    providerId,
-                    modelId,
-                    thinkingLevel,
-                    permissionMode: candidate,
-                  });
-                } catch (error) {
-                  showToast(error instanceof Error ? error.message : String(error), {
-                    variant: "error",
-                  });
-                }
-          }} />
-        {localToolsAllowed && <ComposerProjectPicker />}
-        </>}
+        {!canvas && localToolsAllowed && <ComposerProjectPicker />}
         {localToolsAllowed ? <ComposerControlSlots side="left" /> : null}
       </div>
 
@@ -211,7 +136,6 @@ export function ComposerToolbar({
           selectedProviderId={providerId}
           selectedModelId={modelId}
           controlsBlocked={controlsBlocked}
-          onCloseOtherMenus={() => setPermissionOpen(false)}
           onOpenModelSettings={() => useAppStore.getState().setSettingsTab("agent")}
         />}
         {composerTransforms.map((transform) => {

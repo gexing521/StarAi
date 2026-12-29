@@ -20,11 +20,10 @@ requested path, and the external result remains absolute in the transcript.
 
 Decision source: **D003/D189/D190/D195 (ADR 0057)**.
 
-Plan and Goal keep this permission-mode control visible. Plan exposes the
-effective permission choice; Goal shows the same chip geometry with a fixed
-Auto label in the Composer and does not open a menu. Goal's approval card is
-the separate place to choose the execution permission for the approved run.
-They are contract intents, not strict read-only security profiles: a Bash
+StarAI chat does not expose a mode or permission picker. New chats default
+to Agent with inherited Full auto unless configured otherwise. The approval
+card remains separate from the chat toolbar and retains its execution choices.
+Plan and Goal are contract intents, not strict read-only security profiles: a Bash
 command can mutate workspace or scratch state under Auto. Write/Edit/plugin
 tools are denied by the host before a permission card, regardless of grants or
 Auto.
@@ -121,11 +120,10 @@ Session grants are unchanged and still per `toolName` per session: a delegate's
 - sending another prompt or changing active-session mode/provider/model/permission
   is blocked while a `pending` Plan or Goal approval exists
 - For a pending Plan or Goal proposal specifically, the existing draft is preserved and
-  the prompt becomes read-only. Composer mode, thinking, permission, model, and
+  the prompt becomes read-only. Composer thinking, model, and
   send controls are disabled; the approval surface's Approve and Reject actions
   remain enabled.
-- the left-of-input Composer Agent/Plan/Goal chip and Composer model × reasoning
-  picker re-enable when the
+- the Composer model and reasoning picker re-enables when the
   host closes the approval as rejected, expired, or interrupted; terminal
   proposal snapshots are not gates
 - Abort concurrently cancels the turn and explicitly denies the matching host
