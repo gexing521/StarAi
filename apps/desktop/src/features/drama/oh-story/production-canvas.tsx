@@ -95,7 +95,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
     selectedId: props.selectedId,
     activateOnSpace: true,
     clearSelectionOnEscape: true,
-    defaultViewport: (_rects, size, positions) => initialReadableViewport(nodeRects(readableNodes(nodes), positions), size),
+    defaultViewport: (_rects, size, positions) => initialReadableViewport(nodeRects(readableNodes(nodes, props.selectedId), positions), size),
     onActivate: navigate,
     onCommit: (patch) => {
       if (patch.positions !== undefined) props.onCanvasChange(patch.positions);
@@ -144,6 +144,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
         <TooltipButton type="button" ariaLabel={t("dramaBoards.zoomOut")} tooltip={t("dramaBoards.zoomOutHint")} onClick={canvas.zoomOut}><MinusIcon /></TooltipButton>
         <Button type="button" className="oh-canvas-zoom-readout" aria-label={t("dramaBoards.resetZoom")} title={t("dramaBoards.resetZoom")} aria-live="polite" onClick={canvas.resetZoom}>{Math.round(canvas.viewport.zoom * 100)}%</Button>
         <TooltipButton type="button" ariaLabel={t("dramaBoards.zoomIn")} tooltip={t("dramaBoards.zoomInHint")} onClick={canvas.zoomIn}><PlusIcon /></TooltipButton>
+        <Button type="button" onClick={canvas.focusCurrent}>{t("drama.focus")}</Button>
         <Button type="button" title={t("dramaBoards.fitAll")} onClick={canvas.fitAll}>{t("dramaBoards.fit")}</Button>
         <span className="oh-canvas-controls-sep" aria-hidden="true" />
         <Button type="button" title={t("dramaBoards.resetLayout")} onClick={canvas.resetLayout}>{t("dramaBoards.reset")}</Button>
@@ -153,6 +154,7 @@ export function ProductionCanvas(props: ProductionCanvasProps) {
     <div
       ref={canvas.viewportRef}
       className="oh-story-canvas-viewport"
+      data-map={canvas.viewport.zoom < .7 || undefined}
       role="application"
       aria-roledescription={t("dramaBoards.canvasRole")}
       aria-label={t("dramaBoards.viewport")}
@@ -363,12 +365,9 @@ export function canvasNodeStatus(node: ProductionCanvasNode, version: DramaMedia
   return node.kind === "shot" ? i18n.t("dramaBoards.waitingForVisual") : i18n.t("dramaBoards.waitingForAsset");
 }
 
-function readableNodes(nodes: readonly ProductionCanvasNode[]): ProductionCanvasNode[] {
-  return [
-    nodes.find((node) => node.kind === "story"),
-    nodes.find((node) => node.kind === "asset"),
-    ...nodes.filter((node) => node.kind === "shot").slice(0, 1)
-  ].filter((node): node is ProductionCanvasNode => node !== undefined);
+function readableNodes(nodes: readonly ProductionCanvasNode[], id?: string): ProductionCanvasNode[] {
+  const focus = nodes.find(node => node.id === id) ?? nodes.find(node => node.kind === "shot") ?? nodes[0];
+  return focus ? [focus] : [];
 }
 
 function kindLabel(kind: ProductionCanvasNode["kind"]): string {

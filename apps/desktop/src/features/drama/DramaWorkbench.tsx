@@ -8,6 +8,7 @@ import { OverviewBoard } from "./oh-story/OverviewBoard";
 import { AssetBoard, ShotBoard } from "./oh-story/ShotBoards";
 import { SequenceBoard } from "./oh-story/SequenceBoard";
 import { ProductionCanvas } from "./oh-story/production-canvas";
+import { targetDisplayName } from "./oh-story/drama-production";
 import { outputsForJob } from "./oh-story/production-runtime";
 import { handleTabKey } from "./oh-story/tab-key";
 import type { Props as BoardProps } from "./oh-story/board-props";
@@ -55,17 +56,17 @@ function Episode({ sessionId, memory, snapshot, refresh }: {
 }) {
   const { t } = useTranslation();
   const actions = useDramaActions(sessionId, memory, snapshot, refresh);
-  const { view, update, proposal, notice, canPrompt } = actions;
-  const feedback = !canPrompt ? t("drama.readOnly") : notice;
+  const { view, proposal, notice, canPrompt } = actions;
+  const feedback = !canPrompt ? t("drama.readOnly") : notice ?? (view.saveFailed ? t("drama.localOnly") : undefined);
   return <>
     {feedback && <div role="status" className="drama-feedback">{feedback}</div>}
     {snapshot ? <Boards {...{ sessionId, snapshot, actions, refresh }} />
       : <StartEpisode actions={actions} />}
     {proposal && <Review proposal={proposal} actions={actions} />}
-    {snapshot && !proposal && view.selectedId && view.section !== "canvas" && <div className="drama-selection">
-      <code>{view.selectedId}</code>
+    {snapshot && !proposal && view.selectedId && actions.selectionName && view.section !== "canvas" && <div className="drama-selection">
+      <strong>{actions.selectionName}</strong>
       <Button variant="ghost" size="sm" onClick={() => actions.edit(view.selectedId)} disabled={!canPrompt}>{t("drama.write")}</Button>
-      <Button variant="ghost" size="sm" onClick={() => update({ selectedId: undefined })}>{t("common.close")}</Button>
+      <Button variant="ghost" size="sm" onClick={() => actions.select()}>{t("common.close")}</Button>
     </div>}
   </>;
 }
@@ -94,7 +95,7 @@ function Boards({ sessionId, snapshot, actions, refresh }: {
     sessionId, production, documents, versions, libraryVersions: versions, queue: actions.queue,
     section: view.section, selectedId: view.selectedId, jobs: view.jobs, selections: view.selections,
     manualReferences: view.references, sequence: actions.sequence, canvas: view.canvas, viewport: view.viewport,
-    onSectionChange: section => update({ section }), onSelect: selectedId => update({ selectedId }),
+    onSectionChange: section => update({ section }), onSelect: actions.select,
     onJobsChange: jobs => update({ jobs }), onSelectionsChange: selections => update({ selections }),
     onManualReferencesChange: references => update({ references }), onSequenceChange: sequence => update({ sequence }),
     onCanvasChange: canvas => update({ canvas }), onViewportChange: viewport => update({ viewport }),
@@ -107,10 +108,11 @@ function Boards({ sessionId, snapshot, actions, refresh }: {
           aria-selected={section === view.section} tabIndex={section === view.section ? 0 : -1}
           onKeyDown={event => handleTabKey(event, sections, section, props.onSectionChange)}
           onClick={() => props.onSectionChange(section)}>{t(`drama.${section}`)}
-          {section === "tasks" && view.jobs.length > 0 && <sup>{view.jobs.length}</sup>}
+          {section === "tasks" && actions.activeCount > 0 && <sup aria-live="polite">{actions.activeCount}</sup>}
         </Button>)}
       </div>
     </div>
+    <div className="drama-stage">
     {production.diagnostics.length > 0 && <details className="oh-story-production-diagnostics">
       <summary>{t("drama.checks", { total: production.diagnostics.length })}</summary>
       <ul>{production.diagnostics.slice(0, 20).map((item, i) => <li key={i} data-severity={item.severity}>
@@ -124,22 +126,31 @@ function Boards({ sessionId, snapshot, actions, refresh }: {
       {view.section === "assets" && <AssetBoard {...props} {...{ onCreateJob, submittingIds }} onWriteImagePrompts={actions.onWriteImagePrompts} onPrepareMusic={actions.onPrepareMusic} />}
       {view.section === "canvas" && <ProductionCanvas {...props} onPrepare={onCreateJob} onWriteImagePrompts={actions.onWriteImagePrompts} />}
       {view.section === "sequence" && <SequenceBoard {...props} versions={actions.visual} production={production} episodeDirectory={directory} onCompose={actions.onCompose} />}
-      {view.section === "tasks" && <Jobs {...props} />}
+      {view.section === "tasks" && <Jobs {...props} showChat={actions.revealChat} />}
+    </div>
     </div>
   </div>;
 }
 
-function Jobs({ jobs, versions, onOpenMedia }: BoardProps) {
+function Jobs({ jobs, versions, production, onOpenMedia, showChat, onRefresh }: BoardProps & { showChat?: () => void }) {
   const { t } = useTranslation();
   if (!jobs.length) return <p className="oh-story-production-empty">{t("drama.noJobs")}</p>;
   return <section className="oh-story-task-board">{[...jobs].reverse().map(job => {
     const outputs = outputsForJob(job, versions);
+    const targets = job.targetIds ?? [job.targetId];
+    const name = (id: string) => {
+      const index = production.shots.findIndex(shot => [shot.id, shot.motion?.id, shot.group?.id].includes(id));
+      if (index !== -1) return t("drama.shot", { number: String(index + 1).padStart(2, "0"), title: production.shots[index]!.title });
+      return job.kind === "composition" ? production.episodeDirectory.split("/").at(-1) : targetDisplayName(production, id);
+    };
     return <article key={job.id} data-status={job.status}>
-      <header><strong>{t(`drama.kind.${job.kind}`)} · {(job.targetIds ?? [job.targetId]).join(", ")}</strong><span>{t(`drama.status.${job.status}`)}</span></header>
-      <code>{job.id}</code> · {t("drama.progress", { done: outputs.length, total: job.expectedOutputs })}
+      <header><strong>{t(`drama.kind.${job.kind}`)} · {targets.length > 1 ? t("drama.targets", { total: targets.length }) : name(job.targetId)}</strong><span>{t(`drama.status.${job.status}`)}</span></header>
+      <details><summary>{t("drama.details")}</summary><code>{job.id} · {targets.join(", ")}</code> · {t("drama.progress", { done: outputs.length, total: job.expectedOutputs })}</details>
       <div className="oh-story-task-progress"><i style={{ width: `${job.progress}%` }} /></div>
-      {job.status === "dispatched_unknown" && <p>{t("drama.checkFirst")}</p>}
-      <footer>{outputs.map(output => <Button key={output.id} onClick={() => onOpenMedia(output.path!)}>{t("drama.output")} · {output.targetId}</Button>)}</footer>
+      {job.status === "dispatched_unknown" && <><p>{t("drama.checkFirst")}</p>
+        <Button onClick={onRefresh}>{t("drama.refresh")}</Button>
+        {showChat && <Button onClick={() => showChat()}>{t("drama.showChat")}</Button>}</>}
+      <footer>{outputs.map(output => <Button key={output.id} onClick={() => onOpenMedia(output.path!)}>{t("drama.output")} · {name(output.targetId)}</Button>)}</footer>
     </article>;
   })}</section>;
 }
@@ -165,7 +176,7 @@ function Review({ proposal, actions }: { proposal: Proposal; actions: Actions })
         {proposal.repeat && <p role="alert">{t("drama.checkFirst")}</p>}
         {proposal.items.map(item => <div className="drama-item" key={item.id}><strong>{item.id}</strong><p>{item.prompt}</p>
           {item.references.length > 0 && <small>{t("drama.references")} · {item.references.join(", ")}</small>}</div>)}
-        <details open={proposal.job.kind === "composition"}><summary>{t("drama.request")}</summary><pre>{proposal.request}</pre></details>
+        <details><summary>{t("drama.request")}</summary><pre>{proposal.request}</pre></details>
       </>}
       {actions.notice && <p role="alert">{actions.notice}</p>}
       <footer><Button type="button" disabled={busy} onClick={actions.close}>{t("common.cancel")}</Button>

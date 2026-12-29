@@ -43,6 +43,7 @@ import {
   pluginWorkPanelTab,
 } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
+import { useStudioSidebar } from "../drama/studio-layout";
 import { useStartupGuideRequest } from "../startup/startup-guide-request";
 import { useSidebarTransition } from "./useSidebarTransition";
 import { useStartupAnimation } from "./useStartupAnimation";
@@ -116,7 +117,7 @@ export function useAppShellRuntime() {
   }, [ready, activeSessionId, workPanelOpen]);
 
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed, studioActive] = useStudioSidebar();
   const [sidebarWidth, setSidebarWidth] = useState(() => loadSidebarWidth());
   const { sidebarEntering, sidebarExiting, handleSidebarAnimationEnd } = useSidebarTransition(
     sidebarCollapsed,
@@ -143,7 +144,7 @@ export function useAppShellRuntime() {
   shellWidthRef.current = shellWidth;
   workPanelWidthRef.current = workPanelWidth;
   workPanelYieldedWidthRef.current = workPanelYieldedWidth;
-  workPanelOpenRef.current = workPanelVisible;
+  workPanelOpenRef.current = workPanelVisible && !studioActive;
 
   // The shell is a fixed client area: the three-column budget needs its real
   // measured width, not the native window bounds, because the reservation seam
@@ -241,10 +242,10 @@ export function useAppShellRuntime() {
   // Width the panel lent to a reopened sidebar returns once the sidebar has
   // finished collapsing, whichever path collapsed it.
   useEffect(() => {
-    if (sidebarCollapsed && !sidebarExiting) {
+    if (!studioActive && sidebarCollapsed && !sidebarExiting) {
       useAppStore.getState().setWorkPanelYieldedWidth(null);
     }
-  }, [sidebarCollapsed, sidebarExiting]);
+  }, [sidebarCollapsed, sidebarExiting, studioActive]);
   const [presentedWorkPanelOpen, setPresentedWorkPanelOpen] = useState(false);
   const [workPanelMaximized, setWorkPanelMaximized] = useState(false);
   const [workPanelExiting, setWorkPanelExiting] = useState(false);
@@ -1163,7 +1164,6 @@ export function useAppShellRuntime() {
     searchOpen,
     setSearchOpen,
     sidebarCollapsed,
-    setSidebarCollapsed,
     sidebarEntering,
     sidebarExiting,
     sidebarWidth,

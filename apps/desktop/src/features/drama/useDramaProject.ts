@@ -9,6 +9,7 @@ import type { CanvasViewport } from "./oh-story/canvas-viewport";
 import type { DramaProductionSection } from "./oh-story/drama-production";
 import type { CanvasPoint, ProductionJob, ProductionSequenceItem } from "./oh-story/production-runtime";
 import { episodeReader, type EpisodeSnapshot } from "./workspace";
+import { studioProfile } from "./studio-profile";
 
 export function projectOwner(state: AppState, sessionId: string) {
   if (!sessionId || state.activeSessionId !== sessionId || state.selectingSessionId) return;
@@ -28,6 +29,7 @@ export interface EpisodeView {
   references: Record<string, string[]>;
   jobs: ProductionJob[];
   submitting: boolean;
+  saveFailed?: boolean;
 }
 
 const initialView: EpisodeView = {
@@ -35,9 +37,18 @@ const initialView: EpisodeView = {
 };
 
 function createTabMemory(owner: string) {
-  return { owner, directory: "", views: new Map<string, ReturnType<typeof createView>>() };
+  const profile = studioProfile(owner);
+  return { owner, profile, directory: profile.lastEpisode(), views: new Map<string, ReturnType<typeof createView>>() };
 }
-function createView() { return createStore<EpisodeView>(() => initialView); }
+function createView(profile: ReturnType<typeof studioProfile>, directory: string, snapshot?: EpisodeSnapshot) {
+  const store = createStore<EpisodeView>(() => ({ ...initialView, ...(snapshot ? profile.restore(snapshot) : {}) }));
+  // Subscribe to committed gestures, not renders or polls. A delayed dispatch acknowledgement
+  // belongs to this episode even when a different tab is now visible.
+  store.subscribe((next, previous) => {
+    if (!profile.save(directory, next, previous) && !next.saveFailed) store.setState({ saveFailed: true });
+  });
+  return store;
+}
 export type TabMemory = ReturnType<typeof createTabMemory>;
 // Files may temporarily replace the studio as the active tab. Retain only UI state, not file
 // contents, credentials or media URLs; releasing the owning tab releases its episode views.
@@ -51,9 +62,11 @@ export function memoryForTab(tab: WorkPanelTab, owner: string) {
   return memory;
 }
 
-export function useEpisodeView(memory: TabMemory, directory: string) {
+export function useEpisodeView(memory: TabMemory, directory: string, snapshot?: EpisodeSnapshot) {
   const [store] = useState(() => {
-    const view = memory.views.get(directory) ?? createView();
+    const previous = memory.views.get(directory);
+    if (previous?.getState().submitting || previous?.getState().saveFailed) return previous;
+    const view = createView(memory.profile, directory, snapshot);
     memory.views.set(directory, view);
     return view;
   });
@@ -98,6 +111,7 @@ export function useDramaProject(sessionId: string, memory: TabMemory) {
         if (list) setState(previous => ({ ...previous, ...list }));
         const snapshot = directory ? await reader.read(directory) : undefined;
         if (!live() || memory.directory !== directory) return;
+        if (snapshot && discover) memory.profile.choose(directory);
         setState(previous => ({ ...previous, snapshot, busy: false, error: undefined }));
       } catch (error) {
         if (live()) setState(previous => ({ ...previous, snapshot: undefined, busy: false,

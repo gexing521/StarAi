@@ -13,8 +13,8 @@ export function handleTabKey<T extends string>(
   let index: number | undefined;
   if (event.key === "Home") index = 0;
   else if (event.key === "End") index = values.length - 1;
-  else if (event.key === "ArrowRight") index = (currentIndex + 1) % values.length;
-  else if (event.key === "ArrowLeft") index = (currentIndex - 1 + values.length) % values.length;
+  else if (event.key === "ArrowRight" || event.key === "ArrowDown") index = (currentIndex + 1) % values.length;
+  else if (event.key === "ArrowLeft" || event.key === "ArrowUp") index = (currentIndex - 1 + values.length) % values.length;
   if (index === undefined) return;
   event.preventDefault();
   const value = values[index];

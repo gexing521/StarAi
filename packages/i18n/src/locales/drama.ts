@@ -1,5 +1,7 @@
 export const dramaEn = {
   overview: "Overview", shots: "Shots", assets: "Assets", canvas: "Canvas", sequence: "Edit", tasks: "Jobs",
+  showChat: "Show Agent", hideChat: "Hide Agent", resizeChat: "Resize conversation", detach: "Remove shot from message",
+  shot: "Shot {{number}} · {{title}}", details: "Details", targets: "{{total}} items", focus: "Focus current", localOnly: "Local save unavailable. Keep this tab open to retain changes.",
   episode: "Episode", refresh: "Reload project", live: "Syncing with chat", write: "Ask Agent", edit: "Request a revision",
   create: "Start the first episode", empty: "What happens in your opening shot?",
   guide: "Describe your story or name a script in this project. The Agent will draft the script, shots and visual prompts in 剧集/EP01. No media will be generated yet.",
@@ -25,6 +27,8 @@ export const dramaEn = {
 
 export const dramaZhCN = {
   overview: "总览", shots: "分镜", assets: "资产", canvas: "画布", sequence: "编排", tasks: "任务",
+  showChat: "展开 Agent", hideChat: "收起 Agent", resizeChat: "调整对话宽度", detach: "移除镜头上下文",
+  shot: "镜头 {{number}} · {{title}}", details: "详情", targets: "{{total}} 项", focus: "聚焦当前", localOnly: "本地保存不可用，请保持标签页打开以保留修改。",
   episode: "分集", refresh: "刷新项目", live: "与对话同步中", write: "交给 Agent", edit: "修改要求",
   create: "创作第一集", empty: "第一个镜头，从哪里开始？",
   guide: "写下故事想法，或指定项目中的剧本。Agent 会在「剧集/EP01」整理剧本、分镜与视觉提示词，暂不生成图片或视频。",
@@ -49,6 +53,8 @@ export const dramaZhCN = {
 
 export const dramaZhTW = {
   overview: "總覽", shots: "分鏡", assets: "資產", canvas: "畫布", sequence: "編排", tasks: "任務",
+  showChat: "展開 Agent", hideChat: "收起 Agent", resizeChat: "調整對話寬度", detach: "移除鏡頭上下文",
+  shot: "鏡頭 {{number}} · {{title}}", details: "詳情", targets: "{{total}} 項", focus: "聚焦目前項目", localOnly: "無法在本機儲存，請保持分頁開啟以保留修改。",
   episode: "分集", refresh: "重新載入專案", live: "與對話同步中", write: "交給 Agent", edit: "修改要求",
   create: "創作第一集", empty: "第一個鏡頭，從哪裡開始？",
   guide: "寫下故事想法，或指定專案中的劇本。Agent 會在「剧集/EP01」整理劇本、分鏡與視覺提示詞，暫不產生圖片或影片。",

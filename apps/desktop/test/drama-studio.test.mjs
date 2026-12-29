@@ -24,11 +24,12 @@ test("sidebar opens the session studio, edits one shot, confirms a render and is
     });
     await writeFile(join(temp, "index.html"), `<!doctype html><html data-platform="darwin" data-theme="light"><meta charset="utf-8">
       <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: pi-media:; font-src 'self' data:; connect-src 'none'">
-      <link rel="stylesheet" href="assets/style.css"><style>*{transition:none!important;animation:none!important}#root{height:100vh;display:flex}nav{width:250px}</style>
+      <link rel="stylesheet" href="assets/style.css"><style>*{transition:none!important;animation:none!important}#root{height:100vh}</style>
       <div id="root"></div><script defer src="fixture.js"></script>`);
     await writeFile(join(temp, "main.cjs"), `
 const { app, BrowserWindow } = require("electron");
 const { join } = require("node:path");
+app.commandLine.appendSwitch("force-prefers-reduced-motion");
 app.setPath("userData", join(__dirname, "profile"));
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 1280, height: 800, useContentSize: true,

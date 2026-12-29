@@ -109,11 +109,13 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
   if (liveNode !== undefined) positions[liveNode.id] = liveNode.point;
   const rects = nodeRects(options.nodes, positions);
   const computeDefault = options.defaultViewport ?? ((bounds, nextSize) => fitRects(bounds, nextSize));
-  const committedViewport = options.viewport ?? (size.width > 0 && size.height > 0 ? computeDefault(rects, size, positions) : DEFAULT_CANVAS_VIEWPORT);
+  // The default tracks window size only until the first gesture. Moving the focal node
+  // must not move the camera under the pointer.
+  const committedViewport = options.viewport ?? (size.width > 0 && size.height > 0 ? computeDefault(rects, size, options.positions) : DEFAULT_CANVAS_VIEWPORT);
   const viewport = liveViewport ?? committedViewport;
 
-  const latest = useRef({ viewport, committedViewport, options, size });
-  latest.current = { viewport, committedViewport, options, size };
+  const latest = useRef({ viewport, options, size });
+  latest.current = { viewport, options, size };
 
   useEffect(() => () => {
     activeGestureCleanup.current?.();
@@ -157,12 +159,6 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
   }, []);
 
   const measured = size.width > 0 && size.height > 0;
-  useEffect(() => {
-    const current = latest.current;
-    if (measured && current.options.viewport === undefined) {
-      current.options.onCommit({ viewport: current.committedViewport });
-    }
-  }, [measured]);
 
   useEffect(() => {
     const current = latest.current;
@@ -171,7 +167,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     if (!measured || (id === followed.current && !resized)) return;
     followed.current = id;
     followedSize.current = current.size;
-    if (id === undefined) return;
+    if (id === undefined || current.options.viewport === undefined) return;
     if (id === selectedHere.current) {
       selectedHere.current = undefined;
       if (!resized) return;
@@ -211,7 +207,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     wheelCommit.current = undefined;
     setLiveViewport(undefined);
     setUndoResetSnapshot({ positions: { ...options.positions }, viewport });
-    options.onCommit({ positions: {}, viewport: fitRects(nodeRects(options.nodes, {}), size) });
+    options.onCommit({ positions: {}, viewport: computeDefault(nodeRects(options.nodes, {}), size, {}) });
   };
   const undoResetLayout = () => {
     if (undoResetSnapshot === undefined) return;
@@ -320,7 +316,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
       finished = true;
       detach();
       setLiveNode(undefined);
-      if (moved) options.onCommit({ positions: { ...options.positions, [id]: next } });
+      if (moved) options.onCommit({ positions: { ...options.positions, [id]: next }, viewport });
       else {
         if (id !== options.selectedId) selectedHere.current = id;
         options.onCommit({ selectedId: id });
@@ -353,7 +349,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
       wheelCommit.current = undefined;
       setLiveViewport(undefined);
     }
-    options.onCommit({ positions: { ...options.positions, [node.id]: point }, viewport: nextViewport });
+    options.onCommit({ positions: { ...options.positions, [node.id]: point }, viewport: nextViewport ?? viewport });
   };
 
   const onViewportKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -387,6 +383,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     zoomOut,
     resetZoom,
     fitAll,
+    focusCurrent: () => commitViewport(computeDefault(rects, size, positions)),
     resetLayout,
     canUndoReset: undoResetSnapshot !== undefined,
     undoResetLayout,

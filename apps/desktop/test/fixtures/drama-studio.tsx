@@ -2,8 +2,8 @@ import { createRoot } from "react-dom/client";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
-import { SidebarPrimaryNav } from "../../src/components/SidebarNavigation";
-import { WorkPanel } from "../../src/components/workpanel/WorkPanel";
+import { MAC_TRAFFIC_LIGHT_EDGE_DIP } from "@pi-desktop/shared";
+import { AppShell } from "../../src/features/app/AppShell";
 import { useAppStore } from "../../src/stores/app-store";
 import { switchWorkPanelSession } from "../../src/stores/slices/work-panel-slice";
 import { api } from "../../src/lib/api";
@@ -36,10 +36,16 @@ async function input(selector: string, value: string) {
   field.dispatchEvent(new InputEvent("input", { bubbles: true }));
   await frame();
 }
-function Shell() {
-  const open = useAppStore(s => s.workPanelOpen);
-  return <><SidebarPrimaryNav onNewTask={() => {}} /><main style={{ flex: 1 }} />{open && <WorkPanel containerWidth={1280} sidebarWidth={250} />}</>;
+async function compose(value: string) {
+  const editor = find('.composer-input[contenteditable="true"]')!;
+  editor.focus();
+  editor.textContent = value;
+  editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
+  await frame();
 }
+
+const names = ["月台上的来信", "最后一班列车进站", "手中的信封", "站台的倒影", "时刻表", "广播响起", "迎面而来的人", "乘客的背影", "车门打开", "她回头", "门缝里的光", "远去的车灯"];
+const number = (index: number) => String(index + 1).padStart(3, "0");
 
 const dir = "剧集/EP01";
 const nav = '[data-nav="drama"]';
@@ -48,20 +54,22 @@ const submit = '.drama-review [type="submit"]';
 const capture: { sessionId: string; content: string }[] = [];
 const projects: Record<string, Record<string, string>> = {
   a: {
-    [`${dir}/剧本.md`]: "# EP01 · The last train\n## EP01-SC01 · Window\nRain",
-    [`${dir}/分镜.md`]: "## SHOT-001 · Window\n- 来源：EP01-SC01\n- 时长：4秒\n- 关联资产：IMG-A\n### 首帧提示词\n> Rain\n## SHOT-002 · Train\n- 时长：3秒",
-    [`${dir}/图片提示词.md`]: "## IMG-A · Mira\n- 核心提示词：A passenger",
-    [`${dir}/视频提示词.md`]: "## MOTION-A · Arrival\n- 分镜：SHOT-001\n- 核心提示词：Push in",
+    [`${dir}/剧本.md`]: "# EP01 · 末班列车\n## EP01-SC01 · 站台\n雨水落在站台边缘。",
+    [`${dir}/分镜.md`]: names.map((name, i) => `## SHOT-${number(i)} · ${name}\n- 来源：EP01-SC01\n- 时长：4秒\n- 景别：中景，缓慢推近\n- 起点：林夏独自站在月台上，手里攥着一封旧信。\n- 终点：车头灯扫过她的脸，眼神停在信封上。\n- 关联资产：IMG-A\n### 首帧提示词\n> 站台薄雾，暖黄路灯，林夏的侧影。`).join("\n"),
+    [`${dir}/图片提示词.md`]: "## IMG-A · 林夏\n- 核心提示词：灰蓝色风衣，手持信封",
+    [`${dir}/视频提示词.md`]: names.map((name, i) => `## MOTION-${number(i)} · ${name}\n- 分镜：SHOT-${number(i)}\n- 核心提示词：镜头缓慢推进，雨水顺着站台屋檐流下。`).join("\n"),
     [`${dir}/制作成果/IMG-A-01.png`]: "design",
     [`${dir}/制作成果/SHOT-002-01.png`]: "train",
     "剧集/EP02/分镜.md": "## SHOT-001 · Lake\n- 时长：6秒",
   },
   b: {},
 };
-const sessions = ["a", "b"].map(id => ({ id, title: id, projectPath: `/${id}`, messageCount: 3, mode: "agent" }));
+const sessions = ["a", "b"].map(id => ({ id, title: id === "a" ? "末班列车" : "Lake", projectPath: `/${id}`, messageCount: 3,
+  mode: "agent", providerId: "fixture", modelId: "fixture-chat" }));
 function switchTo(sessionId: string) {
   useAppStore.setState(s => ({ ...switchWorkPanelSession(s, sessionId), activeSessionId: sessionId,
-    activeProjectPath: `/${sessionId}`, workspace: { path: `/${sessionId}`, name: sessionId }, messages: [], isRunning: false }));
+    activeProjectPath: `/${sessionId}`, workspace: { path: `/${sessionId}`, name: sessionId }, retainedSessionIds: [sessionId],
+    messages: [{ id: "intro", role: "assistant", sessionId, content: "选中分镜后，可以直接告诉我想改什么。", createdAt: Date.now() }], isRunning: false }));
 }
 function finish() {
   useAppStore.setState({ isRunning: false, runningSessions: {}, latestTurnResults: {
@@ -73,7 +81,7 @@ async function run() {
   await i18n.use(initReactI18next).init({ lng: "zh-CN", keySeparator: false,
     resources: Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) =>
       [locale, { translation: flattenCatalog(catalog) }])) });
-  Object.assign(window, { piDesktop: { invoke: async () => ({ ok: true, data: {} }), on: () => () => {} } });
+  Object.assign(window, { piDesktop: { platform: "darwin", invoke: async () => ({ ok: true, data: { plans: [], todos: [], tasks: [], pages: [], models: [], plugins: [], themes: [] } }), on: () => () => {} } });
   let reads = 0;
   let denied = false;
   let hold: Promise<void> | undefined;
@@ -98,64 +106,116 @@ async function run() {
     check(sessionId === "a" && projects.a[path], "wrong preview owner");
     return { kind: "image", dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" };
   };
+  api.listPluginViews = async () => [];
+  api.browserGetPages = async () => [];
+  api.getTodos = async sessionId => ({ sessionId, revision: 0, todos: [] });
   api.prompt = async request => { capture.push(request); };
-  useAppStore.setState({ sessions, page: "chat", workPanelWidth: 490, retainedSessionIds: ["a", "b"] });
+  useAppStore.setState({ sessions, page: "chat", ready: true, bootstrap: async () => {}, workPanelWidth: 360,
+    providers: [{ id: "fixture", name: "Offline", enabled: true, authKind: "none", models: [{ id: "fixture-chat", name: "Offline", thinkingLevels: [] }] }] });
   switchTo("a");
   const root = createRoot(find("#root")!, { onUncaughtError: (error, info) => { document.body.innerText = String(error) + info.componentStack; } });
-  root.render(<Shell />);
-  await until(() => find(nav), "no sidebar entry");
+  document.documentElement.style.setProperty("--ds-traffic-light-edge", `${MAC_TRAFFIC_LIGHT_EDGE_DIP}px`);
+  root.render(<AppShell />);
+  await until(() => find(nav) && find(".composer-input") && !find(".is-booting"), "no sidebar entry");
   await click(nav);
   await until(() => find(".oh-drama-overview"), "no overview");
-  check(find(".drama-studio")!.clientWidth > 280 && find(".drama-studio")!.clientHeight > 300, "panel size");
+  await until(() => find(".drama-studio")!.clientWidth >= 850, "artwork is not primary");
+  const lead = find(".window-chrome-row .titlebar-nav")!.getBoundingClientRect();
+  check(lead.left >= MAC_TRAFFIC_LIGHT_EDGE_DIP && lead.right < find(".work-panel-tab-button")!.getBoundingClientRect().left, "window controls overlap");
+  check(find(".main-pane")!.getBoundingClientRect().left >= 850, "conversation is not on the right");
   await click("#drama-shots");
-  check(document.querySelectorAll(cards).length === 2, "shot count");
-  await click(`${cards} .oh-story-card-actions button`, "修改镜头");
-  await input(".drama-review textarea", "Use a six-second close-up");
-  await click(submit);
-  check(capture.length === 1 && capture[0].sessionId === "a" && capture[0].content.includes("SHOT-001")
-    && capture[0].content.includes("six-second") && !capture[0].content.includes("SHOT-002"), "revision target");
-  projects.a[`${dir}/分镜.md`] = projects.a[`${dir}/分镜.md`].replace("4秒", "6秒");
+  check(document.querySelectorAll(cards).length === 12, "shot count");
+  const bottom = find("#drama-board")!.getBoundingClientRect().bottom;
+  check([...document.querySelectorAll(cards)].filter(el => el.getBoundingClientRect().bottom <= bottom).length >= 6, "contact sheet too sparse");
+  const shot7 = `${cards}:nth-child(7)`;
+  await compose("Use a six-second close-up");
+  await click(shot7);
+  check(find(".studio-shot-chip")?.textContent?.includes(names[6]), "missing context");
+  await click(".studio-shot-chip button");
+  check(!find(".studio-shot-chip") && find(".composer-input")?.textContent === "Use a six-second close-up", "draft overwritten");
+  await click(".studio-toggle");
+  check(!find(".main-pane")!.clientWidth, "chat did not collapse");
+  useAppStore.setState({ pendingPermissions: { a: [{ sessionId: "a", requestId: "test", toolName: "Read", input: { path: "test.md" }, description: "Read test.md" }] } });
+  await until(() => find(".main-pane")!.clientWidth > 310 && find(".studio-toggle:disabled"), "hidden permission request");
+  useAppStore.setState({ pendingPermissions: {} });
+  await frame();
+  await click(`${shot7} .oh-story-card-actions button`, "修改镜头");
+  check(!find(".drama-review") && document.activeElement === find(".composer-input") && find(".studio-shot-chip")?.innerText.includes("07"), "edit did not focus composer");
+  await click(".composer-toolbar .send-btn");
+  check(capture.length === 1 && capture[0].sessionId === "a" && capture[0].content.includes("SHOT-007")
+    && capture[0].content.includes("six-second") && capture[0].content.includes("IMG-A-01.png") && !capture[0].content.includes("SHOT-002") && !find(".studio-shot-chip"), "revision target");
+  await until(() => find(".studio-message")?.innerText.includes("six-second") && !find(".studio-message")?.innerText.includes("Re-read"), "revision not summarized");
+  projects.a[`${dir}/分镜.md`] = projects.a[`${dir}/分镜.md`].replace(/(SHOT-007[^#]*?)4秒/, "$16秒");
   finish();
-  await until(() => find(`${cards} header`)?.innerText.includes("6"), "revision not reflected");
+  await until(() => find(`${shot7} header`)?.innerText.includes("6"), "revision not reflected");
   await click(`${cards} .oh-story-card-actions button`, "生成关键帧");
   check(capture.length === 1 && find(".drama-review")?.innerText.includes("IMG-A-01.png"), "approval or reference missing");
   await click('.drama-review [type="button"]');
-  check(capture.length === 1 && !find("dialog"), "cancel sent a prompt");
+  check(capture.length === 1 && !find(".drama-review"), "cancel sent a prompt");
   await click(`${cards} .oh-story-card-actions button`, "生成关键帧");
   await click(submit);
   const request = capture[1];
   check(capture.length === 2 && request.sessionId === "a" && request.content.includes("GenerateImages"), "wrong generation owner");
   const stem = /"outputStem": "([^"]+)"/.exec(request.content)?.[1];
   check(stem?.startsWith(`${dir}/制作成果/SHOT-001-`), "wrong output stem");
-  await until(() => find('.oh-story-task-board [data-status="running"]'), "job was not tracked");
+  await until(() => find('.oh-story-shot-card [data-status="running"]') && find("#drama-tasks sup")?.innerText === "1", "job did not stay on shot");
   projects.a[`${stem}.png`] = "result";
   finish();
+  await until(() => find('.oh-story-shot-card [data-status="succeeded"]') && !find("#drama-tasks sup"), "missing in-place result");
+  await click("#drama-tasks");
   await until(() => find('.oh-story-task-board [data-status="succeeded"]'), "render not reconciled");
   await click("#drama-shots");
+  find(cards)!.scrollIntoView({ block: "nearest" });
   await until(() => find(`${cards} img[src^="data:image"]`), "no scoped preview");
   await click("#drama-assets");
-  check(find(".oh-story-asset-card")?.innerText.includes("Mira"), "design missing");
+  check(find(".oh-story-asset-card")?.innerText.includes("林夏"), "design missing");
   await click("#drama-canvas");
   check(find(".oh-story-canvas-viewport")!.clientHeight > 180 && document.querySelectorAll(".oh-story-canvas-node").length >= 3, "canvas missing");
+  await until(() => find(".oh-canvas-zoom-readout")?.innerText === "100%", "unreadable initial canvas");
+  await click(".oh-story-canvas-controls button", "适应全部");
+  check(find(".oh-canvas-zoom-readout")?.innerText !== "100%", "no overview");
+  await click(".oh-story-canvas-controls button", "聚焦当前");
+  check(find(".oh-canvas-zoom-readout")?.innerText === "100%", "focus not restored");
+  for (let i = 2; i < names.length; i++) projects.a[`${dir}/制作成果/SHOT-${number(i)}-01.png`] = "frame";
+  await click(".drama-toolbar button");
+  projects.a[`${dir}/制作成果/SHOT-007-02.png`] = "alternate";
+  await click(".drama-toolbar button");
+  await click("#drama-shots");
+  await click(shot7);
+  await click(`${shot7} .oh-story-version-strip button:first-child`);
   await click("#drama-sequence");
   await click(".oh-story-sequence-summary button");
-  check(find(".drama-review")?.innerText.includes(`${stem}.png`), "cut omitted selected source");
+  check(find(".drama-review")?.textContent?.includes(`${stem}.png`), "cut omitted selected source");
   await click('.drama-review [type="button"]');
+  await click('[data-shot-id="SHOT-001"] .oh-story-sequence-move button:last-child');
+  const firstShot = () => find("li[data-shot-id]")?.dataset.shotId;
+  check(firstShot() === "SHOT-002", "cut not reordered");
+  await click(".work-panel-tab-close");
+  await until(() => find(nav) && !find(".studio-layout"), "sidebar did not return");
+  check(!find(".studio-shot-chip") && useAppStore.getState().workPanelWidth === 360, "normal chat changed");
+  await click(nav);
+  await until(() => firstShot() === "SHOT-002", "lost cut on reopen");
+  check(!find(".studio-shot-chip"), "stale composer attachment on restore");
+  await click("#drama-tasks");
+  await until(() => find('.oh-story-task-board [data-status="succeeded"]'), "lost job on reopen");
+  await click("#drama-shots");
+  check(find(`${shot7} .oh-story-version-strip button:first-child[data-selected]`), "lost selection on reopen");
+  await click(shot7);
   const select = find(".drama-toolbar select") as HTMLSelectElement;
   select.value = "剧集/EP02";
   select.dispatchEvent(new Event("change", { bubbles: true }));
   await until(() => find(".oh-drama-overview") && find(".drama-studio")?.innerText.includes("Lake"), "episode not switched");
-  check(!find(".drama-studio")?.innerText.includes("Mira"), "cross-episode asset");
+  check(!find(".drama-studio")?.innerText.includes("林夏") && !find(".studio-shot-chip"), "cross-episode context");
   let release!: () => void;
   hold = new Promise(resolve => { release = resolve; });
   await click(".drama-toolbar button");
   switchTo("b");
-  await frame();
+  await until(() => find(nav), "sidebar not restored");
   await click(nav);
   release();
   hold = undefined;
   await until(() => find(".drama-start"), "empty project not shown");
-  check(!document.body.innerText.includes("Lake"), "stale project result");
+  check(!find(".drama-studio")?.innerText.includes("Lake") && !find(".studio-shot-chip"), "stale project result");
   await input(".drama-start textarea", "A new story");
   await click('.drama-start [type="submit"]');
   check(capture[2]?.sessionId === "b" && capture[2].content.includes("A new story"), "creation session");

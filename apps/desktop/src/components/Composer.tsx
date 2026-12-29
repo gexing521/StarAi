@@ -60,6 +60,8 @@ import { useComposerInputHistory } from "../features/chat/composer/hooks/useComp
 import { usePluginComposerBridge } from "../features/chat/composer/hooks/usePluginComposerBridge";
 import { useComposerSuggestion } from "../features/chat/composer/hooks/useComposerSuggestion";
 import { useComposerSubmit } from "../features/chat/composer/hooks/useComposerSubmit";
+import { ShotChip } from "../features/drama/StudioChrome";
+import { useStudio } from "../features/drama/studio-layout";
 import { useComposerTransforms } from "../features/chat/composer/hooks/useComposerTransforms";
 import { ComposerInput } from "../features/chat/composer/ComposerInput";
 import { ChatQuotes } from "../features/chat/composer/ChatQuotes";
@@ -470,7 +472,9 @@ export function Composer({
   });
   composerTransformInvalidateRef.current = composerTransformController.invalidate;
 
+  const studio = useStudio();
   const submitController = useComposerSubmit({
+    shot: studio?.shot,
     value,
     draftKey,
     activeSessionId,
@@ -632,6 +636,7 @@ export function Composer({
               onAccept={completions.acceptCompletion}
             />
           ) : null}
+          <ShotChip editor={ref} />
           <ChatQuotes draft={draft} blocked={inputBlocked || nativeSession || !attachmentsAllowed}
             onEdit={invalidateComposerTransforms} />
           <ComposerInput

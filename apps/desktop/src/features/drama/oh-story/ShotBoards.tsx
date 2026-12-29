@@ -54,6 +54,8 @@ export function ShotBoard(props: Props & {
       : shot.motion?.prompt !== undefined
         ? shot.motion.id
         : shot.group?.id ?? shot.motion?.id ?? shot.id;
+    const jobs = props.jobs.filter(job => (job.targetIds ?? [job.targetId]).some(id => id === shot.id || id === videoTargetId));
+    const latest = jobs.findLast(job => job.status === "pending" || job.status === "running") ?? jobs.at(-1);
     return <article
       className="oh-story-shot-card"
       role="group"
@@ -79,10 +81,13 @@ export function ShotBoard(props: Props & {
         <span>{t("dramaBoards.noVisual")}</span>
       </div> : <MediaPreview version={selected} />}
       <header>
-        <h3>{shot.title}</h3>
+        <h3 title={shot.title}><small>{String(index + 1).padStart(2, "0")}</small>{shot.title}</h3>
         <span>{shot.durationSeconds === undefined ? t("dramaBoards.durationUnknown") : t("dramaBoards.seconds", { seconds: shot.durationSeconds })}</span>
       </header>
       {shot.shotSpec !== undefined && <p>{shot.shotSpec}</p>}
+      {latest && <div className="studio-progress" data-status={latest.status} role="status">
+        <Button onClick={() => props.onSectionChange("tasks")}>{t(`drama.kind.${latest.kind}`)} · {t(`drama.status.${latest.status}`)}</Button>
+      </div>}
       <dl>
         <dt>{t("dramaBoards.start")}</dt><dd>{shot.start ?? t("dramaBoards.notSpecified")}</dd>
         <dt>{t("dramaBoards.end")}</dt><dd>{shot.end ?? t("dramaBoards.notSpecified")}</dd>

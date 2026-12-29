@@ -4,6 +4,7 @@ import {
   serializeInlineComposerFileReferences,
 } from "@pi-desktop/shared";
 import type { AppState } from "../../../../stores/app-store";
+import type { ShotContext } from "../../../drama/studio-layout";
 import { api } from "../../../../lib/api";
 import { runExtensionCommand, runPaletteCommand } from "../../../../lib/commands";
 import { resolveComposerCommand } from "../../../../hooks/use-composer-autocomplete";
@@ -18,6 +19,7 @@ import type { ComposerDraftController } from "./useComposerDraft";
 import { submitWithLatestDraftRestore } from "./submit-with-latest-draft-restore.mjs";
 
 type UseComposerSubmitOptions = {
+  shot?: ShotContext;
   value: string;
   draftKey: string;
   activeSessionId: string | null | undefined;
@@ -56,6 +58,7 @@ export type ComposerSubmitController = { submit: (steering?: boolean) => Promise
  */
 
 export function useComposerSubmit({
+  shot,
   value,
   draftKey,
   activeSessionId,
@@ -210,13 +213,17 @@ export function useComposerSubmit({
       showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
       return;
     }
+    // Only the transport gets shot metadata. Recall, queued edits and failed sends use the original draft.
+    const revision = !steering && rawText.trim() && !rawText.trimStart().startsWith("/") ? shot : undefined;
+    if (revision && (activeSessionId !== revision.sessionId || !revision.valid())) return;
+    const content = revision?.request(inlineContent) ?? inlineContent;
     draft.clearDraftForKey(submittedDraftKey, submittedDraftRevision, submittedDraft);
     const accepted = await submitWithLatestDraftRestore(
       submittedDraftKey,
       () => steering
         ? steerPrompt(inlineContent, submittedDraft)
         : sendPrompt(
-            inlineContent,
+            content,
             submittedDraft,
             activeSessionId ?? undefined,
             captureAcceptedSession,
@@ -224,6 +231,7 @@ export function useComposerSubmit({
       () => draft.restoreDraftForKey(submittedDraftKey, submittedDraft),
     );
     if (accepted) remember();
+    if (accepted) revision?.dismiss();
   };
 
   return { submit };

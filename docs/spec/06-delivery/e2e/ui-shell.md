@@ -8,12 +8,20 @@
 - In an isolated local project open Drama studio. A draft becomes a session;
   reopening shows the same tab beside chat. Canceling the folder picker or
   navigating away while it is open must not attach a studio to another session.
+- In a 1280 × 800 window with 12 shots, check six complete cards are visible,
+  the Agent is on the right, and sidebar and window controls do not overlap.
+  Select shot 07 with a draft already in the composer. Remove the chip, then
+  use Edit shot to reopen chat and focus the same draft. Check pending
+  approvals reveal chat. Send the revision without a second dialog.
 - With no episode, submit a brief. With an existing episode, request a revision
   on one shot. Verify the owning chat receives the directory, file, ID and
   instruction. Change its duration on disk; check the second shot is unchanged.
 - Cancel keyframe generation and verify nothing is sent. Confirm it once and
   check references, job identity, queue and result. Only the matching output
-  completes it. Inspect assets, canvas links and the proposed cut sources.
+  completes it. Verify the card shows progress without leaving Shots. Check
+  Focus current and Fit all separately. Choose a take, reorder the cut and
+  reopen the tab. Verify the take, order, section and verified job return,
+  the composer chip does not, and the regular dock width is unchanged.
 - Switch episodes and sessions while reads are pending; verify no late preview,
   selection or result leaks across owners. Deny local access, close the tab,
   and hide the sidebar module. No live paid provider is needed.

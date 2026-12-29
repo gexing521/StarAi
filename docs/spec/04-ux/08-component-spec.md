@@ -11,9 +11,20 @@ asset, canvas, edit and job views. Open a source at its line in the regular
 file viewer. Ask the owning Agent to revise a selected ID; review generation
 or cut requests before sending. Sending a message is not proof of generation:
 match the requested target and job in the episode's files. Missing output is
-unverified, not a reason to resubmit. Keep the chosen episode, versions,
-references, canvas layout, shot order and job history in memory for the
-lifetime of the tab. Project files remain the durable source of truth.
+unverified, not a reason to resubmit. Keep generation feedback on the current
+board and count only active jobs. The studio owns the main area only while
+its tab is presented. The conversation on the right is resizable, collapsible
+and available as an overlay on narrow windows. Keep approvals accessible.
+The normal dock width is independent. Show selected shot context in the
+existing composer, not in the draft. Apply it only to ordinary text sends;
+detach on acceptance, dismissal, owner change or leaving the studio. Frame
+the selected node or first shot at reading size, with a separate fit-all view.
+
+Project files remain authoritative. In bounded local profile storage, scope
+order, selected media, references and node positions by project, worktree and
+episode. Scope view and job metadata to the conversation as well. Validate
+against the current episode on reopen, never infer success from saved state,
+and never persist prompts, preview URLs or credentials in this cache.
 See the [studio guide](../../drama-studio.md) for filenames and limits.
 
 **Retired team entry points.** Star Command and Star Atlas are not available

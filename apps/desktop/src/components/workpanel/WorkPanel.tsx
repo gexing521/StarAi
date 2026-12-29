@@ -56,6 +56,8 @@ import {
   IconPlus,
 } from "../icons";
 import { fileTabIcon } from "./file-tab-icon";
+import { StudioToggle } from "../../features/drama/StudioChrome";
+import { useStudio } from "../../features/drama/studio-layout";
 import {
   useAddChatFileRef,
   useCopyChatFileRef,
@@ -256,6 +258,7 @@ function LocalWorkPanel({
   const replaceWorkPanelTab = useAppStore((s) => s.replaceWorkPanelTab);
   const setWidth = useAppStore((s) => s.setWorkPanelWidth);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+  const studio = useStudio();
   const tools = workPanelTools(t, pluginViews);
   const tabSignature = JSON.stringify(
     tabs.map(({ id, kind, resource, location }) => [id, kind, resource, location]),
@@ -317,7 +320,7 @@ function LocalWorkPanel({
     sidebarWidth,
     sidebarCollapsed: !sidebarOccupiesBudget,
     requestedPanelWidth,
-    maximized,
+    maximized: maximized || !!studio,
   });
   const renderPanelWidth = layout.panelWidth;
   const panelMinimum = workPanelGestureMinimum(renderPanelWidth);
@@ -1124,7 +1127,7 @@ function LocalWorkPanel({
               >
                 <IconPlus size={16} />
               </TooltipButton>
-            <TooltipButton
+            {studio ? <StudioToggle /> : <TooltipButton
               type="button"
               className="work-panel-maximize"
               tooltip={t(maximized ? "panel.restore" : "panel.maximize")}
@@ -1132,12 +1135,8 @@ function LocalWorkPanel({
               aria-pressed={maximized}
               onClick={() => onToggleMaximize?.()}
             >
-              {maximized ? (
-                <IconPanelRestore size={15} />
-              ) : (
-                <IconPanelMaximize size={15} />
-              )}
-            </TooltipButton>
+              {maximized ? <IconPanelRestore size={15} /> : <IconPanelMaximize size={15} />}
+            </TooltipButton>}
           </div>
         </header>
         <div className="work-panel-body">

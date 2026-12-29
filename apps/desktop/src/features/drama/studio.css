@@ -53,7 +53,7 @@
 .drama-studio .oh-story-task-board article[data-status="succeeded"] header span { color: var(--os-success-text); }
 .drama-studio audio.oh-story-media-preview { height: 36px; }
 .drama-selection { padding: 8px 12px; border-top: 1px solid var(--os-border); }
-.drama-selection code { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--os-muted); }
+.drama-selection strong { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-medium); }
 .drama-start { display: grid; gap: 14px; max-width: 520px; align-self: center; margin: auto 0; padding: 32px 26px; overflow: auto; }
 .drama-slate { color: var(--os-muted); font: var(--text-sm) var(--font-mono); letter-spacing: .08em; }
 .drama-slate::after { content: ""; flex: 1; height: 5px; background: repeating-linear-gradient(-45deg, var(--os-border) 0 5px, transparent 5px 10px); }
@@ -73,3 +73,41 @@
   .drama-studio .oh-story-production-actions, .drama-studio .oh-story-sequence-summary { flex-wrap: wrap; }
   .drama-studio .oh-story-shot-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The contact sheet keeps a stable frame size as the creator expands the workspace. */
+.drama-studio .oh-story-shot-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+.drama-studio .oh-story-shot-card { position: relative; min-width: 0; }
+.drama-studio .oh-story-shot-card:not([data-selected]) > :is(dl, .oh-story-reference-links, .oh-story-card-details, .oh-story-version-strip, .oh-story-shot-status) { display: none; }
+.drama-studio .oh-story-shot-card > :is(.oh-story-media-preview, .oh-story-shot-placeholder) { max-height: 156px; object-fit: contain; }
+.drama-studio .oh-story-shot-card > :is(header, p) { margin-block: 6px 0; }
+.drama-studio .oh-story-shot-card:not([data-selected]) > p,
+.drama-studio .oh-story-shot-card > header > h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drama-studio .oh-story-shot-card h3 small { color: var(--os-muted); font: var(--os-mono); margin-right: 7px; }
+.drama-studio .oh-story-shot-card .oh-story-card-actions { margin: 8px 0 0; gap: 4px; }
+.drama-studio .oh-story-shot-card .oh-story-card-actions button { flex: 1 1 auto; padding: 5px 3px; }
+.drama-studio .oh-story-shot-card[data-selected] { border-color: var(--os-accent); }
+.drama-studio .studio-progress { position: absolute; top: 14px; right: 14px; color: var(--os-accent); }
+.drama-studio .studio-progress[data-status="succeeded"] { color: var(--os-success-text); }
+.drama-studio .studio-progress:is([data-status="dispatched_unknown"], [data-status="failed"]) { color: var(--os-warn-text); }
+.drama-studio .studio-progress button { padding: 3px 7px; font-size: var(--text-xs); background: var(--ds-bg-elevated-opaque); }
+.drama-studio .oh-story-production-tabs sup { color: var(--os-accent); font-weight: var(--font-weight-semibold); }
+.drama-studio .oh-story-task-board details { font-size: var(--text-sm); color: var(--os-muted); }
+.drama-studio .oh-story-canvas-toolbar, .drama-studio .oh-story-canvas-controls { flex-wrap: wrap; max-width: 100%; }
+.drama-studio [data-map] .oh-story-canvas-node > :is(.oh-story-canvas-node-actions, .oh-story-canvas-node-copy, .oh-story-canvas-node-versions, .oh-story-canvas-node-meta) { display: none; }
+.drama-studio [data-map] .oh-story-canvas-node-head { min-height: 76px; }
+.drama-studio [data-map] .oh-story-canvas-node-head strong { font-size: 26px; }
+.drama-studio { container: studio / inline-size; }
+@container studio (min-width: 720px) {
+  .drama-studio .oh-story-production { flex-direction: row; }
+  .drama-studio .oh-story-production-bar { align-items: flex-start; padding: 12px 6px; width: 76px; border-bottom: 0; border-right: 1px solid var(--os-border); }
+  .drama-studio .oh-story-production-tabs { flex-direction: column; gap: 4px; width: 100%; }
+  .drama-studio .oh-story-production-tabs button { padding: 10px 0; width: 100%; border-radius: var(--radius-sm); }
+  .drama-studio .oh-story-production-tabs button[aria-selected="true"] { background: var(--os-active); }
+  .drama-studio .oh-story-production-tabs button[aria-selected="true"]::after { inset: 9px auto 9px 0; width: 2px; height: auto; }
+  .drama-studio #drama-board { min-width: 0; }
+}
+@container (max-width: 870px) {
+  .drama-studio .oh-story-canvas-help { display: none; }
+}
+.drama-stage { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.drama-studio .oh-story-production-tabs button { font-size: var(--text-md); }

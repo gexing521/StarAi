@@ -114,3 +114,101 @@ test("paid requests preserve tool boundaries, local references and exact task id
   assert.equal(reconcileProductionJobs([cut], [], false, mediaVersions(production, [outputPath]))[0].status, "succeeded");
   assert.notEqual(reconcileProductionJobs([cut], [], false, mediaVersions(production, [outputPath.replace("abc", "xyz")]))[0].status, "succeeded");
 });
+
+test("a shot remains readable instead of shrinking a whole cluster into a side panel", async t => {
+  const vite = await createServer({ root, configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+  t.after(() => vite.close());
+  const { initialReadableViewport, fitRects } = await vite.ssrLoadModule("/src/features/drama/oh-story/canvas-viewport.ts");
+  const nodes = [0, 460, 910].map(x => ({ x, y: 60, width: 292, height: 384 }));
+  for (const width of [360, 490, 830]) {
+    const size = { width, height: 580 };
+    const viewport = initialReadableViewport(nodes, size);
+    assert.ok(viewport.zoom >= .9);
+    assert.ok(viewport.x + nodes[0].x * viewport.zoom >= 0);
+    assert.ok(viewport.zoom > fitRects(nodes, size).zoom);
+  }
+});
+
+test("editorial choices survive reopen without sharing session state, prompts or stale files", async t => {
+  const vite = await createServer({ root, configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+  t.after(() => vite.close());
+  const load = file => vite.ssrLoadModule(`/src/features/drama/${file}.ts`);
+  const { studioProfile } = await load("studio-profile");
+  const { parseEpisodeProduction } = await load("oh-story/drama-production");
+  const { reconcileProductionJobs, reconcileSequence, sequenceIssues } = await load("oh-story/production-runtime");
+  const { mediaVersions } = await load("workspace");
+  const production = parseEpisodeProduction(docs, dir);
+  const frame = `${dir}/制作成果/SHOT-001-a1.png`;
+  const reference = `${dir}/素材/IMG-A-b.png`;
+  const versions = mediaVersions(production, [frame, reference]);
+  const snapshot = { directory: dir, production, versions };
+  const data = new Map();
+  const db = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
+  const profile = (id, project = "/project", branch = null) => studioProfile(JSON.stringify([id, project, branch]), db);
+  const a = profile("a"), b = profile("b");
+  const view = { section: "sequence", selectedId: "SHOT-001", submitting: true,
+    sequence: [{ shotId: "SHOT-002" }, { shotId: "SHOT-001", sourceVersionId: frame }, { shotId: "SHOT-002" }, { shotId: "SHOT-099" }],
+    selections: { "SHOT-001": frame, "SHOT-002": frame, "IMG-A": "https://example.org/not-saved.png" },
+    references: { "SHOT-001": [reference, "EP02/other.png", `${dir}/../outside.png`, "pi-media://preview/secret"] },
+    canvas: { "SHOT-001": { x: 0, y: -2 }, "SHOT-002": { x: Infinity, y: 1 } }, viewport: { x: 12, y: -4, zoom: 1 },
+    jobs: [{ kind: "image", id: "a1", status: "succeeded", targetId: "SHOT-001", prompt: "private prompt", error: "private error" },
+      { kind: "composition", id: "cut", status: "succeeded", targetId: dir, outputPath: frame }, { id: "bad/job" }] };
+  assert.ok(a.choose(dir) && a.save(dir, view, {}));
+  assert.equal(profile("a").lastEpisode(), dir);
+  assert.equal(b.lastEpisode(), "");
+  const restored = profile("a").restore(snapshot);
+  assert.deepEqual(restored.sequence, view.sequence.slice(0, 2));
+  assert.deepEqual(restored.viewport, view.viewport);
+  assert.deepEqual(restored.selections, { "SHOT-001": frame });
+  assert.deepEqual(restored.references, { "SHOT-001": [reference] });
+  assert.deepEqual(restored.canvas, { "SHOT-001": { x: 0, y: -2 } });
+  assert.equal(restored.submitting, undefined);
+  assert.equal(restored.jobs.length, 2);
+  assert.deepEqual(reconcileProductionJobs(restored.jobs, [], false, versions).map(job => job.status), ["succeeded", "dispatched_unknown"]);
+  const missing = a.restore({ ...snapshot, versions: [] });
+  assert.deepEqual(missing.selections, {});
+  assert.deepEqual(missing.references, {});
+  assert.equal(reconcileProductionJobs(missing.jobs, [], false, [])[0].status, "dispatched_unknown");
+  assert.equal(sequenceIssues(reconcileSequence(["SHOT-001", "SHOT-002"], missing.sequence, [], {}), [])[1].reason, "sourceGone");
+  assert.doesNotMatch([...data.values()].join(""), /private|prompt|secret|https:|pi-media|outside|other\.png|bad\/job/);
+  assert.deepEqual(b.restore(snapshot), { sequence: restored.sequence, selections: restored.selections, references: restored.references, canvas: restored.canvas });
+  b.save(dir, { sequence: [{ shotId: "SHOT-001" }] }, {});
+  a.save(dir, { ...view, section: "canvas" }, view);
+  assert.deepEqual(a.restore(snapshot).sequence, [{ shotId: "SHOT-001" }]);
+  assert.deepEqual(profile("a", "/other").restore(snapshot), {});
+  assert.deepEqual(profile("a", "/project", "isolated").restore(snapshot), {});
+  assert.deepEqual(a.restore({ ...snapshot, directory: "剧集/EP02" }), {});
+  assert.equal(a.choose("../EP01"), false);
+  for (const key of data.keys()) data.set(key, "{not json");
+  assert.deepEqual(a.restore(snapshot), {});
+  assert.equal(a.lastEpisode(), "");
+  db.setItem = () => { throw Error("unavailable"); };
+  assert.equal(a.save(dir, view, {}), false);
+});
+
+test("only accepted ordinary text consumes the current shot; failed sends restore the original draft", async t => {
+  const { slotSsr } = await import("./helpers/slot-ssr.mjs");
+  const ssr = await slotSsr(t);
+  const { useComposerSubmit } = await ssr.load("/src/features/chat/composer/hooks/useComposerSubmit.ts");
+  const events = [];
+  const shot = { sessionId: "a", valid: () => true, request: text => `scoped:${text}`, dismiss: () => events.push("dismiss") };
+  const send = (overrides = {}) => useComposerSubmit({
+    shot, activeSessionId: "a", draftKey: "a", value: "trim", activeFileReferences: [], modelReady: true,
+    localCommandsAllowed: false, invalidateComposerTransforms() {}, queuedPrompts: [],
+    draft: { ref: { current: null }, draftRevision: () => 1, draftSnapshot: text => ({ text, fileReferences: [] }),
+      clearDraftForKey: () => events.push("clear"), restoreDraftForKey: (_, draft) => events.push(`restore:${draft.text}`) },
+    sendPrompt: async text => { events.push(text); return true; },
+    steerPrompt: async text => { events.push(text); return true; },
+    recordHistory: draft => events.push(`history:${draft.text}`), ...overrides,
+  }).submit;
+  await send({ activeSessionId: "b" })();
+  await send({ shot: { ...shot, valid: () => false } })();
+  assert.deepEqual(events, []);
+  await send({ sendPrompt: async () => false })();
+  assert.deepEqual(events.splice(0), ["clear", "restore:trim"]);
+  await send({ value: "/alias" })();
+  await send()(true);
+  assert.deepEqual(events.splice(0), ["clear", "/alias", "history:/alias", "clear", "trim", "history:trim"]);
+  await send()();
+  assert.deepEqual(events, ["clear", "scoped:trim", "history:trim", "dismiss"]);
+});

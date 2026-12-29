@@ -18,3 +18,10 @@
 - Added a configurable sidebar destination and a lazy, session-owned tab for episode documents, shots, assets, canvas, sequence and jobs. Local file reads and media previews use the owning session. Edits, generation and assembly go through the existing chat and permission path.
 - On macOS arm64 against `7ee21e9c9`, 181 targeted desktop tests, 32 localization tests and five sidebar contract tests passed. Desktop typecheck, lint and build passed. An offline Electron fixture covered the UI and simulated Agent responses; a separate test read real temporary files. No live provider, paid generation, release or installed profile was used.
 - The architecture check still flags the same three untouched oversized Rust computer modules. No existing oversized production module grew.
+
+## Make the studio the main creative surface
+
+- Changed the active studio layout in `apps/desktop/src/features/app` and `features/drama`. The owning conversation can collapse or resize independently and returns for pending approvals. A dismissible shot chip scopes the next normal composer send without replacing drafts. Studio chat shows the brief with expandable request details.
+- Added compact shot cards, readable canvas focus, in-place progress and bounded local profile storage. Reopen restores the cut, chosen versions, references, layout and session-specific view and job metadata without dispatching requests.
+- In the offline macOS arm64 Electron fixture against `16e31fc62`, the same 12 shots at 1280 × 800 went from one complete card to six and 7.2 to 1.53 viewport heights. Canvas zoom went from 24% to 100%. Checked the 760px overlay, dark English canvas, permission visibility and reopen behavior.
+- Passed 280 targeted desktop, 32 localization and five sidebar tests, desktop typecheck, production build, lint and diff checks. The architecture check still reports three pre-existing Rust computer modules. No paid provider, installed profile or release package was used.

@@ -251,12 +251,12 @@ export function reconcileProductionJobs(
   versions: readonly ProductionMediaVersion[],
 ): ProductionJob[] {
   return jobs.map(job => {
-    if (job.status === "canceled" || job.status === "succeeded" || job.status === "awaiting_confirmation") return job;
+    if (job.status === "canceled" || job.status === "awaiting_confirmation") return job;
     const completedOutputs = outputsForJob(job, versions).length;
     const status = completedOutputs >= job.expectedOutputs ? "succeeded"
       : job.status === "failed" ? "failed"
       : queuedItemForJob(job.id, queue) ? "pending"
-      : job.status === "dispatched_unknown" || !sessionRunning ? "dispatched_unknown" : "running";
+      : job.status === "dispatched_unknown" || job.status === "succeeded" || !sessionRunning ? "dispatched_unknown" : "running";
     if (job.status === status && completedOutputs === job.completedOutputs) return job;
     return { ...job, completedOutputs, status, progress: Math.round(100 * completedOutputs / job.expectedOutputs) };
   });

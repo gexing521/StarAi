@@ -25,7 +25,7 @@ export const MIN_CANVAS_ZOOM = .01;
 export const MAX_CANVAS_ZOOM = 3;
 export const DEFAULT_CANVAS_VIEWPORT: CanvasViewport = { x: 0, y: 0, zoom: .65 };
 const FIT_PADDING = 40;
-const READABLE_ZOOM = .65;
+const READABLE_ZOOM = .9;
 
 export function clampZoom(zoom: number): number {
   return Math.min(MAX_CANVAS_ZOOM, Math.max(MIN_CANVAS_ZOOM, zoom));
@@ -80,20 +80,14 @@ export function fitRects(nodes: readonly CanvasRect[], size: CanvasSize, fallbac
   };
 }
 
-/** Starts close enough to read a representative cluster; "fit" remains the explicit all-content view. */
+/** Frame the focal node, not the bounding box of its graph. Keep the header in reach on short screens. */
 export function initialReadableViewport(nodes: readonly CanvasRect[], size: CanvasSize, fallback: CanvasViewport = DEFAULT_CANVAS_VIEWPORT): CanvasViewport {
   if (nodes.length === 0 || size.width <= 0 || size.height <= 0) return fallback;
-  const fitted = fitRects(nodes, size, fallback);
-  const left = Math.min(...nodes.map((node) => node.x));
-  const top = Math.min(...nodes.map((node) => node.y));
-  const right = Math.max(...nodes.map((node) => node.x + node.width));
-  // Keep the full horizontal cluster inside narrower viewports (e.g. when a host rightbar is open)
-  // instead of clipping the leftmost/rightmost cards at READABLE_ZOOM.
-  const horizontalFitZoom = clampZoom(Math.min(1, (size.width - FIT_PADDING * 2) / Math.max(1, right - left)));
-  const zoom = Math.min(Math.max(READABLE_ZOOM, fitted.zoom), horizontalFitZoom);
+  const node = nodes[0]!;
+  const zoom = Math.max(READABLE_ZOOM, Math.min(1, (size.width - 32) / node.width, (size.height - 32) / node.height));
   return {
-    x: size.width / 2 - (left + (right - left) / 2) * zoom,
-    y: FIT_PADDING - top * zoom,
+    x: Math.max(12, (size.width - node.width * zoom) / 2) - node.x * zoom,
+    y: Math.max(12, (size.height - node.height * zoom) / 2) - node.y * zoom,
     zoom
   };
 }

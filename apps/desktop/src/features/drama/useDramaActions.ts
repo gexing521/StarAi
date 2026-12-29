@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sessionAllows } from "../../lib/remote-session-safety";
 import { useAppStore } from "../../stores/app-store";
@@ -12,6 +12,8 @@ import type { DramaDocumentTarget } from "./oh-story/drama-production";
 import type { EpisodeSnapshot } from "./workspace";
 import { compositionRequest, documentRequest, generationRequest, type RenderItem } from "./requests";
 import { projectOwner, useEpisodeView, type TabMemory } from "./useDramaProject";
+import { useStudio, type ShotContext } from "./studio-layout";
+import { targetDisplayName } from "./oh-story/drama-production";
 
 interface Edit {
   type: "edit";
@@ -31,13 +33,13 @@ export type Proposal = Edit | Render;
 function ownsTab(sessionId: string, memory: TabMemory, directory: string) {
   const state = useAppStore.getState();
   return projectOwner(state, sessionId) === memory.owner && memory.directory === directory
-    && state.activeWorkPanelTabId === "drama" && state.workPanelOpen;
+    && state.page === "chat" && state.activeWorkPanelTabId === "drama" && state.workPanelOpen;
 }
 
 export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: EpisodeSnapshot | undefined, refresh: () => void) {
   const { t } = useTranslation();
   const directory = snapshot?.directory ?? "剧集/EP01";
-  const { view, update, current } = useEpisodeView(memory, directory);
+  const { view, update, current } = useEpisodeView(memory, directory, snapshot);
   const [proposal, setProposal] = useState<Proposal>();
   const [notice, setNotice] = useState<string>();
   const mounted = useRef(false);
@@ -58,6 +60,47 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
     if (jobs.some((job, index) => view.jobs[index] !== job)) update({ jobs });
   }, [view.jobs, queue, running, snapshot, update]);
 
+  const studio = useStudio();
+  const publish = studio?.setShot;
+  const [attached, setAttached] = useState<{ id: string }>();
+  const selectedIndex = production?.shots.findIndex(shot => shot.id === view.selectedId) ?? -1;
+  const selected = production?.shots[selectedIndex];
+  const selectionName = selected ? t("drama.shot", { number: String(selectedIndex + 1).padStart(2, "0"), title: selected.title })
+    : production && view.selectedId ? targetDisplayName(production, view.selectedId) : undefined;
+
+  // Selection is restorable; permission to scope a new chat message requires a fresh gesture.
+  useLayoutEffect(() => {
+    if (!publish || !canPrompt || !snapshot || !selectionName || !selected || selected.id !== attached?.id) {
+      if (attached) setAttached(undefined);
+      return;
+    }
+    const shot = selected;
+    let live = true;
+    const context: ShotContext = {
+      label: selectionName, sessionId,
+      valid: () => live && current().selectedId === shot.id && ownsTab(sessionId, memory, directory)
+        && sessionAllows(useAppStore.getState().sessions.find(item => item.id === sessionId), "canPrompt"),
+      dismiss: () => setAttached(value => value === attached ? undefined : value),
+      request: text => {
+        const { selections, references } = current();
+        const refs = referencesForTarget(shot.id, snapshot.production, snapshot.versions, selections, snapshot.versions, references);
+        return documentRequest(directory, text, shot.id, shot.path, {
+          line: snapshot.documents[shot.path]!.slice(0, shot.offset).split("\n").length,
+          assets: shot.references, references: refs.flatMap(item => item.path ? [item.path] : []),
+          selectedVersion: snapshot.versions.find(item => item.id === selections[shot.id])?.path,
+        });
+      },
+    };
+    publish(context);
+    return () => { live = false; publish(value => value === context ? undefined : value); };
+  }, [attached, canPrompt, current, directory, memory, publish, selected, selectionName, sessionId, snapshot]);
+
+  function select(selectedId?: string) {
+    const shot = production?.shots.find(item => item.id === selectedId);
+    update({ selectedId, ...(shot && view.section !== "canvas" ? { viewport: undefined } : {}) });
+    setAttached(canPrompt && shot ? { id: shot.id } : undefined);
+  }
+
   const active = view.jobs.filter(job => job.status === "pending" || job.status === "running");
   const submittingIds = new Set(active.flatMap(job => [
     ...(job.targetIds ?? [job.targetId]).map(id => `${job.kind === "audio" ? "music" : job.kind}:${id}`),
@@ -66,7 +109,11 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
 
   function edit(targetId?: string, instruction = "", path?: string) {
     setNotice(undefined);
-    if (targetId) update({ selectedId: targetId });
+    if (targetId) select(targetId);
+    if (studio && targetId && production?.shots.some(shot => shot.id === targetId)) {
+      if (canPrompt) studio.reveal(true);
+      return;
+    }
     setProposal({ type: "edit", instruction, targetId, path: path ?? (targetId ? production?.targets.get(targetId)?.path : undefined) });
   }
 
@@ -125,7 +172,7 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
       accepted = false;
     } finally {
       const job = action.type === "render" ? action.job : undefined;
-      if (job) update(previous => ({ jobs: [...previous.jobs, { ...job, status: accepted ? "pending" : "failed" }], section: "tasks" }));
+      if (job) update(previous => ({ jobs: [...previous.jobs, { ...job, status: accepted ? "pending" : "failed" }] }));
       update({ submitting: false });
       if (mounted.current && ownsTab(sessionId, memory, snapshot?.directory ?? "")) {
         if (accepted || job) setProposal(undefined);
@@ -136,6 +183,7 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
   }
 
   return { view, update, running, queue, sequence, visual, submittingIds, canPrompt, proposal, notice, edit, navigate, openFile, submit,
+    select, selectionName, activeCount: active.length, revealChat: studio?.reveal,
     close: () => { if (!current().submitting) { setProposal(undefined); setNotice(undefined); } },
     onCreateJob: async (id: string, kind: "image" | "video", prompt: string) => prepare(kind, [{ id, prompt }]),
     onPrepareMusic: async (item: { id: string; prompt?: string }) => prepare("audio", [{ id: item.id, prompt: item.prompt ?? "" }]),
