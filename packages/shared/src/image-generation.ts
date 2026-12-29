@@ -8,6 +8,7 @@ function sameImageModelId(left: string, right: string): boolean {
 
 export type CanvasImageRequest = {
   sessionId: string;
+  projectPath: string;
   prompt: string;
   model: string;
   aspectRatio: string;

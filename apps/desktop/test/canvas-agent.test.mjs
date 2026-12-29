@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { mkdtemp, readFile, rm, symlink, writeFile, mkdir, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { CANVAS_DEFAULT_MODELS, canvasFileKind, validCanvasDocument } from "@pi-desktop/shared";
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { canvasDocumentHandler } = await import("../electron/main/services/canvas-project.ts");
+const { canvasMediaHandlers } = await import("../electron/main/services/canvas-media.ts");
+const { planCanvas, savedCanvas, restoreCanvas } = await import("../src/features/drama/canvas-graph.ts");
+const models = { ...CANVAS_DEFAULT_MODELS, providerId: "fixture" };
+const frame = "Canvas/image-1798534118363-0b1fe9e7-8e91-4daa-9acd-383166b45919.png";
+const shots = ["a", "b", "c"].map(id => ({ op: "create", kind: "shot", id, title: id, text: "Shot " + id }));
+const start = () => restoreCanvas(undefined, []);
+const plan = (state, actions) => planCanvas(state, actions, models, "16:9");
+
+test("storyboard, layout, batch frames and a dependent clip use stable links without mutating the input", () => {
+  const base = plan(start(), [...shots, { op: "layout", ids: ["a", "c", "b"], direction: "row" }]);
+  assert.deepEqual(base.nodes.map(n => n.x), [0, 880, 440]);
+  const result = plan(base, [...shots.map(shot => ({ op: "generate", id: "art" + shot.id, kind: "image", source: shot.id, title: "Art", prompt: shot.text })),
+    { op: "generate", id: "clip", kind: "video", source: "artb", prompt: "Rain", title: "clip", seconds: 5 }]);
+  assert.equal(base.edges.length, 0);
+  assert.equal(result.edges.length, 4);
+  assert.deepEqual(result.edges.at(-1), { from: "artb", to: "clip" });
+  assert.equal(result.nodes.at(-1).job.model, models.video);
+  assert.equal(savedCanvas(result).nodes.length, 3);
+  assert.ok(validCanvasDocument(savedCanvas(result)));
+  assert.throws(() => plan(base, [{ op: "move", id: "a", x: 10, y: 0 }, { op: "remove", ids: ["missing"] }]));
+  assert.equal(base.nodes[0].x, 0);
+  assert.throws(() => plan(base, [{ ...shots[0], id: "new", path: "../secret" }]));
+  assert.throws(() => plan(base, [{ op: "generate", kind: "image", id: "new", source: "missing", title: "Rain", prompt: "Rain" }]));
+  assert.throws(() => plan(base, [{ op: "connect", from: "a", to: "a" }]));
+});
+
+test("drag, text updates and connections survive reopening; removing a card never reimports its file", () => {
+  const imported = restoreCanvas(undefined, [frame, "Canvas/unrelated.png"]);
+  const image = imported.nodes[0].id;
+  const edited = plan(imported, [...shots, { op: "update", id: "a", text: "Revised" }, { op: "move", id: "a", x: -247, y: 51 },
+    { op: "connect", from: "a", to: image }, { op: "select", ids: ["a", image] }]);
+  const restored = restoreCanvas(savedCanvas(edited), [frame]);
+  assert.equal(restored.nodes[1].text, "Revised");
+  assert.equal(restored.nodes[1].x, -247);
+  assert.equal(restored.edges.length, 1);
+  const removed = plan(restored, [{ op: "remove", ids: [image] }]);
+  assert.equal(removed.edges.length, 0);
+  assert.ok(!restoreCanvas(savedCanvas(removed), [frame]).nodes.some(n => n.path === frame));
+});
+
+async function fixture(t) {
+  const root = await realpath(await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "board-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const owner = { sessionId: "canvas", projectPath: root };
+  const gates = [];
+  const session = { id: owner.sessionId, projectPath: root, mode: "agent", permissionMode: "auto" };
+  const host = { async call(method, params) {
+    if (method === "session.get") return { session };
+    if (method === "session.getScratchPath") return { path: join(root, "scratch", params.sessionId) };
+    assert.equal(method, "tools.execute");
+    gates.push(params);
+    return { ok: true };
+  } };
+  return { root, owner, session, gates, getHost: () => host };
+}
+
+test("project document is revision checked, local only, and never overwrites a foreign document", async t => {
+  const { root, owner, session, getHost } = await fixture(t);
+  const io = canvasDocumentHandler(getHost);
+  const document = savedCanvas(plan(start(), shots));
+  const initial = await io(owner);
+  assert.equal(initial.revision, null);
+  const saved = await io({ ...owner, revision: null, document });
+  assert.deepEqual((await io(owner)).document, document);
+  await assert.rejects(io({ ...owner, revision: null, document }));
+  await assert.rejects(io({ ...owner, ...saved, document: { ...document, hidden: ["../private"] } }));
+  await assert.rejects(io({ ...owner, projectPath: "/other" }));
+  session.mode = "plan";
+  await assert.rejects(io(owner));
+  session.mode = "agent";
+  const path = join(root, "Canvas", ".starai-board.json");
+  await writeFile(path, "foreign");
+  await assert.rejects(io({ ...owner, ...saved, document }));
+  assert.equal(await readFile(path, "utf8"), "foreign");
+  await rm(path);
+  await symlink(root, path, "junction");
+  await assert.rejects(io(owner));
+});
+
+test("a quoted five-second video is authorized once against the selected frame; price changes invalidate approval", async t => {
+  const { root, owner, gates, getHost } = await fixture(t);
+  await mkdir(join(root, "Canvas"));
+  await writeFile(join(root, frame), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+  const prices = { "720p": 0.11 };
+  const submissions = [];
+  const account = { isSignedIn: async () => true, studioAudio: async () => ({ check() {} }),
+    videoModels: () => [{ model: models.video, ratios: ["16:9"], resolutions: ["720p"], min_seconds: 3, max_seconds: 10,
+      min_images: 1, max_images: 2, prices, billing_mode: "per-second" }],
+    studioMedia: { async submit(form) { submissions.push(form); return Response.json({ success: true, data: { status: "completed", id: "1", result_urls: ["local"] } }); },
+      download: async () => new Response(Buffer.from("0000ftypisom00000000000000"), { headers: { "content-type": "video/mp4" } }) } };
+  const media = canvasMediaHandlers(getHost, account, root, new Set());
+  const args = { ...owner, kind: "video", model: models.video, seconds: 5, ratio: "16:9", prompt: "Rain", reference: frame };
+  await assert.rejects(media.quote({ ...args, reference: "../private.png" }));
+  const first = await media.quote(args);
+  assert.equal(first.price, 0.11);
+  assert.equal(first.seconds, 5);
+  prices["720p"] = 0.15;
+  await assert.rejects(media.render({ ...owner, token: first.token }));
+  assert.equal(submissions.length, 0);
+  const { token } = await media.quote(args);
+  await assert.rejects(media.render({ ...owner, sessionId: "other", token }));
+  const path = await media.render({ ...owner, token });
+  assert.equal(canvasFileKind(path), "video");
+  assert.equal(gates[0].toolName, "GenerateVideo");
+  assert.deepEqual(gates[0].args.images, [frame]);
+  assert.equal(submissions[0].get("seconds"), "5");
+  await assert.rejects(media.render({ ...owner, token }));
+  assert.equal(submissions.length, 1);
+});
+
+test("voice references and original music require separate live quotes and yield project files", async t => {
+  const { root, owner, gates, getHost } = await fixture(t);
+  const bytes = Buffer.from("ID3\u0004\0\0\0\0\0\0sample");
+  const reference = frame.replace("image-", "voice-").replace(".png", ".mp3");
+  await mkdir(join(root, "Canvas"));
+  await writeFile(join(root, reference), bytes);
+  const forms = [];
+  const ok = data => Response.json({ success: true, data });
+  let signedIn = true;
+  const account = { studioAudio: async () => ({
+    check() { if (!signedIn) throw Error("Account changed"); },
+    models: async () => ok({ models: [{ model: models.voice, price: 0.046, unit: "second" }, { model: "starai-music", price: 0.2, unit: "request" }] }),
+    submit: async form => {
+      forms.push(form);
+      return ok({ kind: "audio", id: "a".repeat(40), client_request_id: form.get("client_request_id"), model: form.get("model"), status: "completed", result_urls: ["local"] });
+    },
+    download: async () => new Response(bytes, { headers: { "content-type": "audio/mpeg" } }),
+  }) };
+  const media = canvasMediaHandlers(getHost, account, root, new Set());
+  const args = { ...owner, kind: "voice", model: models.voice, prompt: "At the station" };
+  await assert.rejects(media.quote(args));
+  const old = await media.quote({ ...args, reference });
+  signedIn = false;
+  await assert.rejects(media.render({ ...owner, token: old.token }));
+  signedIn = true;
+  const quote = await media.quote({ ...args, reference });
+  assert.equal(quote.unit, "second");
+  assert.equal(forms.length, 0);
+  const voice = await media.render({ ...owner, token: quote.token });
+  assert.equal(canvasFileKind(voice), "voice");
+  assert.equal(forms[0].get("audio[]").size, bytes.length);
+  assert.deepEqual(gates[0].args.audio, [reference]);
+  const music = await media.quote({ ...owner, kind: "music", prompt: "Original ambient score", model: "starai-music" });
+  assert.equal(music.unit, "request");
+  const track = await media.render({ ...owner, token: music.token });
+  assert.equal(canvasFileKind(track), "music");
+  assert.deepEqual(await readFile(join(root, track)), bytes);
+  assert.equal(JSON.parse(forms[1].get("params")).make_instrumental, "instrumental");
+});
+
+test("the board never submits a dependent movie after a failed frame, stale project or conflicting save", async t => {
+  const { imageBoard } = await import("../src/features/drama/image-board.ts");
+  const { api } = await import("../src/lib/api.ts");
+  const { useAppStore } = await import("../src/stores/app-store.ts");
+  const initial = useAppStore.getState();
+  t.after(() => useAppStore.setState(initial, true));
+  const tab = { id: "drama", kind: "drama" };
+  const board = imageBoard(tab, "s", "/studio");
+  useAppStore.setState({ page: "chat", activeSessionId: "s", sessions: [{ id: "s", projectPath: "/studio" }],
+    workPanelOpen: true, activeWorkPanelTabId: "drama", workPanelTabs: [tab] });
+  board.update({ loading: false, draft: "frames" });
+  const plan = { reply: "", actions: [shots[0], { op: "generate", kind: "image", title: "Frame", prompt: "Rain", source: "a", id: "frame" },
+    { op: "generate", kind: "video", title: "Pan", prompt: "Slow", source: "frame", id: "clip" }] };
+  const model = t.mock.method(api, "canvasAgent", async () => plan);
+  const images = t.mock.method(api, "canvasImage", async () => { throw Error("offline"); });
+  const quotes = t.mock.method(api, "canvasQuote", async () => { throw Error("unexpected quote"); });
+  const saves = t.mock.method(api, "canvasDocument", async () => ({ revision: "first" }));
+  await board.send(models);
+  assert.equal(board.store.getState().nodes[2].problem, "reference");
+  assert.equal(quotes.mock.callCount(), 0);
+  assert.equal(images.mock.callCount(), 1);
+  board.update({ draft: "more", ...start() });
+  model.mock.mockImplementationOnce(async () => { useAppStore.setState({ activeSessionId: "other" }); return plan; });
+  await board.send(models);
+  assert.equal(board.store.getState().nodes.length, 0);
+  useAppStore.setState({ activeSessionId: "s" });
+  saves.mock.mockImplementationOnce(async () => { throw Error("conflict"); });
+  board.update({ draft: "again" });
+  await board.send(models);
+  assert.equal(board.store.getState().error, "save");
+  assert.equal(images.mock.callCount(), 1);
+  assert.equal(quotes.mock.callCount(), 0);
+});

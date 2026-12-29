@@ -2,6 +2,8 @@ import { IPC } from "@pi-desktop/shared";
 import i18n from "i18next";
 
 const localOnly = new Set<string>([
+  IPC.invoke.canvasAgent, IPC.invoke.canvasStop, IPC.invoke.canvasDocument,
+  IPC.invoke.canvasImage, IPC.invoke.canvasQuote, IPC.invoke.canvasRender,
   IPC.invoke.sessionConfigure, IPC.invoke.sessionFork, IPC.invoke.sessionMoveProject,
   IPC.invoke.sessionReplaceMessages, IPC.invoke.sessionSaveRevision,
   IPC.invoke.sessionDeleteMessage, IPC.invoke.sessionRetractPendingPrompt,

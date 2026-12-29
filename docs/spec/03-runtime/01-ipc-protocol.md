@@ -1,5 +1,11 @@
 # 01. IPC Protocol
 
+### Infinite canvas (main frame only)
+
+Under `pi-desktop/starai/`, `canvas-agent` takes a bounded `CanvasTurn` and returns a reply or a validated `CanvasApply` batch. `canvas-stop` cancels a matching session and request ID. The selected text route receives graph metadata, writing and up to eight previous exchanges, not media paths or project roots. This is an internal tool, not an external MCP endpoint.
+
+`canvas-document` reads or conditionally saves the project graph. `canvas-image` now requires `projectPath` alongside `sessionId` to reject stale requests. `canvas-quote` prices a video or audio request. `canvas-render` consumes the matching single-use, five-minute approval token after user review. Main checks the Host-owned local Agent/auto project, current account and price, then requests Host tool authorization. The model cannot supply approvals, output paths or executable code.
+
 ### Goal-first group creation
 
 - `pi-desktop/group/plan-goal` takes `{requestId, goal, projectPath?, inputTypes?}` and

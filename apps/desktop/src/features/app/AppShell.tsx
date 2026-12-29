@@ -47,7 +47,7 @@ const PluginsPage = lazy(() =>
   })),
 );
 const loadChatSurface = () => import("../../components/ChatSurface");
-const CanvasCommands = lazy(() => import("../drama/ImageCanvas").then(module => ({ default: module.CanvasCommands })));
+const CanvasCommands = lazy(() => import("../drama/CanvasCommands").then(module => ({ default: module.CanvasCommands })));
 
 const ChatSurface = lazy(() =>
   loadChatSurface().then((module) => ({

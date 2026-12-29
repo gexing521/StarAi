@@ -9,6 +9,10 @@
   Cancel the project dialog: no reads, new session or new tab. Confirm a
   local project and check the dedicated Canvas creation session in Agent/auto.
   Verify the native picker stays closed and existing sessions are unchanged.
+- Ask a question and check that no media job starts. Create and arrange shots,
+  then generate linked frames and a five-second video. Check the source,
+  rate and total before confirming. Decline once and verify no submission.
+  Stop a pending turn, ignore its late result and reopen without replaying jobs.
 - Request a landscape from the command rail. Verify a pending board node,
   then a project-backed preview without a chat prompt or chat image. Edit it,
   simulate a failure, retry manually and verify the original remains. Reopen

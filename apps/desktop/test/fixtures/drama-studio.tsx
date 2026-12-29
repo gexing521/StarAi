@@ -101,6 +101,47 @@ async function run() {
   api.pickProjectFolders = async () => { throw Error("Unexpected native picker"); };
   const render = Promise.withResolvers<string>();
   const images: Parameters<typeof api.canvasImage>[0][] = [];
+  const documents = new Map<string, Awaited<ReturnType<typeof api.canvasDocument>>>();
+  api.canvasDocument = async ({ sessionId, document, revision }) => {
+    const saved = documents.get(sessionId) ?? { revision: null };
+    if (!document) return saved;
+    check(revision === saved.revision, "stale write");
+    const next = { document: structuredClone(document), revision: crypto.randomUUID() };
+    documents.set(sessionId, next);
+    return next;
+  };
+  let submitted = 0, stops = 0;
+  const delayed = Promise.withResolvers<Awaited<ReturnType<typeof api.canvasAgent>>>();
+  api.canvasStop = async () => { stops++; delayed.resolve({ reply: "", actions: [{ op: "remove", ids: ["sky"] }] }); };
+  api.canvasAgent = async turn => {
+    check(turn.sessionId === "a" && turn.models.providerId === "fixture" && !turn.nodes.some(n => "path" in n || "job" in n), "invalid context");
+    if (turn.instruction === "feedback") return { reply: "Try a sunset.", actions: [] };
+    if (turn.instruction === "wait") return delayed.promise;
+    if (turn.instruction === "shots") return { reply: "", actions: [
+      { op: "create", id: "one", kind: "shot", title: "Arrival", text: "Station" },
+      { op: "create", id: "two", kind: "shot", title: "Departure", text: "Train" },
+      { op: "layout", ids: ["one", "two"], direction: "row" }, { op: "connect", from: "one", to: "two" },
+    ] };
+    if (turn.instruction === "clip") {
+      check(turn.history.length && turn.edges.some(e => e.to === "two"), "missing history or edges");
+      return { reply: "", actions: [{ op: "generate", id: `clip${turn.nodes.length}`, kind: "video", title: "Train", source: "sky", prompt: "Pan", seconds: 5 }] };
+    }
+    const edit = turn.instruction === "改成日落";
+    if (edit) check(turn.selection[0] === "sky", "wrong selection");
+    return { reply: "", actions: [{ op: "generate", id: edit ? "sunset" : "sky", title: "Sky", kind: "image", prompt: turn.instruction,
+      ...(edit ? { source: turn.selection[0] } : {}) }] };
+  };
+  api.canvasQuote = async request => {
+    check(request.reference === original && request.seconds === 5, "wrong clip source");
+    return { token: "approved", price: 0.11, unit: "second", seconds: 5, resolution: "720p" };
+  };
+  api.canvasRender = async request => {
+    check(request.token === "approved", "unapproved");
+    submitted++;
+    const path = `Canvas/video-1798534118365-${crypto.randomUUID()}.mp4`;
+    projects.a[path] = "clip";
+    return path;
+  };
   api.canvasImage = async request => {
     images.push(request);
     if (images.length === 1) return render.promise;
@@ -169,6 +210,24 @@ async function run() {
   await click('.image-world [role="alert"] button');
   await until(() => document.querySelectorAll('.image-world img').length === 2, "retry failed");
   check(!capture.length && images.length === 3 && images[2].reference === original, "retry entered chat");
+  async function command(value: string) {
+    await input(".canvas-commands textarea", value);
+    await click('.canvas-commands [type="submit"]');
+  }
+  await command("feedback");
+  check(find(".canvas-log")?.innerText.includes("Try a sunset.") && images.length === 3, "discussion triggered media");
+  await command("shots");
+  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 2 && find(".canvas-edges line"), "missing shots or links");
+  await command("clip");
+  check(!submitted && find(".canvas-quote")?.innerText.includes("USD 0.55"), "missing price review");
+  await click(".canvas-quote button:first-child");
+  check(!submitted && find('[data-status="skipped"]'), "decline submitted clip");
+  await command("clip");
+  await click(".canvas-quote button:last-child");
+  check(submitted === 1 && find(".image-world video") && !find(".canvas-commands video"), "wrong video destination");
+  await command("wait");
+  await click(".canvas-commands form footer button");
+  check(stops === 1 && document.querySelectorAll(".image-world img").length === 2, "late reply applied after stop");
   await click(".canvas-episodes");
   await until(() => find(".oh-drama-overview"), "no overview");
   await click(".studio-folder-button");
@@ -265,6 +324,8 @@ async function run() {
   await click(nav);
   await click('.canvas-picker [type="submit"]');
   await until(() => document.querySelectorAll('.image-world img').length === 2, "canvas files lost on reopen");
+  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 2 && find(".image-world video")
+    && !find('.image-world [data-status="skipped"]') && submitted === 1, "lost board or replayed a job");
   await click(".canvas-episodes");
   await until(() => find(".studio-model-button"), "no models after reopen");
   await settings(custom);

@@ -42,3 +42,9 @@
 - Replaced the automatic folder picker with a project dialog and dedicated Agent/auto canvas sessions. Kept the drama workflow behind an explicit switch.
 - Added a canvas command rail, pending nodes, manual retry and reference-based variations. The main process checks the Host gate and saves new images under the session project’s Canvas folder without a chat turn.
 - Passed 107 desktop tests including offline Electron, 1,568 shared tests and 32 localization tests, desktop typecheck, lint and production build. No paid provider calls.
+
+## Upgrade Infinite canvas to a general canvas agent
+
+- Added a bounded native CanvasApply tool in shared and agent-runtime. Discussion stays text-only; edits use node IDs, writing, selection, links and recent turns. This is not an external MCP server.
+- Reworked the desktop canvas and command rail for writing, shots, linked media, batch edits, persistence, cancellation and manual retry. Kept the episode studio separate. Video and audio require an account-bound, single-use quote and Host authorization.
+- Verified the changes on top of `d560f151a` with 112 targeted desktop tests (including the offline Electron user path), 3 canvas runtime tests, 1,568 shared tests and 32 localization tests. Typecheck, lint and production build passed on macOS arm64. No paid provider calls or installer build.

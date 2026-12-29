@@ -26,9 +26,9 @@ test("canvas generates via the authorized media transport, never a chat turn", a
     download: async () => new Response(png),
   } };
   const frame = {};
-  registerStarAiIpc({ handleWithEvent: (key, handler) => handlers.set(key, handler), assertMainWindowSender() {} }, account, () => host);
+  registerStarAiIpc({ handleWithEvent: (key, handler) => handlers.set(key, handler), assertMainWindowSender() {} }, account, () => host, { dataDir: temp });
   const run = (extra = {}, senderFrame = frame) => handlers.get(IPC.invoke.canvasImage)({ senderFrame, sender: { mainFrame: frame } },
-    { sessionId: "s", model: CANVAS_DEFAULT_MODELS.image, prompt: "Dawn", aspectRatio: "16:9", ...extra });
+    { sessionId: "s", projectPath: temp, model: CANVAS_DEFAULT_MODELS.image, prompt: "Dawn", aspectRatio: "16:9", ...extra });
   await assert.rejects(run({}, {}));
   await assert.rejects(run({ reference: "../outside.png" }));
   await assert.rejects(run({ model: "unknown" }));

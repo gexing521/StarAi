@@ -1,5 +1,9 @@
 # 04. Data Storage (Schema v34)
 
+### Project-local Infinite canvas
+
+`Canvas/.starai-board.json` v1 stores up to 200 cards, 600 links and 2,000 hidden media paths. Main validates the document (8 MiB maximum), compares its revision and replaces it by same-directory rename. Missing manifests allow legacy canvas media discovery. Invalid documents block editing rather than being overwritten. Removing a card hides its media on rediscovery without deleting files. Board history, approval tokens, queued operations and retry prompts are not persisted or replayed. This does not change the Host database schema.
+
 ### Project path aliases (#2148)
 
 The v27-to-v28 upgrade creates a verified database backup and atomically merges

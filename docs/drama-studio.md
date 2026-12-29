@@ -2,7 +2,11 @@
 
 Choose **Infinite canvas** below **Plugin marketplace** and select a local project in the app. Canceling leaves the conversation alone. The project opens in a dedicated **Canvas creation** session with Agent and full auto permissions. Use the toolbar folder to switch projects.
 
-Describe an image on the right and choose **Generate on canvas**. This uses the displayed image model and credits, without a chat turn. Watch the node on the board; double-click the image to open the file. Select an image and describe a change to create a separate variation. Clear the selection for an unrelated image. Results are saved under `Canvas/` in the project. Reopening reads the latest 200 files, not the command text. If a request fails, check your generation history before retrying.
+Use the right rail to discuss an idea or ask for a change. Try **Create three shots in a row**, **Generate a first frame for each shot**, then **Turn the second image into a five-second clip**. The text model receives board text, titles, positions, connections, selection and recent conversation, not the pixels. Only a structured tool call can edit the board. Shift-click to select several cards, drag to move, and double-click media to open it. You can ask to connect, rearrange or remove cards. Removing a card keeps its file.
+
+Image generation uses credits directly. Variations keep the original. Check the price and confirm each video, voiceover or original music job in the rail. Stopping skips remaining work; previously submitted jobs can still complete and incur charges. Check generation history before retrying. Results appear on the board, not in regular chat.
+
+The project’s `Canvas/` folder stores media and board data. Reopening restores up to 200 cards and their links, including older generated images, without resubmitting jobs. Commands and approvals are not saved in the board file. Refresh reloads the saved board and discards unsaved changes.
 
 Choose **Drama studio** for the episode workflow below. Drag the divider to resize the conversation or use the conversation button to hide it. On narrow windows it opens over the board. Pending permissions, questions and plan approvals bring it back automatically. Switching to a file or leaving the studio restores the ordinary workspace.
 

@@ -136,6 +136,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     const element = viewportRef.current;
     if (element === null) return;
     const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && event.target instanceof Element && event.target.closest("[data-canvas-scroll]")) return;
       event.preventDefault();
       const bounds = element.getBoundingClientRect();
       const next = zoomAt(

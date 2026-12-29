@@ -9,15 +9,15 @@ opens a dedicated Canvas creation session (Agent, full auto); never upgrade
 an existing conversation. Hide mode, permission and project pickers in the
 studio composer. The toolbar switches projects.
 
-The default view is an infinite image board. Its command rail submits one
-image request directly from a pending node, not through chat. Selecting a
-completed image makes it the reference for a new version. Show progress,
-output and manual retry on the board. Keep command text in tab memory only;
-restore up to 200 recent project images from Canvas/. Only the main window
-can request generation. Validate the session and exact image request using
-the Host GenerateImages gate before submission. Save to a new file under the
-owning local project; never accept renderer-selected destinations. Users can
-switch to the episode studio explicitly.
+The default board accepts questions and explicit edits in the right rail. Only
+native CanvasApply calls change the graph. Show text, shots, images, clips,
+voiceovers and original music on the board, not as chat attachments. Shift-click
+to extend the selection. Preserve source images when generating variations.
+Validate batches before dispatch, show progress and manual retry on cards, and
+never submit a dependent job without its source. Video and audio need an explicit
+price review in the rail. Stop cancels planning and remaining work, not media
+already submitted. Only the main window can request generation through Host
+authorization. Keep the episode studio behind an explicit switch.
 
 **Models** edits folder-local image, video, voiceover and text choices. Save,
 cancel and restore defaults are explicit. The canvas composer opens the same
