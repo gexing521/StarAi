@@ -489,6 +489,7 @@ useAppStore.subscribe((state, previous) => {
   sessionRuntime.syncTranscriptProjection(state, previous);
 });
 
+export { persistSessionAndSelect };
 export async function materializeDraftSession(
   intent?: number,
 ): Promise<string | null> {

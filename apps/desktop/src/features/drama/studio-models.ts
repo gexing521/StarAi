@@ -9,7 +9,7 @@ import type { AppState } from "../../stores/app-state";
 
 export type Choices = Omit<StudioTurnModels, "providerId"> & { providerId?: string };
 export type ChatRoute = Pick<StudioTurnModels, "providerId" | "modelId"> & { label: string };
-type Workspace = { path: string; models: Choices };
+type Workspace = { path: string; models: Choices; sessionId?: string };
 const key = "starai.canvas.workspaces.v1";
 const limit = 32;
 
@@ -40,18 +40,18 @@ export function workspaces(storage?: Pick<Storage, "getItem" | "setItem">) {
       const list: unknown = JSON.parse(raw);
       if (!Array.isArray(list)) return [];
       return list.slice(0, limit).flatMap(row => id(row?.path, 4096) && /^(?:\/|[a-z]:[\\/])/i.test(row.path)
-        ? [{ path: row.path, models: preferences(row.models) }] : []);
+        ? [{ path: row.path, models: preferences(row.models), sessionId: id(row.sessionId) ? row.sessionId : undefined }] : []);
     } catch { return []; }
   }
   return {
     last: () => read()[0]?.path,
     find: (path: string) => read().find(row => row.path === normalizeProjectPath(path)),
-    remember(path: string, models?: Choices) {
+    remember(path: string, models?: Choices, sessionId?: string) {
       const normalized = normalizeProjectPath(path);
       if (!normalized || !id(normalized, 4096)) return false;
       const rows = read();
-      const saved = models ?? rows.find(row => row.path === normalized)?.models;
-      const row = { path: normalized, models: preferences(saved) };
+      const saved = rows.find(row => row.path === normalized);
+      const row = { path: normalized, models: preferences(models ?? saved?.models), sessionId: sessionId ?? saved?.sessionId };
       try {
         db().setItem(key, JSON.stringify([row, ...rows.filter(other => other.path !== normalized)].slice(0, limit)));
         return true;

@@ -3,10 +3,21 @@
 **Drama studio.** The optional `drama` sidebar module is labeled **Infinite canvas**
 and appears directly below **Plugin marketplace**. It opens one native work
 panel tab beside the owning local conversation (ADR 0028). The sidebar
-preference defaults to visible. First entry requires a native single-folder
-selection, even in a local project. Only materialize a draft after confirmation.
-Remember confirmed folders locally and offer a folder switch in the toolbar.
-Never use the active global project as a substitute for a session or worktree root.
+preference defaults to visible. Always present the in-app list of open local
+projects before entering or switching. Cancel has no side effects. Confirming
+opens a dedicated Canvas creation session (Agent, full auto); never upgrade
+an existing conversation. Hide mode, permission and project pickers in the
+studio composer. The toolbar switches projects.
+
+The default view is an infinite image board. Its command rail submits one
+image request directly from a pending node, not through chat. Selecting a
+completed image makes it the reference for a new version. Show progress,
+output and manual retry on the board. Keep command text in tab memory only;
+restore up to 200 recent project images from Canvas/. Only the main window
+can request generation. Validate the session and exact image request using
+the Host GenerateImages gate before submission. Save to a new file under the
+owning local project; never accept renderer-selected destinations. Users can
+switch to the episode studio explicitly.
 
 **Models** edits folder-local image, video, voiceover and text choices. Save,
 cancel and restore defaults are explicit. The canvas composer opens the same

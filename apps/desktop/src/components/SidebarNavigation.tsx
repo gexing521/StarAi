@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useUpdateState } from "../hooks/use-update-state";
 import { api } from "../lib/api";
 import { unreadAutomationNotificationCount } from "../lib/session-origin";
-import { useOpenDrama } from "../features/drama/useOpenDrama";
+import { useCanvasPicker } from "../features/drama/CanvasPicker";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
 import { useAppStore } from "../stores/app-store";
 import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
@@ -40,7 +40,7 @@ export function SidebarPrimaryNav({
   const modules = useAppStore((s) => s.settings?.sidebarModules);
   const showNewTask = sidebarModuleVisible(modules, "newTask");
   const showDrama = sidebarModuleVisible(modules, "drama");
-  const openDrama = useOpenDrama();
+  const picker = useCanvasPicker();
   const dramaActive = useAppStore(
     (s) => s.page === "chat" && s.workPanelOpen && s.activeWorkPanelTabId === "drama",
   );
@@ -125,13 +125,14 @@ export function SidebarPrimaryNav({
           aria-current={dramaActive ? "true" : undefined}
           onClick={() => {
             onBeforeNavigate?.();
-            void openDrama();
+            picker.show();
           }}
         >
           <Clapperboard size={15} strokeWidth={1.65} aria-hidden />
           <span className="sidebar-primary-label">{t("settings.sidebarModule.drama")}</span>
         </Button>
       )}
+      {picker.dialog}
     </nav>
   );
 }

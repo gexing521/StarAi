@@ -6,10 +6,13 @@
 ## E2E-SIDEBAR-drama-studio
 
 - Choose Infinite canvas below Plugin marketplace with a local chat already open.
-  Cancel the first folder picker: no reads, new session or new tab. Pick one
-  folder, materialize a draft if needed, then reopen without a second prompt.
-  Verify changing folders preserves the previous session. Navigating away
-  while picking must not attach a studio to another session.
+  Cancel the project dialog: no reads, new session or new tab. Confirm a
+  local project and check the dedicated Canvas creation session in Agent/auto.
+  Verify the native picker stays closed and existing sessions are unchanged.
+- Request a landscape from the command rail. Verify a pending board node,
+  then a project-backed preview without a chat prompt or chat image. Edit it,
+  simulate a failure, retry manually and verify the original remains. Reopen
+  the project, verify both images, and switch to the episode studio.
 - Verify `gpt-image-2.6-sunburst`, `minimax-h3`, `starai-doubao-seed-audio-1-5-reference`
   and `gpt-6.3-astra` in Models. Cancel edits, then save alternatives, reopen
   and restore defaults. Check the voiceover reference gate and generation review.

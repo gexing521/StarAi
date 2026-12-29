@@ -37,6 +37,7 @@ import type { StoreAccess } from "../slices/types";
 import { switchWorkPanelSession } from "../slices/work-panel-slice";
 
 export type PersistSessionOptions = {
+  title?: string;
   intent?: number;
   projectPath?: string | null;
   draftConfiguration?: DraftSessionConfiguration | null;
@@ -327,7 +328,7 @@ export function createSessionCoordination({
     let created: Awaited<ReturnType<typeof api.createSession>>;
     try {
       created = await api.createSession({
-        title: untitledTaskTitle(),
+        title: options.title ?? untitledTaskTitle(),
         mode: draftConfig?.mode ?? normalizeMode(settings?.defaultMode, DEFAULT_BUILTIN_MODE),
         thinkingLevel: draftConfig?.thinkingLevel && draftConfig.thinkingLevel !== "off" && draftConfig.thinkingLevel !== "omit"
           ? draftConfig.thinkingLevel

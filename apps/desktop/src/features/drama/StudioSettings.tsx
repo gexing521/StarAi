@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CANVAS_DEFAULT_MODELS, STARAI_STUDIO_IMAGE_MODELS, STUDIO_VOICE_MODELS } from "@pi-desktop/shared";
 import { Button, Field, Select, TooltipButton } from "../../components/ui";
-import { useOpenDrama } from "./useOpenDrama";
+import { useCanvasPicker } from "./CanvasPicker";
 import { useStudio } from "./studio-layout";
 import { resolveChat, type Choices } from "./studio-models";
 import type { useStudioModels } from "./useStudioModels";
@@ -11,12 +11,13 @@ import type { useStudioModels } from "./useStudioModels";
 export function StudioSettings() {
   const { t } = useTranslation();
   const choices = useStudio()?.choices;
-  const open = useOpenDrama();
+  const picker = useCanvasPicker();
   if (!choices) return null;
   const folder = choices.path?.split(/[\\/]/).filter(Boolean).at(-1) ?? choices.path;
   return <>
+    {picker.dialog}
     <TooltipButton className="studio-folder-button" ariaLabel={t("drama.folder")} tooltip={`${t("drama.folder")} · ${choices.path}`}
-      onClick={() => void open(true)}><FolderOpen size={14} aria-hidden /><span>{folder}</span></TooltipButton>
+      onClick={picker.show}><FolderOpen size={14} aria-hidden /><span>{folder}</span></TooltipButton>
     <Button className="studio-model-button" size="sm" variant="ghost" onClick={choices.show} disabled={!choices.allowed}>
       <SlidersHorizontal size={14} aria-hidden />{t("drama.models")}
     </Button>

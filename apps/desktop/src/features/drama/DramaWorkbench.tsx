@@ -4,6 +4,7 @@ import { Clapperboard, RefreshCw } from "lucide-react";
 import { Button, Select, Textarea, TooltipButton } from "../../components/ui";
 import { useAppStore } from "../../stores/app-store";
 import { MediaSession } from "./Media";
+import { ImageCanvas } from "./ImageCanvas";
 import { StudioSettings } from "./StudioSettings";
 import { VoiceDialog } from "./VoiceDialog";
 import { useStudio } from "./studio-layout";
@@ -26,15 +27,18 @@ type Actions = ReturnType<typeof useDramaActions>;
 
 export default function DramaWorkbench({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
+  const studio = useStudio();
   const owner = useAppStore(state => projectOwner(state, sessionId));
   const tab = useAppStore(state => state.workPanelTabs.find(item => item.kind === "drama"));
   if (!owner || !tab) return <p className="drama-feedback" role="status">{t("drama.unavailable")}</p>;
+  if (studio?.board && !studio.episodes) return <ImageCanvas key={owner} board={studio.board} />;
   return <Project key={owner} sessionId={sessionId} memory={memoryForTab(tab, owner)} />;
 }
 
 function Project({ sessionId, memory }: { sessionId: string; memory: TabMemory }) {
   const { t } = useTranslation();
-  const choices = useStudio()?.choices;
+  const studio = useStudio();
+  const choices = studio?.choices;
   const { snapshot, directory, directories, busy, running, error, truncated, choose, refresh } = useDramaProject(sessionId, memory);
   return <MediaSession.Provider value={sessionId}>
     <section className="drama-studio" aria-label={t("panel.drama")}>
@@ -48,6 +52,7 @@ function Project({ sessionId, memory }: { sessionId: string; memory: TabMemory }
           <RefreshCw size={14} aria-hidden />
         </TooltipButton>
         <StudioSettings />
+        {studio?.board && <Button size="sm" variant="ghost" disabled={running} onClick={() => studio.board?.update({ episodes: false })}>{t("drama.imageBoard")}</Button>}
       </header>
       {choices?.failed && <p role="status" className="drama-feedback">{t("drama.localOnly")}</p>}
       {choices?.allowed && !choices.binding && <p role="alert" className="drama-feedback">{t("drama.chooseModel", { id: choices.models.modelId })}</p>}

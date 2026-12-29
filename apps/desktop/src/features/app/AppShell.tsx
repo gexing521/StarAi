@@ -47,6 +47,8 @@ const PluginsPage = lazy(() =>
   })),
 );
 const loadChatSurface = () => import("../../components/ChatSurface");
+const CanvasCommands = lazy(() => import("../drama/ImageCanvas").then(module => ({ default: module.CanvasCommands })));
+
 const ChatSurface = lazy(() =>
   loadChatSurface().then((module) => ({
     default: module.ChatSurface,
@@ -290,6 +292,8 @@ export function AppShell() {
                   <div className="route-surface route-page">
                     <PluginsPage />
                   </div>
+                ) : studio.active && studio.board && !studio.episodes && !studio.required ? (
+                  <CanvasCommands key={studio.board.sessionId} board={studio.board} />
                 ) : (
                   <ChatSurface visible={page === "chat"} />
                 )}

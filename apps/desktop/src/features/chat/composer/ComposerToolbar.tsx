@@ -138,6 +138,7 @@ export function ComposerToolbar({
           </TooltipButton>
         </div>
         {localToolsAllowed ? <LiveVoiceControls t={t} workSessionId={workSessionId} /> : null}
+        {!canvas && <>
         <ComposerModePicker
           t={t}
           mode={mode}
@@ -189,6 +190,7 @@ export function ComposerToolbar({
                 }
           }} />
         {localToolsAllowed && <ComposerProjectPicker />}
+        </>}
         {localToolsAllowed ? <ComposerControlSlots side="left" /> : null}
       </div>
 

@@ -39,6 +39,7 @@ import { employeesApi } from "../../lib/employees-api";
 import { dropAskDraft } from "../../lib/pending-asks";
 import { isRemoteSession, safeSessionSummary, sessionAllows } from "../../lib/remote-session-safety";
 import { createRefreshCoordinator } from "../../lib/refresh-coordinator";
+import { workspaces as canvasWorkspaces } from "../../features/drama/studio-models";
 import { openRemoteProjectSession, remoteProjectForSession } from "../../lib/remote-project-session";
 import {
   applyOptimisticSessionConfiguration,
@@ -764,6 +765,7 @@ export function createSessionSlice({
         );
         if (
           latest &&
+          (!requestedProjectPath || canvasWorkspaces().find(requestedProjectPath)?.sessionId !== latest.id) &&
           sessionIsReusableEmpty(latest, {
             isolated,
             running: get().runningSessions[latest.id] === true,

@@ -1,4 +1,9 @@
 export const dramaEn = {
+  creation: "Canvas creation", selectProject: "Choose a canvas project", projectHint: "Images are saved in the project’s Canvas folder. Canvas sessions use Agent with full auto permissions.",
+  addProject: "Add project", enter: "Open canvas", imageBoard: "Image canvas", episodes: "Drama studio", generate: "Generate on canvas", revise: "Create variation",
+  describe: "Describe an image…", change: "Describe your changes…", imageNode: "Image {{n}}", newImage: "New image", ratio: "Aspect ratio",
+  boardHint: "Describe an image on the right or select an image to edit it.", railHint: "Commands apply to the canvas. Editing a selected image creates a new version.",
+  generating: "Generating…", failedImage: "No verified output. Check your generation history before retrying to avoid duplicate charges.", retryImage: "Generate again", charge: "Generating uses credits", fitImages: "Fit canvas",
   folder: "Change working folder", models: "Models", resetModels: "Restore defaults",
   modelScope: "These choices apply to this folder in Infinite canvas only. Regular chat keeps its own model.",
   model: { image: "Image model", video: "Video model", voice: "Voice model", text: "Text model" },
@@ -32,6 +37,11 @@ export const dramaEn = {
 };
 
 export const dramaZhCN = {
+  creation: "画布创作", selectProject: "选择画布项目", projectHint: "图片将保存在所选项目的 Canvas 文件夹。画布会话使用智能体和全自动模式。",
+  addProject: "添加项目", enter: "进入画布", imageBoard: "生图画布", episodes: "漫剧工作台", generate: "在画布生成", revise: "生成新版本",
+  describe: "描述你想生成的画面…", change: "描述要修改的地方…", imageNode: "图片 {{n}}", newImage: "新建图片", ratio: "画幅比例",
+  boardHint: "在右侧输入画面描述，或选中图片继续修改。", railHint: "指令会直接作用于画布。选中图片后，修改会生成新版本。",
+  generating: "正在生成…", failedImage: "未能确认成图，请先检查生成记录，避免重复扣费。", retryImage: "重新生成", charge: "生成图片会消耗额度", fitImages: "适应画布",
   folder: "更换工作目录", models: "模型设置", resetModels: "恢复默认",
   modelScope: "仅用于当前目录的无限画布，不影响普通对话。",
   model: { image: "生图模型", video: "视频模型", voice: "配音模型", text: "文本模型" },
@@ -64,6 +74,11 @@ export const dramaZhCN = {
 };
 
 export const dramaZhTW = {
+  creation: "畫布創作", selectProject: "選擇畫布專案", projectHint: "圖片將儲存在專案的 Canvas 資料夾。畫布使用智能體和全自動模式。",
+  addProject: "新增專案", enter: "進入畫布", imageBoard: "生圖畫布", episodes: "漫劇工作臺", generate: "在畫布生成", revise: "生成新版本",
+  describe: "描述你想生成的畫面…", change: "描述要修改的地方…", imageNode: "圖片 {{n}}", newImage: "新增圖片", ratio: "畫幅比例",
+  boardHint: "在右側輸入畫面描述，或選中圖片繼續修改。", railHint: "指令會直接作用於畫布。選中圖片後，修改會生成新版本。",
+  generating: "正在生成…", failedImage: "未能確認成圖，請先檢查生成紀錄，避免重複扣費。", retryImage: "重新生成", charge: "生成圖片會消耗額度", fitImages: "適應畫布",
   folder: "更換工作目錄", models: "模型設定", resetModels: "恢復預設",
   modelScope: "僅用於目前目錄的無限畫布，不影響一般對話。",
   model: { image: "生圖模型", video: "影片模型", voice: "配音模型", text: "文字模型" },

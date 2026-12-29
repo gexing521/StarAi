@@ -52,7 +52,7 @@ test("drama belongs to one session and preserves tab identity across switches", 
   assert.equal(back.visible.tabs[0], drama);
 });
 
-test("the drama sidebar action materializes a local draft and reuses its tab", async (t) => {
+test("the canvas uses a dedicated Agent session and never invokes the native picker", async (t) => {
   const { register } = await import("node:module");
   register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
   const { openDrama } = await import("../src/features/drama/useOpenDrama.ts");
@@ -71,44 +71,45 @@ test("the drama sidebar action materializes a local draft and reuses its tab", a
     else delete globalThis.localStorage;
   });
   const chooser = t.mock.method(api, "pickProjectFolders", async () => ({ folders: [workspace.path] }));
-  useAppStore.setState({ page: "chat", workspace, activeProjectPath: workspace.path });
+  const other = { path: "/other", name: "Other" };
+  useAppStore.setState({ page: "chat", workspace, openProjects: [workspace, other], activeProjectPath: workspace.path,
+    activeSessionId: "existing", sessions: [{ id: "existing", projectPath: workspace.path, title: "Keep", permissionMode: "ask" }] });
   t.mock.method(api, "createSession", async (config) => ({
-    session: { ...config, id: config.projectPath === workspace.path ? "story" : "other", title: "Story", updatedAt: "2025-01-01T00:00:00Z", messages: [] },
+    session: { ...config, permissionMode: "inherit", id: config.projectPath === workspace.path ? "story" : "other", updatedAt: "2025-01-01T00:00:00Z", messages: [] },
   }));
-  await openDrama();
+  t.mock.method(api, "configureSession", async (id, config) => ({
+    session: { ...useAppStore.getState().sessions.find(row => row.id === id), ...config },
+  }));
+  await openDrama(workspace.path, "Canvas creation");
   const state = useAppStore.getState();
   assert.equal(state.activeSessionId, "story");
   assert.equal(state.activeWorkPanelTabId, "drama");
+  const created = state.sessions.find(row => row.id === "story");
+  assert.equal(created.title, "Canvas creation");
+  assert.equal(created.permissionMode, "auto");
+  assert.equal(created.mode, "agent");
+  assert.equal(state.sessions.find(row => row.id === "existing").permissionMode, "ask");
   const tab = state.workPanelTabs[0];
   state.openWorkPanelTab(toolWorkPanelTab("review"));
   state.collapseWorkPanel();
   state.setPage("plugins");
-  await openDrama();
+  await openDrama(workspace.path, "Canvas creation");
   const reopened = useAppStore.getState();
-  assert.equal(chooser.mock.callCount(), 1);
-  assert.deepEqual(chooser.mock.calls[0].arguments, ["single"]);
+  assert.equal(chooser.mock.callCount(), 0);
   assert.equal(reopened.page, "chat");
   assert.equal(reopened.workPanelOpen, true);
   assert.equal(reopened.activeWorkPanelTabId, "drama");
   assert.deepEqual(reopened.workPanelTabs.map((item) => item.id), ["drama", "review"]);
   assert.equal(reopened.workPanelTabs[0], tab);
-  chooser.mock.mockImplementation(async () => ({ folders: ["/other"] }));
   t.mock.method(api, "setProject", async path => ({ workspace: { path, name: "Other" } }));
-  await openDrama(true);
+  await openDrama(other.path, "Canvas creation");
   assert.equal(useAppStore.getState().activeSessionId, "other");
   assert.equal(useAppStore.getState().activeWorkPanelTabId, "drama");
   assert.equal(useAppStore.getState().sessions.find(row => row.id === "story").projectPath, workspace.path);
 
-  // A stale folder choice must not displace a newer destination.
-  useAppStore.setState({ activeSessionId: undefined, activeProjectPath: undefined, workspace: null });
-  const pick = Promise.withResolvers();
-  chooser.mock.mockImplementation(() => pick.promise);
-  const pending = openDrama(true);
-  state.setPage("scheduled");
-  pick.resolve({ folders: ["/other"] });
-  await pending;
-  assert.equal(useAppStore.getState().page, "scheduled");
-  assert.equal(useAppStore.getState().workspace, null);
+  await openDrama("/unlisted", "Canvas creation");
+  assert.equal(useAppStore.getState().activeSessionId, "other");
+  assert.equal(chooser.mock.callCount(), 0);
 });
 
 test("new tabs are unique launcher pages and replace themselves with a tool", () => {

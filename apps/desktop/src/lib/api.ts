@@ -995,6 +995,7 @@ export const api = {
   listProviders: () => invoke<{ providers: ProviderPublic[] }>(IPC.invoke.providersList),
   starAiLogin: () => invoke<StarAiCatalog>(IPC.invoke.starAiLogin),
   starAiCatalog: () => invoke<StarAiCatalog>(IPC.invoke.starAiCatalog),
+  canvasImage: (request: import("@pi-desktop/shared").CanvasImageRequest) => invoke<string>(IPC.invoke.canvasImage, request),
   studioVideoModels: () => invoke<string[]>(IPC.invoke.studioVideoModels),
   starAiSetVideoModel: (accountId: number, model: string) => invoke<StarAiCatalog>(IPC.invoke.starAiSetVideoModel, { accountId, model }),
   starAiActivate: (input: { group: string; model: string }) =>

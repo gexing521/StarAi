@@ -1,6 +1,10 @@
 # Drama studio in StarAI
 
-Choose **Infinite canvas** just below **Plugin marketplace**. Select one working folder when you first open the studio, even if a project is already open. Canceling leaves the conversation alone. The studio remembers confirmed folders locally. Click the folder in the toolbar to switch projects. The episode takes the main area, with the current Agent conversation on the right. Drag the divider to resize chat or use the conversation button to hide it. On narrow windows chat opens over the board. Pending permissions, questions and plan approvals bring it back automatically. Switching to a file or leaving the studio restores the ordinary workspace. The entry can be hidden in sidebar settings. No second login, external server or separate Oh Story installation is needed.
+Choose **Infinite canvas** below **Plugin marketplace** and select a local project in the app. Canceling leaves the conversation alone. The project opens in a dedicated **Canvas creation** session with Agent and full auto permissions. Use the toolbar folder to switch projects.
+
+Describe an image on the right and choose **Generate on canvas**. This uses the displayed image model and credits, without a chat turn. Watch the node on the board; double-click the image to open the file. Select an image and describe a change to create a separate variation. Clear the selection for an unrelated image. Results are saved under `Canvas/` in the project. Reopening reads the latest 200 files, not the command text. If a request fails, check your generation history before retrying.
+
+Choose **Drama studio** for the episode workflow below. Drag the divider to resize the conversation or use the conversation button to hide it. On narrow windows it opens over the board. Pending permissions, questions and plan approvals bring it back automatically. Switching to a file or leaving the studio restores the ordinary workspace.
 
 ## Models
 

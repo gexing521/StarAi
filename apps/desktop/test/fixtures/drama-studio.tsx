@@ -79,8 +79,8 @@ const projects: Record<string, Record<string, string>> = {
   },
   b: {},
 };
-const sessions = ["a", "b"].map(id => ({ id, title: id === "a" ? "末班列车" : "Lake", projectPath: `/${id}`, messageCount: 3,
-  mode: "agent", providerId: "fixture", modelId: "fixture-chat" }));
+const sessions = ["a", "b"].map(id => ({ id, title: "画布创作", projectPath: `/${id}`, messageCount: 3,
+  mode: "agent", permissionMode: "auto", providerId: "fixture", modelId: "fixture-chat" }));
 function switchTo(sessionId: string) {
   useAppStore.setState(s => ({ ...switchWorkPanelSession(s, sessionId), activeSessionId: sessionId,
     activeProjectPath: `/${sessionId}`, workspace: { path: `/${sessionId}`, name: sessionId }, retainedSessionIds: [sessionId],
@@ -97,10 +97,17 @@ async function run() {
     resources: Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) =>
       [locale, { translation: flattenCatalog(catalog) }])) });
   Object.assign(window, { piDesktop: { platform: "darwin", invoke: async () => ({ ok: true, data: { plans: [], todos: [], tasks: [], pages: [], models: [], plugins: [], themes: [] } }), on: () => () => {} } });
-  const picks = ["", "/a", "", "/b"];
-  api.pickProjectFolders = async () => {
-    const path = picks.shift();
-    return { canceled: !path, folders: path ? [path] : [] };
+  localStorage.setItem("starai.canvas.workspaces.v1", JSON.stringify([{ path: "/a", sessionId: "a" }, { path: "/b", sessionId: "b" }]));
+  api.pickProjectFolders = async () => { throw Error("Unexpected native picker"); };
+  const render = Promise.withResolvers<string>();
+  const images: Parameters<typeof api.canvasImage>[0][] = [];
+  api.canvasImage = async request => {
+    images.push(request);
+    if (images.length === 1) return render.promise;
+    if (images.length === 2) throw Error("offline");
+    const path = `Canvas/image-1798534118364-${crypto.randomUUID()}.png`;
+    projects.a[path] = "variation";
+    return path;
   };
   api.studioVideoModels = async () => ["minimax-h3", "live-video", "minimax_h3_768p"];
   let reads = 0;
@@ -132,6 +139,7 @@ async function run() {
   api.getTodos = async sessionId => ({ sessionId, revision: 0, todos: [] });
   api.prompt = async request => { capture.push(request); };
   useAppStore.setState({ sessions, page: "chat", ready: true, bootstrap: async () => {}, workPanelWidth: 360,
+    openProjects: [{ name: "A", path: "/a" }, { name: "B", path: "/b" }],
     providers: [{ id: "fixture", name: "Offline", enabled: true, authKind: "none", models: ["fixture-chat", "gpt-6.3-astra"].map(id => ({ id, name: id, thinkingLevels: [] })) }] });
   switchTo("a");
   const root = createRoot(find("#root")!, { onUncaughtError: (error, info) => { document.body.innerText = String(error) + info.componentStack; } });
@@ -140,16 +148,37 @@ async function run() {
   await until(() => find(nav) && find(".composer-input") && !find(".is-booting"), "no sidebar entry");
   check(find(nav)?.innerText.trim() === "无限画布" && find(nav)?.previousElementSibling?.matches('[data-nav="plugins"]'), "canvas label or order");
   await click(nav);
-  check(picks.length === 3 && !reads && !find(".drama-studio") && useAppStore.getState().sessions.length === 2, "cancel must not open or read a workspace");
+  check(document.querySelectorAll(".canvas-project-list button").length === 2, "wrong project choices");
+  await click(".canvas-cancel");
+  check(!reads && !find(".drama-studio") && useAppStore.getState().sessions.length === 2, "cancel must not open or read a workspace");
   await click(nav);
+  await click('.canvas-picker [type="submit"]');
+  await until(() => find(".canvas-commands textarea") && find(".image-plane"), "no canvas");
+  check(!find(".composer-toolbar"), "generic chat in canvas");
+  await input(".canvas-commands textarea", "创建一个画布 生成一个风景图");
+  await click('.canvas-commands [type="submit"]');
+  check(find('.image-world [data-status="running"]') && !capture.length && images[0]?.model === defaults.image && images[0]?.sessionId === "a", "not a canvas job");
+  const original = `Canvas/image-1798534118363-${crypto.randomUUID()}.png`;
+  projects.a[original] = "landscape";
+  render.resolve(original);
+  await until(() => find('.image-world img[src]'), "no preview on canvas");
+  check(!find(".canvas-commands img"), "image in chat");
+  await input(".canvas-commands textarea", "改成日落");
+  await click('.canvas-commands [type="submit"]');
+  check(images[1]?.reference === original && find('.image-world [data-status="failed"]'), "lost edit target or error");
+  await click('.image-world [role="alert"] button');
+  await until(() => document.querySelectorAll('.image-world img').length === 2, "retry failed");
+  check(!capture.length && images.length === 3 && images[2].reference === original, "retry entered chat");
+  await click(".canvas-episodes");
   await until(() => find(".oh-drama-overview"), "no overview");
   await click(".studio-folder-button");
-  check(picks.length === 1 && find(".oh-drama-overview"), "folder cancel lost the active workspace");
+  await click(".canvas-cancel");
+  check(find(".oh-drama-overview"), "folder cancel lost the active workspace");
   await settings(defaults, custom);
   await click(".studio-models .studio-cancel");
   await settings(defaults);
   await click(".studio-models .studio-cancel");
-  check(find(".work-panel-tab-label")?.innerText.trim() === "漫剧工作台", "studio title changed");
+  check(find(".work-panel-tab-label")?.innerText.trim() === "无限画布", "wrong title");
   await until(() => find(".drama-studio")!.clientWidth >= 850, "artwork is not primary");
   const lead = find(".window-chrome-row .titlebar-nav")!.getBoundingClientRect();
   check(lead.left >= MAC_TRAFFIC_LIGHT_EDGE_DIP && lead.right < find(".work-panel-tab-button")!.getBoundingClientRect().left, "window controls overlap");
@@ -234,8 +263,10 @@ async function run() {
   check(capture[2]?.content === "Just a chat message" && !capture[2]?.studio, "canvas models leaked into chat");
   finish();
   await click(nav);
+  await click('.canvas-picker [type="submit"]');
+  await until(() => document.querySelectorAll('.image-world img').length === 2, "canvas files lost on reopen");
+  await click(".canvas-episodes");
   await until(() => find(".studio-model-button"), "no models after reopen");
-  check(picks.length === 1, "repeated directory prompt");
   await settings(custom);
   await click(".studio-models .studio-reset");
   await click('.studio-models [type="submit"]');
@@ -276,6 +307,10 @@ async function run() {
   switchTo("b");
   await until(() => find(nav), "sidebar not restored");
   await click(nav);
+  await click('.canvas-picker [type="submit"]');
+  await until(() => find(".image-start"), "missing empty board");
+  check(!find(".image-world img"), "wrong project images");
+  await click(".canvas-episodes");
   release();
   hold = undefined;
   await until(() => find(".drama-start"), "empty project not shown");

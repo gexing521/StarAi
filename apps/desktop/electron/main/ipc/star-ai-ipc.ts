@@ -3,7 +3,9 @@ import { starAiError } from "../star-ai-session";
 import type { StarAiAccount } from "../star-ai-account";
 import type { IpcRegistrar } from "./types";
 
-export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccount) {
+import { canvasImageHandler, type CanvasHost } from "../services/canvas-image";
+
+export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccount, getHost: CanvasHost) {
   const handle = (channel: string, run: (input?: unknown) => Promise<unknown>) => {
     registrar.handleWithEvent(channel, async (event, input) => {
       registrar.assertMainWindowSender(event);
@@ -13,6 +15,7 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
       return run(input);
     });
   };
+  handle(IPC.invoke.canvasImage, canvasImageHandler(getHost, account));
   handle(IPC.invoke.starAiLogin, account.login);
   handle(IPC.invoke.starAiCatalog, account.catalog);
   handle(IPC.invoke.studioVideoModels, async () => account.videoModels()?.map(row => row.model) ?? []);
