@@ -8179,8 +8179,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     let compactedBudget = this.contextBudget(
       this.liveSessionContext(withRestoration || checkpoint).messages,
     );
-    // A working set is optional. Never lose a successful summary to fit it.
-    if (restoration && compactedBudget.tokens >= compactedBudget.hardLimit) {
+    // Optional working state must not trigger another checkpoint on the next turn.
+    if (restoration && compactedBudget.tokens >= automaticCompactionThresholdFor(compactedBudget)) {
       restoration = undefined;
       compactedBudget = this.contextBudget(this.liveSessionContext(checkpoint).messages);
     }

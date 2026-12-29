@@ -4192,7 +4192,16 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   7. In the isolated overflow fixture, pause compaction after the first provider
      response exceeds the context window. Inspect the rendered assistant turn,
      then let the retry complete.
-- **Expected**: Automatic session compaction starts at
+  8. Read a temporary local file, request `new_context`, then edit a restored
+     line using the four-hex tag from the refreshed file heading. Capture the
+     Host calls and the saved summary. Repeat with a CJK approved plan whose
+     optional copy alone would take the new context from below 90% to between
+     90% and 100% of `hardLimit`.
+- **Expected**: With room for restoration, the heading includes the live tag
+   and line count. The Host refreshes the excerpt and the model can edit it
+   without requesting another Read. Under pressure, omit the supplement and
+   continue with one checkpoint below the automatic trigger. Neither case
+   saves the transient block in `summary`. Automatic session compaction starts at
    `floor(hardLimit * 0.9)` for prompt, approved-plan, and in-run turn
    preflights; the estimate includes serialized messages, the active system
    prompt, and tool schemas. A request is never issued at or above `hardLimit`.

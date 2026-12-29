@@ -547,11 +547,15 @@ export class AdhocMacUpdater extends BaseUpdater {
 
   protected doInstall(options: { isSilent: boolean; isForceRunAfter: boolean }): boolean {
     const installerPath = this.installerPath;
-    if (!installerPath || !statSync(installerPath, { throwIfNoEntry: false })?.isFile()) {
-      this.dispatchError(new Error("No downloaded macOS update archive available to install"));
+    try {
+      if (!installerPath || !statSync(installerPath, { throwIfNoEntry: false })?.isFile()) {
+        throw new Error("No downloaded macOS update archive available to install");
+      }
+      accessSync(installerPath, constants.R_OK);
+    } catch (error) {
+      this.dispatchError(error instanceof Error ? error : new Error(String(error)));
       return false;
     }
-    accessSync(installerPath, constants.R_OK);
     const target =
       this.explicitTarget !== undefined
         ? this.explicitTarget

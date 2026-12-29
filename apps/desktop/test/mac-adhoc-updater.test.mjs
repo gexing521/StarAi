@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { register } from "node:module";
@@ -87,6 +87,23 @@ test("selectMacZipUpdateFile picks architecture-matching ZIP archives over DMGs"
 
   assert.equal(selectMacZipUpdateFile(files, true)?.info.url, "StarAI-0.0.30-arm64-mac.zip");
   assert.equal(selectMacZipUpdateFile(files, false)?.info.url, "StarAI-0.0.30-x64-mac.zip");
+});
+
+test("unreadable ZIP reports one failure before a passive installer handoff", {
+  skip: process.platform === "win32" || process.getuid?.() === 0,
+}, async t => {
+  const root = await mkdtemp(join(tmpdir(), "starai-unreadable-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const zip = join(root, "pending.zip");
+  await writeFile(zip, "fixture");
+  await chmod(zip, 0);
+  const errors = [];
+  const result = AdhocMacUpdater.prototype.doInstall.call({
+    installerPath: zip, dispatchError: error => errors.push(error),
+  }, { isSilent: true, isForceRunAfter: false });
+  assert.equal(result, false);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].code, "EACCES");
 });
 
 test("AdhocMacUpdater stages the architecture ZIP without changing the installed baseline", async (t) => {

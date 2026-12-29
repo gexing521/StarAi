@@ -133,6 +133,17 @@ describe("compaction-restoration", () => {
     );
   });
 
+  it.each(["ab12", undefined, "not-a-tag"])("renders only validated structured file tags (%s)", async tag => {
+    const block = await buildPostCompactionRestoration({
+      sessionId: "fixture", mode: "agent", workspaceRoot: "/workspace",
+      host: { call: vi.fn().mockResolvedValue({ ok: true, content: { tag, totalLines: 27, content: "1:live" } }) },
+      budget: { hardLimit: 8192 }, messagesToSummarize: [],
+      fileOps: { edited: new Set(["live.ts"]), written: new Set(), read: new Set() },
+    });
+    const metadata = tag === "ab12" ? "tag: AB12, 27 lines total" : "27 lines total";
+    expect(block).toContain(`#### File \`live.ts\` (${metadata})\n1:live`);
+  });
+
   it("skips workspace file re-reads when no workspaceRoot is active", async () => {
     const hostCall = vi.fn();
     const block = await buildPostCompactionRestoration({

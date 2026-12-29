@@ -1120,7 +1120,11 @@
   DMG-only feed, close the progress window during a ZIP transfer, then retry
   with a valid ZIP. Simulate a lost archive after quitting. Repeat on a
   non-writable installation and request a storage or permission restart.
-- **Expected**: The macOS progress window shows installed and minimum versions
+  10) Under a non-root macOS user, make an isolated staged ZIP unreadable
+  before a passive bundle replacement attempt.
+- **Expected**: An unreadable archive reports one updater error and returns
+  failure without starting a helper or relaunching. The macOS progress window
+  shows installed and minimum versions
   and transfer progress. Failure or cancellation offers Retry, Open download
   page and Quit without starting business services. The official page never
   admits an obsolete binary. An unsuccessful explicit handoff reopens the

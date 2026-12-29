@@ -175,6 +175,18 @@ it("expires the approved snapshot when Stop interrupts the executing request", a
   expect(f.checkpoints[0]).not.toContain("Restored Approved Plan");
 });
 
+it("drops optional restoration before it can trigger another automatic checkpoint", async () => {
+  // The summary plus retained request fits; a second copy of the approved
+  // plan in the optional restoration would take it past the 90% trigger.
+  const summary = "摘".repeat(26_000);
+  const f = fixture([[{ id: "new", name: "new_context", args: {} }], summary, "Done."]);
+  await f.runtime.executeApprovedPlan({ ...execution, plan: "做".repeat(7_000) }, "turn-a");
+  expect(f.checkpoints).toHaveLength(1);
+  expect(f.checkpoints[0]).toContain(summary);
+  expect(f.checkpointTokens[0]).toBeLessThan(Math.floor(49_152 * 0.9));
+  expect(JSON.stringify(f.requests[2])).not.toContain("Restored Approved Plan");
+});
+
 it("counts the rendered CJK summary in the post-compaction budget", async () => {
   const measure = async (summary: string) => {
     const f = fixture(["Finished.", summary]);

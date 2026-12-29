@@ -686,9 +686,18 @@ Host execution baseline:
 - Confirmation required by default. Shell inspection never grants consent.
   In `accept-edits`, Bash still requires confirmation without a matching
   grant, even for inspection commands. Keep denials and sensitive-path
-  checks in effect. Distinguish native path separators from shell escapes,
-  literal search filters from file operands, and plain `cat` heredoc text
-  from executable input or command substitutions.
+  checks in effect. Inspect both shell-decoded operands and native spellings
+  of relative and environment-prefixed paths. Only known literal positions
+  (including flagged `jq`, `rg` and `grep` filters) skip credential-path
+  checks. Keep input files, pattern files, redirects and ambiguous arguments
+  subject to inspection. Application secret storage remains protected.
+- Parse heredoc headers and redirects before consuming bodies in order.
+  Do not treat prose copied by `cat` or `tee`, Python or Node source, or
+  comments inside substitutions as shell quoting. Inspect expandable
+  substitutions and recursively inspect shell input, including forwarded
+  documents. Distinguish case arms, arithmetic shifts and here-strings from
+  group or document boundaries. Unfinished quotes and substitutions still
+  require the stricter decision. The selected shell determines syntax support.
 - Set a mandatory 60s timeout; accept a 1s–21,600s override (D329)
 - A timeout returns `TOOL_TIMEOUT` with the effective `timeoutMs` budget and
   guidance to raise that budget or split the command

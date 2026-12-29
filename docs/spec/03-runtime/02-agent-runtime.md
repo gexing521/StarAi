@@ -584,9 +584,13 @@ The projection survives live context rebuilds; a restart derives it anew from
 the original transcript. Neither billed usage nor stored results are rewritten.
 
 **Working state.** Restore the running approved plan or goal, recently loaded
-skills and fresh local file excerpts in memory only. Charge headers and markup
-against the same CJK-aware estimate as the request, up to 20% of `hardLimit`
-and 28,000 characters. Drop the supplement before discarding a valid summary.
+skills and fresh local file excerpts in memory only. Include a valid four-hex
+Host `Read` tag and total line count when available in each file heading.
+`Edit` still enforces the current tag and the range actually read. Charge
+headers and markup against the same CJK-aware estimate as the request, up to
+20% of `hardLimit` and 28,000 characters. If adding the supplement brings the
+rebuilt context to or above the automatic trigger, omit it and recalculate
+before applying the hard limit to the summary and retained messages.
 Never copy it to another checkpoint. Completion, failure and Stop remove the
 plan snapshot before a later task. A recovery nudge lasts through retries of
 one request, not through the tool loop after a successful response.

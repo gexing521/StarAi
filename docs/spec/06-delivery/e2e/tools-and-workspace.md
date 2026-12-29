@@ -331,10 +331,18 @@ journeys cover successful reads, saves and directory browsing.
 ## E2E-014: Write/Edit/Bash triggers permission card
 
 - **Preconditions**: Agent mode; project open.
-- **Steps**: 1) Ask agent to write a file. 2) Observe permission card.
+- **Steps**: 1) Ask the agent to write a file and inspect the permission card.
+  2) Grant Bash for the session in a temporary workspace. Copy prose containing
+  an apostrophe through a quoted heredoc with the output redirect on either
+  side. Search fixture text for `foo.key` with `grep -n`.
+  3) In classifier tests only, compare literal filters with input files,
+  pattern files, redirects, native relative paths and embedded shell input.
 - **Expected**: Permission card appears inline in the originating transcript
   with tool name, workspace, arguments preview, and allow/deny
   options. It creates no backdrop or modal and does not cover another session.
+  The ordinary shell calls respect the grant without a spurious danger prompt.
+  Sensitive file access still requires the stricter decision, and protected
+  application storage remains blocked regardless of consent.
 - **Specs linked**: `04-ux/03-permission-ux.md`, `03-runtime/03-tools-and-permissions.md`
 - **Acceptance**: E (Write/Edit/Bash trigger confirmation)
 - **Milestone**: M3

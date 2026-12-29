@@ -224,9 +224,13 @@ export async function buildPostCompactionRestoration(opts: {
         if (!res?.ok || res.isError || res.denied) continue;
         const text = readResultText(res.content)?.trim();
         if (!text) continue;
-        const total = isRecord(res.content) && typeof res.content.totalLines === "number"
-          ? ` (${res.content.totalLines} lines total)` : "";
-        const header = `${heading}#### File \`${path}\`${total}`;
+        const { tag, totalLines } = isRecord(res.content) ? res.content : {};
+        const metadata = [
+          typeof tag === "string" && /^[0-9a-f]{4}$/i.test(tag) ? `tag: ${tag.toUpperCase()}` : undefined,
+          typeof totalLines === "number" && Number.isSafeInteger(totalLines) && totalLines >= 0
+            ? `${totalLines} lines total` : undefined,
+        ].filter(Boolean).join(", ");
+        const header = `${heading}#### File \`${path}\`${metadata ? ` (${metadata})` : ""}`;
         const used = append(header, text, Math.min(MAX_RESTORED_FILE_CHARS, filesRemaining - header.length - 3));
         if (used) heading = "";
         filesRemaining -= used;

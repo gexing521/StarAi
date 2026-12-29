@@ -187,3 +187,156 @@ fn preserves_native_path_boundaries_and_ordinary_shell_escapes() {
         ["echo", r"C:\work\folder\notes.txt", "one word"]
     );
 }
+
+fn assert_standard(cmd: &str) {
+    assert_eq!(
+        analyze_shell_command(cmd, None),
+        ShellSafety::Standard,
+        "{cmd}"
+    );
+}
+
+fn assert_dangerous(cmd: &str, expected: &str) {
+    let verdict = analyze_shell_command(cmd, None);
+    assert!(
+        matches!(verdict, ShellSafety::Dangerous { rule, .. } if rule == expected),
+        "{cmd}: {verdict:?}"
+    );
+}
+
+#[test]
+fn separates_input_documents_from_shell_syntax() {
+    for cmd in [
+        "cat > notes.md <<'EOF'\ndon't parse (this) as shell\nEOF",
+        "cat <<'EOF' > notes.md\nit's sample.key\nEOF",
+        "tee out.txt <<-\"END\"\n\tdon't\n\tEND",
+        "python3 - <<'PY'\n# don't parse this as shell\nprint(1)\nPY",
+        "node - <<'JS'\n// it's fine\nconsole.log(1)\nJS",
+        "echo \"$(cat <<'END' > out.txt\ndon't count ) here\nEND\n)\"",
+        "cat <<EOF\ndon't expand quotes: $USER\nEOF",
+        "cat <<'ONE' <<'TWO'\nit's\nONE\n\"\nTWO",
+        "cat <<'TXT' | tee notes.txt\ndon't treat this as shell\nTXT",
+        "cat <<\\DONE\nIt's literal\nDONE",
+    ] {
+        assert_standard(cmd);
+    }
+}
+
+#[test]
+fn inspects_document_redirects_substitutions_scripts_and_following_commands() {
+    for cmd in [
+        "cat <<'END' > sample.key\nhello\nEND",
+        "cat > sample.key <<'END'\nhello\nEND",
+        "cat <<END\n$(cat sample.key)\nEND",
+        "cat <<END\n`cat sample.key`\nEND",
+        "bash <<'END'\ncat sample.key\nEND",
+        "cat <<'END' | sh\ncat sample.key\nEND",
+        "cat <<'END' | tee out | sh\ncat sample.key\nEND",
+        "python3 - <<'PY'\nprint(open('sample.key').read())\nPY",
+        "cat <<'ONE' <<TWO\nit's\nONE\n$(cat sample.key)\nTWO",
+        "tee out <<'END'\nbody\nEND\ncat sample.key",
+    ] {
+        assert_dangerous(cmd, "SENSITIVE_PATH_ACCESS");
+    }
+    for cmd in ["cat <<'END'\nmissing terminator", "echo $(printf 'oops)"] {
+        assert_dangerous(cmd, "INCOMPLETE_SHELL");
+    }
+    for cmd in [
+        "cat <<'END' > .machine-key\ntext\nEND",
+        "sh <<'END'\ncat .machine-key\nEND",
+        "python3 - <<'END'\nprint('.machine-key')\nEND",
+    ] {
+        assert!(
+            matches!(
+                analyze_shell_command(cmd, None),
+                ShellSafety::Blocked { .. }
+            ),
+            "{cmd}"
+        );
+    }
+}
+
+#[test]
+fn substitution_comments_and_case_patterns_do_not_close_groups() {
+    for cmd in [
+        "echo $(# don't count )\nprintf ok)",
+        "echo $(case x in x) echo ok ;; *) echo no ;; esac)",
+        "echo $(case x in x) # don't\n echo ok ;; esac)",
+        "echo $(printf '%s' foo#bar)",
+        "echo $(case a in (a) case b in b) echo ok ;; esac ;; esac)",
+        r#"echo "$(echo "$(printf "%s" "ok)")")""#,
+    ] {
+        assert_standard(cmd);
+    }
+    assert_dangerous("echo $(# don't\ncat sample.key)", "SENSITIVE_PATH_ACCESS");
+}
+
+#[test]
+fn distinguishes_flagged_patterns_from_input_and_pattern_files() {
+    for cmd in [
+        "jq -r '.key' data.json",
+        "/usr/bin/jq -er '.key' data.json",
+        "rg -n 'foo.key' src/",
+        "grep -rn 'foo.key' src/",
+        "grep -i -e foo.key -e bar.key src/",
+        "rg -ne foo.key src/",
+        "rg --regexp=foo.key src/",
+        "grep -n -- '-foo.key' src/",
+        "rg -n -g '*.ts' 'foo.key' src/",
+        "grep -E -A 2 'foo.key' src/",
+        "jq --arg item value -r '.key' data.json",
+    ] {
+        assert_standard(cmd);
+    }
+    for cmd in [
+        "jq -r '.key' file.key",
+        "jq -f file.key data.json",
+        "rg -f file.key src/",
+        "rg --files file.key",
+        "grep -e pattern file.key",
+        "grep -n pattern > file.key",
+        "grep -f patterns.txt file.key",
+        "rg --unknown-mode file.key",
+        "rg -n pattern < file.key",
+        "rg -nf.env src/",
+        "grep --file=.env src/",
+        "grep -e pattern -- file.key",
+        "jq --rawfile input file.key '.key' data.json",
+        "grep -n <(printf pattern) file.key",
+    ] {
+        assert_dangerous(cmd, "SENSITIVE_PATH_ACCESS");
+    }
+}
+
+#[test]
+fn native_relative_and_variable_paths_keep_their_sensitive_components() {
+    for cmd in [
+        r"type ..\.ssh\id_rsa",
+        r"type %USERPROFILE%\.ssh\id_rsa",
+        r"type .\.env",
+        r"echo ok > ..\.env",
+        r"grep -n plain ..\.ssh\id_rsa",
+    ] {
+        assert_dangerous(cmd, "SENSITIVE_PATH_ACCESS");
+    }
+}
+
+#[test]
+fn arithmetic_shifts_and_here_strings_do_not_start_documents() {
+    for cmd in [
+        "echo $((1 << 2))",
+        "((mask = 1 << count))",
+        "printf '%s' \"$(( (1 << 4) + 1 ))\"",
+        "echo $(bits=$((1 << 2))\necho $bits)",
+        "cat <<END\nvalue: $((1 << 2))\nEND",
+        "cat <<< 'single input line'",
+    ] {
+        assert_standard(cmd);
+    }
+    for cmd in [
+        "echo $((1 << $(cat sample.key)))",
+        "((n=1 << 2)); cat sample.key",
+    ] {
+        assert_dangerous(cmd, "SENSITIVE_PATH_ACCESS");
+    }
+}
