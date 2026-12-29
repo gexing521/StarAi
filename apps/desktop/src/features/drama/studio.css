@@ -30,9 +30,9 @@
 }
 .drama-toolbar { flex: none; padding: 10px 14px 4px; }
 .drama-toolbar select { width: auto; min-width: 80px; max-width: 60%; font-weight: var(--font-weight-semibold); }
-.drama-toolbar span { margin-left: auto; font-size: var(--text-xs); color: var(--os-muted); }
-.drama-toolbar button { display: grid; place-items: center; min-width: 28px; height: 28px; border-radius: var(--radius-xs); color: var(--os-fg2); }
-.drama-toolbar button:hover { background: var(--os-hover); }
+.drama-toolbar > span { margin-left: auto; font-size: var(--text-xs); color: var(--os-muted); }
+.drama-toolbar > button { display: grid; place-items: center; min-width: 28px; height: 28px; border-radius: var(--radius-xs); color: var(--os-fg2); }
+.drama-toolbar > button:hover { background: var(--os-hover); }
 .drama-feedback { margin: 8px 14px; color: var(--ds-text-secondary); line-height: 1.6; font-size: var(--text-sm); }
 .drama-feedback[role="alert"], .drama-review [role="alert"] { color: var(--ds-warning); }
 .drama-studio .oh-story-production { display: flex; flex-direction: column; overflow: hidden; font-size: var(--text-md); }
@@ -111,3 +111,18 @@
 }
 .drama-stage { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .drama-studio .oh-story-production-tabs button { font-size: var(--text-md); }
+
+.drama-toolbar > :is(.studio-model-button, .studio-folder-button) { display: inline-flex; gap: 6px; padding-inline: 8px; font-size: var(--text-sm); white-space: nowrap; }
+.studio-folder-button span { max-width: min(20cqi, 180px); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.drama-toolbar .studio-model-button { flex-shrink: 0; background: var(--os-l1); }
+.drama-review :is(label, select) { min-width: 0; max-width: 100%; width: 100%; }
+.studio-models .studio-reset { margin-right: auto; }
+.studio-models p, .studio-voice p { color: var(--os-muted); font-size: var(--text-sm); }
+.studio-reviewed-model { font: var(--text-sm) var(--font-mono); color: var(--os-fg2); }
+.studio-layout .studio-composer-model { max-width: 92px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: var(--ds-text-secondary); font-size: var(--text-xs); }
+@container studio (max-width: 560px) {
+  .studio-folder-button span, .drama-toolbar > svg { display: none; }
+  .drama-toolbar > select { max-width: 32%; min-width: 52px; }
+  .drama-toolbar { gap: 4px; padding-inline: 8px; }
+  .drama-toolbar > span { overflow: hidden; white-space: nowrap; }
+}

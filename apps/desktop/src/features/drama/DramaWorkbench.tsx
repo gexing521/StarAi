@@ -4,6 +4,9 @@ import { Clapperboard, RefreshCw } from "lucide-react";
 import { Button, Select, Textarea, TooltipButton } from "../../components/ui";
 import { useAppStore } from "../../stores/app-store";
 import { MediaSession } from "./Media";
+import { StudioSettings } from "./StudioSettings";
+import { VoiceDialog } from "./VoiceDialog";
+import { useStudio } from "./studio-layout";
 import { OverviewBoard } from "./oh-story/OverviewBoard";
 import { AssetBoard, ShotBoard } from "./oh-story/ShotBoards";
 import { SequenceBoard } from "./oh-story/SequenceBoard";
@@ -31,6 +34,7 @@ export default function DramaWorkbench({ sessionId }: { sessionId: string }) {
 
 function Project({ sessionId, memory }: { sessionId: string; memory: TabMemory }) {
   const { t } = useTranslation();
+  const choices = useStudio()?.choices;
   const { snapshot, directory, directories, busy, running, error, truncated, choose, refresh } = useDramaProject(sessionId, memory);
   return <MediaSession.Provider value={sessionId}>
     <section className="drama-studio" aria-label={t("panel.drama")}>
@@ -43,7 +47,10 @@ function Project({ sessionId, memory }: { sessionId: string; memory: TabMemory }
         <TooltipButton tooltip={t("drama.refresh")} ariaLabel={t("drama.refresh")} onClick={refresh} disabled={busy}>
           <RefreshCw size={14} aria-hidden />
         </TooltipButton>
+        <StudioSettings />
       </header>
+      {choices?.failed && <p role="status" className="drama-feedback">{t("drama.localOnly")}</p>}
+      {choices?.allowed && !choices.binding && <p role="alert" className="drama-feedback">{t("drama.chooseModel", { id: choices.models.modelId })}</p>}
       {(truncated || snapshot?.truncated) && <p role="alert" className="drama-feedback">{t("drama.truncated")}</p>}
       {error ? <p role="alert" className="drama-feedback">{t(`drama.${error}`)}</p>
         : (snapshot || (!directory && !busy)) && <Episode key={snapshot?.directory ?? ""} {...{ sessionId, memory, snapshot, refresh }} />}
@@ -63,6 +70,8 @@ function Episode({ sessionId, memory, snapshot, refresh }: {
     {snapshot ? <Boards {...{ sessionId, snapshot, actions, refresh }} />
       : <StartEpisode actions={actions} />}
     {proposal && <Review proposal={proposal} actions={actions} />}
+    {actions.voiceTarget && actions.voiceModel && snapshot && <VoiceDialog target={actions.voiceTarget} model={actions.voiceModel}
+      versions={snapshot.versions} prepare={actions.prepareVoice} close={() => actions.setVoiceTarget(undefined)} />}
     {snapshot && !proposal && view.selectedId && actions.selectionName && view.section !== "canvas" && <div className="drama-selection">
       <strong>{actions.selectionName}</strong>
       <Button variant="ghost" size="sm" onClick={() => actions.edit(view.selectedId)} disabled={!canPrompt}>{t("drama.write")}</Button>
@@ -122,7 +131,7 @@ function Boards({ sessionId, snapshot, actions, refresh }: {
     </details>}
     <div key={view.section} role="tabpanel" id="drama-board" aria-labelledby={`drama-${view.section}`} data-section={view.section}>
       {view.section === "overview" && <OverviewBoard {...props} />}
-      {view.section === "shots" && <ShotBoard {...props} {...{ onCreateJob, submittingIds }} onBatch={actions.onBatch} />}
+      {view.section === "shots" && <ShotBoard {...props} {...{ onCreateJob, submittingIds }} onBatch={actions.onBatch} onVoice={actions.setVoiceTarget} />}
       {view.section === "assets" && <AssetBoard {...props} {...{ onCreateJob, submittingIds }} onWriteImagePrompts={actions.onWriteImagePrompts} onPrepareMusic={actions.onPrepareMusic} />}
       {view.section === "canvas" && <ProductionCanvas {...props} onPrepare={onCreateJob} onWriteImagePrompts={actions.onWriteImagePrompts} />}
       {view.section === "sequence" && <SequenceBoard {...props} versions={actions.visual} production={production} episodeDirectory={directory} onCompose={actions.onCompose} />}
@@ -172,6 +181,7 @@ function Review({ proposal, actions }: { proposal: Proposal; actions: Actions })
         <Textarea autoFocus rows={5} aria-label={t("drama.instruction")} maxLength={8000} placeholder={t("drama.hint")} value={text} onChange={e => setText(e.target.value)} />
       </> : <>
         <h3 id="drama-review-title">{t("drama.confirm")} · {t(`drama.kind.${proposal.job.kind}`)} × {proposal.job.expectedOutputs}</h3>
+        {proposal.model && <strong className="studio-reviewed-model">{proposal.model}</strong>}
         <p>{t(proposal.job.kind === "composition" ? "drama.localCut" : "drama.cost")}</p>
         {proposal.repeat && <p role="alert">{t("drama.checkFirst")}</p>}
         {proposal.items.map(item => <div className="drama-item" key={item.id}><strong>{item.id}</strong><p>{item.prompt}</p>

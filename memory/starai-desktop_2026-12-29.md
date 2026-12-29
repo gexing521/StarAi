@@ -30,3 +30,9 @@
 
 - Renamed the studio entry in the sidebar and its visibility setting in all nine locales. Kept the studio tab title, navigation behavior and stored preference unchanged.
 - Verified the Chinese label and adjacent order in Electron, with 26 desktop tests, 32 localization tests, five shared tests, typecheck and lint passing.
+
+## Select an Infinite canvas workspace and models
+
+- Require a native single-folder choice before opening a new canvas workspace. The toolbar changes folders or edits the four folder-specific defaults: `gpt-image-2.6-sunburst`, `minimax-h3`, `starai-doubao-seed-audio-1-5-reference` and `gpt-6.3-astra`. Exclude the withdrawn 768p route. Shot dialogue accepts a local image or recording and stays separate from music.
+- Pass the selected route and model IDs through desktop prompts and queued turns. Resolve the active media model before Host authorization, keep the session worktree root, and leave regular chat preferences alone.
+- Against `25d45eec0` on macOS arm64, 347 targeted desktop tests (including offline Electron), 67 Agent Host, 194 Host Runtime, 1,568 shared and 32 localization tests passed. Verified literal H3 submission with a mock transport and no live spend. Package builds, desktop typecheck and production build, lint and diff checks passed. Architecture checks still report only the three unchanged oversized Rust computer modules.

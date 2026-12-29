@@ -8,7 +8,17 @@ import type { PermissionDecision, Risk } from "./permissions.js";
 import type { ThinkingLevel } from "./models.js";
 import type { RacpPermissionMode } from "../racp.js";
 
+/** Explicit desktop canvas choices, never inferred from transcript text. */
+export type StudioTurnModels = {
+  providerId: string;
+  modelId: string;
+  image: string;
+  video: string;
+  voice: string;
+};
+
 export type AgentPromptRequest = {
+  studio?: StudioTurnModels;
   sessionId: string;
   content: string;
   /** Explicit user request to start a fresh builtin Goal, never inferred from text. */
@@ -139,6 +149,7 @@ export type QueuedTurnSummary = {
 };
 
 export type AgentQueuePushRequest = {
+  studio?: StudioTurnModels;
   sessionId: string;
   content: string;
   startGoal?: boolean;

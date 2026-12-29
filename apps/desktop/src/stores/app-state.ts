@@ -259,12 +259,14 @@ export type AppState = {
     draft?: ComposerDraftSnapshot,
     targetSessionId?: string,
     onAccepted?: (sessionId: string) => void,
+    studio?: import("@pi-desktop/shared").StudioTurnModels,
   ) => Promise<boolean>;
   steerPrompt: (content: string, draft?: ComposerDraftSnapshot) => Promise<boolean>;
   enqueuePrompt: (
     content: string,
     draft?: ComposerDraftSnapshot,
     sessionId?: string,
+    studio?: import("@pi-desktop/shared").StudioTurnModels,
   ) => Promise<boolean>;
   removeQueuedPrompt: (promptId: string) => void;
   /** Move one waiting row past its neighbour; promoted rows stay locked. */

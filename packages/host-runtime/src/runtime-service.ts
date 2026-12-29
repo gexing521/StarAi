@@ -256,6 +256,7 @@ export class RuntimeService implements RuntimePort {
     if (sessionId.startsWith("native-pi:")) {
       throw typedError("Native Pi sessions are not available on a headless host", "NATIVE_PI_UNSUPPORTED");
     }
+    if (request.studio) throw typedError("Canvas prompts require the desktop runtime", ErrorCodes.INVALID_ARGUMENT);
     if (request.attachments?.length) {
       throw typedError("Prompt attachments are not supported by the headless runtime yet", ErrorCodes.INVALID_ARGUMENT);
     }

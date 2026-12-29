@@ -3,9 +3,17 @@
 **Drama studio.** The optional `drama` sidebar module is labeled **Infinite canvas**
 and appears directly below **Plugin marketplace**. It opens one native work
 panel tab beside the owning local conversation (ADR 0028). The sidebar
-preference defaults to visible. If necessary, pick a local project and
-materialize its draft conversation. Never use the active global project as a
-substitute for a session or worktree root.
+preference defaults to visible. First entry requires a native single-folder
+selection, even in a local project. Only materialize a draft after confirmation.
+Remember confirmed folders locally and offer a folder switch in the toolbar.
+Never use the active global project as a substitute for a session or worktree root.
+
+**Models** edits folder-local image, video, voiceover and text choices. Save,
+cancel and restore defaults are explicit. The canvas composer opens the same
+settings. An unavailable model is not a reason to silently select a different
+route. Studio turns do not repin chat sessions or change account preferences.
+Review media with the selected model name; voiceover belongs to a shot and
+can use a local image or recording. Music remains independent.
 
 The studio projects Oh Story `short-drama/v1` Markdown into overview, shot,
 asset, canvas, edit and job views. Open a source at its line in the regular

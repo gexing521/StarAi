@@ -316,6 +316,7 @@ export const IPC = {
     remoteHostSyncProviders: "pi-desktop/remoteHost/syncProviders",
     starAiLogin: "pi-desktop/starai/login",
     starAiCatalog: "pi-desktop/starai/catalog",
+    studioVideoModels: "pi-desktop/starai/studio-video-models",
     starAiActivate: "pi-desktop/starai/activate",
     starAiSetVideoModel: "pi-desktop/starai/set-video-model",
     starAiLogout: "pi-desktop/starai/logout",

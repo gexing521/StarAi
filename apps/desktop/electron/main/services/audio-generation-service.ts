@@ -169,9 +169,11 @@ async function envelope(response: Response): Promise<Args> {
 export function createAudioGenerationTool(options: {
   dataDir: string;
   getHost: () => Pick<HostProcess, "call"> | null;
+  studioRoot?: (sessionId: string) => string | undefined;
   getStarAi: () => Pick<StarAiAccount, "studioAudio"> | undefined;
 }): LocalToolHandler {
   return async ({ sessionId, toolCallId, args, signal: parent }) => {
+    const studio = options.studioRoot?.(sessionId);
     let taskId: string | undefined;
     const signal = AbortSignal.any([parent, AbortSignal.timeout(VIDEO_GENERATION_TIMEOUT_MS)]);
     try {
@@ -197,7 +199,7 @@ export function createAudioGenerationTool(options: {
       if (input.kind === "generate") {
         const { session } = await host.call<{ session?: { projectPath?: string } }>("session.get", { id: sessionId, messageLimit: 1 });
         if (!session) throw new AudioError("SESSION_NOT_FOUND", "Session unavailable.");
-        const roots = { dataDir: options.dataDir, scratchPath: dir.path, projectPath: session.projectPath };
+        const roots = { dataDir: options.dataDir, scratchPath: dir.path, projectPath: studio ?? session.projectPath };
         const form = new FormData();
         const images = input.image ? await imageInputLoader(roots)([input.image]) : [];
         const load = mediaInputLoader({ ...roots, imageBytes: images[0]?.bytes.length ?? 0, signal });

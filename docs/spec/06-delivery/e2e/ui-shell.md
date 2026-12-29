@@ -5,9 +5,17 @@
 
 ## E2E-SIDEBAR-drama-studio
 
-- In a local project, choose Infinite canvas below Plugin marketplace to open Drama studio. A draft becomes a session;
-  reopening shows the same tab beside chat. Canceling the folder picker or
-  navigating away while it is open must not attach a studio to another session.
+- Choose Infinite canvas below Plugin marketplace with a local chat already open.
+  Cancel the first folder picker: no reads, new session or new tab. Pick one
+  folder, materialize a draft if needed, then reopen without a second prompt.
+  Verify changing folders preserves the previous session. Navigating away
+  while picking must not attach a studio to another session.
+- Verify `gpt-image-2.6-sunburst`, `minimax-h3`, `starai-doubao-seed-audio-1-5-reference`
+  and `gpt-6.3-astra` in Models. Cancel edits, then save alternatives, reopen
+  and restore defaults. Check the voiceover reference gate and generation review.
+  Verify queued requests keep their model IDs, the Host reviews the same media
+  arguments that go to the tool, and ordinary chat retains its original route.
+  An empty catalog or a stale `minimax_h3_768p` entry must not trigger a fallback.
 - In a 1280 × 800 window with 12 shots, check six complete cards are visible,
   the Agent is on the right, and sidebar and window controls do not overlap.
   Select shot 07 with a draft already in the composer. Remove the chip, then

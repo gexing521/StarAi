@@ -473,12 +473,14 @@ export function Composer({
   composerTransformInvalidateRef.current = composerTransformController.invalidate;
 
   const studio = useStudio();
+  const canvas = studio?.choices;
+  const readyToSend = canvas ? !!canvas.binding : modelReady;
   const submitController = useComposerSubmit({
     shot: studio?.shot,
     value,
     draftKey,
     activeSessionId,
-    modelReady,
+    modelReady: readyToSend,
     invalidateComposerTransforms,
     sendBlocked,
     localCommandsAllowed: localToolsAllowed,
@@ -486,7 +488,8 @@ export function Composer({
     pasting,
     activeFileReferences,
     t,
-    sendPrompt,
+    sendPrompt: canvas ? (content, draft, id, accepted) => canvas.binding && id === activeSessionId
+      ? sendPrompt(content, draft, id, accepted, canvas.binding) : Promise.resolve(false) : sendPrompt,
     steerPrompt,
     sendQueuedNow,
     queuedPrompts,
@@ -702,7 +705,8 @@ export function Composer({
             modelFastMode={sessionFastModeActive(provider, modelId, activeSession ?? draftConfiguration)}
             contextUsage={composerContextUsage ?? null}
             value={value}
-            modelReady={modelReady}
+            modelReady={readyToSend}
+            canvas={canvas}
             sendBlocked={sendBlocked}
             composerTransforms={composerTransforms}
             activeTransformKey={composerTransformController.activeTransformKey}

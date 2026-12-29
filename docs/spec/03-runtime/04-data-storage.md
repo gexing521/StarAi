@@ -1020,7 +1020,12 @@ CREATE UNIQUE INDEX idx_turn_queue_idempotency
   restart. They are metadata only: queue recovery still does not replay work.
   `IDEMPOTENCY_CONFLICT`. A session holds at most eight entries.
 - `attachments_json` keeps the prompt's attachment references; bytes stay in
-  the session scratch or project root like any other prompt attachment.
+  the session scratch or project root like any other prompt attachment. Ordinary
+  records keep their array shape. For a desktop canvas turn the Host adapter
+  stores `{ kind: "studio/v1", files, models }` in that opaque JSON field, with
+  only route and model IDs alongside the file references. It decodes the
+  envelope before dispatch. No project roots, credentials or model configuration
+  are persisted in this field.
 - After a restart the module lists every entry, holds each session's queue
   until a controller attaches, and drains one entry after the active turn's
   terminal event. Deleting the session cascades to its entries.

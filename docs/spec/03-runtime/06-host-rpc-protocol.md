@@ -518,7 +518,11 @@ to later refresh and inference; the vendor picker does not collect them.
   an already promoted entry with `CONFLICT`; `queueReorder` swaps one
   non-promoted entry with its adjacent non-promoted neighbour and reports
   `{ moved }`. Listing and delivery order is `priority ASC` for promoted entries
-  followed by `position ASC` for the rest
+  followed by `position ASC` for the rest. A desktop canvas prompt carries its
+  model selection and file references together in the versioned `studio/v1`
+  queue payload (see §4.6b of the data storage spec). Such an entry waits for
+  its own turn even when promoted: steering cannot change the running model.
+  The desktop validates the route again on dispatch. No RACP input fields change.
 - `session.endTurn` — atomically moves a running turn to its terminal state and
   conditionally returns the newly created notification for `completed`/`error`;
   returns no notification when `createNotification=false`, for `aborted`, or

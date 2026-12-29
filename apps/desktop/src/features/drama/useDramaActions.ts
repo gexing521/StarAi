@@ -1,3 +1,4 @@
+import type { StudioTurnModels } from "@pi-desktop/shared";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sessionAllows } from "../../lib/remote-session-safety";
@@ -23,6 +24,8 @@ interface Edit {
 }
 interface Render {
   type: "render";
+  binding: StudioTurnModels;
+  model?: string;
   request: string;
   job: ProductionJob;
   items: RenderItem[];
@@ -61,6 +64,9 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
   }, [view.jobs, queue, running, snapshot, update]);
 
   const studio = useStudio();
+  const choices = studio?.choices;
+  const [voiceTarget, setVoiceTarget] = useState<string>();
+  useEffect(() => { setNotice(undefined); }, [choices?.models]);
   const publish = studio?.setShot;
   const [attached, setAttached] = useState<{ id: string }>();
   const selectedIndex = production?.shots.findIndex(shot => shot.id === view.selectedId) ?? -1;
@@ -129,9 +135,16 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
     else openFile(target.path, content.slice(0, target.offset).split("\n").length);
   }
 
-  function prepare(kind: ProductionJobKind, candidates: { id: string; prompt: string }[]) {
+  function prepare(kind: ProductionJobKind, candidates: { id: string; prompt: string }[], voice?: { path?: string }) {
     if (!production || !snapshot || current().submitting) return;
     setNotice(undefined);
+    const binding = choices?.binding;
+    if (!binding) { choices?.show(); return; }
+    if (kind === "video" && !choices.videos?.includes(binding.video)) {
+      setNotice(t("drama.chooseModel", { id: binding.video }));
+      return;
+    }
+    const model = kind === "composition" ? undefined : kind === "audio" ? voice ? binding.voice : "starai-music" : binding[kind];
     const composing = kind === "composition";
     const ids = composing ? [directory] : candidates.map(item => item.id);
     const overlaps = (job: ProductionJob) => job.kind === kind && (job.targetIds ?? [job.targetId]).some(id => ids.includes(id));
@@ -146,15 +159,15 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
       const shot = production.shots.find(item => item.id === candidate.id || item.motion?.id === candidate.id || item.group?.id === candidate.id);
       const refs = referencesForTarget(candidate.id, production, versions, view.selections, versions, view.references);
       const frame = kind === "video" && shot ? selectShotVersion(shot, versions, view.selections, "image") : undefined;
-      const paths = [frame, ...refs].flatMap(ref => ref?.path ? [ref.path] : []);
+      const paths = kind === "audio" ? (voice?.path ? [voice.path] : []) : [frame, ...refs].flatMap(ref => ref?.path ? [ref.path] : []);
       return { ...candidate, references: [...new Set(paths)],
         seconds: kind === "video" ? shot?.group?.durationSeconds ?? shot?.motion?.durationSeconds ?? shot?.durationSeconds : undefined,
         aspectRatio: kind === "audio" ? undefined : parseEpisodeAspect(snapshot.documents, directory) === "tall" ? "9:16" : "16:9" };
     });
     try {
-      const request = composing ? compositionRequest(production, job, sequence, versions) : generationRequest(production, job, items);
+      const request = composing ? compositionRequest(production, job, sequence, versions) : generationRequest(production, job, items, model);
       const repeat = view.jobs.some(item => overlaps(item) && item.status === "dispatched_unknown");
-      setProposal({ type: "render", request, job, items, repeat });
+      setProposal({ type: "render", request, job, items, repeat, model, binding });
     } catch { setNotice(t("drama.fixDocument")); }
   }
 
@@ -162,12 +175,14 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
     if (current().submitting || !ownsTab(sessionId, memory, snapshot?.directory ?? "")) return;
     const state = useAppStore.getState();
     if (!sessionAllows(state.sessions.find(item => item.id === sessionId), "canPrompt")) return;
+    const binding = action.type === "render" ? action.binding : choices?.binding;
+    if (!binding || !choices?.allowed) { if (!proposal) choices?.show(); return; }
     update({ submitting: true });
     setNotice(undefined);
     let accepted = false;
     try {
       const request = action.type === "render" ? action.request : documentRequest(directory, instruction, action.targetId, action.path);
-      accepted = await state.sendPrompt(request, undefined, sessionId);
+      accepted = await state.sendPrompt(request, undefined, sessionId, undefined, binding);
     } catch {
       accepted = false;
     } finally {
@@ -184,6 +199,12 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
 
   return { view, update, running, queue, sequence, visual, submittingIds, canPrompt, proposal, notice, edit, navigate, openFile, submit,
     select, selectionName, activeCount: active.length, revealChat: studio?.reveal,
+    voiceTarget, setVoiceTarget, voiceModel: choices?.models.voice,
+    prepareVoice: (prompt: string, path?: string) => {
+      if (!voiceTarget || (path && !versions.some(version => version.path === path))) return;
+      setVoiceTarget(undefined);
+      prepare("audio", [{ id: voiceTarget, prompt }], { path });
+    },
     close: () => { if (!current().submitting) { setProposal(undefined); setNotice(undefined); } },
     onCreateJob: async (id: string, kind: "image" | "video", prompt: string) => prepare(kind, [{ id, prompt }]),
     onPrepareMusic: async (item: { id: string; prompt?: string }) => prepare("audio", [{ id: item.id, prompt: item.prompt ?? "" }]),

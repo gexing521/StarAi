@@ -1,6 +1,7 @@
 import { composerReferenceProject } from "../composer-file-references";
 import { backgroundContinuationOrigin, backgroundCompletionMessage } from "../runtime/background-continuations";
 import { expandMcpInvocation } from "../composer-mcp";
+import { studioModels, studioLaunch } from "../runtime/studio-turn";
 import { IPC, ErrorCodes, compactionRecordId, composeMentionPrompt, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@pi-desktop/shared";
 import { modePermissionFor } from "@pi-desktop/shared";
 import type { FinishTurn } from "../runtime/plans";
@@ -216,6 +217,7 @@ export function registerAgentIpc({
     const background = backgroundContinuationOrigin(req);
     const startGoal = goalStartRequested(req);
     if (!sidecar) throw new Error("sidecar unavailable");
+    const studio = studioModels(req.studio, req.sessionId);
     const voiceOrigin = parseVoiceOrigin(req.voiceOrigin);
     if (req.sessionId.startsWith("native-pi:")) {
       if (startGoal) rejectNativeAgentOperation(req.sessionId);
@@ -375,11 +377,7 @@ export function registerAgentIpc({
       session = refreshed.session ?? session;
     }
 
-    const launch = await resolveAgentRuntimeLaunch(
-      req.sessionId,
-      session,
-      settings,
-    );
+    const launch = await resolveAgentRuntimeLaunch(req.sessionId, session, settings, studioLaunch(studio, session));
     sidecar.setProjectInstructionRoot(req.sessionId, launch.workspaceRoot ?? launch.projectPath);
 
     // Open a durable turn row, then persist the user message under it.
@@ -394,7 +392,9 @@ export function registerAgentIpc({
       throw new Error("session.beginTurn returned no turn");
     }
     activeTurns.set(req.sessionId, durableTurnId);
-    recordTurnStart(req.sessionId, durableTurnId, turnModel);
+    recordTurnStart(req.sessionId, durableTurnId, studio ? {
+      ...turnModel, studio, studioRoot: launch.workspaceRoot ?? session.projectPath,
+    } : turnModel);
     activeTurnUsages.delete(req.sessionId);
 
     // A staged mode claims its run for this durable turn before anything runs;

@@ -15,6 +15,7 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
   };
   handle(IPC.invoke.starAiLogin, account.login);
   handle(IPC.invoke.starAiCatalog, account.catalog);
+  handle(IPC.invoke.studioVideoModels, async () => account.videoModels()?.map(row => row.model) ?? []);
   handle(IPC.invoke.starAiActivate, account.activate);
   handle(IPC.invoke.starAiSetVideoModel, account.setVideoModel);
   handle(IPC.invoke.starAiLogout, account.logout);

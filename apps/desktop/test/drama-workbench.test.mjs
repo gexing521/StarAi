@@ -212,3 +212,53 @@ test("only accepted ordinary text consumes the current shot; failed sends restor
   await send()();
   assert.deepEqual(events, ["clear", "scoped:trim", "history:trim", "dismiss"]);
 });
+
+test("canvas choices are bounded per project and cannot inherit a different paid provider", async t => {
+  const vite = await createServer({ root, configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+  t.after(() => vite.close());
+  const { preferences, workspaces, resolveChat, chatRoutes } = await vite.ssrLoadModule("/src/features/drama/studio-models.ts");
+  const defaults = preferences();
+  assert.deepEqual(defaults, { modelId: "gpt-6.3-astra", video: "minimax-h3", image: "gpt-image-2.6-sunburst", voice: "starai-doubao-seed-audio-1-5-reference" });
+  let raw = "invalid";
+  const db = { getItem: () => raw, setItem: (_, data) => { raw = data; } };
+  const store = workspaces(db);
+  assert.equal(store.last(), undefined);
+  store.remember("/a", { ...defaults, providerId: "missing", video: "current-video", secret: "not persisted" });
+  store.remember("/b");
+  assert.deepEqual(store.find("/b").models, defaults);
+  assert.doesNotMatch(raw, /not persisted/);
+  const restored = workspaces(db).find("/a/").models;
+  assert.equal(restored.video, "current-video");
+  const provider = { id: "starai-managed-group", name: "managed", enabled: true, authKind: "none",
+    starAiGroup: { id: "group", chatModels: [defaults.modelId] }, models: [{ id: defaults.image }, { id: defaults.modelId }] };
+  const routes = chatRoutes({ providers: [provider, { ...provider, id: "disabled", enabled: false }], providerModels: {} });
+  assert.equal(routes.length, 1);
+  assert.equal(resolveChat(defaults, routes).providerId, provider.id);
+  assert.equal(resolveChat(restored, routes), undefined);
+  for (let i = 0; i < 40; i++) store.remember(`/project-${i}`);
+  assert.equal(store.find("/a"), undefined);
+  assert.equal(store.last(), "/project-39");
+  assert.equal(workspaces({ ...db, setItem() { throw Error("unavailable"); } }).remember("/a"), false);
+});
+
+test("batch and voice requests name each exact model and keep voice references apart from music", async t => {
+  const vite = await createServer({ root, configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
+  t.after(() => vite.close());
+  const load = file => vite.ssrLoadModule(`/src/features/drama/${file}.ts`);
+  const { parseEpisodeProduction } = await load("oh-story/drama-production");
+  const { generationRequest } = await load("requests");
+  const production = parseEpisodeProduction(docs, dir);
+  const targets = ["SHOT-001", "SHOT-002"];
+  const items = targets.map(id => ({ id, prompt: "hello", references: [] }));
+  const job = { id: "job", kind: "image", expectedOutputs: 2, targetIds: targets };
+  const batch = generationRequest(production, job, items, "gpt-image-2.6-flare");
+  assert.equal(batch.match(/"model": "gpt-image-2.6-flare"/g).length, 2);
+  const audio = { id: "job", kind: "audio", expectedOutputs: 1, targetId: targets[0] };
+  const model = "starai-doubao-seed-audio-1-5-reference";
+  const voice = references => generationRequest(production, audio, [{ ...items[0], references }], model);
+  assert.throws(() => voice([]));
+  assert.throws(() => voice(["EP02/source.wav"]));
+  assert.match(voice([`${dir}/素材/source.wav`]), /"audio": \[/);
+  assert.match(voice([`${dir}/素材/source.png`]), /"image": "/);
+  assert.match(generationRequest(production, audio, [items[0]]), /"model": "starai-music"/);
+});

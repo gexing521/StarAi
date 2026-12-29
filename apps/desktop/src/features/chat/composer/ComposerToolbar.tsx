@@ -50,6 +50,7 @@ export type ComposerToolbarProps = {
   pickAndAttach: () => Promise<void>;
   configureActiveSession: AppState["configureActiveSession"];
   showToast: AppState["showToast"];
+  canvas?: ReturnType<typeof import("../../drama/useStudioModels").useStudioModels>;
   modelMenu: ModelMenuController;
   modelLabel: string;
   modelGroupLabel?: string;
@@ -94,6 +95,7 @@ export function ComposerToolbar({
   pickAndAttach,
   configureActiveSession,
   showToast,
+  canvas,
   modelMenu,
   modelLabel,
   modelGroupLabel,
@@ -193,7 +195,10 @@ export function ComposerToolbar({
       <div className="composer-right">
         {localToolsAllowed ? <ComposerControlSlots side="right" /> : null}
         {contextUsage ? <ContextUsageInspector {...contextUsage} /> : null}
-        <ComposerModelPicker
+        {canvas ? <TooltipButton className="studio-composer-model" tooltip={t("drama.models")}
+          ariaLabel={t("drama.models")} onClick={canvas.show} disabled={!canvas.allowed}>
+          {canvas.models.modelId}
+        </TooltipButton> : <ComposerModelPicker
           t={t}
           controller={modelMenu}
           modelLabel={modelLabel}
@@ -206,7 +211,7 @@ export function ComposerToolbar({
           controlsBlocked={controlsBlocked}
           onCloseOtherMenus={() => setPermissionOpen(false)}
           onOpenModelSettings={() => useAppStore.getState().setSettingsTab("agent")}
-        />
+        />}
         {composerTransforms.map((transform) => {
           const key = `${transform.pluginId}/${transform.id}`;
           const isActive = activeTransformKey === key;

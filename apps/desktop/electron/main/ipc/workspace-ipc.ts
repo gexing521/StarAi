@@ -469,9 +469,9 @@ export function registerWorkspaceIpc({
     setCurrentWorkspacePath(res.workspace?.path ?? result.filePaths[0]);
     return { workspace: await withGitBranch(res.workspace), canceled: false };
   });
-  handle(IPC.invoke.projectPickFolders, async () => {
+  handle(IPC.invoke.projectPickFolders, async (mode?: unknown) => {
     const result = await openProjectPicker({
-      properties: ["openDirectory", "multiSelections", "createDirectory"],
+      properties: mode === "single" ? ["openDirectory", "createDirectory"] : ["openDirectory", "multiSelections", "createDirectory"],
     });
     if (!result || result.canceled || result.filePaths.length === 0) {
       return { folders: [], canceled: true };

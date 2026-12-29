@@ -1,4 +1,10 @@
 export const dramaEn = {
+  folder: "Change working folder", models: "Models", resetModels: "Restore defaults",
+  modelScope: "These choices apply to this folder in Infinite canvas only. Regular chat keeps its own model.",
+  model: { image: "Image model", video: "Video model", voice: "Voice model", text: "Text model" },
+  missingModel: "{{id}} · Unavailable", chooseModel: "{{id}} is unavailable. Choose another model in Models.",
+  voice: "Voiceover", lines: "Dialogue or narration", voiceReference: "Reference photo or recording",
+  voiceHint: "Choose an image or recording you have permission to use. You can also put one in the episode’s 素材 folder and reload.", next: "Review",
   overview: "Overview", shots: "Shots", assets: "Assets", canvas: "Canvas", sequence: "Edit", tasks: "Jobs",
   showChat: "Show Agent", hideChat: "Hide Agent", resizeChat: "Resize conversation", detach: "Remove shot from message",
   shot: "Shot {{number}} · {{title}}", details: "Details", targets: "{{total}} items", focus: "Focus current", localOnly: "Local save unavailable. Keep this tab open to retain changes.",
@@ -26,6 +32,12 @@ export const dramaEn = {
 };
 
 export const dramaZhCN = {
+  folder: "更换工作目录", models: "模型设置", resetModels: "恢复默认",
+  modelScope: "仅用于当前目录的无限画布，不影响普通对话。",
+  model: { image: "生图模型", video: "视频模型", voice: "配音模型", text: "文本模型" },
+  missingModel: "{{id}} · 暂不可用", chooseModel: "{{id}} 暂不可用，请在「模型设置」中改选。",
+  voice: "配音", lines: "台词或旁白", voiceReference: "参考图片或录音",
+  voiceHint: "请选择有权使用的图片或录音。也可以将文件放入本集的「素材」目录后刷新。", next: "预览请求",
   overview: "总览", shots: "分镜", assets: "资产", canvas: "画布", sequence: "编排", tasks: "任务",
   showChat: "展开 Agent", hideChat: "收起 Agent", resizeChat: "调整对话宽度", detach: "移除镜头上下文",
   shot: "镜头 {{number}} · {{title}}", details: "详情", targets: "{{total}} 项", focus: "聚焦当前", localOnly: "本地保存不可用，请保持标签页打开以保留修改。",
@@ -52,6 +64,12 @@ export const dramaZhCN = {
 };
 
 export const dramaZhTW = {
+  folder: "更換工作目錄", models: "模型設定", resetModels: "恢復預設",
+  modelScope: "僅用於目前目錄的無限畫布，不影響一般對話。",
+  model: { image: "生圖模型", video: "影片模型", voice: "配音模型", text: "文字模型" },
+  missingModel: "{{id}} · 暫時無法使用", chooseModel: "{{id}} 暫時無法使用，請在「模型設定」中改選。",
+  voice: "配音", lines: "臺詞或旁白", voiceReference: "參考圖片或錄音",
+  voiceHint: "請選擇有權使用的圖片或錄音。也可將檔案放入本集的「素材」目錄後重新整理。", next: "預覽請求",
   overview: "總覽", shots: "分鏡", assets: "資產", canvas: "畫布", sequence: "編排", tasks: "任務",
   showChat: "展開 Agent", hideChat: "收起 Agent", resizeChat: "調整對話寬度", detach: "移除鏡頭上下文",
   shot: "鏡頭 {{number}} · {{title}}", details: "詳情", targets: "{{total}} 項", focus: "聚焦目前項目", localOnly: "無法在本機儲存，請保持分頁開啟以保留修改。",

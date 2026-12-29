@@ -159,6 +159,9 @@ export class AgentSidecar {
   // work panel's WebContentsView) — host-core never sees these.
   private localToolControllers = new Map<string, AbortController>();
   private localTools = new Map<string, LocalToolHandler>();
+  /** Resolve turn-specific model arguments before the Host reviews this exact call. */
+  prepareMedia?: (sessionId: string, tool: string, args: unknown) =>
+    { args: unknown; current: () => boolean } | { error: LocalToolResult } | undefined;
   private localToolTimers = new Set<ReturnType<typeof setTimeout>>();
   private projectInstructionResolver: ProjectInstructionResolver | null = null;
   // The sidecar may request a path, but it never chooses the project root.
@@ -308,6 +311,12 @@ export class AgentSidecar {
       return await Promise.race([
         (async () => {
           if (hostAuthorised) {
+            const prepared = !computerUse && this.prepareMedia?.(input.sessionId, String(params.toolName), input.args);
+            if (prepared && "error" in prepared) return prepared.error;
+            if (prepared) {
+              input = { ...input, args: prepared.args };
+              params = { ...params, args: prepared.args };
+            }
             if (imageGeneration) imageGenerationPrompts(input.args);
             // Catalog discovery has no prompt. It still uses the same Host gate.
             if (videoGeneration && (input.args as { listModels?: unknown } | null)?.listModels !== true) {
@@ -317,6 +326,7 @@ export class AgentSidecar {
             const gate = await this.host.call<LocalToolResult>("tools.execute", params);
             if (!gate.ok) return gate;
             controller.signal.throwIfAborted();
+            if (prepared && !prepared.current()) throw new Error("Media generation turn expired");
           }
           return handler({ ...input, signal: controller.signal });
         })(),

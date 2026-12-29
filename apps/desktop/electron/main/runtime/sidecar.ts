@@ -23,6 +23,7 @@ import {
   assertBuiltinSkillEnabled,
   loadBuiltinSkillBody,
 } from "../builtin-skills";
+import { prepareStudioMedia, studioVideoTool } from "./studio-turn";
 import { createImageGenerationTool } from "../services/image-generation-service";
 import { createVideoGenerationTool } from "../services/video-generation-service";
 import { createAudioGenerationTool } from "../services/audio-generation-service";
@@ -659,12 +660,13 @@ export function createSidecarRuntime({
       ...(modelConfig ? { modelConfig } : {}),
     };
   });
-  // Agent-driven work panel preview (D100): open a workspace HTML file in
-  // the embedded browser; live reload keeps it current through later edits.
+  s.prepareMedia = prepareStudioMedia(activeTurnModel);
+  const studioRoot = (sessionId: string) => activeTurnModel(sessionId)?.studioRoot;
   s.setLocalTool("GenerateImages", createImageGenerationTool({
     dataDir,
     getHost: () => runtimeState.host,
     getStarAi,
+    studioRoot,
     resolveAuth: providerId => vendorOAuth.resolveAuth(providerId),
     resolveImageModel: async (provider, modelId) => {
       await modelsDevCatalog.ensureLoaded();
@@ -675,15 +677,13 @@ export function createSidecarRuntime({
     // Fake-IP tolerance belongs to the network policy, not to the proxy switch.
     allowFakeIp: () => relaxedNetworkPolicyEnabled(),
   }));
-  s.setLocalTool("GenerateVideo", createVideoGenerationTool({
-    dataDir,
+  s.setLocalTool("GenerateVideo", studioVideoTool(activeTurnModel, createVideoGenerationTool({
+    dataDir, studioRoot,
     getHost: () => runtimeState.host,
     getStarAi: () => getStarAi?.(),
-  }));
+  })));
   s.setLocalTool("GenerateAudio", createAudioGenerationTool({
-    dataDir,
-    getHost: () => runtimeState.host,
-    getStarAi: () => getStarAi?.(),
+    dataDir, studioRoot, getHost: () => runtimeState.host, getStarAi: () => getStarAi?.(),
   }));
   // Granted native application control (ADR 0342, ADR 0344). The host
   // authorises the call through `tools.execute` before this handler runs, and

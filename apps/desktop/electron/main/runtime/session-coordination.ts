@@ -23,7 +23,12 @@ export type TurnEndedPayload = {
 };
 
 /** Public identity only. Do not retain launch parameters or credentials. */
-type TurnModel = Readonly<{ providerId: string; modelId: string }>;
+type TurnModel = Readonly<{
+  providerId: string;
+  modelId: string;
+  studio?: import("@pi-desktop/shared").StudioTurnModels;
+  studioRoot?: string;
+}>;
 
 export type TranscriptRewriteLease = {
   commit: () => void;
@@ -105,7 +110,7 @@ export function createSessionCoordination({
     turns.add(turn);
     startedTurnsBySession.set(id, turns);
     if (model?.providerId && model.modelId) {
-      turnModels.set(planSubmissionTurnKey(id, turn), { providerId: model.providerId, modelId: model.modelId });
+      turnModels.set(planSubmissionTurnKey(id, turn), { ...model });
     }
     try {
       onTurnStarted?.(id, turn);

@@ -13,6 +13,7 @@ export function ShotBoard(props: Props & {
   readonly submittingIds: ReadonlySet<string>;
   readonly onCreateJob: (targetId: string, kind: "image" | "video", prompt: string) => Promise<void>;
   readonly onBatch: (kind: "image" | "video") => Promise<void>;
+  readonly onVoice: (targetId: string) => void;
 }) {
   const { t } = useTranslation();
   const selectedRef = useScrollIntoView(props.selectedId);
@@ -116,6 +117,8 @@ export function ShotBoard(props: Props & {
           {props.submittingIds.has(`video:${videoTargetId}`) ? t("dramaBoards.submitting")
             : selectedVideo !== undefined ? t("dramaBoards.regenerateVideo") : t("dramaBoards.generateVideo")}
         </Button>}
+        <Button type="button" data-quiet="true" className="studio-voice-button" disabled={props.submittingIds.has(`music:${shot.id}`)}
+          onClick={event => { event.stopPropagation(); props.onVoice(shot.id); }}>{t("drama.voice")}</Button>
       </div>
       {versions.length > 1 && <VersionStrip targetId={shot.id} versions={versions} selectedVersionId={selected?.id} selections={props.selections} onSelectionsChange={props.onSelectionsChange} />}
       <details className="oh-story-card-details" onClick={(event) => { event.stopPropagation(); }}>

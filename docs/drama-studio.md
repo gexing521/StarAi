@@ -1,6 +1,21 @@
 # Drama studio in StarAI
 
-Open a local project and choose **Infinite canvas** just below **Plugin marketplace** in the sidebar to open **Drama studio**. The episode takes the main area, with the current Agent conversation on the right. Drag the divider to resize chat or use the conversation button to hide it. On narrow windows chat opens over the board. Pending permissions, questions and plan approvals bring it back automatically. Switching to a file or leaving the studio restores the ordinary workspace. The entry can be hidden in sidebar settings. No second login, external server or separate Oh Story installation is needed.
+Choose **Infinite canvas** just below **Plugin marketplace**. Select one working folder when you first open the studio, even if a project is already open. Canceling leaves the conversation alone. The studio remembers confirmed folders locally. Click the folder in the toolbar to switch projects. The episode takes the main area, with the current Agent conversation on the right. Drag the divider to resize chat or use the conversation button to hide it. On narrow windows chat opens over the board. Pending permissions, questions and plan approvals bring it back automatically. Switching to a file or leaving the studio restores the ordinary workspace. The entry can be hidden in sidebar settings. No second login, external server or separate Oh Story installation is needed.
+
+## Models
+
+Open **Models** in the toolbar or click the model name in the canvas chat. Select the models for this folder and choose **Save**. **Cancel** discards edits. **Restore defaults** followed by **Save** restores these choices:
+
+| Use | Model |
+| --- | --- |
+| Images | `gpt-image-2.6-sunburst` |
+| Video | `minimax-h3` |
+| Voiceover | `starai-doubao-seed-audio-1-5-reference` |
+| Writing and canvas chat | `gpt-6.3-astra` |
+
+The text list includes configured chat routes. Video choices come from the account catalog, with the retired `minimax_h3_768p` excluded. If your model is unavailable, choose another; the studio never substitutes a different video model. Saving does not change regular chat, account defaults or already queued requests. The local profile keeps up to 32 folder preferences.
+
+For dialogue, choose **Voiceover** on a shot, type the lines, then review the request. The reference model needs a recording or picture you have permission to use. Select an existing file or add it to the episode's `素材` folder and refresh. For speech without a reference choose the text-only voice model. Background music remains a separate action.
 
 ## Working on an episode
 

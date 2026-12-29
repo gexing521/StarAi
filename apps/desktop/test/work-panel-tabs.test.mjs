@@ -61,9 +61,19 @@ test("the drama sidebar action materializes a local draft and reuses its tab", a
   const initial = useAppStore.getState();
   t.after(() => useAppStore.setState(initial, true));
   const workspace = { path: "/studio", name: "Studio" };
+  const saved = new Map();
+  globalThis.window = { localStorage: { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) } };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: globalThis.window.localStorage });
+  t.after(() => {
+    delete globalThis.window;
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const chooser = t.mock.method(api, "pickProjectFolders", async () => ({ folders: [workspace.path] }));
   useAppStore.setState({ page: "chat", workspace, activeProjectPath: workspace.path });
   t.mock.method(api, "createSession", async (config) => ({
-    session: { ...config, id: "story", title: "Story", updatedAt: "2025-01-01T00:00:00Z", messages: [] },
+    session: { ...config, id: config.projectPath === workspace.path ? "story" : "other", title: "Story", updatedAt: "2025-01-01T00:00:00Z", messages: [] },
   }));
   await openDrama();
   const state = useAppStore.getState();
@@ -75,17 +85,25 @@ test("the drama sidebar action materializes a local draft and reuses its tab", a
   state.setPage("plugins");
   await openDrama();
   const reopened = useAppStore.getState();
+  assert.equal(chooser.mock.callCount(), 1);
+  assert.deepEqual(chooser.mock.calls[0].arguments, ["single"]);
   assert.equal(reopened.page, "chat");
   assert.equal(reopened.workPanelOpen, true);
   assert.equal(reopened.activeWorkPanelTabId, "drama");
   assert.deepEqual(reopened.workPanelTabs.map((item) => item.id), ["drama", "review"]);
   assert.equal(reopened.workPanelTabs[0], tab);
+  chooser.mock.mockImplementation(async () => ({ folders: ["/other"] }));
+  t.mock.method(api, "setProject", async path => ({ workspace: { path, name: "Other" } }));
+  await openDrama(true);
+  assert.equal(useAppStore.getState().activeSessionId, "other");
+  assert.equal(useAppStore.getState().activeWorkPanelTabId, "drama");
+  assert.equal(useAppStore.getState().sessions.find(row => row.id === "story").projectPath, workspace.path);
 
   // A stale folder choice must not displace a newer destination.
   useAppStore.setState({ activeSessionId: undefined, activeProjectPath: undefined, workspace: null });
   const pick = Promise.withResolvers();
-  t.mock.method(api, "pickProjectFolders", () => pick.promise);
-  const pending = openDrama();
+  chooser.mock.mockImplementation(() => pick.promise);
+  const pending = openDrama(true);
   state.setPage("scheduled");
   pick.resolve({ folders: ["/other"] });
   await pending;

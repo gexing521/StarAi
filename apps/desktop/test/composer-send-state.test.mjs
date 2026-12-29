@@ -292,7 +292,7 @@ test("mode slash prefixes send the trailing prompt and retain failed drafts", ()
   );
   assert.match(store, /draft\?: ComposerDraftSnapshot/);
   const sendPrompt = queueSlice.slice(
-    queueSlice.indexOf("sendPrompt: async (content, draft, requestedSessionId, onAccepted)"),
+    queueSlice.indexOf("sendPrompt: async (content, draft, requestedSessionId, onAccepted, studio)"),
   );
   assert.match(sendPrompt, /return false;/);
   assert.match(
@@ -302,7 +302,7 @@ test("mode slash prefixes send the trailing prompt and retain failed drafts", ()
   );
   assert.match(
     sendPrompt,
-    /const accepted = await get\(\)\.enqueuePrompt\(content, draft, sessionId\);\s*if \(accepted\) onAccepted\?\.\(sessionId\);\s*return accepted/,
+    /const accepted = await get\(\)\.enqueuePrompt\(content, draft, sessionId, studio\);\s*if \(accepted\) onAccepted\?\.\(sessionId\);\s*return accepted/,
   );
 });
 
@@ -377,7 +377,7 @@ test("draft routing keeps images structured and transports inline project files 
 
 test("the user row is inserted before the host round trip and echoed under the same id (D288)", () => {
   const sendPrompt = queueSlice.slice(
-    queueSlice.indexOf("sendPrompt: async (content, draft, requestedSessionId, onAccepted)"),
+    queueSlice.indexOf("sendPrompt: async (content, draft, requestedSessionId, onAccepted, studio)"),
   );
   assert.ok(sendPrompt.length > 0, "sendPrompt not found");
   const insertAt = sendPrompt.indexOf("insertOptimisticUserMessage(startedIn, optimisticMessage)");

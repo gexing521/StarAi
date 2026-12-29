@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { automaticEmployeeRole, employeeRoute, employeeDelegate } from "../../../common/employee-routing";
+import { checkStudioProvider } from "./studio-turn";
 import { loadSessionEmployee } from "./session-employee";
 import { isDeepStrictEqual } from "node:util";
 import { sessionSubagents } from "./mode-subagents";
@@ -385,6 +386,7 @@ export function createSessionLaunchRuntime({
       modelId?: string;
       thinkingLevel?: SessionThinkingLevel;
       employeeRole?: string;
+      studio?: boolean;
     } = {},
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
@@ -476,21 +478,17 @@ export function createSessionLaunchRuntime({
           .catch(() => undefined)
       : undefined;
     if (isVendorAccount && !vendorBinding) {
-      throw Object.assign(
-        new Error(`Vendor account does not offer model "${modelId}"`),
-        { errorCode: ErrorCodes.MODEL_NOT_CONFIGURED },
-      );
+      throw Object.assign(new Error(`Vendor account does not offer model "${modelId}"`), {
+        errorCode: ErrorCodes.MODEL_NOT_CONFIGURED,
+      });
     }
+    if (overrides.studio) checkStudioProvider(provider, modelId);
     const storedModel = bindingForModel(provider, modelId);
     const apiStyle = vendorBinding?.apiStyle ?? provider.apiStyle;
     const baseUrl = vendorBinding?.baseUrl ?? provider.baseUrl;
     const catalogModelConfig = vendorBinding?.modelConfig ??
       catalogModelConfigFor(modelsDevCatalog, {
-        providerId: provider.id,
-        vendorKey: provider.vendorKey,
-        baseUrl,
-        apiStyle,
-        modelId,
+        providerId: provider.id, vendorKey: provider.vendorKey, baseUrl, apiStyle, modelId,
       });
     // The stored binding owns the model's effective capabilities: an explicit
     // supportsImages/supportsDocuments pin must reach the send path even when

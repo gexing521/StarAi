@@ -41,6 +41,7 @@ import {
 } from "@pi-desktop/shared";
 
 import { ApprovalBroker, type ApprovalPort } from "./approvals.js";
+import { hashInput } from "./turn-input.js";
 import { racpError } from "./errors.js";
 import { EventHub, type SubscribeParams, type SubscribeResult, type SubscriptionSink } from "./event-log.js";
 import {
@@ -106,6 +107,7 @@ export type StartTurnParams = {
   input: {
     text: string;
     startGoal?: boolean;
+    studio?: QueuedTurnRecord["studio"];
     attachments?: AgentPromptAttachment[];
     sessionMessageId?: string;
     /** Client-chosen id for the durable user row (D288). */
@@ -544,6 +546,7 @@ export class AgentHost {
         principalSubject: principal.subject,
         content: params.input.text,
         startGoal: params.input.startGoal === true,
+        ...(params.input.studio ? { studio: params.input.studio } : {}),
         ...(params.input.sessionMessageId ? { sessionMessageId: params.input.sessionMessageId } : {}),
         ...(params.input.userMessageId ? { userMessageId: params.input.userMessageId } : {}),
         ...(params.input.voiceOrigin ? { voiceOrigin: params.input.voiceOrigin } : {}),
@@ -572,6 +575,7 @@ export class AgentHost {
         sessionId: state.id,
         content: params.input.text,
         ...(params.input.startGoal === undefined ? {} : { startGoal: params.input.startGoal }),
+        ...(params.input.studio ? { studio: params.input.studio } : {}),
         ...(params.input.sessionMessageId ? { sessionMessageId: params.input.sessionMessageId } : {}),
         ...(params.input.userMessageId ? { userMessageId: params.input.userMessageId } : {}),
         ...(params.input.voiceOrigin ? { voiceOrigin: params.input.voiceOrigin } : {}),
@@ -1009,6 +1013,7 @@ export class AgentHost {
             sessionId,
             content: record.content,
             startGoal: record.startGoal === true,
+            ...(record.studio ? { studio: record.studio } : {}),
             ...(record.sessionMessageId ? { sessionMessageId: record.sessionMessageId } : {}),
             ...(record.userMessageId ? { userMessageId: record.userMessageId } : {}),
             ...(record.voiceOrigin ? { voiceOrigin: record.voiceOrigin } : {}),
@@ -1081,7 +1086,7 @@ export class AgentHost {
     for (let attempt = 0; attempt < PROMOTED_DELIVERY_ATTEMPTS; attempt += 1) {
       const head = await this.withAdmission(state.id, async () => {
         const record = this.queue.peek(state.id);
-        if (!record || record.priority === undefined || record.startGoal) return undefined;
+        if (!record || record.priority === undefined || record.startGoal || record.studio) return undefined;
         if (this.activeRuntimeTurnId(state) !== runtimeTurnId) return undefined;
         const active = state.turns.get(state.activeTurnId!);
         const externalDesktopTurn = active?.principalSubject === undefined && active?.runtimeTurnId === undefined;
@@ -1549,20 +1554,7 @@ function requireSessionId(sessionId: string | undefined): string {
   return sessionId;
 }
 
-/** Small stable hash so a reused idempotency key with other input is detected. */
-export function hashInput(input: StartTurnParams["input"]): string {
-  const encoded = JSON.stringify({
-    text: input.text,
-    attachments: input.attachments ?? [],
-    ...(input.startGoal ? { startGoal: true } : {}),
-    ...(input.sessionMessageId ? { sessionMessageId: input.sessionMessageId } : {}),
-  });
-  let hash = 5381;
-  for (let index = 0; index < encoded.length; index += 1) {
-    hash = ((hash << 5) + hash + encoded.charCodeAt(index)) | 0;
-  }
-  return `${encoded.length}:${(hash >>> 0).toString(16)}`;
-}
+export { hashInput };
 
 export type { UiMessage };
 

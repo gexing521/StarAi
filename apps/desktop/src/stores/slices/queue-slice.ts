@@ -160,7 +160,7 @@ export function createQueueSlice({
   }
 
   return {
-    enqueuePrompt: async (content, draft, requestedSessionId) => {
+    enqueuePrompt: async (content, draft, requestedSessionId, studio) => {
       const sessionId = requestedSessionId ?? get().activeSessionId;
       if (!sessionId) return false;
       if (isRemoteSession(get().sessions.find((session) => session.id === sessionId)) || sessionId.startsWith("remote:")) return false;
@@ -186,6 +186,7 @@ export function createQueueSlice({
       const attachments = promptAttachmentsFromDraft(queuedDraft.fileReferences);
       return api
         .queuePrompt({
+          ...(studio ? { studio } : {}),
           sessionId,
           content,
           startGoal,
@@ -383,10 +384,12 @@ export function createQueueSlice({
       }
     },
 
-    sendPrompt: async (content, draft, requestedSessionId, onAccepted) => {
+    sendPrompt: async (content, draft, requestedSessionId, onAccepted, studio) => {
       let sessionId = requestedSessionId ?? get().activeSessionId;
       const target = get().sessions.find((session) => session.id === sessionId) ?? (sessionId ? { id: sessionId } : undefined);
       if (!sessionAllows(target, "canPrompt")) return false;
+      if (studio && (!target || isRemoteSession(target) || !sessionAllows(target, "canConfigureModel")
+        || !sessionAllows(target, "canUseLocalTools") || !sessionAllows(target, "canReadWorkspace"))) return false;
       if (draft?.fileReferences.length && !sessionAllows(target, "canAttach")) return false;
       if (isRemoteSession(target) && sessionId && get().runningSessions[sessionId]) return false;
       const submissionKey = sessionId ? `session:${sessionId}` : "draft";
@@ -460,7 +463,7 @@ export function createQueueSlice({
             get().showToast(i18n.t("chat.nativeSessionBusy"), { variant: "info" });
             return false;
           }
-          const accepted = await get().enqueuePrompt(content, draft, sessionId);
+          const accepted = await get().enqueuePrompt(content, draft, sessionId, studio);
           if (accepted) onAccepted?.(sessionId);
           return accepted;
         }
@@ -542,6 +545,7 @@ export function createQueueSlice({
             return false;
           }
           await api.prompt({
+            ...(studio ? { studio } : {}),
             sessionId,
             content,
             ...(startGoal === undefined ? {} : { startGoal }),
@@ -554,7 +558,7 @@ export function createQueueSlice({
             return false;
           }
           if (current?.source !== "pi-native" && current?.source !== "remote") {
-            get().rememberModel(current ?? {});
+            if (!studio) get().rememberModel(current ?? {});
           }
           onAccepted?.(startedIn);
           return true;

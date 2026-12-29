@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useStudioModels } from "./useStudioModels";
 import { headAsk } from "../../lib/pending-asks";
 import { headPermission } from "../../lib/pending-permissions";
 import { useAppStore, type AppState } from "../../stores/app-store";
@@ -40,6 +41,7 @@ function needsConversation(state: AppState) {
 export function useStudioLayout(presented: boolean, available: number) {
   const tab = useAppStore(activeStudio);
   const active = !!tab && presented;
+  const choices = useStudioModels(active ? tab : undefined);
   const required = useAppStore(s => active && needsConversation(s));
   const [choice, setChoice] = useState<{ tab: WorkPanelTab; open: boolean; narrow: boolean }>();
   const [preferred, setPreferred] = useState(360);
@@ -61,7 +63,7 @@ export function useStudioLayout(presented: boolean, available: number) {
   }, [tab, narrow]);
   const toggle = () => { if (tab && !required) setChoice({ tab, open: !open, narrow }); };
   const resize = (value: number) => setPreferred(Math.min(max, Math.max(320, value)));
-  return { active, open, required, narrow, width, max, resize, toggle, reveal, focusRequest, setShot,
+  return { active, open, required, narrow, width, max, resize, toggle, reveal, focusRequest, setShot, choices,
     shot: active && shot?.valid() ? shot : undefined };
 }
 

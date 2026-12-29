@@ -51,7 +51,22 @@ const dir = "剧集/EP01";
 const nav = '[data-nav="drama"]';
 const cards = ".oh-story-shot-card";
 const submit = '.drama-review [type="submit"]';
-const capture: { sessionId: string; content: string }[] = [];
+const capture: { sessionId: string; content: string; studio?: typeof defaults }[] = [];
+const defaults = { image: "gpt-image-2.6-sunburst", video: "minimax-h3", voice: "starai-doubao-seed-audio-1-5-reference", modelId: "gpt-6.3-astra" };
+const custom = { image: "gpt-image-2.6-flare", video: "live-video", voice: "starai-doubao-seed-audio-1-5", modelId: "fixture-chat" };
+async function settings(expected: typeof defaults, change?: typeof defaults) {
+  await click(".studio-model-button");
+  await until(() => find(".studio-models option[value='live-video']"), "no live models");
+  check(!find(".studio-models option[value='minimax_h3_768p']"), "retired model offered");
+  for (const key of Object.keys(expected) as (keyof typeof defaults)[]) {
+    const select = find(`.studio-models select[name='${key}']`) as HTMLSelectElement;
+    check(select?.selectedOptions[0]?.textContent?.includes(expected[key]), `wrong ${key}: ${select?.value}`);
+    if (!change) continue;
+    select.value = [...select.options].find(o => o.textContent?.split(" · ")[0] === change[key])!.value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await frame();
+  }
+}
 const projects: Record<string, Record<string, string>> = {
   a: {
     [`${dir}/剧本.md`]: "# EP01 · 末班列车\n## EP01-SC01 · 站台\n雨水落在站台边缘。",
@@ -82,6 +97,12 @@ async function run() {
     resources: Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) =>
       [locale, { translation: flattenCatalog(catalog) }])) });
   Object.assign(window, { piDesktop: { platform: "darwin", invoke: async () => ({ ok: true, data: { plans: [], todos: [], tasks: [], pages: [], models: [], plugins: [], themes: [] } }), on: () => () => {} } });
+  const picks = ["", "/a", "", "/b"];
+  api.pickProjectFolders = async () => {
+    const path = picks.shift();
+    return { canceled: !path, folders: path ? [path] : [] };
+  };
+  api.studioVideoModels = async () => ["minimax-h3", "live-video", "minimax_h3_768p"];
   let reads = 0;
   let denied = false;
   let hold: Promise<void> | undefined;
@@ -111,7 +132,7 @@ async function run() {
   api.getTodos = async sessionId => ({ sessionId, revision: 0, todos: [] });
   api.prompt = async request => { capture.push(request); };
   useAppStore.setState({ sessions, page: "chat", ready: true, bootstrap: async () => {}, workPanelWidth: 360,
-    providers: [{ id: "fixture", name: "Offline", enabled: true, authKind: "none", models: [{ id: "fixture-chat", name: "Offline", thinkingLevels: [] }] }] });
+    providers: [{ id: "fixture", name: "Offline", enabled: true, authKind: "none", models: ["fixture-chat", "gpt-6.3-astra"].map(id => ({ id, name: id, thinkingLevels: [] })) }] });
   switchTo("a");
   const root = createRoot(find("#root")!, { onUncaughtError: (error, info) => { document.body.innerText = String(error) + info.componentStack; } });
   document.documentElement.style.setProperty("--ds-traffic-light-edge", `${MAC_TRAFFIC_LIGHT_EDGE_DIP}px`);
@@ -119,7 +140,15 @@ async function run() {
   await until(() => find(nav) && find(".composer-input") && !find(".is-booting"), "no sidebar entry");
   check(find(nav)?.innerText.trim() === "无限画布" && find(nav)?.previousElementSibling?.matches('[data-nav="plugins"]'), "canvas label or order");
   await click(nav);
+  check(picks.length === 3 && !reads && !find(".drama-studio") && useAppStore.getState().sessions.length === 2, "cancel must not open or read a workspace");
+  await click(nav);
   await until(() => find(".oh-drama-overview"), "no overview");
+  await click(".studio-folder-button");
+  check(picks.length === 1 && find(".oh-drama-overview"), "folder cancel lost the active workspace");
+  await settings(defaults, custom);
+  await click(".studio-models .studio-cancel");
+  await settings(defaults);
+  await click(".studio-models .studio-cancel");
   check(find(".work-panel-tab-label")?.innerText.trim() === "漫剧工作台", "studio title changed");
   await until(() => find(".drama-studio")!.clientWidth >= 850, "artwork is not primary");
   const lead = find(".window-chrome-row .titlebar-nav")!.getBoundingClientRect();
@@ -146,6 +175,7 @@ async function run() {
   await click(".composer-toolbar .send-btn");
   check(capture.length === 1 && capture[0].sessionId === "a" && capture[0].content.includes("SHOT-007")
     && capture[0].content.includes("six-second") && capture[0].content.includes("IMG-A-01.png") && !capture[0].content.includes("SHOT-002") && !find(".studio-shot-chip"), "revision target");
+  check(capture[0].studio?.modelId === defaults.modelId && capture[0].studio.video === defaults.video, "revision lost its studio binding");
   await until(() => find(".studio-message")?.innerText.includes("six-second") && !find(".studio-message")?.innerText.includes("Re-read"), "revision not summarized");
   projects.a[`${dir}/分镜.md`] = projects.a[`${dir}/分镜.md`].replace(/(SHOT-007[^#]*?)4秒/, "$16秒");
   finish();
@@ -154,10 +184,13 @@ async function run() {
   check(capture.length === 1 && find(".drama-review")?.innerText.includes("IMG-A-01.png"), "approval or reference missing");
   await click('.drama-review [type="button"]');
   check(capture.length === 1 && !find(".drama-review"), "cancel sent a prompt");
+  await settings(defaults, custom);
+  await click('.studio-models [type="submit"]');
   await click(`${cards} .oh-story-card-actions button`, "生成关键帧");
   await click(submit);
   const request = capture[1];
   check(capture.length === 2 && request.sessionId === "a" && request.content.includes("GenerateImages"), "wrong generation owner");
+  check(request.studio?.image === custom.image && request.studio?.modelId === custom.modelId && request.content.includes(custom.image), "render ignored saved models");
   const stem = /"outputStem": "([^"]+)"/.exec(request.content)?.[1];
   check(stem?.startsWith(`${dir}/制作成果/SHOT-001-`), "wrong output stem");
   await until(() => find('.oh-story-shot-card [data-status="running"]') && find("#drama-tasks sup")?.innerText === "1", "job did not stay on shot");
@@ -195,13 +228,42 @@ async function run() {
   await click(".work-panel-tab-close");
   await until(() => find(nav) && !find(".studio-layout"), "sidebar did not return");
   check(!find(".studio-shot-chip") && useAppStore.getState().workPanelWidth === 360, "normal chat changed");
+  check(useAppStore.getState().sessions[0].modelId === "fixture-chat", "changed session binding");
+  await compose("Just a chat message");
+  await click(".composer-toolbar .send-btn");
+  check(capture[2]?.content === "Just a chat message" && !capture[2]?.studio, "canvas models leaked into chat");
+  finish();
   await click(nav);
+  await until(() => find(".studio-model-button"), "no models after reopen");
+  check(picks.length === 1, "repeated directory prompt");
+  await settings(custom);
+  await click(".studio-models .studio-reset");
+  await click('.studio-models [type="submit"]');
+  await settings(defaults);
+  await click(".studio-models .studio-cancel");
   await until(() => firstShot() === "SHOT-002", "lost cut on reopen");
   check(!find(".studio-shot-chip"), "stale composer attachment on restore");
   await click("#drama-tasks");
   await until(() => find('.oh-story-task-board [data-status="succeeded"]'), "lost job on reopen");
   await click("#drama-shots");
   check(find(`${shot7} .oh-story-version-strip button:first-child[data-selected]`), "lost selection on reopen");
+  await click(`${cards} .oh-story-card-actions button`, "生成视频");
+  check(find(".studio-reviewed-model")?.innerText === defaults.video && !find(".drama-review")?.textContent?.includes("minimax_h3_768p"), "wrong H3 route");
+  await click('.drama-review [type="button"]');
+  await click(".studio-voice-button");
+  await input(".studio-voice textarea", "The last train.");
+  check(find('.studio-voice [type="submit"]:disabled'), "reference required");
+  const voice = find(".studio-voice select") as HTMLSelectElement;
+  voice.value = `${dir}/制作成果/IMG-A-01.png`;
+  voice.dispatchEvent(new Event("change", { bubbles: true }));
+  await frame();
+  await click('.studio-voice [type="submit"]');
+  await until(() => find(".drama-review pre"), `no voice review: ${find('.drama-feedback')?.textContent}`);
+  const voiceReview = find(".drama-review pre")!.textContent;
+  check(find(".studio-reviewed-model")?.textContent === defaults.voice && voiceReview?.includes('"image":'), `voice model or image missing: ${voiceReview?.slice(-440)}`);
+  await click('.drama-review [type="button"]');
+  await settings(defaults, custom);
+  await click('.studio-models [type="submit"]');
   await click(shot7);
   const select = find(".drama-toolbar select") as HTMLSelectElement;
   select.value = "剧集/EP02";
@@ -220,9 +282,10 @@ async function run() {
   check(!find(".drama-studio")?.innerText.includes("Lake") && !find(".studio-shot-chip"), "stale project result");
   await input(".drama-start textarea", "A new story");
   await click('.drama-start [type="submit"]');
-  check(capture[2]?.sessionId === "b" && capture[2].content.includes("A new story"), "creation session");
+  check(capture[3]?.sessionId === "b" && capture[3].content.includes("A new story") && capture[3].studio?.modelId === defaults.modelId, "creation session or model");
   switchTo("a");
   await until(() => find(".oh-drama-overview"), "session view not restored");
+  check(find(".studio-composer-model")?.innerText === custom.modelId, "workspace binding lost on session change");
   denied = true;
   await click(".drama-toolbar button");
   await until(() => find('.drama-feedback[role="alert"]'), "no read error");
