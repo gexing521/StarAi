@@ -34,6 +34,8 @@ export function SidebarModulesSettings({
   return (
     <SettingsCard title={t("settings.sidebarModules")}>
       {SIDEBAR_MODULES.map((module) => {
+        // Preserve legacy preferences without offering a retired destination.
+        if (module.id === "employees") return null;
         const parent = "parent" in module ? module.parent : undefined;
         const label = t(`settings.sidebarModule.${module.id}`);
         // The Scheduled entry only exists while scheduled tasks are on.

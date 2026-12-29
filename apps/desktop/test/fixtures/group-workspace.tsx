@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import i18n from "i18next";
@@ -61,7 +62,15 @@ async function checkCompletions() {
   await typeDraft("");
 }
 
-const newGroup = '[data-nav="new-group"]';
+// Exercise the legacy dialog in isolation, never through production navigation.
+function LegacyCreationFixture() {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button id="fixture-open-dialog" onClick={() => setOpen(true)}>Open fixture</button>
+    {open && <GroupCreateDialog onClose={() => setOpen(false)} />}
+  </>;
+}
+const newGroup = "#fixture-open-dialog";
 const launch = 'dialog [type="submit"]';
 const preview = 'dialog .group-goal-preview';
 const cancel = 'dialog .group-create-cancel';
@@ -420,13 +429,15 @@ async function run() {
   } });
   flushSync(() => root.render(<SidebarPrimaryNav onNewTask={() => {}} />));
   await paint();
-  check(find('[data-nav="employees"]').parentElement === find('[data-nav="new-group"]').parentElement, "not a peer");
+  check(find('[data-nav="new-task"]') && !find('[data-nav="employees"], [data-nav="new-group"]'), "retired destinations absent");
+  flushSync(() => root.render(<LegacyCreationFixture />));
+  await paint();
   await checkGoalCreation();
   created = undefined;
   flushSync(() => root.render(<GroupCreateDialog initialIds={["member-1"]} initialTitle="Draft" onClose={() => {}} />));
   await paint();
   check(find('dialog[data-view="manual"] .group-create-roster label:nth-child(2) :checked'), "directory preselection opens manual");
-  flushSync(() => root.render(<SidebarPrimaryNav onNewTask={() => {}} />));
+  flushSync(() => root.render(<LegacyCreationFixture />));
   await paint();
   useAppStore.setState({ openProjectPaths: ["/manual"] });
   await click(newGroup);

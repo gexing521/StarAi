@@ -84,7 +84,6 @@ export function GroupInspectorDrawer({
   const updateGroupConfig = useEmployeesStore((s) => s.updateGroupConfig);
   const groupRunning = useEmployeesStore((s) => s.groupRunStates[session.id]?.running);
   const sessionRunning = useAppStore((s) => s.runningSessions[session.id]);
-  const setPage = useAppStore((s) => s.setPage);
   const showToast = useAppStore((s) => s.showToast);
 
   const config = session.groupConfig;
@@ -382,14 +381,6 @@ export function GroupInspectorDrawer({
               <span className="emp-label">
                 {t("groupChat.inspector.availableToAdd")} ({availableToAdd.length})
               </span>
-              <button
-                type="button"
-                className="emp-btn emp-btn--ghost emp-btn--sm"
-                onClick={() => setPage("employees")}
-              >
-                <Plus size={12} />
-                <span>{t("groupChat.inspector.createEmployeeLink")}</span>
-              </button>
             </div>
             {availableToAdd.length > 0 ? (
               <>

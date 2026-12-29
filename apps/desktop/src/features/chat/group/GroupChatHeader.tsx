@@ -16,7 +16,6 @@ import {
   PanelRight,
   Plus,
   Search,
-  Settings2,
   UserMinus,
   UserPlus,
   Users,
@@ -33,7 +32,6 @@ import { cx } from "../../../components/ui";
 import { useAppStore } from "../../../stores/app-store";
 import { useEmployeesStore } from "../../../stores/employees-store";
 import { GroupMemberActions, groupMemberStatus } from "./GroupMemberActions";
-import { UpgradeToGroupDialog } from "./UpgradeToGroupDialog";
 
 export function insertGroupMention(sessionId: string, displayName: string, memberId?: string): void {
   const config = useAppStore.getState().sessions.find((s) => s.id === sessionId)?.groupConfig;
@@ -73,13 +71,10 @@ export function GroupChatHeader({
   const providers = useAppStore((s) => s.providers);
   const updateGroupConfig = useEmployeesStore((s) => s.updateGroupConfig);
   const runState = useEmployeesStore((s) => s.groupRunStates[session.id]);
-  const setPage = useAppStore((s) => s.setPage);
   const showToast = useAppStore((s) => s.showToast);
   const [memberMenuOpen, setMemberMenuOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState("");
   const [mutatingId, setMutatingId] = useState<string | null>(null);
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
-  const upgradeBusy = useAppStore((s) => Boolean(s.runningSessions[session.id]));
 
   useEffect(() => {
     if (!loaded) void useEmployeesStore.getState().ensureLoaded();
@@ -128,31 +123,6 @@ export function GroupChatHeader({
             ) : null}
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <button
-            type="button"
-            className="emp-btn emp-btn--secondary emp-btn--sm"
-            data-testid="employee-upgrade-to-group"
-            disabled={upgradeBusy}
-            onClick={() => setUpgradeOpen(true)}
-          >
-            <UserPlus size={13} />
-            <span>{t("groupChat.upgrade.buttonLabel")}</span>
-          </button>
-          <button
-            type="button"
-            className="emp-btn emp-btn--ghost emp-btn--sm"
-            onClick={() => setPage("employees")}
-          >
-            <Settings2 size={13} />
-            <span>{t("nav.employees")}</span>
-          </button>
-        </div>
-        <UpgradeToGroupDialog
-          session={session}
-          open={upgradeOpen}
-          onClose={() => setUpgradeOpen(false)}
-        />
       </div>
     );
   }
@@ -488,20 +458,6 @@ export function GroupChatHeader({
                   </div>
                 ))
               )}
-            </div>
-
-            <div className="group-member-picker-footer">
-              <button
-                type="button"
-                className="emp-btn emp-btn--ghost emp-btn--sm"
-                onClick={() => {
-                  setMemberMenuOpen(false);
-                  setPage("employees");
-                }}
-              >
-                <Plus size={12} />
-                <span>{t("groupChat.inspector.createEmployeeLink")}</span>
-              </button>
             </div>
           </div>
         </AnchoredMenu>

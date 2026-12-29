@@ -145,17 +145,15 @@ test("a running temporary session keeps only the title", async () => {
   });
 });
 
-test("only a running active session disables group upgrade without adding a status indicator", async () => {
+test("idle and running sessions omit the retired group upgrade action", async () => {
   await withTopbar(async ({ render }) => {
-    for (const [runningSessions, disabled] of [[{}, false], [{ task: true }, true], [{ other: true }, false]]) {
+    for (const runningSessions of [{}, { task: true }, { other: true }]) {
       const html = render({
         activeSessionId: "task",
         sessions: [{ id: "task", title: "Draft review", projectPath: "/project" }],
         runningSessions,
       });
-      const upgrade = html.match(/<button\b[^>]*data-testid="topbar-upgrade-to-group"[^>]*>/)?.[0];
-      assert.ok(upgrade, "the group upgrade action stays visible");
-      assert.equal(/\sdisabled(?:\s|=|>)/.test(upgrade), disabled);
+      assert.doesNotMatch(html, /topbar-upgrade-to-group/);
       assert.match(html, />Draft review<\/button>/);
       assert.doesNotMatch(html, /ct-running|role="status"/);
     }

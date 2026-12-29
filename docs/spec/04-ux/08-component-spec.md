@@ -1,48 +1,31 @@
 # 08. Component Spec
 
-**Star Command.** Open on a single goal from the sidebar or Star Atlas.
-Start automatically or preview the proposed work, dependencies and outputs,
-change individual owners and choose a separate reviewer before starting.
-Planning does not create a group. Invalidate late results after a goal or
-project change, cancellation or dismissal. Keep drafts across tab changes.
+**Retired team entry points.** Star Command and Star Atlas are not available
+in the desktop shell. Do not register a directory route, sidebar destinations,
+visibility toggle, group upgrades or directory links. Ignore the legacy sidebar
+preference. Keep existing conversations, profiles, permissions and rosters.
+
+**Existing teams.**
 Use the existing group board for live progress, Stop, Continue and new
 instructions. Show review outcomes separately from work completion.
 
-Offer only qualified owners for each step. Correct an invalid model proposal
-once without interrupting the user. Explain missing engineering capability,
-a rejected correction and unavailable storage separately. For temporary
-file deliveries, explain how to keep a copy before launch and on completion.
+For temporary file deliveries, explain how to keep a copy on completion.
 Keep file preview and download actions visible beside the collapsed board
 after independent approval. Restore the latest approved files when the team
 reopens. Use the side browser for HTML and the existing file viewers for
 other formats. A missing path must never open an unrelated same-name file.
 
-**Star Atlas.** Preserve user-created profiles and their permissions. Project unchanged
-legacy starter categories into specialties, separating direction, visual
-design and production from writing. Fold repeated roles in a specialty,
-preferring enabled profiles. Keep selected profiles visible; allow expansion
-and search across all matches, including skills and localized specialties.
-
-**Starter teams.** Templates remain a tab in Star Command, not directory
-entries. Preselected employees open the manual picker instead. Three of the four
-templates include engineering; the decision council uses research, architecture
-and product. Pixel MV Studio hands off to the retained director, sound, visual
-art and engineering specialists. AI Drama & Motion Comics uses direction,
-writing, video production and engineering. Keep saved group rosters unchanged.
-Show every member and role, headcount, leader and collaboration mode. Reuse staff
-by ID and install only missing profiles; never open a partial team on failure.
+**Starter profiles.** Preserve user-created profiles and their permissions.
 Desktop startup installs twelve presets locally without a click. The four
-retired overlapping defaults are not created or listed in new-team templates;
-keep their records, portraits, IDs and saved rosters. The default directory
-folds them away and search can still find them. The first launch of an app
+retired overlapping defaults are not created; keep their records, portraits,
+IDs and saved rosters. The first launch of an app
 version refreshes owned active starters once, including edited instructions,
 identity, model and fallback defaults, effort, tool policy and enabled state.
 A legacy receipt alone cannot claim a same-name user document. Require the
 stored starter portrait plus a receipt, or a matching canonical profile and
 shipped instructions. Use Host revision and body checks during replacement.
 Retry incomplete upgrades on restart. Later edits survive same-version boots.
-Deletion sticks; offer manual restore for missing staff only after the roster
-loads. Request `max`, clamped to the model's highest supported level. Resolve
+Deletion sticks. Request `max`, clamped to the model's highest supported level. Resolve
 automatic labels and launches from the exact, live chat grant: `gpt-6.3-astra`
 from `gpt顶级渠道`, then `[推荐]` or `-高速` variants. Reject lookalikes and
 never replace an explicit binding. Account routes are transient launch data,
@@ -57,30 +40,7 @@ Never show raw reasoning, redacted blocks, signatures or heartbeat data. Keep
 real tool progress available without a summary. Failed drafts do not survive a
 retry. Reopening an accepted reply restores its summary; Copy uses only the answer.
 
-**Group workspace.** Star Command precedes Star Atlas in the sidebar and
-shares its visibility setting. The directory keeps selection and export.
-Both creation paths open the same dialog. Goals, templates and manual setup
-share a project picker initialized to the current local project. Offer open,
-unarchived local projects, a local folder picker and a temporary conversation.
-Changing this selection does not activate a workspace. Preserve the goal but
-cancel pending planning and discard any proposal on a project change. Once
-created, a team's first-send retry is bound to the same session and project.
-
-The goal field supports file drops, file paste and a multi-file picker.
-Show drag feedback and removable file chips in selection order. Keep normal
-text paste editable. Accept up to 20 files and direct folders to the project
-picker. Disk-backed inputs use the same live references as the composer.
-Clipboard bytes use its existing per-file and aggregate budgets. Hold the
-selection in the dialog until launch. Adding or removing a file invalidates
-the pending preview. Plan previews use only input categories and create no
-session or file grants. At launch, bind files to the new group before sending.
-Allow replacement after import failure. Keep the usable references when
-retrying a failed send to that group.
-
-In manual mode search and choose
-2–12 members, first selected leads, choose one of four collaboration modes,
-optionally name the group and upload or generate a photo. With too few employees, offer a
-route to manage them. Use the group name for the default glyph and tone, or a
+**Group workspace.** Use the group name for the default glyph and tone, or a
 validated local avatar filename for the photo. The session list, header and
 empty view share that identity. Settings can replace or reset it; no migration
 is needed for existing groups.

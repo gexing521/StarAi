@@ -48,10 +48,9 @@ function GoalPlan({ goal }: { goal: Goal }) {
   );
 }
 
-export function GroupGoalPanel({ goal, busy, onManage, onInstall }: {
+export function GroupGoalPanel({ goal, busy, onInstall }: {
   goal: Goal;
   busy: boolean;
-  onManage: () => void;
   onInstall?: () => void;
 }) {
   const { t } = useTranslation();
@@ -69,7 +68,6 @@ export function GroupGoalPanel({ goal, busy, onManage, onInstall }: {
           {onInstall && <Button type="button" size="sm" className="group-install-starters" disabled={busy} onClick={onInstall}>
             <Sparkles size={13} aria-hidden />{t("groupChat.goal.install")}
           </Button>}
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onManage}>{t("groupChat.create.manage")}</Button>
         </div>
       ) : goal.plan ? <>
         <GoalPlan goal={goal} />

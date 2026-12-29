@@ -75,7 +75,7 @@ same-name creation. Coverage: `group-image-ipc.test.mjs`,
 
 ## E2E-GROUP-goal-delivery
 
-In an isolated profile, enter a goal from Star Command. Simulate a tool-free
+In the isolated legacy dialog fixture, enter a goal. Simulate a tool-free
 planner. Check that planning alone creates no session; cancel, edit the goal
 and change projects while it is pending. Reject late responses. Preview the
 steps, dependencies and file outputs, reassign two steps to the same specialist
@@ -122,11 +122,10 @@ Coverage: `group-workspace.test.mjs`, `group-goal.test.mjs`,
 
 ## E2E-GROUP-workspace
 
-Open Star Command next to Star Atlas. Choose manual setup. Check the member guidance, minimum
-selection, first-member leadership, default title and optional avatar. Create
-the group and verify one identity across the session badge, header and empty
-view. Change the photo and restore the default in settings. Also check the
-employee-page entry retains selected members and its existing export action.
+Use the isolated legacy dialog fixture for manual setup. Check member guidance,
+minimum selection, first-member leadership, default title and optional avatar.
+Verify one identity across the session badge, header and empty view. Change
+the photo and restore the default in settings.
 
 With a simulated image provider, generate a group icon before creation. Check
 the cost hint, pending lock, single request, draft and saved filename. Blank

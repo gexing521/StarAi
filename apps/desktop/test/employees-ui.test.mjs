@@ -4,11 +4,12 @@ import test from "node:test";
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
-test("SidebarPrimaryNav exposes AI Employees destination gated by sidebarModules", () => {
+test("chat surfaces do not reopen team creation or the expert directory", () => {
   const src = read("../src/components/SidebarNavigation.tsx");
-  assert.ok(src.includes('sidebarModuleVisible(modules, "employees")'));
-  assert.ok(src.includes('data-nav="employees"'));
-  assert.ok(src.includes('setPage("employees")'));
+  assert.doesNotMatch(src, /GroupCreateDialog|data-nav="(?:employees|new-group)"/);
+  for (const component of ["GroupChatHeader", "GroupInspectorDrawer"]) {
+    assert.doesNotMatch(read(`../src/features/chat/group/${component}.tsx`), /UpgradeToGroupDialog|setPage\("employees"\)/);
+  }
 });
 
 test("Sidebar renders SessionIdentityBadge for employee and group session rows", () => {
@@ -20,12 +21,11 @@ test("Sidebar renders SessionIdentityBadge for employee and group session rows",
   assert.ok(avatarSrc.includes("EmployeeAvatarCluster"));
 });
 
-test("AppShell mounts lazy EmployeesPage route and hides WorkPanel on employees page", () => {
+test("AppShell no longer registers an employee directory route", () => {
   const shellSrc = read("../src/features/app/AppShell.tsx");
   const runtimeSrc = read("../src/features/app/useAppShellRuntime.tsx");
-  assert.ok(shellSrc.includes('page === "employees"'));
-  assert.ok(shellSrc.includes("<EmployeesPage />"));
-  assert.ok(runtimeSrc.includes('page === "employees"'));
+  assert.doesNotMatch(shellSrc, /EmployeesPage|page === "employees"/);
+  assert.doesNotMatch(runtimeSrc, /page === "employees"/);
 });
 
 test("EmployeesPage keeps templates out of the directory and provides filters, quick grouping and import/export", () => {

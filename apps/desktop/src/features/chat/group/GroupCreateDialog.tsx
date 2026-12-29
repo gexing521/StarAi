@@ -71,11 +71,6 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
     onClose();
   }
 
-  function manage() {
-    dismiss();
-    useAppStore.getState().setPage("employees");
-  }
-
   function selectProject(next: string | null) {
     if (goal.locked || next === projectPath) return;
     goal.resetPlan();
@@ -163,7 +158,7 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
             onChange={selectProject} onBrowse={() => void browse()} />
         </header>
         {view === "goal" ? (
-          <GroupGoalPanel goal={goal} busy={busy} onManage={manage}
+          <GroupGoalPanel goal={goal} busy={busy}
             onInstall={canInstall ? () => void submit("install") : undefined} />
         ) : view === "templates" ? (
           <div className="group-create-body" key="templates">
@@ -193,12 +188,7 @@ export function GroupCreateDialog({ onClose, initialIds = [], initialTitle = "",
               <Button type="button" onClick={() => void useEmployeesStore.getState().refreshEmployees()}>{t("groupChat.create.retry")}</Button>
             </div>
           )) : employees.length < MIN_GROUP_MEMBERS ? (
-            <>
-              <p>{t("groupChat.create.missing")}</p>
-              <Button type="button" onClick={manage}>
-                {t("groupChat.create.manage")}
-              </Button>
-            </>
+            <p>{t("groupChat.create.missing")}</p>
           ) : (
             <>
               <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)}

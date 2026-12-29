@@ -5,3 +5,9 @@
 - The macOS bundle updater reports one error and returns false for an unreadable staged ZIP before handing off to the installer.
 - Verified 2,344 runtime and 35 updater tests. The Host suite passed 1,453 distinct tests in two batches after a timeout; one live marketplace test stayed ignored. A review path assertion failed with the macOS temporary-directory alias and passed under a canonical scratch root. Runtime build/bundle, Host build, Clippy, desktop typecheck, lint, offline context, tool admission and restart checks ran on macOS arm64. A loopback model and the bundled sidecar edited a real Host file using the refreshed heading without another model Read.
 - The architecture check still flags three unchanged computer modules. Rust formatting differs in 18 existing files with no added formatting differences. No production model, release or administrator approval was used.
+
+## Retire Star Command and Star Atlas in the desktop shell
+
+- Removed sidebar entries, the settings switch, directory routing, group upgrades and links from existing chats. Scheduled tasks no longer refer to the retired dialog.
+- Preserved stored profiles, group sessions and legacy preferences. Tested the legacy dialog only through an isolated fixture.
+- Desktop typecheck, i18n build, 67 targeted desktop tests and 32 localization tests passed.

@@ -3,21 +3,16 @@
 > Part of the [E2E test plan](../04-e2e-test-plan.md). Visual shell scenarios (US-UI), sidebar, settings, task dock, and work panel.
 > Scenario template, gates, and traceability live in the plan.
 
-## E2E-SIDEBAR-new-group-templates
+## E2E-SIDEBAR-retired-team-entry-points
 
-- Verify localized Star Command and Star Atlas labels across locale changes.
-  Open Star Command from the sidebar and directory. Check the default goal
-  view, then switch to the templates tab. Verify
-  the four teams appear in the dialog only, and retry a failed installation
-  without opening a partial group. Choose another local project and check
-  that success creates the template team there and closes the dialog. Reopen
-  it and verify that the previous dialog's override is not retained.
-- Preselect an expert in Star Atlas and open Star Command. Verify manual selection
-  opens first, survives switching to templates and back, and the first
-  selected employee leads the new group in the selected project.
-- Check specialty filters, collapsed repeated roles, expansion, search and
-  preservation of selected profiles in the isolated directory fixture.
-  Coverage: `creative-crew-user-path.test.mjs`, `group-workspace.test.mjs`.
+- With default settings and with the legacy employees preference enabled,
+  verify that neither Star Command nor Star Atlas appears in the sidebar or
+  sidebar settings. New Task, Scheduled and Plugins remain available by default.
+- Open existing employee and group chats. Verify that their history remains
+  accessible and no directory link or group upgrade is offered. Check idle
+  and running task headers as well.
+  Coverage: `sidebar-modules-visibility.test.mjs`, `topbar-title-rendering.test.mjs`,
+  `employees-ui.test.mjs` and `group-workspace.test.mjs`.
 
 ## E2E-SIDEBAR-upgrade-layout-recovery
 

@@ -402,16 +402,6 @@
   white-space: nowrap;
 }
 
-.group-member-picker-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  padding: 6px 8px;
-  border-top: 1px solid var(--ds-border-subtle);
-  background: var(--ds-bg-secondary);
-  flex-shrink: 0;
-}
-
 .group-inspector-adder {
   display: flex;
   flex-direction: column;

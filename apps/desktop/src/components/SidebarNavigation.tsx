@@ -6,11 +6,9 @@ import { api } from "../lib/api";
 import { unreadAutomationNotificationCount } from "../lib/session-origin";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
 import { useAppStore } from "../stores/app-store";
-import { Orbit, Telescope } from "lucide-react";
-import { GroupCreateDialog } from "../features/chat/group/GroupCreateDialog";
 import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
 import { StarAiBalanceControl } from "./StarAiBalanceControl";
-import { Button, cx, TooltipButton } from "./ui";
+import { cx, TooltipButton } from "./ui";
 
 /**
  * The sidebar's primary destinations, above the session lists: start a new
@@ -27,7 +25,6 @@ export function SidebarPrimaryNav({
 }) {
   const { t } = useTranslation();
   const page = useAppStore((s) => s.page);
-  const [creatingGroup, setCreatingGroup] = useState(false);
   const setPage = useAppStore((s) => s.setPage);
   const navBack = useAppStore((s) => s.navBack);
   const canNavBack = useAppStore((s) => s.canNavBack);
@@ -42,7 +39,6 @@ export function SidebarPrimaryNav({
   );
   const modules = useAppStore((s) => s.settings?.sidebarModules);
   const showNewTask = sidebarModuleVisible(modules, "newTask");
-  const showEmployees = sidebarModuleVisible(modules, "employees");
   const showScheduled =
     scheduledTasksEnabled && sidebarModuleVisible(modules, "scheduled");
   const showPluginMarket = sidebarModuleVisible(modules, "pluginMarket");
@@ -51,7 +47,7 @@ export function SidebarPrimaryNav({
     setPage("plugins");
   };
 
-  if (!showNewTask && !showEmployees && !showScheduled && !showPluginMarket) return null;
+  if (!showNewTask && !showScheduled && !showPluginMarket) return null;
 
   return (
     <nav className="sidebar-primary-nav" aria-label={t("nav.primary")}>
@@ -69,29 +65,6 @@ export function SidebarPrimaryNav({
           <span className="sidebar-primary-label">{t("nav.newTask")}</span>
         </button>
       )}
-      {showEmployees && (
-        <Button type="button" variant="ghost" className="sidebar-primary-item" data-nav="new-group"
-          aria-haspopup="dialog" onClick={() => { onBeforeNavigate?.(); setCreatingGroup(true); }}>
-          <Orbit size={15} aria-hidden />
-          <span className="sidebar-primary-label">{t("groupChat.create.title")}</span>
-        </Button>
-      )}
-      {showEmployees && (
-        <button
-          type="button"
-          className={cx("sidebar-primary-item", page === "employees" && "active")}
-          data-nav="employees"
-          aria-current={page === "employees" ? "page" : undefined}
-          onClick={() => {
-            onBeforeNavigate?.();
-            setPage("employees");
-          }}
-        >
-          <Telescope size={15} aria-hidden />
-          <span className="sidebar-primary-label">{t("nav.employees")}</span>
-        </button>
-      )}
-      {creatingGroup && <GroupCreateDialog onClose={() => setCreatingGroup(false)} />}
       {showScheduled && (
         <button
           type="button"
