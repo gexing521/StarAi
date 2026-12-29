@@ -1152,7 +1152,7 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     sidebarModule: {
       newTask: "New task",
       employees: employeesEn.employees.title,
-      drama: "Drama studio",
+      drama: "Infinite canvas",
       scheduled: "Scheduled",
       pluginMarket: "Plugin marketplace",
       pinnedSessions: "Pinned sessions",
@@ -2462,6 +2462,7 @@ sklm: {
     close: "Close widget",
   },
   panel: {
+    drama: "Drama studio",
     title: "Work panel",
     subagent: "Subagent",
     subagentTask: "Task",

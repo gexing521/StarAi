@@ -115,7 +115,10 @@ test("settings sidebar modules hide and restore each sidebar module", async () =
     const onlyDrama = renderSidebar({ sidebarModules: { newTask: false, scheduled: false, pluginMarket: false } });
     assert.ok(onlyDrama.includes(markers.drama));
     assert.ok(onlyDrama.includes(label("drama")));
+    assert.equal(catalogs["zh-CN"].settings.sidebarModule.drama, "无限画布");
+    assert.ok(defaults.indexOf(markers.pluginMarket) < defaults.indexOf(markers.drama));
     const defaultCard = renderSettings({});
+    assert.ok(defaultCard.indexOf(label("pluginMarket")) < defaultCard.indexOf(label("drama")));
     assert.ok(defaultCard.includes(catalogs.en.settings.sidebarModules));
     for (const settings of [{}, { sidebarModules: { employees: true } }]) {
       assert.doesNotMatch(renderSidebar(settings), /data-nav="(?:employees|new-group)"/);

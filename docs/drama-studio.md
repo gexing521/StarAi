@@ -1,6 +1,6 @@
 # Drama studio in StarAI
 
-Open a local project and choose **Drama studio** in the sidebar. The episode takes the main area, with the current Agent conversation on the right. Drag the divider to resize chat or use the conversation button to hide it. On narrow windows chat opens over the board. Pending permissions, questions and plan approvals bring it back automatically. Switching to a file or leaving the studio restores the ordinary workspace. The entry can be hidden in sidebar settings. No second login, external server or separate Oh Story installation is needed.
+Open a local project and choose **Infinite canvas** just below **Plugin marketplace** in the sidebar to open **Drama studio**. The episode takes the main area, with the current Agent conversation on the right. Drag the divider to resize chat or use the conversation button to hide it. On narrow windows chat opens over the board. Pending permissions, questions and plan approvals bring it back automatically. Switching to a file or leaving the studio restores the ordinary workspace. The entry can be hidden in sidebar settings. No second login, external server or separate Oh Story installation is needed.
 
 ## Working on an episode
 

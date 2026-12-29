@@ -1140,7 +1140,7 @@ export const de = {
     sidebarModule: {
       newTask: "Neue Aufgabe",
       employees: employeesEn.employees.title,
-      drama: "Serienstudio",
+      drama: "Unendliche Leinwand",
       scheduled: "Geplant",
       pluginMarket: "Plugin-Marktplatz",
       pinnedSessions: "Angeheftete Sitzungen",
@@ -2440,6 +2440,7 @@ sklm: {
     "close": "Widget schließen"
   },
   "panel": {
+    "drama": "Serienstudio",
     "title": "Arbeitsfenster",
     "subagent": "Unteragent",
     "subagentTask": "Aufgabe",

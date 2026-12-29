@@ -70,22 +70,6 @@ export function SidebarPrimaryNav({
           <span className="sidebar-primary-label">{t("nav.newTask")}</span>
         </button>
       )}
-      {showDrama && (
-        <Button
-          type="button"
-          variant="ghost"
-          className={cx("sidebar-primary-item", dramaActive && "active")}
-          data-nav="drama"
-          aria-current={dramaActive ? "true" : undefined}
-          onClick={() => {
-            onBeforeNavigate?.();
-            void openDrama();
-          }}
-        >
-          <Clapperboard size={15} strokeWidth={1.65} aria-hidden />
-          <span className="sidebar-primary-label">{t("settings.sidebarModule.drama")}</span>
-        </Button>
-      )}
       {showScheduled && (
         <button
           type="button"
@@ -131,6 +115,22 @@ export function SidebarPrimaryNav({
           <IconPlug size={15} aria-hidden />
           <span className="sidebar-primary-label">{t("nav.pluginMarket")}</span>
         </button>
+      )}
+      {showDrama && (
+        <Button
+          type="button"
+          variant="ghost"
+          className={cx("sidebar-primary-item", dramaActive && "active")}
+          data-nav="drama"
+          aria-current={dramaActive ? "true" : undefined}
+          onClick={() => {
+            onBeforeNavigate?.();
+            void openDrama();
+          }}
+        >
+          <Clapperboard size={15} strokeWidth={1.65} aria-hidden />
+          <span className="sidebar-primary-label">{t("settings.sidebarModule.drama")}</span>
+        </Button>
       )}
     </nav>
   );

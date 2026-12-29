@@ -34,7 +34,7 @@ test("home sidebar exposes only the supported destination entries", async () => 
   assert.match(sidebarSource, /data-nav="home"/);
   assert.match(sidebarSource, /<SidebarPrimaryNav onNewTask=\{onNewTask\}/);
   assert.match(sidebarSource, /<SidebarFooter \/>/);
-  // Top: task, drama, scheduled, plugin market. Footer: settings + version only.
+  // Top: task, scheduled, plugin market, infinite canvas. Footer: settings + version only.
   const primary = navigationSource.slice(
     navigationSource.indexOf("export function SidebarPrimaryNav"),
     navigationSource.indexOf("export function SidebarFooter"),
@@ -42,7 +42,7 @@ test("home sidebar exposes only the supported destination entries", async () => 
   const footer = navigationSource.slice(navigationSource.indexOf("export function SidebarFooter"));
   assert.deepEqual(
     [...primary.matchAll(/data-nav="([^"]+)"/g)].map((match) => match[1]),
-    ["new-task", "drama", "scheduled", "plugins"],
+    ["new-task", "scheduled", "plugins", "drama"],
   );
   assert.deepEqual(
     [...footer.matchAll(/data-nav="([^"]+)"/g)].map((match) => match[1]),

@@ -33,12 +33,12 @@ function Project({ sessionId, memory }: { sessionId: string; memory: TabMemory }
   const { t } = useTranslation();
   const { snapshot, directory, directories, busy, running, error, truncated, choose, refresh } = useDramaProject(sessionId, memory);
   return <MediaSession.Provider value={sessionId}>
-    <section className="drama-studio" aria-label={t("settings.sidebarModule.drama")}>
+    <section className="drama-studio" aria-label={t("panel.drama")}>
       <header className="drama-toolbar">
         <Clapperboard size={16} aria-hidden />
         {directories.length ? <Select value={directory} aria-label={t("drama.episode")} onChange={event => choose(event.target.value)}>
           {directories.map(dir => <option key={dir} value={dir}>{dir}</option>)}
-        </Select> : <strong>{t("settings.sidebarModule.drama")}</strong>}
+        </Select> : <strong>{t("panel.drama")}</strong>}
         <span role="status">{running ? t("drama.live") : busy ? t("common.loading") : null}</span>
         <TooltipButton tooltip={t("drama.refresh")} ariaLabel={t("drama.refresh")} onClick={refresh} disabled={busy}>
           <RefreshCw size={14} aria-hidden />
@@ -103,7 +103,7 @@ function Boards({ sessionId, snapshot, actions, refresh }: {
   };
   return <div className="oh-story-production">
     <div className="oh-story-production-bar">
-      <div className="oh-story-production-tabs" role="tablist" aria-label={t("settings.sidebarModule.drama")}>
+      <div className="oh-story-production-tabs" role="tablist" aria-label={t("panel.drama")}>
         {sections.map(section => <Button role="tab" id={`drama-${section}`} key={section} aria-controls="drama-board"
           aria-selected={section === view.section} tabIndex={section === view.section ? 0 : -1}
           onKeyDown={event => handleTabKey(event, sections, section, props.onSectionChange)}

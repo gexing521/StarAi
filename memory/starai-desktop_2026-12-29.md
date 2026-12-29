@@ -25,3 +25,8 @@
 - Added compact shot cards, readable canvas focus, in-place progress and bounded local profile storage. Reopen restores the cut, chosen versions, references, layout and session-specific view and job metadata without dispatching requests.
 - In the offline macOS arm64 Electron fixture against `16e31fc62`, the same 12 shots at 1280 × 800 went from one complete card to six and 7.2 to 1.53 viewport heights. Canvas zoom went from 24% to 100%. Checked the 760px overlay, dark English canvas, permission visibility and reopen behavior.
 - Passed 280 targeted desktop, 32 localization and five sidebar tests, desktop typecheck, production build, lint and diff checks. The architecture check still reports three pre-existing Rust computer modules. No paid provider, installed profile or release package was used.
+
+## Move Infinite canvas below Plugin marketplace
+
+- Renamed the studio entry in the sidebar and its visibility setting in all nine locales. Kept the studio tab title, navigation behavior and stored preference unchanged.
+- Verified the Chinese label and adjacent order in Electron, with 26 desktop tests, 32 localization tests, five shared tests, typecheck and lint passing.

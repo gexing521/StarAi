@@ -117,8 +117,10 @@ async function run() {
   document.documentElement.style.setProperty("--ds-traffic-light-edge", `${MAC_TRAFFIC_LIGHT_EDGE_DIP}px`);
   root.render(<AppShell />);
   await until(() => find(nav) && find(".composer-input") && !find(".is-booting"), "no sidebar entry");
+  check(find(nav)?.innerText.trim() === "无限画布" && find(nav)?.previousElementSibling?.matches('[data-nav="plugins"]'), "canvas label or order");
   await click(nav);
   await until(() => find(".oh-drama-overview"), "no overview");
+  check(find(".work-panel-tab-label")?.innerText.trim() === "漫剧工作台", "studio title changed");
   await until(() => find(".drama-studio")!.clientWidth >= 850, "artwork is not primary");
   const lead = find(".window-chrome-row .titlebar-nav")!.getBoundingClientRect();
   check(lead.left >= MAC_TRAFFIC_LIGHT_EDGE_DIP && lead.right < find(".work-panel-tab-button")!.getBoundingClientRect().left, "window controls overlap");

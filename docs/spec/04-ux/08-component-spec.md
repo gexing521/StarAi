@@ -1,6 +1,7 @@
 # 08. Component Spec
 
-**Drama studio.** The optional `drama` sidebar module opens one native work
+**Drama studio.** The optional `drama` sidebar module is labeled **Infinite canvas**
+and appears directly below **Plugin marketplace**. It opens one native work
 panel tab beside the owning local conversation (ADR 0028). The sidebar
 preference defaults to visible. If necessary, pick a local project and
 materialize its draft conversation. Never use the active global project as a

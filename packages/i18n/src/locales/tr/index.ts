@@ -1147,7 +1147,7 @@ export const tr = {
     sidebarModule: {
       newTask: "Yeni görev",
       employees: employeesEn.employees.title,
-      drama: "Dizi stüdyosu",
+      drama: "Sonsuz tuval",
       scheduled: "Zamanlanmış",
       pluginMarket: "Eklenti pazarı",
       pinnedSessions: "Sabitlenmiş oturumlar",
@@ -2450,6 +2450,7 @@ sklm: {
     close: "Widget'ı kapat",
   },
   panel: {
+    drama: "Dizi stüdyosu",
     title: "Çalışma paneli",
     subagent: "Alt ajan",
     subagentTask: "Görev",

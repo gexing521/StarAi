@@ -1147,7 +1147,7 @@ export const ko = {
     sidebarModule: {
       newTask: "새 작업",
       employees: employeesEn.employees.title,
-      drama: "드라마 스튜디오",
+      drama: "무한 캔버스",
       scheduled: "예약됨",
       pluginMarket: "플러그인 마켓",
       pinnedSessions: "고정된 세션",
@@ -2456,6 +2456,7 @@ sklm: {
     close: "위젯 닫기",
   },
   panel: {
+    drama: "드라마 스튜디오",
     title: "작업 패널",
     subagent: "서브에이전트",
     subagentTask: "작업",

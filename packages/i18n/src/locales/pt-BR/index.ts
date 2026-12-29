@@ -1137,7 +1137,7 @@ export const ptBR = {
     sidebarModule: {
       newTask: "Nova tarefa",
       employees: employeesEn.employees.title,
-      drama: "Estúdio de séries",
+      drama: "Tela infinita",
       scheduled: "Agendadas",
       pluginMarket: "Marketplace de plugins",
       pinnedSessions: "Sessões fixadas",
@@ -2406,6 +2406,7 @@ export const ptBR = {
     close: "Fechar widget"
   },
   panel: {
+    drama: "Estúdio de séries",
     title: "Painel de trabalho",
     subagent: "Subagente",
     subagentTask: "Tarefa",

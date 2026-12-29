@@ -1145,7 +1145,7 @@ deleteRunningSessionBlocked: "請先停止執行中的會話，再刪除它。",
     sidebarModule: {
       newTask: "新任務",
       employees: employeesZhTW.employees.title,
-      drama: "漫劇工作臺",
+      drama: "無限畫布",
       scheduled: "排程任務",
       pluginMarket: "外掛市集",
       pinnedSessions: "置頂會話",
@@ -2437,6 +2437,7 @@ sklm: {
     close: "關閉小工具",
   },
   panel: {
+    drama: "漫劇工作臺",
     title: "工作面板",
     subagent: "子智慧體",
     subagentTask: "任務",

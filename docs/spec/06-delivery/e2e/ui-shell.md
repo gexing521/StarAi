@@ -5,7 +5,7 @@
 
 ## E2E-SIDEBAR-drama-studio
 
-- In an isolated local project open Drama studio. A draft becomes a session;
+- In a local project, choose Infinite canvas below Plugin marketplace to open Drama studio. A draft becomes a session;
   reopening shows the same tab beside chat. Canceling the folder picker or
   navigating away while it is open must not attach a studio to another session.
 - In a 1280 × 800 window with 12 shots, check six complete cards are visible,
@@ -32,7 +32,7 @@
 
 - With default settings and with the legacy employees preference enabled,
   verify that neither Star Command nor Star Atlas appears in the sidebar or
-  sidebar settings. New Task, Drama studio, Scheduled and Plugins remain available by default.
+  sidebar settings. New task, Scheduled, Plugin marketplace and Infinite canvas remain available by default.
 - Open existing employee and group chats. Verify that their history remains
   accessible and no directory link or group upgrade is offered. Check idle
   and running task headers as well.
@@ -1252,7 +1252,7 @@
 
 ## US-UI-03 Sidebar destinations
 - Expect the expanded home sidebar to show, top to bottom: New task,
-  Drama studio, Scheduled, Plugin market, then Sessions and Projects. The footer holds only
+  Scheduled, Plugin marketplace, Infinite canvas, then Sessions and Projects. The footer holds only
   Settings and the version chip; there is no notification entry.
 - Click Plugin market and expect the Extensions page to replace the main pane
   on its Market tab, with the Installed tab and enable/disable controls still
