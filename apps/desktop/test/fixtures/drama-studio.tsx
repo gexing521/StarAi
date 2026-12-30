@@ -108,6 +108,7 @@ async function run() {
     resources: Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) =>
       [locale, { translation: flattenCatalog(catalog) }])) });
   Object.assign(window, { piDesktop: { platform: "darwin", invoke: async () => ({ ok: true, data: { plans: [], todos: [], tasks: [], pages: [], models: [], plugins: [], themes: [] } }), on: () => () => {} } });
+  api.workbenchView = view => (window as unknown as { canvasView: typeof api.workbenchView }).canvasView(view);
   localStorage.setItem("starai.studio.workspaces.v1", JSON.stringify([{ path: "/a", sessionId: "a" }, { path: "/b", sessionId: "b" }]));
   api.pickProjectFolders = async () => { throw Error("Unexpected native picker"); };
   api.studioVideoModels = async () => ["minimax-h3", "live-video"].map(model => ({ model, min_images: 0, max_images: 9,
@@ -151,12 +152,15 @@ async function run() {
   await until(() => find(nav) && find(".composer-input") && !find(".is-booting"), "no sidebar entry");
   check(find(nav)?.innerText.trim() === "无限画布" && find(nav)?.previousElementSibling?.matches('[data-nav="plugins"]'), "canvas label or order");
   check(!find(".infinite-canvas iframe"), "workbench loaded before first visit");
+  const composer = find(".composer-input");
   await click(nav);
   const guest = ".infinite-canvas iframe";
   await until(() => find(guest) && !find(".canvas-splash"), "workbench did not load");
   const iframe = find(guest) as HTMLIFrameElement;
-  check(iframe.clientWidth > 800 && iframe.clientHeight > 650, "workbench clipped");
-  check(!iframe.contentDocument && !find(".studio-picker") && !find(".composer-input"), "guest origin or routing");
+  const chat = find(".chat-surface")!;
+  check(iframe.clientWidth > 530 && iframe.clientHeight > 650 && chat.clientWidth >= 320, "workbench clipped");
+  check(iframe.getBoundingClientRect().right <= chat.getBoundingClientRect().left + 1, "canvas overlaps chat");
+  check(!iframe.contentDocument && !find(".studio-picker") && find(".composer-input") === composer, "guest origin or routing");
   check(reads === 0 && !capture.length && !useAppStore.getState().workPanelOpen, "unrequested studio session");
   await click(nav);
   await until(() => find(".composer-input") && iframe.clientWidth === 0, "did not return to chat");
@@ -165,11 +169,10 @@ async function run() {
   const exercise = Promise.withResolvers<void>();
   Object.assign(window, { workbenchComplete: exercise.resolve });
   api.workbenchGenerate = async (_id, input) => {
-    const request = input as { kind: string; model: string; body: { stream: boolean } };
-    check(request.kind === "text" && request.model === defaults.modelId, "unexpected model");
-    const chunk = { id: "chatcmpl-test", object: "chat.completion.chunk", created: 123, model: request.model,
-      choices: [{ index: 0, delta: { role: "assistant", content: "offline-reply" }, finish_reason: "stop" }] };
-    return { contentType: "text/event-stream", body: `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n` };
+    const request = input as { kind: string; model: string };
+    check(request.kind === "image" && request.model === defaults.image, "unexpected canvas model");
+    Object.assign(window, { generated: true });
+    return { files: [{ mimeType: "image/png", bytes: Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), c => c.charCodeAt(0)) }] };
   };
   await exercise.promise;
   await click(".open-episode-studio");

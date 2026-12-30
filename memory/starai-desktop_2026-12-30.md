@@ -13,3 +13,9 @@
 
 - Removed the retired team entry and copy from `scripts/desktop-downloads/index.html`. The four remaining examples keep manual selection while the ring flows independently, with pause, reduced-motion and offscreen handling.
 - Chrome fixture scenarios passed for desktop, mobile and script-free fallback, including canvas motion and pause/resume checks. Three publisher/statistics tests passed. Compared the five links and guide markup with the previous snapshot.
+
+## Replace the static workbench with the managed Infinite Canvas CLI
+
+- Bundle the pinned CLI, UI and native directory lock. Authenticate the private loopback service and scope its storage and media to the local project. Leave earlier Web and StarAI board data untouched.
+- Retain one ordinary conversation beside the editor. Discover the 13 official MCP tools for a visible editor and bind calls to the admitted turn and exact editor. Preserve StarAI account and generation approval boundaries.
+- Verified the Agent sidecar and Rust Host round trip with an offline provider, the actual editor and generation fixture in isolated Electron, and startup and shutdown from a macOS arm64 app bundle. Windows/Linux packages and live billing were not exercised.

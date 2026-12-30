@@ -1,0 +1,90 @@
+import { McpServerClient } from "./plugin-mcp.ts";
+import type { CanvasOwner, CanvasProcess, CanvasTarget } from "./infinite-canvas-cli.ts";
+
+// User MCP IDs must start with a letter. Keep a disjoint namespace so a
+// configured server can never accidentally receive a retired canvas call.
+const serverId = "0canvas";
+const prefix = `mcp_${serverId}_`;
+const tools = new Set([
+  "canvas_get_state", "canvas_get_nodes", "canvas_list_models", "canvas_apply_ops",
+  "canvas_list_references", "canvas_insert_media", "canvas_view_image", "canvas_create_text_nodes",
+  "canvas_create_generation_flow", "generation_get_status", "prompts_search", "assets_list", "assets_add",
+]);
+
+type Binding = CanvasOwner & CanvasTarget & { service: CanvasProcess; visible: () => boolean };
+type Call = { sessionId?: string; turnId?: string; toolName: string; args: unknown; mode?: string };
+export const isCanvasTool = (name: string) => name.startsWith(prefix);
+
+export class CanvasMcp {
+  private target?: Binding;
+  private turn?: { id: string; client: McpServerClient; names: Set<string> };
+
+  present(binding?: Binding) {
+    const last = this.target;
+    if (last && binding && last.service === binding.service && last.sessionId === binding.sessionId &&
+      last.clientId === binding.clientId && last.projectId === binding.projectId && last.projectPath === binding.projectPath) return;
+    this.turn?.client.close();
+    this.turn = undefined;
+    this.target = binding;
+  }
+
+  cancel(sessionId: string) {
+    if (this.target?.sessionId !== sessionId) return;
+    this.turn?.client.close();
+    this.turn = undefined;
+  }
+
+  /** Capture before prompt admission starts. Never retarget across an await. */
+  capture(sessionId: string) {
+    const target = this.target;
+    if (!sessionId || target?.sessionId !== sessionId || !target.visible()) return;
+    return async (turnId: string, projectPath: string | undefined, existing: readonly { name: string }[] = []) => {
+      if (target !== this.target || !target.visible() || target.projectPath !== (projectPath ?? null)) return;
+      this.cancel(sessionId);
+      const url = `${target.service.url}/mcp`;
+      const client = new McpServerClient({
+        rootPath: "", server: { id: serverId, transport: "http", url },
+        values: { authorization: `Bearer ${target.service.token}`, "x-canvas-client-id": target.clientId,
+          "x-canvas-project-id": target.projectId },
+        assertUrlAllowed: value => { if (value !== url) throw new Error("Canvas redirects are disabled"); },
+        connectTimeoutMs: 3_000, discoveryTimeoutMs: 3_000, callTimeoutMs: 35_000,
+      });
+      const turn = { id: turnId, client, names: new Set<string>() };
+      this.turn = turn;
+      try {
+        const catalog = await client.connect();
+        if (this.turn !== turn || target !== this.target || !target.visible()) return;
+        const descriptors = catalog.filter(tool => tools.has(tool.name)).map(tool => ({
+          name: prefix + tool.name, mcpServerId: serverId,
+          description: `Infinite Canvas · ${tool.description ?? tool.name}`,
+          parameters: tool.inputSchema ?? { type: "object", properties: {} },
+        }));
+        for (const tool of descriptors) turn.names.add(tool.name);
+        if (!turn.names.has(prefix + "canvas_get_state")) throw new Error("Missing Canvas MCP state tool");
+        return { pluginTools: [...existing, ...descriptors], mcpServerIds: [serverId] };
+      } catch {
+        if (this.turn === turn) this.cancel(sessionId);
+        console.warn("Canvas MCP discovery unavailable; continuing without canvas tools");
+        return;
+      }
+    };
+  }
+
+  /** Called only after Rust Host permission admission, never from renderer IPC. */
+  async call(q: Call, projectPath: string | null, dispatchable: (sessionId: string, turnId: string) => boolean) {
+    const turn = this.turn;
+    const target = this.target;
+    if (!turn || !target || !q.sessionId || q.mode !== "agent" || target.sessionId !== q.sessionId ||
+      target.projectPath !== projectPath || q.turnId !== turn.id || !turn.names.has(q.toolName) || !target.visible() ||
+      !dispatchable(q.sessionId, turn.id)) throw new Error("Canvas is not available for this turn");
+    const args = q.args ?? {};
+    if (typeof args !== "object" || Array.isArray(args) || ("projectId" in args && args.projectId !== target.projectId)) {
+      throw new Error("CANVAS_CHANGED");
+    }
+    const result = await turn.client.callTool(q.toolName.slice(prefix.length), { ...args, projectId: target.projectId });
+    if (this.turn !== turn || !target.visible() || !dispatchable(q.sessionId, turn.id)) throw new Error("CANVAS_CHANGED");
+    return result;
+  }
+}
+
+export const canvasMcp = new CanvasMcp();

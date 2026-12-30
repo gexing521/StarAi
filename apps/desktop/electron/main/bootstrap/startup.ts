@@ -210,7 +210,8 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       plugins.resolveRendererSource(pluginId, generation, requestPath),
     );
     installGenUiProtocol({ getHost });
-    installInfiniteCanvasProtocol();
+    const canvas = installInfiniteCanvasProtocol(dataDir);
+    onConfirmedQuit(() => { void canvas.dispose(); });
     // The animation itself is resolved later, once settings are readable; the
     // handler is installed here so it is already in place when the first
     // window's `<video>` asks for the bytes.

@@ -156,6 +156,11 @@
         "to": "infinite-canvas.asar"
       },
       {
+        "from": "resources/canvas-lock",
+        "to": "canvas-lock",
+        "filter": ["${platform}-${arch}.node"]
+      },
+      {
         "from": "resources/gen-ui",
         "to": "gen-ui"
       },

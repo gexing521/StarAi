@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog } from "electron";
 import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import { canvasVideoProfiles, IPC } from "@pi-desktop/shared";
 import { generateWorkbench, type WorkbenchApproval } from "../services/workbench-generation";
+import { setCanvasView } from "../infinite-canvas-protocol";
 import { starAiError } from "../star-ai-session";
 import type { StarAiAccount } from "../star-ai-account";
 import type { IpcRegistrar } from "./types";
@@ -34,6 +35,7 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
   const profiles = () => canvasVideoProfiles(account.videoModels());
   handle(IPC.invoke.starAiLogin, account.login);
   handle(IPC.invoke.starAiCatalog, account.catalog);
+  handle(IPC.invoke.workbenchView, async (input, window) => setCanvasView(input, window.webContents));
   const pending = new Map<string, AbortController>();
   handle(IPC.invoke.workbenchGenerate, async (input, window) => {
     const { id, payload } = (input ?? {}) as { id?: unknown; payload?: unknown };

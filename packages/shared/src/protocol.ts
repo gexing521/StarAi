@@ -316,6 +316,7 @@ export const IPC = {
     remoteHostSyncProviders: "pi-desktop/remoteHost/syncProviders",
     starAiLogin: "pi-desktop/starai/login",
     starAiCatalog: "pi-desktop/starai/catalog",
+    workbenchView: "pi-desktop/starai/workbench-view",
     workbenchGenerate: "pi-desktop/starai/workbench-generate",
     workbenchCancel: "pi-desktop/starai/workbench-cancel",
     studioVideoModels: "pi-desktop/starai/studio-video-models",
@@ -553,6 +554,7 @@ export const IPC = {
   event: {
     /** Main completed a foreground StarAI setup check; the shell owns the model picker. */
     starAiSetupRequired: "pi-desktop/starai/event/setupRequired",
+    workbenchStopped: "pi-desktop/starai/event/workbenchStopped",
     starAiDirectoryStatus: "pi-desktop/starai/event/directoryStatus",
     pluginChanged: "pi-desktop/event/pluginChanged",
     /** Progress of an install or update, while it is still running. */

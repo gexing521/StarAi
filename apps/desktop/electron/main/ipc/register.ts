@@ -11,6 +11,7 @@ import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
 import { assertTaskAdmission } from "../star-ai-task-admission.ts";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { readNpmPath, writeNpmPath } from "../npm-preferences";
+import { canvasMcp } from "../infinite-canvas-mcp";
 import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
@@ -490,7 +491,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getHost,
     getSidecar,
     getAgentHostBridge,
+    canvas: canvasMcp,
     cancelSessionTools: (sessionId: string, reason?: string) => {
+      canvasMcp.cancel(sessionId);
       plugins.cancelSessionTools(sessionId, reason);
       userMcp.cancelSessionCalls(sessionId);
     },

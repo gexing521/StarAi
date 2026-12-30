@@ -1,6 +1,6 @@
 # ADR: A separate origin for the bundled Infinite Canvas web application
 
-- Status: Accepted
+- Status: Superseded by [Managed Infinite Canvas CLI](managed-infinite-canvas-cli.md). The guest origin and generation approval boundary remain in force.
 - Date: 2026-12-30
 - Supersedes the parent frame allowlist in [GenUI](gen-ui-inline-visualization.md) only. The GenUI guest remains unchanged.
 

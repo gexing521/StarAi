@@ -218,7 +218,7 @@ export function createSessionCoordination({
     set((state) => {
       if (
         !state.activeSessionId &&
-        state.page === "chat" &&
+        (state.page === "chat" || state.page === "canvas") &&
         state.messages.length === 0 &&
         state.retainedSessionIds.length === 0
       ) {
@@ -267,7 +267,7 @@ export function createSessionCoordination({
         selectingSessionId: undefined,
         draftConfiguration: null,
         messages,
-        page: "chat" as const,
+        page: current.page === "canvas" ? "canvas" as const : "chat" as const,
         isRunning: current.runningSessions[summary.id] ?? false,
         navStack: commit.navStack as AppState["navStack"],
         navIndex: commit.navIndex,

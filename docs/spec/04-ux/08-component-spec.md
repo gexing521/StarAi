@@ -1,12 +1,15 @@
 # 08. Component Spec
 
 **Infinite canvas.** The optional `drama` sidebar preference is visible by default below
-**Plugin marketplace**. Open the embedded upstream library in the main pane without
-creating a chat or opening a project picker. Keep the workbench mounted but hidden
-and inert on other destinations. Use the workbench's own nodes, controls, assets,
-storage and channel settings. Seed the StarAI Desktop group with the shared
-canvas model defaults; custom selections persist. Native generation requires
-confirmation. Show a retry action if the workbench cannot start.
+**Plugin marketplace**. Start the managed CLI and open its project library without a
+project picker or a new chat. Show the current ChatSurface beside the editor, or
+below it in narrow windows. Do not mount a second assistant. Only a visible open
+editor supplies MCP tools to the ordinary Agent. Toggling the sidebar entry or
+closing the editor returns to the same conversation. Keep the guest hidden and
+inert on other destinations to preserve pending saves, revoking MCP access.
+Use the upstream nodes, controls, library and assets. Preserve custom selections,
+the four shared model defaults and native generation approval. Offer a retry if
+the service cannot start or stops unexpectedly.
 
 **Drama studio.** Only the explicit title-bar action opens the local project chooser.
 Cancel has no side effects. Confirming opens the dedicated episode session (Agent,

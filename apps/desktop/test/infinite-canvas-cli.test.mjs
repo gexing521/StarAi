@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { register } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { WebSocket } from "ws";
+import { AgentSidecar, HostProcess } from "@pi-desktop/host-runtime";
+import { IPC } from "@pi-desktop/shared";
+import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
+import { builtinModeRuns } from "./helpers/builtin-mode-runs.mjs";
+import { startCanvasCli, CANVAS_ORIGIN, canvasDirectory } from "../electron/main/infinite-canvas-cli.ts";
+import { canvasMcp } from "../electron/main/infinite-canvas-mcp.ts";
+
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
+const { createHostRuntime } = await import("../electron/main/runtime/host.ts");
+const { createSessionCoordination } = await import("../electron/main/runtime/session-coordination.ts");
+const root = repositoryRoot();
+const binaryPath = join(root, "target/debug/pi-desktop-host-core" + (process.platform === "win32" ? ".exe" : ""));
+
+async function workspace(t) {
+  const dataDir = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "canvas-cli-"));
+  const projectPath = join(dataDir, "Test project");
+  await mkdir(projectPath);
+  const options = { dataDir, projectPath, resources: join(root, "apps/desktop/resources"),
+    executable: resolveElectronBinary(root).electronBinary, onExit() {}, onTarget() {} };
+  const processes = [];
+  t.after(async () => {
+    canvasMcp.present();
+    await Promise.all(processes.map(service => service.close()));
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  return { dataDir, projectPath, async start(input = {}) {
+    const service = await startCanvasCli({ ...options, ...input });
+    processes.push(service);
+    return service;
+  } };
+}
+
+function request(service, path, body) {
+  return fetch(service.url + path, { headers: { authorization: `Bearer ${service.token}`, "content-type": "application/json" },
+    ...(body && { method: "POST", body: JSON.stringify(body) }) });
+}
+
+test("offline CLI requires authentication, isolates projects and releases its native lock", { timeout: 30_000 }, async t => {
+  const { dataDir, projectPath, start } = await workspace(t);
+  const first = await start();
+  assert.equal((await fetch(first.url + "/health")).status, 403);
+  assert.equal((await fetch(first.url + "/mcp", { method: "POST" })).status, 403);
+  assert.equal((await request(first, "/health")).status, 200);
+  assert.equal((await request(first, "/api/plugins/install", {})).status, 404);
+  assert.equal((await request(first, "/api/models/execute", {})).status, 404);
+  const ws = new WebSocket(first.url.replace("http:", "ws:") + "/events?clientId=test", { origin: CANVAS_ORIGIN });
+  await once(ws, "error");
+  await assert.rejects(start(), /stopped before readiness/);
+  const save = await fetch(first.url + "/api/storage/state/fixture", { method: "PUT",
+    headers: { authorization: `Bearer ${first.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ clientId: "fixture", value: "first project" }) });
+  assert.ok(save.ok);
+  await first.close();
+  assert.ok(!existsSync(join(canvasDirectory(dataDir, projectPath), ".canvas.url")));
+  const other = await start({ projectPath: null });
+  assert.equal(await (await request(other, "/api/storage/state/fixture")).json(), null);
+  await other.close();
+  const restored = await start();
+  assert.notEqual(restored.id, first.id);
+  assert.equal((await (await request(restored, "/api/storage/state/fixture")).json()).value, "first project");
+});
+
+// Simulate only the wire provider and the browser's response to a CLI event.
+// The Electron suite separately exercises the actual upstream editor.
+test("normal prompt → Agent sidecar → Rust permissions → official MCP → bound client → model", {
+  timeout: 90_000, skip: !existsSync(binaryPath) && "Requires debug host-core",
+}, async t => {
+  const { dataDir, projectPath, start } = await workspace(t);
+  const env = { HOME: dataDir, USERPROFILE: dataDir, PI_DESKTOP_AGENTS_DIR: join(dataDir, ".agents"), PATH: process.env.PATH };
+  const host = new HostProcess({ binaryPath, dataDir, env, onStderr() {} });
+  const sidecar = new AgentSidecar({ launch: { command: process.execPath, args: [join(root, "packages/agent-runtime/dist/sidecar.js")], env }, onStderr() {} });
+  t.after(async () => { await sidecar.dispose(); await host.dispose(); });
+  await host.handshake();
+  sidecar.setHost(host);
+  const { session: { id: sessionId } } = await host.call("session.create", { mode: "agent", projectPath });
+  await host.call("session.configure", { id: sessionId, mode: "agent", permissionMode: "auto" });
+  const activeTurns = new Map();
+  const coordination = createSessionCoordination({ activeTurns, getMainWindow: () => null, getViewingSessionId: () => null });
+  const logger = { app() {}, flushChild() {} };
+  createHostRuntime({ runtimeState: { host, sidecar }, logger, dataDir, activeTurns, sessionProjects: new Map([[sessionId, projectPath]]),
+    activeToolCalls: new Map(), plugins: { getTools: () => [], drainToasts: () => [] }, sendToRenderer() {},
+    isQuitting: () => true, isTurnDispatchable: coordination.isTurnDispatchable }).wireHost(host);
+  const published = Promise.withResolvers();
+  const service = await start({ onTarget: (_, target) => published.resolve(target) });
+  const clientId = crypto.randomUUID();
+  const projectId = "fixture-board";
+  const socket = new WebSocket(service.url.replace("http:", "ws:") + "/events?clientId=" + clientId, service.socketKey, { origin: CANVAS_ORIGIN });
+  t.after(() => socket.terminate());
+  await once(socket, "message");
+  assert.ok((await request(service, "/canvas/state?clientId=" + clientId, { snapshot: { projectId, title: "Test" } })).ok);
+  canvasMcp.present({ service, ...await published.promise, sessionId, projectPath, visible: () => true });
+  const done = Promise.withResolvers();
+  const timer = setTimeout(() => done.reject(Error("No tool result returned to the fixture provider")), 20_000);
+  t.after(() => clearTimeout(timer));
+  socket.on("message", async raw => {
+    try {
+      const { type, data } = JSON.parse(raw.toString());
+      if (type !== "tool_call") return;
+      assert.equal(data.projectId, projectId);
+      assert.equal(data.name, "canvas_get_state");
+      const response = await request(service, "/canvas/result?clientId=" + clientId, {
+        requestId: data.requestId, result: { projectId, title: "CLI round trip", nodes: [] },
+      });
+      assert.ok(response.ok);
+    } catch (error) { done.reject(error); }
+  });
+  let count = 0;
+  const server = createServer(async (req, res) => {
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      const names = body.tools.map(tool => tool.function.name);
+      const name = "mcp_0canvas_canvas_get_state";
+      assert.ok(names.includes(name) && names.includes("Read") && names.includes("Bash"), "Missing canvas or ordinary tools");
+      assert.ok(!JSON.stringify(body).includes(service.token));
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const emit = (delta, finish_reason = null) => res.write("data: " + JSON.stringify({
+        id: "fixture-" + count, object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason }],
+      }) + "\n\n");
+      if (!count++) {
+        emit({ role: "assistant", tool_calls: [{ index: 0, id: "read-board", type: "function", function: { name, arguments: "{}" } }] });
+        emit({}, "tool_calls");
+      } else {
+        const result = body.messages.find(row => row.role === "tool" && row.tool_call_id === "read-board");
+        assert.match(JSON.stringify(result?.content), /CLI round trip/);
+        emit({ role: "assistant", content: "Read the canvas." });
+        emit({}, "stop");
+      }
+      res.end("data: [DONE]\n\n");
+    } catch (error) { res.end(); done.reject(error); }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const provider = { id: "fixture", name: "Offline", modelId: "fixture", authKind: "none", apiStyle: "chat_completions",
+    baseUrl: `http://127.0.0.1:${server.address().port}/v1`, supportsReasoning: false, supportedThinkingLevels: ["off"] };
+  const commandShell = (await host.call("commandShells.list")).effective;
+  const handlers = new Map();
+  registerAgentIpc({ registrar: { handle: (key, fn) => handlers.set(key, fn) }, getHost: () => host, getSidecar: () => sidecar,
+    getAgentHostBridge: () => null, dataDir, activeTurns, activeTurnUsages: new Map(), logger, modeRuns: builtinModeRuns,
+    isTurnDispatchable: coordination.isTurnDispatchable,
+    canvas: canvasMcp, recordTurnStart: coordination.recordTurnStart, acquireSessionOperation: async () => () => {},
+    resolveAgentRuntimeLaunch: async () => ({ providerId: provider.id, modelId: provider.modelId, projectPath,
+      sidecarParams: { sessionId, projectPath, commandShell, mode: "agent", provider, pluginTools: [] } }),
+    finishTurn: async () => {}, emitAgentEvent() {}, setNotificationViewingSessionId() {},
+  });
+  sidecar.onNotification((method, { event }) => {
+    if (method !== "agent.event") return;
+    if (event.type === "error") done.reject(Error(event.error.message));
+    if (event.type === "agent_end") done.resolve();
+  });
+  const turn = await handlers.get(IPC.invoke.agentPrompt)({ sessionId, viewingSessionId: sessionId, content: "Read my open canvas" });
+  await done.promise;
+  assert.equal(count, 2);
+  assert.equal(turn.turnId, activeTurns.get(sessionId));
+  await host.call("session.endTurn", { turnId: turn.turnId, status: "completed", createNotification: false });
+  canvasMcp.present();
+  socket.close();
+  await once(socket, "close");
+  await sidecar.dispose();
+  await host.dispose();
+});

@@ -1,11 +1,12 @@
-import { Clapperboard } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Clapperboard, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import i18n from "i18next";
 import { useTranslation } from "react-i18next";
-import { Button } from "../components/ui";
+import { Button, TooltipButton } from "../components/ui";
 import { useStudioPicker } from "../features/drama/StudioPicker";
 import { api } from "../lib/api";
-import { useAppStore } from "../stores/app-store";
+import { sessionAllows } from "../lib/remote-session-safety";
+import { useAppStore, type AppState } from "../stores/app-store";
 import "./infinite-canvas.css";
 
 const origin = "pi-canvas://workbench";
@@ -17,34 +18,81 @@ export function OpenEpisodeStudio() {
     <Button className="open-episode-studio no-drag" size="sm" variant="ghost" onClick={picker.show}>
       <Clapperboard size={15} aria-hidden />{t("panel.drama")}
     </Button>
+    <TooltipButton className="title-nav-btn no-drag close-canvas" tooltip={t("common.close")} ariaLabel={t("common.close")}
+      onClick={() => useAppStore.getState().setPage("chat")}><X size={16} aria-hidden /></TooltipButton>
     {picker.dialog}
   </>;
 }
 
-/** Preserve the workbench and its pending IndexedDB writes across destination changes. */
+function scope(state: AppState) {
+  if (state.page !== "canvas") return null;
+  const session = state.sessions.find(row => row.id === state.activeSessionId);
+  const local = session && sessionAllows(session, "canUseLocalTools") && session.source !== "pi-native"
+    && !session.projectPath?.startsWith("remote-project:");
+  const projectPath = state.activeSessionId ? local ? session.projectPath : null : state.workspace?.path;
+  return { sessionId: local ? session.id : null, projectPath: projectPath?.startsWith("remote-project:") ? null : projectPath ?? null };
+}
+
+/** Keep the guest mounted for pending saves. Visibility, not focus, grants MCP access. */
 export function InfiniteCanvasPage({ visible }: { visible: boolean }) {
-  const [opened, setOpened] = useState(visible);
-  useEffect(() => { if (visible) setOpened(true); }, [visible]);
-  if (!opened) return null;
+  const { t } = useTranslation();
+  const [attempt, retry] = useState(0);
+  const [instance, setInstance] = useState<{ id: string; projectPath: string | null }>();
+  const [failed, setFailed] = useState(false);
+  useLayoutEffect(() => {
+    let sequence = 0;
+    let previous: ReturnType<typeof scope> = null;
+    function update(state: AppState) {
+      const view = scope(state);
+      if (view?.sessionId === previous?.sessionId && view?.projectPath === previous?.projectPath) return;
+      previous = view;
+      const current = ++sequence;
+      if (view) {
+        setFailed(false);
+        setInstance(old => old?.projectPath === view.projectPath ? old : undefined);
+      }
+      void api.workbenchView(view).then(id => {
+        if (sequence !== current || !view) return;
+        if (id) setInstance({ id, projectPath: view.projectPath });
+        else setFailed(true);
+      }).catch(() => { if (sequence === current && view) setFailed(true); });
+    }
+    // Publish synchronously with a draft's first session creation, before its prompt IPC.
+    const unsubscribe = useAppStore.subscribe(update);
+    update(useAppStore.getState());
+    return () => {
+      sequence++;
+      unsubscribe();
+      if (previous) void api.workbenchView(null).catch(console.error);
+    };
+  }, [attempt]);
+  useEffect(() => api.onWorkbenchStopped(id => {
+    if (instance?.id === id) { setFailed(true); setInstance(undefined); }
+  }), [instance]);
+  if (!visible && !instance) return null;
   return <div className="route-page infinite-canvas" hidden={!visible} inert={!visible}>
-    <Workbench />
+    {instance && !failed ? <Workbench key={instance.id} onFailure={setFailed} /> :
+      <div className="canvas-splash" role="status">
+        {!failed ? t("common.loading") : <>
+          {t("drama.canvasLoadFailed")}
+          <Button size="sm" onClick={() => retry(n => n + 1)}>{t("updates.retry")}</Button>
+        </>}
+      </div>}
   </div>;
 }
 
-function Workbench() {
+function Workbench({ onFailure }: { onFailure: (failed: boolean) => void }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    // A frame's load event also fires for missing files. Wait for the local app to render.
-    const timeout = window.setTimeout(() => setStatus("error"), 20_000);
+    const timeout = window.setTimeout(() => onFailure(true), 20_000);
     const pending = new Set<() => void>();
     function ready(event: MessageEvent) {
       if (!frame.current || event.source !== frame.current.contentWindow || event.origin !== origin) return;
       if (event.data === "workbench-ready") {
         window.clearTimeout(timeout);
-        setStatus("ready");
+        setLoaded(true);
         return;
       }
       const [port] = event.ports;
@@ -69,16 +117,10 @@ function Workbench() {
       window.removeEventListener("message", ready);
       pending.forEach(cancel => cancel());
     };
-  }, [attempt]);
+  }, [onFailure]);
   return <>
-    <iframe key={attempt} ref={frame} title={t("settings.sidebarModule.drama")} src={`${origin}/canvas`}
-      sandbox="allow-scripts allow-same-origin allow-downloads" referrerPolicy="no-referrer"
-      allow="clipboard-write" />
-    {status !== "ready" && <div className="canvas-splash" role="status">
-      {status === "loading" ? t("common.loading") : <>
-        {t("drama.canvasLoadFailed")}
-        <Button size="sm" onClick={() => { setStatus("loading"); setAttempt(n => n + 1); }}>{t("updates.retry")}</Button>
-      </>}
-    </div>}
+    <iframe ref={frame} title={t("settings.sidebarModule.drama")} src={`${origin}/canvas`}
+      sandbox="allow-scripts allow-same-origin allow-downloads" referrerPolicy="no-referrer" allow="clipboard-write" />
+    {!loaded && <div className="canvas-splash" role="status">{t("common.loading")}</div>}
   </>;
 }

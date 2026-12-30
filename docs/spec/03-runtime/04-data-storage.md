@@ -2,7 +2,7 @@
 
 ### Infinite canvas library
 
-The bundled web workbench owns the local library (IndexedDB `infinite-canvas-v1`, media, channels and browser preferences) in the `pi-canvas://workbench` origin of the desktop profile. The library is shared across chats and projects, not stored in the Host database or a project directory. Use the workbench's export/import to move projects. No discovery, migration or deletion of former StarAI board files. The episode studio continues to read its own project files.
+The managed CLI owns canvases and media under `<dataDir>/infinite-canvas/<sha256(projectPath)>` or `unassigned` for chats without a project. The path is the local session's project identity, not an isolated task worktree or a guest-supplied filesystem path. Sessions in a project share a library; moving or renaming the project does not move that library. The CLI holds the upstream directory lock. Channel settings and browser preferences remain in the profile's `pi-canvas://workbench` origin. No conversion or deletion of the previous IndexedDB library or former StarAI board files. Use upstream export/import for portability. The Host database and the episode studio file format are unchanged.
 
 ### Project path aliases (#2148)
 

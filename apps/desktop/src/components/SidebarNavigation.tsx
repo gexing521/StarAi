@@ -120,9 +120,7 @@ export function SidebarPrimaryNav({
           aria-current={page === "canvas" ? "page" : undefined}
           onClick={() => {
             onBeforeNavigate?.();
-            if (page !== "canvas") setPage("canvas");
-            else if (canNavBack()) navBack();
-            else setPage("chat");
+            setPage(page === "canvas" ? "chat" : "canvas");
           }}
         >
           <PanelsTopLeft size={15} strokeWidth={1.65} aria-hidden />

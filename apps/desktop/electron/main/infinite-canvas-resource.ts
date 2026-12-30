@@ -18,3 +18,14 @@ export function canvasResource(url: string) {
   const file = routes.test(path) ? "index.html" : assets.test(path) ? path.slice(1) : undefined;
   if (file) return { file, type: contentTypes[file.slice(file.lastIndexOf(".") + 1)] };
 }
+
+/** A CLI data route, never its MCP, network, shell, model or plugin admin endpoints. */
+export function isCanvasApi(url: URL, method: string) {
+  if (url.protocol !== "pi-canvas:" || url.host !== "workbench" || url.username || url.password) return false;
+  const path = url.pathname;
+  if (/^\/canvas\/(state|activate|result)$/.test(path)) return method === "POST";
+  if (path === "/api/archive/install" || path === "/api/storage-inspection/cleanup") return method === "POST";
+  if (/^\/api\/storage-inspection(?:\/|$)/.test(path)) return method === "GET";
+  if (path === "/api/workspace-config") return ["GET", "PUT", "PATCH"].includes(method);
+  return /^\/api\/(storage|assets)\//.test(path) && ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method);
+}

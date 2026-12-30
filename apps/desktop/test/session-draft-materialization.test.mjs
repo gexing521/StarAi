@@ -52,12 +52,26 @@ function fixture(t) {
     promptAttachmentsFromDraft: () => [], withoutRecordKey,
     sessionTranscriptCache: runtime.sessionTranscriptCache,
     submittedComposerDrafts: runtime.submittedComposerDrafts,
-    viewingSessionIdForPrompt: () => null,
+    viewingSessionIdForPrompt,
     messageErrorFromUnknown: error => ({ code: "FAILED", message: error.message }),
     assistantErrorMessage: error => ({ id: "error", role: "assistant", content: "", error }),
   }));
   return { get, set, runtime, coordination, gate, created: () => created };
 }
+
+const { viewingSessionIdForPrompt } = await import("../src/stores/helpers/store-helpers.ts");
+
+test("the first prompt keeps the canvas visible and publishes the newly created session", async t => {
+  const f = fixture(t);
+  f.set({ page: "canvas" });
+  const sending = f.get().sendPrompt("Add a note on this board");
+  f.gate.resolve();
+  assert.equal(await sending, true);
+  assert.equal(f.created(), 1);
+  assert.equal(f.get().page, "canvas");
+  assert.equal(api.prompt.mock.calls[0].arguments[0].viewingSessionId, "created-1");
+  assert.equal(viewingSessionIdForPrompt(f.get(), "other"), null);
+});
 
 test("first prompt during New Task creation uses the same durable row", async t => {
   const f = fixture(t);

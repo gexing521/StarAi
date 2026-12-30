@@ -6,13 +6,16 @@
 ## E2E-SIDEBAR-infinite-canvas
 
 - Choose Infinite canvas below Plugin marketplace with a local chat already open.
-  The bundled library loads offline with no project chooser, host file reads,
-  new session or work panel. No desktop bridge is accessible in the frame.
-- Make a project, add and edit a text node. Navigate to chat and return, then
-  reload the workbench. Verify the text survives and a second project starts empty.
-  Use the native workbench project list to reopen the first project.
-- Check all four StarAI defaults on first launch. Send a message using a fixture
-  response with external networking blocked. Verify approval, cancellation,
+  The CLI library loads offline without a project chooser, new session or work
+  panel. The original chat composer remains visible. No preload or embedded
+  assistant is available in the guest.
+- Open a canvas and edit a text node. With a fixture provider, verify the ordinary
+  Agent retains Read and Bash and receives the official MCP catalog. Exercise
+  selection, text insertion, a generation flow and status. Reload and check that
+  edits survive. Reject stale turns after hiding or changing the editor.
+- Verify unauthenticated HTTP and WebSockets fail, a second writer cannot attach,
+  shutdown releases the directory lock, and a different project starts empty.
+- Check all four StarAI defaults with external networking blocked. Verify approval, cancellation,
   account changes, reference validation and video pricing with fake transports.
 
 ## E2E-SIDEBAR-drama-studio

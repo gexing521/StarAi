@@ -492,7 +492,7 @@ export function useAppShellRuntime() {
   }, []);
 
   useEffect(() => {
-    const viewingSessionId = page === "chat" ? activeSessionId ?? null : null;
+    const viewingSessionId = page === "chat" || page === "canvas" ? activeSessionId ?? null : null;
     void api
       .setNotificationViewingSession(viewingSessionId)
       .catch(() => undefined);
@@ -521,7 +521,7 @@ export function useAppShellRuntime() {
 
   useEffect(() => {
     const acknowledgeFocusedSession = () => {
-      if (!ready || page !== "chat" || !activeSessionId) return;
+      if (!ready || (page !== "chat" && page !== "canvas") || !activeSessionId) return;
       // Restoring the existing chat from the taskbar is a read action even
       // when the active session did not change. Keep the host row and shell
       // badge in sync with what the user can now see.

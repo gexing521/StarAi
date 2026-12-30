@@ -200,7 +200,7 @@ export function AppShell() {
           )}
 
           {!maximized && (
-            <section ref={setToastAnchor} className="main-pane">
+            <section ref={setToastAnchor} className={cx("main-pane", page === "canvas" && "canvas-split")}>
               {page === "chat" ? (
                 <ConversationTopbar
                   sidebarCollapsed={sidebarCollapsed && !studio.active}
@@ -294,7 +294,7 @@ export function AppShell() {
                   <div className="route-surface route-page">
                     <PluginsPage />
                   </div>
-                ) : page === "chat" ? (
+                ) : page === "chat" || page === "canvas" ? (
                   <ChatSurface visible />
                 ) : null}
               </Suspense>

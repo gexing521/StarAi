@@ -1,0 +1,85 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// These edits only touch a disposable, pinned upstream checkout. Keep its
+// server storage, socket bridge, MCP schemas, dispatch and transaction engine.
+export async function embedCli(root) {
+  async function adapt(file, changes) {
+    const path = join(root, file);
+    let source = await readFile(path, "utf8");
+    for (const [before, after] of changes) {
+      if (source.split(before).length !== 2) throw new Error(`Check upstream ${file}: ${before}`);
+      source = source.replace(before, () => after);
+    }
+    await writeFile(path, source);
+  }
+  const ui = (file, edits) => adapt(`packages/workbench/src/${file}`, edits);
+  // The kernel binds an ephemeral port. Desktop children must not publish a
+  // global discovery file or join a different process on a locked workspace.
+  await adapt("apps/cli/src/cli.ts", [
+    ['port < 1', 'port < (desktop ? 0 : 1)'],
+    ['await writeFile(urlFile, service.url);', 'if (!desktop) await writeFile(urlFile, service.url);'],
+    ['saveConfig({ url: service.url });', 'if (!desktop) saveConfig({ url: service.url });'],
+    ['{ type: "ready", url: service.url }', '{ type: "ready", url: service.url, token, socketKey }'],
+    ['import { runPluginCommand }', 'import { token, socketKey } from "../../../packages/server/src/desktop-access";\nimport { runPluginCommand }'],
+  ]);
+  await writeFile(join(root, "packages/server/src/desktop-access.ts"), `import { randomBytes } from "node:crypto";
+export const token = randomBytes(32).toString("hex");
+export const socketKey = randomBytes(32).toString("hex");
+`);
+  await adapt("packages/server/src/server/http.ts", [
+    ['import { ModelTasks }', 'import { token, socketKey } from "../desktop-access";\nimport { ModelTasks }'],
+    ['app.disable("x-powered-by");', `app.disable("x-powered-by");
+    app.use((req, res, next) => {
+        if (req.headers.authorization !== "Bearer " + token) return void res.sendStatus(403);
+        next();
+    });`],
+    ['if (options) mountNetwork(app);', ''],
+    ['if (options?.plugins) mountPlugins(app, options.plugins);', ''],
+    ['if (options) mountModels(app, options.storage, options.tasks ?? new ModelTasks(options.storage));', ''],
+    ['session.updateState(req.query.clientId as string, req.body.snapshot, req.body.pluginTools === true);', `session.updateState(req.query.clientId as string, req.body.snapshot, false);
+        if (process.connected) process.send?.({ type: "canvas", clientId: req.query.clientId, projectId: req.body.snapshot?.projectId ?? null });`],
+    ['req.headers.origin !== `http://${req.headers.host}`', 'req.headers.origin !== process.env.CANVAS_GUEST_ORIGIN || req.headers["sec-websocket-protocol"] !== socketKey'],
+    ['session.openEvents(clientId, client);', `session.openEvents(clientId, client);
+            client.once("close", () => { if (process.connected) process.send?.({ type: "closed", clientId }); });`],
+  ]);
+  // Keep user channel scripts inside Chromium, never in the CLI process. The
+  // StarAI adapter uses the desktop confirmation path and server asset store.
+  // Bind even delayed storage writes to the serving process, not whichever
+  // project's window is active when a request reaches the protocol handler.
+  await ui("lib/storage-request.ts", [
+    ['const response = await fetch(path, init);', 'const headers = new Headers(init?.headers); headers.set("x-workbench-key", window.canvasSocket.key);\n        const response = await fetch(path, { ...init, headers });'],
+  ]);
+  await ui("components/agent/canvas-mcp-bridge.tsx", [
+    ['headers: { "content-type": "application/json" }', 'headers: { "content-type": "application/json", "x-workbench-key": window.canvasSocket.key }'],
+    ['publishTimer = setTimeout(() => void publish().catch(reportError), 300);', 'void publish().catch(reportError);'],
+  ]);
+  await ui("startup/local.ts", [
+    ['fetch("/api/storage/projects")', 'fetch("/api/storage/projects", { headers: { "x-workbench-key": window.canvasSocket.key } })'],
+    ['initializeNetwork(createLocalNetwork(location.origin));', 'const { createBrowserNetwork } = await import("../services/network/browser");\n    initializeNetwork(createBrowserNetwork());'],
+    ['initializeChannels(createHttpChannels());', 'const { createBrowserChannels } = await import("../services/channels/browser");\n    initializeChannels(createBrowserChannels());'],
+    ['const { createHttpModels } = await import("../services/api/models/http");', 'const { createBrowserModels } = await import("../services/api/models/browser");'],
+    ['initializeModels(createHttpModels());', 'initializeModels(createBrowserModels());'],
+    ['initializePlugins(createHttpPlugins());', 'initializePlugins({ ...createHttpPlugins(), list: async () => [], config: async () => ({ skipThirdPartyPlugins: true }) });'],
+  ]);
+  await ui("lib/local-socket.ts", [
+    ['new WebSocket(`ws://${location.host}${path}`)', 'new WebSocket(window.canvasSocket.url + path, window.canvasSocket.key)'],
+  ]);
+  await ui("services/storage-inspection/http.ts", [
+    ['async openFolder() { await requestStorage("/api/storage-inspection/open-folder", { method: "POST" }); },', ''],
+  ]);
+  await ui("layouts/user-layout.tsx", [['<AgentPanel />', '']]);
+  await ui("components/layout/builtin-application-actions.tsx", [
+    ['{ id: "builtin:agent", type: "content" as const, title: "Agent", content: <CanvasAgentAction /> },', ''],
+  ]);
+  await ui("components/layout/app-config-modal.tsx", [
+    ['{ id: "builtin:external-agent",', '{ hidden: true, id: "builtin:external-agent",'],
+    ['{ id: "builtin:plugins",', '{ hidden: true, id: "builtin:plugins",'],
+  ]);
+  await ui("pages/create/index.tsx", [
+    ['useState<CreateMode>("agent")', 'useState<CreateMode>("image")'],
+    ['requestedType === "agent" || ', ''],
+    ['if (agent.threads.some((thread) => thread.id === id)) setType("agent");', 'if (agent.threads.some((thread) => thread.id === id)) return;'],
+  ]);
+  await ui("pages/create/components/create-composer.tsx", [['["agent", "Agent 模式", "Agent"], ', '']]);
+}

@@ -77,7 +77,13 @@ storage, Target and network-interception methods remain denied.
   image elements are removed before the SVG reaches the DOM. Invalid or
   oversized input fails closed to escaped source text.
 - The parent permits `frame-src pi-genui: pi-canvas://workbench`. The second
-  origin serves only bundled static assets and known SPA routes. Its sandbox
+  origin serves the pinned CLI UI and a limited set of CLI storage and editor
+  routes. Main authenticates loopback HTTP using an ephemeral per-process bearer,
+  never exposed to guest scripts or the Agent. A separate instance key binds guest
+  data requests and WebSockets, which also require the exact guest origin. No open
+  network proxy, server-side model scripts, third-party CLI plugins or guest MCP
+  entry point. Rust permission checks apply before Main checks the active turn,
+  session, project, visible frame, client and canvas identity. The iframe sandbox
   permits scripts, a distinct persistent origin and downloads, not top navigation
   or popups. It has no preload API. Script evaluation for channel adapters is
   confined to this guest. Manually configured channels use browser networking.
