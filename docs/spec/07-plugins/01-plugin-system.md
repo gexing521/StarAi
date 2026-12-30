@@ -6,6 +6,13 @@ script development, assets, shot breakdowns, prompts and continuity review.
 It includes upstream attribution and MIT terms, not external installers,
 scripts or service integrations. Loading the skill does not submit jobs.
 
+Connected Infinite Canvas Agent turns include the enabled director's creative
+guidance in system context from the first model request. Apply it to relevant
+production tasks, including follow-ups, without requiring a slash command.
+Simple board operations and unrelated questions do not need a production plan.
+Canvas tools and billing rules still govern generation. Ordinary chats retain
+on-demand skill loading. Disabling the skill takes effect on the next turn.
+
 ## 0. Frozen implementation defaults
 
 - Plugin tool exposed names use forced prefix `plugin_<pluginIdSafe>_<toolName>` (D015)

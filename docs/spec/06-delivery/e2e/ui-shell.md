@@ -33,6 +33,13 @@
   Agent retains Read and Bash and receives the official MCP catalog. Exercise
   selection, text insertion, a generation flow and status. Reload and check that
   edits survive. Reject stale turns after hiding or changing the editor.
+- Ask for a shot plan without a skill mention. Check the fixture provider's
+  first system prompt and subsequent tool round for one copy of the enabled
+  `pi-desktop/manju-laoli` creative guidance. Keep the user's message and
+  custom persona intact. Verify standalone generation instructions are absent.
+  Disable and re-enable the skill in the same board chat. The next request
+  must reflect each change. Check ordinary and disconnected chats for absence
+  of automatic director guidance.
 - Inspect the provider request for a connected board, a disconnected board
   session and an ordinary session. Check that missing access cannot fall back
   to standalone media generation. Preserve unrelated tools and explicit MCP

@@ -1,3 +1,5 @@
+import type { CustomSystemPrompt } from "@pi-desktop/agent-runtime";
+import { canvasDirectorContext } from "./builtin-skills.ts";
 import { McpServerClient } from "./plugin-mcp.ts";
 import { CanvasGenerations } from "./infinite-canvas-generations.ts";
 import { CanvasPolling } from "./infinite-canvas-polling.ts";
@@ -139,7 +141,12 @@ export class CanvasMcp {
     const captured = this.capture(sessionId);
     const startup = this.opening?.ready;
     return async (turnId: string, launch: {
-      projectPath?: string; workspaceRoot?: string; sidecarParams: { pluginTools?: readonly { name: string }[] };
+      projectPath?: string; workspaceRoot?: string;
+      sidecarParams: {
+        pluginTools?: readonly { name: string }[];
+        pluginSkills?: readonly { id: string }[];
+        customSystemPrompt?: CustomSystemPrompt;
+      };
     }, dataDir: string, attachments: readonly { message: { ref: string; kind: string } }[],
     selection?: { mcpServerIds: string[]; mcpToolNames?: string[] } | null, expectedBoard?: string) => {
       const first = startup && await startup;
@@ -151,8 +158,15 @@ export class CanvasMcp {
         imageRefs: attachments.filter(item => item.message.kind === "image").map(item => item.message.ref),
       });
       if (!catalog || this.turn?.id !== turnId || !this.target?.visible()) return { canvasWorkflow: "unavailable" as const };
+      // Append only to this verified turn. Runtime reuse already tracks system prompt changes.
+      const { pluginSkills, customSystemPrompt } = launch.sidecarParams;
+      const director = canvasDirectorContext(pluginSkills);
       return {
         canvasWorkflow: "editor" as const, pluginTools: catalog.pluginTools,
+        ...(director && { customSystemPrompt: {
+          ...customSystemPrompt,
+          append: [customSystemPrompt?.append, director].filter(Boolean).join("\n\n"),
+        } }),
         mcpServerIds: [...(selection?.mcpServerIds ?? []), ...catalog.mcpServerIds],
         ...(selection?.mcpToolNames && { mcpToolNames: [...selection.mcpToolNames, ...this.turn.names] }),
       };

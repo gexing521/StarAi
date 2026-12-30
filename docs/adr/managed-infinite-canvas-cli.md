@@ -37,6 +37,14 @@ Users can withdraw Agent image and video requests during a five-second countdown
 
 Tool descriptions alone cannot distinguish a request to discuss a shot, prepare a graph or render a deliverable. The ordinary Agent composes reviewed instructions based on the pinned CLI guide and workbench Agent. Editor, unavailable editor and closed canvas are separate runtime configurations. Hide competing built-in generators and their skills while the view is active. Keep unrelated tools, explicitly selected MCP servers and the user's persona. A missing target is not consent to render elsewhere.
 
+For a verified editor turn, Main reads the creative section of the enabled
+bundled `pi-desktop/manju-laoli` document and appends it to that turn's system
+context. This narrow exception to on-demand loading makes direction available
+before the first planning decision, including short follow-ups with no skill
+keywords. Only the bundled file supplies text. Its standalone tool guidance
+stays outside the canvas prompt. The existing prompt comparison invalidates
+the runtime when the skill is toggled. No skill invocation is added to history.
+
 The upstream editor accepts library IDs and reference keys, not desktop paths. Rather than adding another editor protocol, Main adapts two existing tool arguments for authorized file transfers. It can copy a requested node's stored original into session scratch. To return an edited file it issues a single-use reference for the current guest, which creates the asset and inserts it through the upstream tool. This preserves thumbnails and undo without giving the guest filesystem access. The vendor adaptation must be checked when upgrading the upstream media store. Prompt instructions guide editing and verification; they do not replace Host authorization or restrict arbitrary user-installed tools.
 
 ## Consequences

@@ -16,6 +16,7 @@ import { startCanvasCli, CANVAS_ORIGIN, canvasDirectory } from "../electron/main
 import { canvasMcp } from "../electron/main/infinite-canvas-mcp.ts";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { builtinSkills } = await import("../electron/main/builtin-skills.ts");
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
 const { createHostRuntime } = await import("../electron/main/runtime/host.ts");
 const { createSessionCoordination } = await import("../electron/main/runtime/session-coordination.ts");
@@ -189,15 +190,18 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
       if (type !== "tool_call") return;
       assert.equal(data.projectId, projectId);
       assert.equal(data.name, "canvas_get_state");
-      assert.ok(count < 5, "The remaining call must not reach the editor after a target mismatch");
+      assert.ok(count < mismatchRequest, "The remaining call must not reach the editor after a target mismatch");
       const response = await request(service, "/canvas/result?clientId=" + clientId, {
         requestId: data.requestId, result: { projectId, title: "CLI round trip", nodes: [] },
       });
       assert.ok(response.ok);
     } catch (error) { done.reject(error); }
   });
+  const mismatchRequest = 7;
   let count = 0;
   const errors = [];
+  const directorId = "pi-desktop/manju-laoli";
+  let directorEnabled = true;
   const server = createServer(async (req, res) => {
     try {
       const chunks = [];
@@ -208,7 +212,15 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
       const system = body.messages.filter(row => ["system", "developer"].includes(row.role)).map(row => row.content).join("\n");
       assert.ok(names.includes("Read") && names.includes("Bash"));
       assert.ok(system.includes("Fixture persona") && system.includes("Fixture appendix") && system.includes("fixture/editing"));
-      if (count < 2 || count === 4) {
+      const editor = count < 2 || count >= 4;
+      const creative = editor && directorEnabled;
+      assert.equal(system.split("## 先锁素材，再编排镜头").length - 1, creative ? 1 : 0,
+        "Only connected editors with the built-in enabled receive its creative guidance once");
+      assert.equal(system.includes("80/15/5"), creative);
+      assert.equal(system.includes("连续性限制"), creative);
+      assert.equal(system.includes(directorId), directorEnabled);
+      assert.ok(!body.messages.some(row => row.role === "user" && JSON.stringify(row.content).includes("80/15/5")));
+      if (editor) {
         assert.ok(system.includes("Infinite Canvas workflow"), "No canvas operating instructions in provider request");
         for (const term of ["selectedOnly", "referenceNodeIds", "autoRun", "submittedNodeIds", "generation_get_status",
           "20 seconds for images", "60 seconds for videos", "5-second withdrawal", "cannot be cancelled", "never retry automatically", "localPath", "exportMedia"]) {
@@ -239,7 +251,7 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
         assert.match(JSON.stringify(result?.content), /CLI round trip/);
         emit({ role: "assistant", content: "Read the canvas." });
         emit({}, "stop");
-      } else if (count === 5) {
+      } else if (count === mismatchRequest) {
         // A model may propose another call in the same batch, before seeing the failure.
         emit({ role: "assistant", tool_calls: ["another-board", projectId].map((id, index) => ({
           index, id: "changed-" + index, type: "function", function: { name, arguments: JSON.stringify({ projectId: id }) },
@@ -265,14 +277,15 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
     canvas: canvasMcp, recordTurnStart: coordination.recordTurnStart, acquireSessionOperation: async () => () => {},
     resolveAgentRuntimeLaunch: async id => ({ providerId: provider.id, modelId: provider.modelId, projectPath,
       sidecarParams: { sessionId: id, projectPath, commandShell, mode: "agent", provider, pluginTools: [], codemodeEnabled: true,
-        pluginSkills: [{ id: "pi-desktop/imagegen", name: "GenerateImages" }, { id: "fixture/editing", name: "Editing" }],
+        pluginSkills: [...builtinSkills({ disabledIds: directorEnabled ? [] : [directorId] }),
+          { id: "fixture/editing", name: "Editing" }],
         customSystemPrompt: { replace: "Fixture persona", append: "Fixture appendix" } } }),
     finishTurn: async () => {}, emitAgentEvent() {}, setNotificationViewingSessionId() {},
   });
   sidecar.onNotification((method, { event }) => {
     if (method !== "agent.event") return;
     if (event.type === "error") {
-      if (count === 5 && event.error.code === "CANVAS_CHANGED") errors.push(event.error);
+      if (count === mismatchRequest && event.error.code === "CANVAS_CHANGED") errors.push(event.error);
       else done.reject(Error(event.error.message));
     }
     if (event.type === "agent_end") done.resolve();
@@ -297,10 +310,21 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
   assert.equal(count, 4);
   activeTurns.clear();
   canvasMcp.present(binding);
+  for (const enabled of [true, false]) {
+    directorEnabled = enabled;
+    done = Promise.withResolvers();
+    const draft = await handlers.get(IPC.invoke.agentPrompt)({
+      sessionId, viewingSessionId: sessionId, content: "Plan the next shot without rendering",
+    });
+    await done.promise;
+    await host.call("session.endTurn", { turnId: draft.turnId, status: "completed", createNotification: false });
+    activeTurns.clear();
+  }
+  directorEnabled = true;
   done = Promise.withResolvers();
   const changed = await handlers.get(IPC.invoke.agentPrompt)({ sessionId, viewingSessionId: sessionId, content: "Check this board" });
   await done.promise;
-  assert.equal(count, 5, "A changed board must stop the turn without another provider request");
+  assert.equal(count, mismatchRequest, "A changed board must stop the turn without another provider request");
   assert.equal(errors.length, 1);
   assert.equal(errors[0].retriable, true);
   await host.call("session.endTurn", { turnId: changed.turnId, status: "error", createNotification: false });
