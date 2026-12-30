@@ -37,7 +37,7 @@ test("sidebar opens the bundled canvas directly and the separate episode studio 
 if (process.isMainFrame) contextBridge.exposeInMainWorld("canvasView", view => ipcRenderer.invoke("test-view", view));`);
     await writeFile(join(temp, "main.cjs"), `
 const { app, BrowserWindow, nativeTheme, protocol, session, ipcMain } = require("electron");
-const { CANVAS_SCHEME_PRIVILEGES, installInfiniteCanvasProtocol, canvasMcp } = require("./canvas.cjs");
+const { CANVAS_SCHEME_PRIVILEGES, installInfiniteCanvasProtocol, setCanvasView, canvasMcp } = require("./canvas.cjs");
 protocol.registerSchemesAsPrivileged([CANVAS_SCHEME_PRIVILEGES]);
 const { join } = require("node:path");
 app.commandLine.appendSwitch("force-prefers-reduced-motion");
@@ -45,7 +45,17 @@ app.setPath("userData", join(__dirname, "profile"));
 app.whenReady().then(async () => {
   nativeTheme.themeSource = "dark"; // StarAI starts light, independently of the OS.
   const canvas = installInfiniteCanvasProtocol(join(__dirname, "data"), ${JSON.stringify(join(desktop, "resources"))});
-  ipcMain.handle("test-view", (event, view) => canvas.show(view, event.sender));
+  const startup = new Map();
+  ipcMain.handle("test-view", (event, view) => {
+    const launch = setCanvasView(view, event.sender);
+    if (view?.sessionId === "parallel" && !startup.has("parallel")) {
+      if (canvasMcp.capture("a") || canvasMcp.capture("parallel")) throw Error("Retained stale target on switch");
+      const prepare = canvasMcp.preparePrompt("parallel");
+      if (!prepare) throw Error("No pending prompt during startup");
+      startup.set("parallel", prepare("immediate", { projectPath: "/a", sidecarParams: {} }, __dirname, []));
+    }
+    return launch;
+  });
   session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*"] }, (_, next) => next({cancel:true}));
   const win = new BrowserWindow({ show: false, width: 1280, height: 800, useContentSize: true,
     webPreferences: { sandbox: true, backgroundThrottling: false, preload: join(__dirname, "preload.cjs") } });
@@ -53,7 +63,7 @@ app.whenReady().then(async () => {
   wc.on('console-message', (e) => { if (e.level === 'error') console.error(e.message.slice(0, 340)); });
   await win.loadFile(join(__dirname, 'index.html'));
   await Promise.all([
-    (${exerciseWorkbench.toString()})(wc, canvasMcp, join(__dirname, "data", "scratch", "a")),
+    (${exerciseWorkbench.toString()})(wc, canvasMcp, join(__dirname, "data", "scratch", "a"), startup),
     wc.executeJavaScript('window.studioTest').then(ok => { if (!ok) throw Error('Studio did not run'); }),
   ]);
   win.destroy();
@@ -61,7 +71,7 @@ app.whenReady().then(async () => {
 }).then(() => app.exit(0), (error) => { console.error(error); app.exit(1); });`);
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
-    await promisify(execFile)(resolveElectronBinary(root).electronBinary, [join(temp, "main.cjs")], { env, timeout: 40_000 });
+    await promisify(execFile)(resolveElectronBinary(root).electronBinary, [join(temp, "main.cjs")], { env, timeout: 75_000 });
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

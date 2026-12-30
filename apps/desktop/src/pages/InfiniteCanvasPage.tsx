@@ -2,9 +2,11 @@ import { Clapperboard, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import i18n from "i18next";
 import { useTranslation } from "react-i18next";
+import type { WorkbenchView } from "@pi-desktop/shared";
 import { Button, TooltipButton } from "../components/ui";
 import { useStudioPicker } from "../features/drama/StudioPicker";
 import { api } from "../lib/api";
+import { isHomeDraftAdoption } from "../lib/composer-draft-cache";
 import { sessionAllows } from "../lib/remote-session-safety";
 import { useAppStore, type AppState } from "../stores/app-store";
 import "./infinite-canvas.css";
@@ -24,36 +26,45 @@ export function OpenEpisodeStudio() {
   </>;
 }
 
-function scope(state: AppState) {
+function scope(state: AppState): WorkbenchView | null {
   if (state.page !== "canvas") return null;
   const session = state.sessions.find(row => row.id === state.activeSessionId);
   const local = session && sessionAllows(session, "canUseLocalTools") && session.source !== "pi-native"
     && !session.projectPath?.startsWith("remote-project:");
   const projectPath = state.activeSessionId ? local ? session.projectPath : null : state.workspace?.path;
-  return { sessionId: local ? session.id : null, projectPath: projectPath?.startsWith("remote-project:") ? null : projectPath ?? null };
+  const remote = projectPath?.startsWith("remote-project:");
+  return { sessionId: local ? session.id : null, projectPath: remote ? null : projectPath ?? null,
+    ...(!state.activeSessionId && !remote && { draft: true }) };
+}
+
+function sameOwner(a: WorkbenchView | null, b: WorkbenchView | null) {
+  return a?.sessionId === b?.sessionId && a?.projectPath === b?.projectPath && a?.draft === b?.draft;
 }
 
 /** Keep the guest mounted for pending saves. Visibility, not focus, grants MCP access. */
 export function InfiniteCanvasPage({ visible }: { visible: boolean }) {
   const { t } = useTranslation();
   const [attempt, retry] = useState(0);
-  const [instance, setInstance] = useState<{ id: string; projectPath: string | null }>();
+  const [instance, setInstance] = useState<{ id: string; view: WorkbenchView }>();
   const [failed, setFailed] = useState(false);
   useLayoutEffect(() => {
     let sequence = 0;
     let previous: ReturnType<typeof scope> = null;
     function update(state: AppState) {
       const view = scope(state);
-      if (view?.sessionId === previous?.sessionId && view?.projectPath === previous?.projectPath) return;
+      if (sameOwner(view, previous)) return;
+      if (previous?.draft && view?.sessionId && view.projectPath === previous.projectPath && isHomeDraftAdoption(view.sessionId)) {
+        view.adoptDraft = true;
+      }
       previous = view;
       const current = ++sequence;
       if (view) {
         setFailed(false);
-        setInstance(old => old?.projectPath === view.projectPath ? old : undefined);
+        setInstance(old => old && (sameOwner(old.view, view) || (view.adoptDraft && old.view.draft)) ? old : undefined);
       }
       void api.workbenchView(view).then(id => {
         if (sequence !== current || !view) return;
-        if (id) setInstance({ id, projectPath: view.projectPath });
+        if (id) setInstance({ id, view });
         else setFailed(true);
       }).catch(() => { if (sequence === current && view) setFailed(true); });
     }
@@ -71,7 +82,7 @@ export function InfiniteCanvasPage({ visible }: { visible: boolean }) {
   }), [instance]);
   if (!visible && !instance) return null;
   return <div className="route-page infinite-canvas" hidden={!visible} inert={!visible}>
-    {instance && !failed ? <Workbench key={instance.id} onFailure={setFailed} /> :
+    {instance && !failed ? <Workbench key={instance.id} entry={instance.id} onFailure={setFailed} /> :
       <div className="canvas-splash" role="status">
         {!failed ? t("common.loading") : <>
           {t("drama.canvasLoadFailed")}
@@ -81,11 +92,11 @@ export function InfiniteCanvasPage({ visible }: { visible: boolean }) {
   </div>;
 }
 
-function Workbench({ onFailure }: { onFailure: (failed: boolean) => void }) {
+function Workbench({ entry, onFailure }: { entry: string; onFailure: (failed: boolean) => void }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const timeout = window.setTimeout(() => onFailure(true), 20_000);
     const pending = new Set<() => void>();
     function ready(event: MessageEvent) {
@@ -119,7 +130,7 @@ function Workbench({ onFailure }: { onFailure: (failed: boolean) => void }) {
     };
   }, [onFailure]);
   return <>
-    <iframe ref={frame} title={t("settings.sidebarModule.drama")} src={`${origin}/canvas`}
+    <iframe ref={frame} name={entry} title={t("settings.sidebarModule.drama")} src={`${origin}/canvas?mode=new&entry=${entry}`}
       sandbox="allow-scripts allow-same-origin allow-downloads" referrerPolicy="no-referrer" allow="clipboard-write" />
     {!loaded && <div className="canvas-splash" role="status">{t("common.loading")}</div>}
   </>;

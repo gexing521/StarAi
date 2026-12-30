@@ -9,6 +9,11 @@ and the CodeMode image helper. Missing editor access must not authorize a fallba
 Closing the view restores the ordinary catalog on the next prompt. Preserve user
 instructions, other skills, file tools, permissions and explicit MCP selections.
 
+A prompt submitted while opening the workbench waits up to 20 seconds from
+entry for the first verified editor. Admission checks the same binding again
+before discovery. A closed, cancelled, timed-out or superseded entry is
+`unavailable` for that prompt, even if another editor becomes visible later.
+
 The workflow distinguishes analysis, draft graphs and paid runs. Resolve the
 selection and real reference IDs, check model capabilities, verify submitted node
 status and report partial results. Preserve sources. For local post-production,

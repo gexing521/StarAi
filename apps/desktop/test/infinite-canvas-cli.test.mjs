@@ -14,6 +14,7 @@ import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot
 import { builtinModeRuns } from "./helpers/builtin-mode-runs.mjs";
 import { startCanvasCli, CANVAS_ORIGIN, canvasDirectory } from "../electron/main/infinite-canvas-cli.ts";
 import { canvasMcp } from "../electron/main/infinite-canvas-mcp.ts";
+import { canvasBookmarks } from "../electron/main/infinite-canvas-bookmarks.ts";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { registerAgentIpc } = await import("../electron/main/ipc/agent-ipc.ts");
@@ -71,6 +72,44 @@ test("offline CLI requires authentication, isolates projects and releases its na
   assert.equal((await (await request(restored, "/api/storage/state/fixture")).json()).value, "first project");
 });
 
+test("remember only valid board IDs, ordered by conversation and project across restarts", async t => {
+  const { dataDir, projectPath } = await workspace(t);
+  const a = { sessionId: "session/one", projectPath };
+  const b = { sessionId: "other", projectPath };
+  const draft = { sessionId: null, projectPath };
+  const store = canvasBookmarks(dataDir);
+  store.save(a, "first");
+  store.save(b, "second");
+  store.save(a, "manual-selection");
+  store.save(a, "not/valid");
+  store.save(draft, "transient");
+  assert.equal(await store.read(a), "manual-selection");
+  const reopened = canvasBookmarks(dataDir);
+  assert.equal(await reopened.read(a), "manual-selection");
+  assert.equal(await reopened.read(b), "second");
+  assert.equal(await reopened.read({ ...a, projectPath: null }), undefined);
+  assert.equal(await reopened.read(draft), undefined);
+});
+
+test("opening prompt cannot follow a cancelled, closed, timed out or replaced view", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => canvasMcp.present());
+  const binding = { sessionId: "a", projectPath: null, projectId: "one", clientId: "first", visible: () => true };
+  const unavailable = { canvasWorkflow: "unavailable" };
+  for (const retire of [() => canvasMcp.cancel("a"), () => canvasMcp.present(),
+    () => canvasMcp.beginOpening("b"), () => canvasMcp.beginOpening("a"),
+    () => t.mock.timers.tick(20_000), () => canvasMcp.present(binding)]) {
+    canvasMcp.beginOpening("a");
+    assert.equal(canvasMcp.preparePrompt("b"), undefined);
+    const first = canvasMcp.preparePrompt("a")("retired", { sidecarParams: {} }, "", []);
+    retire();
+    canvasMcp.present({ ...binding, clientId: "replacement" });
+    assert.deepEqual(await first, unavailable);
+  }
+  canvasMcp.beginOpening(null);
+  assert.equal(canvasMcp.preparePrompt("a"), undefined);
+});
+
 // Simulate only the wire provider and the browser's response to a CLI event.
 // The Electron suite separately exercises the actual upstream editor.
 test("normal prompt → Agent sidecar → Rust permissions → official MCP → bound client → model", {
@@ -92,14 +131,15 @@ test("normal prompt → Agent sidecar → Rust permissions → official MCP → 
     activeToolCalls: new Map(), plugins: { getTools: () => [], drainToasts: () => [] }, sendToRenderer() {},
     isQuitting: () => true, isTurnDispatchable: coordination.isTurnDispatchable }).wireHost(host);
   const published = Promise.withResolvers();
-  const service = await start({ onTarget: (_, target) => published.resolve(target) });
+  const service = await start({ onTarget: (_, clientId, projectId) => published.resolve({ clientId, projectId }) });
   const clientId = crypto.randomUUID();
   const projectId = "fixture-board";
   const socket = new WebSocket(service.url.replace("http:", "ws:") + "/events?clientId=" + clientId, service.socketKey, { origin: CANVAS_ORIGIN });
   t.after(() => socket.terminate());
   await once(socket, "message");
   assert.ok((await request(service, "/canvas/state?clientId=" + clientId, { snapshot: { projectId, title: "Test" } })).ok);
-  canvasMcp.present({ service, ...await published.promise, sessionId, projectPath, visible: () => true });
+  const binding = { service, ...await published.promise, sessionId, projectPath, visible: () => true };
+  canvasMcp.present(binding);
   const launch = { projectPath, sidecarParams: { pluginTools: [{ name: "mcp_extra_search", mcpServerId: "extra" }] } };
   const selected = await canvasMcp.preparePrompt(sessionId)("explicit", launch, dataDir, [], {
     mcpServerIds: ["extra"], mcpToolNames: ["mcp_extra_search"],
@@ -110,7 +150,6 @@ test("normal prompt → Agent sidecar → Rust permissions → official MCP → 
   const retired = canvasMcp.preparePrompt(sessionId);
   canvasMcp.present();
   assert.deepEqual(await retired("expired", launch, dataDir, []), { canvasWorkflow: "unavailable" });
-  canvasMcp.present({ service, ...await published.promise, sessionId, projectPath, visible: () => true });
   let done = Promise.withResolvers();
   const timer = setTimeout(() => done.reject(Error("No tool result returned to the fixture provider")), 45_000);
   t.after(() => clearTimeout(timer));
@@ -194,7 +233,10 @@ test("normal prompt → Agent sidecar → Rust permissions → official MCP → 
     if (event.type === "error") done.reject(Error(event.error.message));
     if (event.type === "agent_end") done.resolve();
   });
-  const turn = await handlers.get(IPC.invoke.agentPrompt)({ sessionId, viewingSessionId: sessionId, content: "Read my open canvas" });
+  canvasMcp.beginOpening(sessionId);
+  const admission = handlers.get(IPC.invoke.agentPrompt)({ sessionId, viewingSessionId: sessionId, content: "Read my open canvas" });
+  canvasMcp.present(binding);
+  const turn = await admission;
   await done.promise;
   assert.equal(count, 2);
   assert.equal(turn.turnId, activeTurns.get(sessionId));

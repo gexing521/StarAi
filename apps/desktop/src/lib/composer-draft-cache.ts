@@ -214,6 +214,10 @@ export function scheduleHomeDraftAdopt(sessionId: string): void {
   adoptHomeDraftForSession(sessionId);
 }
 
+export function isHomeDraftAdoption(sessionId: string): boolean {
+  return scheduledHomeAdoptSessionId === sessionId;
+}
+
 export function flushScheduledHomeDraftAdopt(sessionId: string): void {
   if (!sessionId || scheduledHomeAdoptSessionId !== sessionId) return;
   scheduledHomeAdoptSessionId = null;

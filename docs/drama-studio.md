@@ -1,6 +1,8 @@
 # Infinite canvas and Drama studio in StarAI
 
-Choose **Infinite canvas** below **Plugin marketplace**. StarAI starts the bundled [Infinite Canvas](https://github.com/basketikun/infinite-canvas) CLI on this computer. No separate installation, terminal, MCP setup or API key is needed. Open or create a canvas, then use the usual Agent conversation beside it. Try “Add three text nodes for the opening, conflict and ending” or “Summarize the nodes I selected.” The library itself is not an editor. Close the canvas to continue the same conversation without canvas tools.
+Choose **Infinite canvas** below **Plugin marketplace** once. StarAI starts the bundled [Infinite Canvas](https://github.com/basketikun/infinite-canvas) CLI and connects the usual Agent conversation to the editor. No separate installation, terminal, MCP setup or API key is needed. Try “Add three text nodes for the opening, conflict and ending” or “Summarize the nodes I selected.” You can send the first instruction while the editor loads.
+
+The first visit opens a blank canvas. Later visits reopen the last canvas you used in this conversation. If it was deleted, StarAI starts a blank one instead of opening another chat's work. To use an existing canvas, choose **My canvases** in the editor menu and select it from the shared project library. The Agent cannot edit a canvas while you browse the library. Close the editor to continue the same conversation without canvas tools.
 
 Change the theme in StarAI settings. The library, assets and editor follow StarAI's light or dark mode, including system changes when following the system. Switching colors keeps the canvas open and preserves your selection. Grid style and image information remain in the canvas appearance menu.
 

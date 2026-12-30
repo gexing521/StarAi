@@ -50,7 +50,23 @@ export const socketKey = randomBytes(32).toString("hex");
   await ui("lib/storage-request.ts", [
     ['const response = await fetch(path, init);', 'const headers = new Headers(init?.headers); headers.set("x-workbench-key", window.canvasSocket.key);\n        const response = await fetch(path, { ...init, headers });'],
   ]);
+  // Desktop mounts are distinct from CLI processes. A new document must not
+  // publish presence for a previous chat, even within one shared library.
+  await ui("stores/use-canvas-mcp-store.ts", [
+    ['export const canvasMcpClientId = crypto.randomUUID();', 'export const canvasMcpClientId = window.canvasSocket.clientId;'],
+  ]);
+  await ui("pages/canvas/index.tsx", [
+    ['const recent = mode === "recent" ? projects[0]?.id : undefined;', `const recent = searchParams.has("entry")
+            ? projects.find(project => project.id === window.canvasSocket.resumeId)?.id
+            : mode === "recent" ? projects[0]?.id : undefined;`],
+    ['if (id) navigate(`/canvas/${id}${query}`);', `if (id && searchParams.has("entry")) navigate(\`/canvas/\${id}\`, { replace: true });
+            else if (id) navigate(\`/canvas/\${id}\${query}\`);`],
+  ]);
   await ui("components/agent/canvas-mcp-bridge.tsx", [
+    ['if (!response.ok) throw new Error("CANVAS_CONNECTION_FAILED");', `if (!response.ok) throw new Error("CANVAS_CONNECTION_FAILED");
+    if (path === "/canvas/state" && ((body as { snapshot?: { projectId: string } }).snapshot?.projectId || !window.canvasSocket.autoOpen)) {
+        window.parent.postMessage("workbench-ready", "*");
+    }`],
     ['headers: { "content-type": "application/json" }', 'headers: { "content-type": "application/json", "x-workbench-key": window.canvasSocket.key }'],
     ['publishTimer = setTimeout(() => void publish().catch(reportError), 300);', 'void publish().catch(reportError);'],
   ]);

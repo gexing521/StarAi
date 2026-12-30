@@ -83,7 +83,11 @@ storage, Target and network-interception methods remain denied.
   data requests and WebSockets, which also require the exact guest origin. No open
   network proxy, server-side model scripts, third-party CLI plugins or guest MCP
   entry point. Rust permission checks apply before Main checks the active turn,
-  session, project, visible frame, client and canvas identity. The iframe sandbox
+  session, project, visible frame, client and canvas identity. A bookmark is
+  only a navigation hint. Match the current document's socket client and named
+  frame's editor route before admitting a turn. Ignore old documents' presence
+  and disconnect events, even in a shared CLI process. A pending entry cannot
+  follow a later mount or conversation. The iframe sandbox
   permits scripts, a distinct persistent origin and downloads, not top navigation
   or popups. It has no preload API. Script evaluation for channel adapters is
   confined to this guest. Manually configured channels use browser networking.

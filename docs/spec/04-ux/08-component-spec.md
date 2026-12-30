@@ -1,8 +1,11 @@
 # 08. Component Spec
 
 **Infinite canvas.** The optional `drama` sidebar preference is visible by default below
-**Plugin marketplace**. Start the managed CLI and open its project library without a
-project picker or a new chat. Show the current ChatSurface beside the editor, or
+**Plugin marketplace**. One click opens the conversation's last editor without a
+library step, project picker or new chat. On first use or after deletion, create
+a blank canvas. Keep the editor when the home draft becomes a conversation.
+Use **My canvases** to open the shared library and select a different board.
+Show the current ChatSurface beside the editor, or
 below it in narrow windows. Do not mount a second assistant. Only a visible open
 editor supplies MCP tools to the ordinary Agent. Toggling the sidebar entry or
 closing the editor returns to the same conversation. Keep the guest hidden and

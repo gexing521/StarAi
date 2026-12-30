@@ -21,6 +21,12 @@ Main supplies the official catalog to the foreground local Agent turn, not to a 
 
 Keep `pi-canvas://workbench` as an isolated gateway, not a static distribution. Only Main holds the child's HTTP bearer. Guest data requests and socket handshakes use a different ephemeral instance key, so delayed writes cannot follow a project switch. Do not forward guest authentication, redirects, general networking, plugin execution, model administration or direct tool calls. Keep channel scripts in the sandbox. StarAI generation uses the existing per-request port, account checks and native paid confirmation. Neither the CLI nor the guest gets the desktop login.
 
+### Conversation entry and readiness
+
+Opening the library first gave the ordinary Agent no editor to operate on. Opening the project's most recent board instead could edit another conversation's work. Keep the shared project library and remember the last verified board ID separately for each local conversation. The upstream workbench waits for hydration, matches the ID against its own library and otherwise creates and flushes a blank canvas. Consume the automatic entry on navigation so that explicit library visits remain possible. Older installations have no bookmarks; their boards remain available through the library.
+
+Distinguish the lifetime of a CLI process, an editor mount and a document socket. Retain the same editor on a simple hide and restore. Only an explicitly materialized home draft can transfer its mount to a newly created session in the same project. A prompt sent during startup can wait for the first matching editor on that entry. This adds a bounded wait, not permission to follow later navigation. Confirm the named frame's route and the current client snapshot, not a DOM element or the existence of a bookmark.
+
 ### Canvas-specific Agent workflow
 
 Tool descriptions alone cannot distinguish a request to discuss a shot, prepare a graph or render a deliverable. The ordinary Agent composes reviewed instructions based on the pinned CLI guide and workbench Agent. Editor, unavailable editor and closed canvas are separate runtime configurations. Hide competing built-in generators and their skills while the view is active. Keep unrelated tools, explicitly selected MCP servers and the user's persona. A missing target is not consent to render elsewhere.

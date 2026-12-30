@@ -30,3 +30,9 @@
 
 - The bundled CLI UI uses the embedding window's resolved color scheme before first paint and on live changes. Ignore old workbench color preferences without deleting them. Keep the grid and image controls.
 - Reproduced the light-shell/dark-canvas mismatch in isolated Electron. Verified asset and editor colors, live system changes and an active selection across a theme switch.
+
+## Open and connect the conversation canvas in one click
+
+- Enter the editor directly, create a blank board on first use or after deletion, and remember manual choices per local conversation without splitting the project's asset library. Keep existing boards accessible through My canvases.
+- Separate process, mount and socket identities. Wait for the opening editor on an immediate prompt, adopt the visible draft on first send and reject obsolete targets on switches or cancellation.
+- Verified the real offline Electron editor and menu, immediate commands, saved edits, draft adoption, project changes, deleted boards and the Agent/Host/MCP round trip with a fixture provider. Build, typecheck, lint and 268 targeted desktop tests passed. The architecture check still reports three existing Rust computer modules above the line limit.

@@ -1,8 +1,8 @@
-import { IPC, type CanvasVideoProfile } from "@pi-desktop/shared";
+import { IPC, type CanvasVideoProfile, type WorkbenchView } from "@pi-desktop/shared";
 
 export function workbenchApi(invoke: <T>(channel: string, ...args: unknown[]) => Promise<T>) {
   return {
-    workbenchView: (view: { sessionId: string | null; projectPath: string | null } | null) =>
+    workbenchView: (view: WorkbenchView | null) =>
       invoke<string | null>(IPC.invoke.workbenchView, view),
     onWorkbenchStopped: (listener: (id: string) => void) =>
       window.piDesktop?.on?.(IPC.event.workbenchStopped, value => { if (typeof value === "string") listener(value); }) ?? (() => undefined),

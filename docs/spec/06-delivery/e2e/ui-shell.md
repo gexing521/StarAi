@@ -6,9 +6,18 @@
 ## E2E-SIDEBAR-infinite-canvas
 
 - Choose Infinite canvas below Plugin marketplace with a local chat already open.
-  The CLI library loads offline without a project chooser, new session or work
-  panel. The original chat composer remains visible. No preload or embedded
-  assistant is available in the guest.
+  The connected editor opens offline on the first click without a library card,
+  project chooser, new session or work panel. The original chat composer remains
+  visible. No preload or embedded assistant is available in the guest.
+- Send an instruction during startup and verify the first editor receives it.
+  Cancel, time out or replace the view and check that a pending request cannot
+  target a later editor. Materialize a draft by sending its first message and
+  verify that the same board and client stay open.
+- Hide and restore an editor, visit the library manually and reopen. Do not
+  create duplicates. Switch between two chats in one project, manually choose
+  another board, switch projects and return. Check independent last boards and
+  a shared library. Delete one fixture board and verify its chat gets a fresh
+  board rather than the other chat's last editor.
 - Start StarAI in light mode over a dark OS and visit the library and asset page.
   A saved dark workbench preference must not override the shell. Follow the system
   and change its scheme, then switch the editor manually through StarAI. Check

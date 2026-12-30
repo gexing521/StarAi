@@ -4,6 +4,8 @@
 
 The managed CLI owns canvases and media under `<dataDir>/infinite-canvas/<sha256(projectPath)>` or `unassigned` for chats without a project. The path is the local session's project identity, not an isolated task worktree or a guest-supplied filesystem path. Sessions in a project share a library; moving or renaming the project does not move that library. The CLI holds the upstream directory lock. Channel settings and browser preferences remain in the profile's `pi-canvas://workbench` origin. No conversion or deletion of the previous IndexedDB library or former StarAI board files. Use upstream export/import for portability. The Host database and the episode studio file format are unchanged.
 
+Main writes a navigation hint under `<dataDir>/canvas-bookmarks/<sha256(JSON.stringify([projectPath, sessionId]))>`. Each file contains one validated board ID and is replaced atomically. No titles, content, credentials or draft records are stored there. Only a verified editor updates the hint. A missing, invalid or deleted board starts a blank canvas through the upstream store after hydration. Existing libraries remain accessible through the editor menu; no project-wide recency fallback or migration is required.
+
 ### Project path aliases (#2148)
 
 The v27-to-v28 upgrade creates a verified database backup and atomically merges

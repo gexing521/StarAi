@@ -169,6 +169,29 @@ async function run() {
   const exercise = Promise.withResolvers<void>();
   Object.assign(window, {
     workbenchComplete: exercise.resolve,
+    switchCanvasChat: (id: string) => {
+      if (id === "a" || id === "b") return switchTo(id);
+      const session = { ...sessions[0], id, messageCount: 0 };
+      useAppStore.setState(s => ({ activeSessionId: id || undefined, messages: [], retainedSessionIds: [],
+        workspace: { path: "/a", name: "a" }, activeProjectPath: "/a", isRunning: false,
+        sessions: !id || s.sessions.some(row => row.id === id) ? s.sessions : [...s.sessions, session] }));
+    },
+    sendCanvasDraft: async () => {
+      const saved = { createSession: api.createSession, prompt: api.prompt, deriveSessionTitle: api.deriveSessionTitle };
+      api.createSession = async () => ({ session: { ...sessions[0], id: "materialized", messageCount: 0 } });
+      api.deriveSessionTitle = async () => ({ updated: false });
+      api.prompt = async request => {
+        check(request.sessionId === "materialized" && request.viewingSessionId === request.sessionId, "draft session mismatch");
+      };
+      const { refreshSessions } = useAppStore.getState();
+      useAppStore.setState({ refreshSessions: async () => {} });
+      try {
+        check(await useAppStore.getState().sendPrompt("Add a note here"), "first message failed");
+      } finally {
+        Object.assign(api, saved);
+        useAppStore.setState({ refreshSessions, isRunning: false, runningSessions: {} });
+      }
+    },
     setFixtureTheme: (theme: "light" | "dark" | "system") => {
       const settings = useAppStore.getState().settings;
       useAppStore.setState({ settings: { defaultMode: "agent", enterToSend: true, onboardingDismissed: true, ...settings, theme } });

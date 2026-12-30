@@ -19,9 +19,26 @@ export const isCanvasTool = (name: string) => name.startsWith(prefix);
 export class CanvasMcp {
   private target?: Binding;
   private viewSession?: string | null;
+  private opening?: { ready: Promise<Binding | undefined>; finish: (binding?: Binding) => void };
   private turn?: { id: string; client: McpServerClient; names: Set<string>; roots?: MediaRoots; controller: AbortController };
 
+  /** A prompt sent during startup may wait for this entry, never the next one. */
+  beginOpening(sessionId: string | null) {
+    this.present(undefined, sessionId);
+    if (!sessionId) return;
+    const { promise, resolve } = Promise.withResolvers<Binding | undefined>();
+    const timeout = setTimeout(() => this.finishOpening(), 20_000);
+    timeout.unref();
+    this.opening = { ready: promise, finish: target => { clearTimeout(timeout); resolve(target); } };
+  }
+
+  private finishOpening(target?: Binding) {
+    this.opening?.finish(target);
+    this.opening = undefined;
+  }
+
   present(binding?: Binding, viewSession: string | null = binding?.sessionId ?? null) {
+    this.finishOpening(binding?.sessionId === this.viewSession ? binding : undefined);
     this.viewSession = viewSession;
     const last = this.target;
     if (last && binding && last.service === binding.service && last.sessionId === binding.sessionId &&
@@ -31,6 +48,7 @@ export class CanvasMcp {
   }
 
   cancel(sessionId: string) {
+    if (this.viewSession === sessionId) this.finishOpening();
     if (this.target?.sessionId === sessionId) this.endTurn();
   }
 
@@ -44,11 +62,14 @@ export class CanvasMcp {
   preparePrompt(sessionId: string) {
     if (!sessionId || this.viewSession !== sessionId) return;
     const captured = this.capture(sessionId);
+    const startup = this.opening?.ready;
     return async (turnId: string, launch: {
       projectPath?: string; workspaceRoot?: string; sidecarParams: { pluginTools?: readonly { name: string }[] };
     }, dataDir: string, attachments: readonly { message: { ref: string; kind: string } }[],
     selection?: { mcpServerIds: string[]; mcpToolNames?: string[] } | null) => {
-      const catalog = await captured?.(turnId, launch.projectPath, launch.sidecarParams.pluginTools, {
+      const first = startup && await startup;
+      const capture = captured ?? (first && this.target === first ? this.capture(sessionId) : undefined);
+      const catalog = await capture?.(turnId, launch.projectPath, launch.sidecarParams.pluginTools, {
         dataDir, workspaceRoot: launch.workspaceRoot ?? launch.projectPath,
         attachmentRefs: attachments.map(item => item.message.ref),
         imageRefs: attachments.filter(item => item.message.kind === "image").map(item => item.message.ref),

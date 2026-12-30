@@ -4,6 +4,14 @@ export const APP_ID = "com.starailink.desktop";
 export const APP_NAME = "StarAI";
 export const APP_VERSION = "0.0.30";
 
+/** Local workbench ownership. Null session IDs alone never authorize draft adoption. */
+export type WorkbenchView = {
+  sessionId: string | null;
+  projectPath: string | null;
+  draft?: boolean;
+  adoptDraft?: boolean;
+};
+
 export const APP_MENU_COMMANDS = [
   "newTask",
   "openProject",

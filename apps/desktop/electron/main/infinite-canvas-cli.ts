@@ -2,12 +2,16 @@ import { fork } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import type { WorkbenchView } from "@pi-desktop/shared/protocol";
 import { minimalChildEnv } from "./child-process-env.ts";
 
 export const CANVAS_ORIGIN = "pi-canvas://workbench";
 export type CanvasTarget = { clientId: string; projectId: string };
 export type CanvasEndpoint = { url: string; token: string; socketKey: string };
-export type CanvasOwner = { sessionId: string | null; projectPath: string | null };
+export type CanvasOwner = Pick<WorkbenchView, "sessionId" | "projectPath">;
+export function isCanvasId(value: unknown): value is string {
+  return typeof value === "string" && /^[\w-]{1,160}$/.test(value);
+}
 export type CanvasProcess = CanvasEndpoint & {
   id: string;
   projectPath: string | null;
@@ -29,7 +33,7 @@ function validEndpoint(value: Partial<CanvasEndpoint>): value is CanvasEndpoint 
 export async function startCanvasCli(options: {
   resources: string; dataDir: string; projectPath: string | null;
   onExit: (id: string) => void;
-  onTarget: (id: string, target: CanvasTarget | null) => void;
+  onTarget: (id: string, clientId: string, projectId: string | null, disconnected: boolean) => void;
   executable?: string;
 }): Promise<CanvasProcess> {
   const id = randomUUID();
@@ -47,7 +51,6 @@ export async function startCanvasCli(options: {
   const stopped = Promise.withResolvers<void>();
   let closing = false;
   let exited = false;
-  let connectedClient: string | undefined;
   child.on("message", (value: unknown) => {
     if (closing || !value || typeof value !== "object") return;
     const message = value as Record<string, unknown>;
@@ -57,12 +60,9 @@ export async function startCanvasCli(options: {
     }
     const { clientId, projectId } = message;
     if (typeof clientId !== "string" || !/^[a-f0-9-]{36}$/.test(clientId)) return;
-    if (message.type === "canvas") {
-      connectedClient = clientId;
-      options.onTarget(id, typeof projectId === "string" && /^[\w-]{1,160}$/.test(projectId) ? { clientId, projectId } : null);
-    } else if (message.type === "closed" && connectedClient === clientId) {
-      connectedClient = undefined;
-      options.onTarget(id, null);
+    if (message.type === "canvas" || message.type === "closed") {
+      const disconnected = message.type === "closed";
+      options.onTarget(id, clientId, !disconnected && isCanvasId(projectId) ? projectId : null, disconnected);
     }
   });
   child.on("error", () => ready.reject(new Error("Canvas process failed to start")));
