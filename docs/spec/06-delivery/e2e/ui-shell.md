@@ -3,32 +3,27 @@
 > Part of the [E2E test plan](../04-e2e-test-plan.md). Visual shell scenarios (US-UI), sidebar, settings, task dock, and work panel.
 > Scenario template, gates, and traceability live in the plan.
 
-## E2E-SIDEBAR-drama-studio
+## E2E-SIDEBAR-infinite-canvas
 
 - Choose Infinite canvas below Plugin marketplace with a local chat already open.
-  Cancel the project dialog: no reads, new session or new tab. Confirm a
-  local project and check the dedicated Canvas creation session in Agent/auto.
-  Verify the native picker stays closed and existing sessions are unchanged.
-- Ask a question and check that no media job starts. Create and arrange shots,
-  then generate linked frames and a five-second video. Check the source,
-  rate and total before confirming. Decline once and verify no submission.
-  Stop a pending turn, ignore its late result and reopen without replaying jobs.
-- Generate two character sheets, clear selection and request one clip of both
-  characters sparring. Refresh the same transcript while the plan is pending.
-  Check both titles in one review, one video after approval and both images in
-  the authorized upload in order. A missing second image or unsupported count
-  must prevent submission. Stopping planning shows only the cancellation.
+  The bundled library loads offline with no project chooser, host file reads,
+  new session or work panel. No desktop bridge is accessible in the frame.
+- Make a project, add and edit a text node. Navigate to chat and return, then
+  reload the workbench. Verify the text survives and a second project starts empty.
+  Use the native workbench project list to reopen the first project.
+- Check all four StarAI defaults on first launch. Send a message using a fixture
+  response with external networking blocked. Verify approval, cancellation,
+  account changes, reference validation and video pricing with fake transports.
+
+## E2E-SIDEBAR-drama-studio
+
+- From Infinite canvas, choose Drama studio. Cancel the project dialog: no reads,
+  new session or new tab. Confirm a local project and check the dedicated
+  Drama studio session in Agent/auto. Existing sessions must be unchanged.
 - Search a long channel list by route and model. Select using Enter and check
   the list stays inside the dialog. Change effort, save, and verify the next
-  canvas request uses that effort. A text-only route with no reasoning must
+  studio request uses that effort. A text-only route with no reasoning must
   not offer effort levels. Canceling changes preserves the previous route.
-- Exercise a missing reference, a failed quote and a partial batch. Check the
-  reason and next action in the rail, not only on the card. Confirm that a
-  repaired tool call can produce one review but no automatic paid retries.
-- Request a landscape from the command rail. Verify a pending board node,
-  then a project-backed preview without a chat prompt or chat image. Edit it,
-  simulate a failure, retry manually and verify the original remains. Reopen
-  the project, verify both images, and switch to the episode studio.
 - Verify `gpt-image-2.6-sunburst`, `minimax-h3`, `starai-doubao-seed-audio-1-5-reference`
   and `gpt-6.3-astra` in Models. Cancel edits, then save alternatives, reopen
   and restore defaults. Check the voiceover reference gate and generation review.

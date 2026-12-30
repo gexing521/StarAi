@@ -13,6 +13,7 @@ import {
 } from "@pi-desktop/shared";
 import { installApplicationMenu } from "../application-menu";
 import { installGenUiProtocol } from "../gen-ui-protocol";
+import { installInfiniteCanvasProtocol } from "../infinite-canvas-protocol";
 import { installPluginAssetProtocol } from "../plugin-asset-protocol";
 import { installPluginRendererProtocol } from "../plugin-renderer-protocol";
 import {
@@ -209,6 +210,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       plugins.resolveRendererSource(pluginId, generation, requestPath),
     );
     installGenUiProtocol({ getHost });
+    installInfiniteCanvasProtocol();
     // The animation itself is resolved later, once settings are readable; the
     // handler is installed here so it is already in place when the first
     // window's `<video>` asks for the bytes.

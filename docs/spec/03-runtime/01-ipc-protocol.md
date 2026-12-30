@@ -1,14 +1,10 @@
 # 01. IPC Protocol
 
-### Infinite canvas (main frame only)
+### Embedded Infinite canvas
 
-Under `pi-desktop/starai/`, `canvas-agent` takes a bounded `CanvasTurn` and returns a reply or a validated `CanvasApply` batch. `canvas-stop` cancels a matching session and request ID. The selected text route receives graph metadata, writing and up to eight previous exchanges, not media paths or project roots. This is an internal tool, not an external MCP endpoint.
+The guest has no desktop IPC. The internal `pi-desktop/starai/canvas-*` channels for the former board, agent and media jobs are removed, with no compatibility handlers. The shell accepts readiness and `starai:generate` only from its matching frame at `pi-canvas://workbench`. A request transfers a reply port, not the preload bridge. The main frame assigns a UUID and invokes `pi-desktop/starai/workbench-generate` with `{id, payload}` or `pi-desktop/starai/workbench-cancel` with that ID. Main limits concurrency, validates content, checks the desktop account and requires a native confirmation. It returns text or media bytes only; the guest cannot choose a host file, endpoint, credential or billing terms.
 
-`canvas-document` reads or conditionally saves the project graph (including optional verified media `cost`). `canvas-import` copies validated picker, dropped, clipboard or project-local media into `Canvas/` and decodes bounded UTF-8 text attachments without exposing host paths to the model. `canvas-image` requires `projectPath` alongside `sessionId` to reject stale requests and returns `{ path, cost? }`. `canvas-quote` validates inputs and locks a single-use, 60-minute render token; `canvas-render` immediately consumes that token without blocking on a manual confirmation dialog, enforces the 60-minute media timeout and returns `{ path, cost? }`. Main checks the Host-owned local Agent/auto project, current account and price, then requests Host tool authorization. The model cannot supply output paths or executable code.
-
-`canvas-agent` accepts an optional `models.thinkingLevel`. Main binds the exact account and model, rejects known tool-incompatible routes and normalizes effort like regular chat. `CanvasInspect` reads the bounded snapshot. The runtime can correct a rejected batch or recover one dropped stream within three planning rounds. Only one validated batch reaches the renderer. A capability conflict, cancellation or owner change cannot trigger a paid fallback. The legacy `studio-video-models` request returns IDs; `profiles` returns supported input counts, durations, ratios and resolutions without credentials or prices.
-
-Use `source` for one card or `sources` for ordered distinct media IDs, never both. Image requests and media quotes accept the corresponding `reference` or `references`. Image edits allow four images; reference voice accepts one image or up to six voice cards. Video accepts the active profile's image/audio/video mix, bounded by 50/10/10. Main validates local paths and counts, snapshots the quoted request and revalidates it on approval. Host authorization and upload preserve order within each media kind. Links alone do not attach files. Neither board storage nor the render token payload changes.
+The separate, main-frame-only `pi-desktop/starai/studio-video-models` request still serves the episode studio. The default response is a list of IDs; `profiles` returns supported counts, durations, ratios, resolutions and available pricing metadata. No credentials are returned.
 
 ### Goal-first group creation
 

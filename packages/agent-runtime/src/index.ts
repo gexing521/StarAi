@@ -38,7 +38,6 @@ export * from "./plugin-skills.js";
 export * from "./plugin-skills-prompt.js";
 export * from "./plugin-session-context.js";
 export { completeOneShot, type OneShotCompleteOptions, type OneShotCompleteResult, type OneShotCompleteStream } from "./one-shot-complete.js";
-export { canvasAgent } from "./canvas-agent.js";
 export * from "./group-employee.js";
 export { shellOutputReceipt } from "./shell-outputs.js";
 export { rebuildNodeNetworkTransport } from "./node-proxy.js";

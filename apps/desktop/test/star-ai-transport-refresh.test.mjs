@@ -94,6 +94,20 @@ async function fixture(t, { shortAccess = false, realHost } = {}) {
   return f;
 }
 
+test("workbench uses a live desktop grant and stops using it after withdrawal", async t => {
+  const f = await fixture(t);
+  const signal = new AbortController().signal;
+  const body = { messages: [{ role: "user", content: "Hello" }], group: "untrusted", model: "other" };
+  const result = await f.account.workbenchChat(model, body, signal);
+  assert.deepEqual(await result.json(), { ok: true });
+  assert.equal(f.calls[0].body.group, group);
+  assert.equal(f.calls[0].body.model, model);
+  f.grants = { [group]: [other] };
+  await f.account.catalog();
+  await assert.rejects(f.account.workbenchChat(model, body, signal), /unavailable/);
+  assert.equal(f.calls.length, 1);
+});
+
 function send(binding, name = model, messages = [], signal) {
   return fetch(`${binding.baseUrl}/chat/completions`, {
     method: "POST", headers: { Authorization: `Bearer ${binding.secretValue}`, "Content-Type": "application/json" },

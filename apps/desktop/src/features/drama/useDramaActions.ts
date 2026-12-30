@@ -1,5 +1,5 @@
-import { canvasInputIssue, type StudioTurnModels } from "@pi-desktop/shared";
-import { canvasReason } from "./canvas-feedback";
+import type { StudioTurnModels } from "@pi-desktop/shared";
+import { studioInputIssue } from "./studio-feedback";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sessionAllows } from "../../lib/remote-session-safety";
@@ -168,9 +168,9 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
     if (kind === "image" || kind === "video") {
       const limits = choices.profiles ? (choices.profiles.find(row => row.model === binding.video) ?? null) : undefined;
       for (const item of items) {
-        const code = canvasInputIssue(kind, binding[kind], item.references.map(() => "image"), limits, item.aspectRatio, item.seconds);
-        if (code) {
-          setNotice(`${item.id} · ${binding[kind]}: ${canvasReason({ code, details: { limits: limits ?? undefined, images: item.references.length } }, "quote")}`);
+        const issue = studioInputIssue(kind, item.references.length, limits, item.aspectRatio, item.seconds);
+        if (issue) {
+          setNotice(`${item.id} · ${binding[kind]}: ${issue}`);
           return;
         }
       }

@@ -1,38 +1,62 @@
+import { app, BrowserWindow, dialog } from "electron";
+import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import { canvasVideoProfiles, IPC } from "@pi-desktop/shared";
+import { generateWorkbench, type WorkbenchApproval } from "../services/workbench-generation";
 import { starAiError } from "../star-ai-session";
 import type { StarAiAccount } from "../star-ai-account";
 import type { IpcRegistrar } from "./types";
 
-import { canvasImageHandler } from "../services/canvas-image";
-import { canvasImportHandler } from "../services/canvas-import";
-import { canvasDocumentHandler, type CanvasHost } from "../services/canvas-project";
-import { canvasAgentHandlers, type CanvasRuntime } from "../services/canvas-agent";
-import { canvasMediaHandlers } from "../services/canvas-media";
+async function confirmGeneration(window: BrowserWindow, request: WorkbenchApproval, signal: AbortSignal) {
+  if (window.isDestroyed() || signal.aborted) return false;
+  const { drama, common } = catalogs[resolveLocale(app.getLocale())];
+  const unit = request.unit === "second" ? drama.perSecond : drama.perRequest;
+  const rate = request.price ? unit.replace("{{price}}", request.price) : drama.canvasBilling;
+  const result = await dialog.showMessageBox(window, {
+    type: "question", message: drama.canvasApprove,
+    detail: `${request.model} · ${rate}\n${request.description.slice(0, 360)}`.trim(),
+    buttons: [common.cancel, drama.canvasRun], defaultId: 0, cancelId: 0, signal,
+  });
+  return result.response === 1;
+}
 
-export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccount, getHost: CanvasHost, runtime: CanvasRuntime) {
-  const handle = (channel: string, run: (input?: unknown, senderId?: number) => Promise<unknown>) => {
+export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccount) {
+  const handle = (channel: string, run: (input: unknown, window: BrowserWindow) => Promise<unknown>) => {
     registrar.handleWithEvent(channel, async (event, input) => {
       registrar.assertMainWindowSender(event);
       if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) {
         throw starAiError("PERMISSION_DENIED", "StarAI sign-in requires the main application window.");
       }
-      return run(input, event.sender.id);
+      const window = BrowserWindow.fromWebContents(event.sender);
+      if (!window) throw starAiError("PERMISSION_DENIED", "Application window unavailable.");
+      return run(input, window);
     });
   };
-  const busy = new Set<string>();
   const profiles = () => canvasVideoProfiles(account.videoModels());
-  const agent = canvasAgentHandlers(getHost, runtime, profiles);
-  const media = canvasMediaHandlers(getHost, account, runtime.dataDir, busy);
-  const importFiles = canvasImportHandler(getHost);
-  handle(IPC.invoke.canvasAgent, agent.send);
-  handle(IPC.invoke.canvasStop, agent.stop);
-  handle(IPC.invoke.canvasDocument, canvasDocumentHandler(getHost));
-  handle(IPC.invoke.canvasImport, (input, senderId) => importFiles(input, senderId ?? -1));
-  handle(IPC.invoke.canvasQuote, media.quote);
-  handle(IPC.invoke.canvasRender, media.render);
-  handle(IPC.invoke.canvasImage, canvasImageHandler(getHost, account, busy));
   handle(IPC.invoke.starAiLogin, account.login);
   handle(IPC.invoke.starAiCatalog, account.catalog);
+  const pending = new Map<string, AbortController>();
+  handle(IPC.invoke.workbenchGenerate, async (input, window) => {
+    const { id, payload } = (input ?? {}) as { id?: unknown; payload?: unknown };
+    if (typeof id !== "string" || !/^[\da-f-]{36}$/.test(id) || pending.has(id) || pending.size >= 4) {
+      throw starAiError("INVALID_ARGUMENT", "Invalid or duplicate workbench request.");
+    }
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const contents = window.webContents;
+    contents.once("destroyed", abort);
+    contents.once("render-process-gone", abort);
+    contents.once("did-start-loading", abort);
+    pending.set(id, controller);
+    try {
+      return await generateWorkbench(account, payload, details => confirmGeneration(window, details, controller.signal), controller.signal);
+    } finally {
+      pending.delete(id);
+      contents.off("destroyed", abort);
+      contents.off("render-process-gone", abort);
+      contents.off("did-start-loading", abort);
+    }
+  });
+  handle(IPC.invoke.workbenchCancel, async id => { if (typeof id === "string") pending.get(id)?.abort(); });
   handle(IPC.invoke.studioVideoModels, async input => input === "profiles" ? profiles() : account.videoModels()?.map(row => row.model) ?? []);
   handle(IPC.invoke.starAiActivate, account.activate);
   handle(IPC.invoke.starAiSetVideoModel, account.setVideoModel);

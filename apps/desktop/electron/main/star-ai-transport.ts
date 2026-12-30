@@ -321,6 +321,7 @@ export function createStarAiTransport(submit: SubmitChat, options?: TransportOpt
   }
 
   return {
+    accepts(model: string) { return !retired && !!active?.models.has(model); },
     async bind({ accountId, group, models }: Selection) {
       if (!Number.isSafeInteger(accountId) || accountId <= 0 || !group) {
         throw new Error("Invalid StarAI account or model selection.");

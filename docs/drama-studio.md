@@ -1,33 +1,29 @@
-# Drama studio in StarAI
+# Infinite canvas and Drama studio in StarAI
 
-Choose **Infinite canvas** below **Plugin marketplace** and select a local project in the app. Canceling leaves the conversation alone. The project opens in a dedicated **Canvas creation** session with Agent and full auto permissions. Use the toolbar folder to switch projects.
+Choose **Infinite canvas** below **Plugin marketplace** to open the bundled [Infinite Canvas](https://github.com/basketikun/infinite-canvas) web workbench. Create a canvas, add a text node and double-click it to edit. Use the toolbar for images, video, audio, grouping and undo. The library and editor run locally without a server. The **StarAI Desktop** group uses the signed-in account, with the same four defaults listed below. No API key is needed in the workbench. Confirm the model and billing in the desktop dialog before submitting. To use reference voice, connect one image or one to six recordings to the audio node. A separate, manually configured channel uses the upstream browser adapter and needs a browser-compatible provider.
 
-Use the right rail to discuss an idea or ask for a change. Try **Create three shots in a row**, **Generate a first frame for each shot**, then **Turn the second image into a five-second clip**. You can also drag images, clips, voice recordings or Markdown/script files directly onto the canvas or into the right rail, paste screenshots, or type `@` to reference canvas cards and project files. The text model receives board text, titles, positions, connections, selection, attached reference text and recent conversation, not the pixels. Use the canvas toolbar or double-click cards to create or edit text/shots directly, inspect media in place, arrange or link multi-selections, and undo local board edits. Shift-click to select several cards and drag to move them together. Removing a card keeps its file.
+The library is local to this desktop profile, not your chat or project folder. Export important work before clearing application data. The old board format is not opened or converted; existing project files are left alone.
 
-For one video with two characters, try **Make a five-second video of them sparring** after generating both portraits. If the board contains several possible pairs, Shift-click the two images first. The generated video card is centered beneath its parent cards with curved connectors, and if the model cannot accept that many images, choose a compatible video model and send the request again.
+## Episode projects
 
-Image, video, voiceover and music generation execute directly on the canvas and report the actual `¥` spend on each completed card, in the media inspector and in the turn summary. Variations keep the original. Use **Auto-arrange layout** in the toolbar to tidy connected pipelines into centered layers. Stopping skips remaining work; previously submitted jobs can still complete and incur charges. Check generation history before retrying. Results appear on the board, not in regular chat.
-
-The project’s `Canvas/` folder stores media and board data. Reopening restores up to 200 cards and their links, including older generated images, without resubmitting jobs. Commands and approvals are not saved in the board file. Refresh reloads the saved board and discards unsaved changes.
+In the title bar choose **Drama studio** and select a local project. Canceling leaves the conversation alone. The project opens in a dedicated **Drama studio** session with Agent and full auto permissions. Use the toolbar folder to switch projects.
 
 Choose **Drama studio** for the episode workflow below. Drag the divider to resize the conversation or use the conversation button to hide it. On narrow windows it opens over the board. Pending permissions, questions and plan approvals bring it back automatically. Switching to a file or leaving the studio restores the ordinary workspace.
 
 ## Models
 
-Open **Models** in the toolbar or click the model name in the canvas chat. Select the models for this folder and choose **Save**. **Cancel** discards edits. **Restore defaults** followed by **Save** restores these choices:
+Open **Models** in the studio toolbar or click the model name in the studio chat. Select the models for this folder and choose **Save**. **Cancel** discards edits. **Restore defaults** followed by **Save** restores these choices:
 
 | Use | Model |
 | --- | --- |
 | Images | `gpt-image-2.6-sunburst` |
 | Video | `minimax-h3` |
 | Voiceover | `starai-doubao-seed-audio-1-5-reference` |
-| Writing and canvas chat | `gpt-6.3-astra` |
+| Writing and studio chat | `gpt-6.3-astra` |
 
 Search by model name or channel. Use the arrow keys and Enter to choose a result, or Escape to go back. **Reasoning effort** follows the current text route. A route known not to support tools is disabled; unverified support is labeled. Settings apply to this folder, not to regular chat or existing jobs. The local profile keeps up to 32 folder preferences.
 
-Image edits accept up to four reference images (32 MiB combined). For video, read the account's input ranges, duration, aspect ratios and default resolution in the model list. For example, the standard `minimax-h3` profile accepts up to nine images, while `gk-video-3.5-lk` requires exactly one first frame. A profile may also allow MP4/MOV clips, voice or music references. The current account's limits take precedence. The studio never substitutes a model to get around a limit. Reference voice on the canvas takes one image or one to six voice cards, not a mix.
-
-The planner can inspect the board, correct references and recover a lost response before any generation starts. The rail reports what finished, which items failed and why. Check generation history first if a submission could not be verified. Paid jobs are never automatically resubmitted.
+Image edits accept up to four reference images. For video, read the account's input ranges, duration, aspect ratios and default resolution in the model list. The studio never substitutes a model to get around a limit.
 
 For dialogue, choose **Voiceover** on a shot, type the lines, then review the request. The reference model needs a recording or picture you have permission to use. Select an existing file or add it to the episode's `素材` folder and refresh. For speech without a reference choose the text-only voice model. Background music remains a separate action.
 
@@ -77,3 +73,5 @@ The studio reads up to 100 episode candidates, 512 KiB and 500 second-level entr
 ## Attribution
 
 The React boards, canvas, timeline and Markdown parser are adapted from [zenstory-ai/oh-story-dsh](https://github.com/zenstory-ai/oh-story-dsh/tree/30ed909dff448e93890f19e912dbe4733393be02/packages/dsh-plugin/src/client), copyright 2026 worldwonderer, under the [MIT license](../apps/desktop/resources/licenses/oh-story-dsh-MIT.txt). StarAI supplies the session, project reader, media previews, dispatch, status tracking and translations. The DSH service and credential adapters are not embedded.
+
+The web workbench is built from `basketikun/infinite-canvas` at `f14f2fc180f1473443b369fa548705c195a41911` (MIT). To refresh the bundled archive and license, build `@pi-desktop/shared` first, run `node scripts/vendor-infinite-canvas.mjs` from the repository root and run the Infinite Canvas and studio Electron tests. Normal builds and startup use the checked-in archive.

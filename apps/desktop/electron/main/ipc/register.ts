@@ -298,9 +298,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     assertMainWindowSender,
   };
 
-  if (dependencies.starAi) registerStarAiIpc(registrar, dependencies.starAi, getHost, {
-    dataDir, listProviders: listRuntimeProviders, catalog: modelsDevCatalog, vendorOAuth,
-  });
+  if (dependencies.starAi) registerStarAiIpc(registrar, dependencies.starAi);
 
   registerAppIpc({
     registrar,

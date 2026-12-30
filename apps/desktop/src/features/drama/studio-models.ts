@@ -18,7 +18,7 @@ export function routeEffort(route: ChatRoute, level?: ThinkingLevel) {
   return resolveSessionThinkingLevel(level, route.levels, route.defaultLevel);
 }
 type Workspace = { path: string; models: Choices; sessionId?: string };
-const key = "starai.canvas.workspaces.v1";
+const key = "starai.studio.workspaces.v1";
 const limit = 32;
 
 function id(value: unknown, max = 256): value is string {

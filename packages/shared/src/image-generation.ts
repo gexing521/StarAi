@@ -6,21 +6,7 @@ function sameImageModelId(left: string, right: string): boolean {
   return requested.length > 0 && left.trim().toLowerCase() === requested;
 }
 
-export type CanvasImageRequest = {
-  sessionId: string;
-  projectPath: string;
-  prompt: string;
-  model: string;
-  aspectRatio: string;
-  reference?: string;
-  references?: string[];
-};
-
 export const MAX_IMAGE_REFERENCES = 4;
-export const canvasImageDirectory = "Canvas";
-export function isCanvasImage(path: unknown): path is string {
-  return typeof path === "string" && /^Canvas\/image-\d{13}-[0-9a-f-]{36}\.(png|jpe?g|webp)$/u.test(path);
-}
 
 /** A single host-owned binding, independent of the default conversation model. */
 export type ImageGenerationBinding = { providerId: string; modelId: string };

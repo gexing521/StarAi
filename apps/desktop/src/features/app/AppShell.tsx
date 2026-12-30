@@ -35,6 +35,7 @@ import { CollapsedTitlebarActions, RoutePending } from "./chrome";
 import { useAppShellRuntime } from "./useAppShellRuntime";
 import { useStudioLayout, StudioLayout } from "../drama/studio-layout";
 import { StudioDivider } from "../drama/StudioChrome";
+import { InfiniteCanvasPage, OpenEpisodeStudio } from "../../pages/InfiniteCanvasPage";
 
 const ScheduledPage = lazy(() =>
   import("../../pages/ScheduledPage").then((module) => ({
@@ -47,7 +48,6 @@ const PluginsPage = lazy(() =>
   })),
 );
 const loadChatSurface = () => import("../../components/ChatSurface");
-const CanvasCommands = lazy(() => import("../drama/CanvasCommands").then(module => ({ default: module.CanvasCommands })));
 
 const ChatSurface = lazy(() =>
   loadChatSurface().then((module) => ({
@@ -224,6 +224,7 @@ export function AppShell() {
                       />
                     </div>
                   )}
+                  {page === "canvas" && <OpenEpisodeStudio />}
                 </div>
               )}
               <UpdateBanner />
@@ -283,6 +284,7 @@ export function AppShell() {
                 </div>
               )}
 
+              <InfiniteCanvasPage visible={page === "canvas"} />
               <Suspense fallback={<RoutePending />}>
                 {page === "scheduled" ? (
                   <div className="route-surface route-page">
@@ -292,11 +294,9 @@ export function AppShell() {
                   <div className="route-surface route-page">
                     <PluginsPage />
                   </div>
-                ) : studio.active && studio.board && !studio.episodes && !studio.required ? (
-                  <CanvasCommands key={studio.board.sessionId} board={studio.board} />
-                ) : (
-                  <ChatSurface visible={page === "chat"} />
-                )}
+                ) : page === "chat" ? (
+                  <ChatSurface visible />
+                ) : null}
               </Suspense>
               {studio.active && <StudioDivider />}
             </section>
@@ -336,7 +336,7 @@ export function AppShell() {
             </Suspense>
           )}
 
-          <TooltipButton
+          {page !== "canvas" && <TooltipButton
             type="button"
             className="app-work-panel-toggle no-drag"
             tooltip={workPanelToggleTooltip}
@@ -349,7 +349,7 @@ export function AppShell() {
               <IconPanel size={15} />
               <IconPanelOpen size={15} />
             </span>
-          </TooltipButton>
+          </TooltipButton>}
         </div>
         </StudioLayout.Provider>
         <AppOverlayHost active={!showSplash} />

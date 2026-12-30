@@ -128,6 +128,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.13",
+    "@electron/asar": "3.4.1",
     "@pi-desktop/plugin-devkit": "workspace:*"
   }
 }

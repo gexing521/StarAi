@@ -1,41 +1,24 @@
 # 08. Component Spec
 
-**Drama studio.** The optional `drama` sidebar module is labeled **Infinite canvas**
-and appears directly below **Plugin marketplace**. It opens one native work
-panel tab beside the owning local conversation (ADR 0028). The sidebar
-preference defaults to visible. Always present the in-app list of open local
-projects before entering or switching. Cancel has no side effects. Confirming
-opens a dedicated Canvas creation session (Agent, full auto); never upgrade
-an existing conversation. Hide mode, permission and project pickers in the
-studio composer. The toolbar switches projects.
+**Infinite canvas.** The optional `drama` sidebar preference is visible by default below
+**Plugin marketplace**. Open the embedded upstream library in the main pane without
+creating a chat or opening a project picker. Keep the workbench mounted but hidden
+and inert on other destinations. Use the workbench's own nodes, controls, assets,
+storage and channel settings. Seed the StarAI Desktop group with the shared
+canvas model defaults; custom selections persist. Native generation requires
+confirmation. Show a retry action if the workbench cannot start.
 
-The default board accepts questions, file drops/pastes, `@` card or project-file
-references, and explicit edits in the right rail, alongside direct toolbar card
-creation, in-place card editing/inspection, group drag, layout/linking and local
-undo on the board. Show text, shots, images, clips,
-voiceovers and original music on the board, not as chat attachments. Shift-click
-to extend the selection. Preserve source images when generating variations.
-Validate batches before dispatch, show progress and manual retry (using the
-current compatible model binding) on cards, and
-never submit a dependent job without its source. Media jobs execute directly
-without a blocking price confirmation dialog and display actual `¥` spend on cards,
-in the inspector and in the turn summary. Stop cancels planning and remaining work, not media
-already submitted. Only the main window can request generation through Host
-authorization. Keep the episode studio behind an explicit switch.
-For one clip of multiple characters, link each reference image to the clip with
-curved multi-port connectors and center the child beneath horizontal parents. If any image is
-unavailable or the model rejects the count, report that instead of dropping
-references. Refreshing the same session's transcript must not cancel planning.
-An explicit stop during planning shows cancellation, not an instruction error.
+**Drama studio.** Only the explicit title-bar action opens the local project chooser.
+Cancel has no side effects. Confirming opens the dedicated episode session (Agent,
+full auto) and work panel tab. Never upgrade an existing conversation. Hide mode,
+permission and project pickers in the studio composer. The toolbar switches projects.
 
 **Models** edits folder-local image, video, voiceover, text and reasoning choices.
 Search names and channels within a bounded dialog list. Arrow keys move the
 cursor, Enter selects, and Escape returns to the draft before closing. Disable
 known tool-incompatible chat routes, distinguish unknown support, and use the
-same effort ladder as chat. Show video input and duration ranges. The command
-rail reports actual outcomes and specific failure reasons per job. Planning
-may repair rejected calls, never resubmit an accepted media job.
-Save, cancel and restore defaults are explicit. The canvas composer opens the same
+same effort ladder as chat. Show video input and duration ranges.
+Save, cancel and restore defaults are explicit. The studio composer opens the same
 settings. An unavailable model is not a reason to silently select a different
 route. Studio turns do not repin chat sessions or change account preferences.
 Review media with the selected model name; voiceover belongs to a shot and

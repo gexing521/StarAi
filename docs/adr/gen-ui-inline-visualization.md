@@ -62,7 +62,8 @@ kit tooltip and tab runtime, and the guest CSP allows only `'unsafe-inline'` and
 
 ### Main window
 
-`apps/desktop/index.html` adds exactly `frame-src pi-genui:` to its CSP, so the
+`apps/desktop/index.html` originally added exactly `frame-src pi-genui:` to its CSP
+(extended by [Embedded Infinite Canvas](embedded-infinite-canvas.md)), so the
 parent also governs where the frame may navigate.
 
 ### Rendering (renderer)

@@ -3,8 +3,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CANVAS_DEFAULT_MODELS, MAX_IMAGE_REFERENCES, STARAI_STUDIO_IMAGE_MODELS, STUDIO_VOICE_MODELS } from "@pi-desktop/shared";
 import { Button, Input, SegmentedControl, TooltipButton } from "../../components/ui";
-import { useCanvasPicker } from "./CanvasPicker";
-import { videoSummary } from "./canvas-feedback";
+import { useStudioPicker } from "./StudioPicker";
+import { videoSummary } from "./studio-feedback";
 import { useStudio } from "./studio-layout";
 import { resolveChat, routeEffort, type Choices } from "./studio-models";
 import type { useStudioModels } from "./useStudioModels";
@@ -13,7 +13,7 @@ import "./studio-models.css";
 export function StudioSettings() {
   const { t } = useTranslation();
   const choices = useStudio()?.choices;
-  const picker = useCanvasPicker();
+  const picker = useStudioPicker();
   if (!choices) return null;
   const folder = choices.path?.split(/[\\/]/).filter(Boolean).at(-1) ?? choices.path;
   return <>

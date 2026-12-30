@@ -5,7 +5,7 @@ import { toolWorkPanelTab } from "../../lib/work-panel-tabs";
 import { persistSessionAndSelect, useAppStore, type AppState } from "../../stores/app-store";
 import { workspaces } from "./studio-models";
 
-export function canvasProjects(state: Pick<AppState, "workspace" | "openProjects">) {
+export function studioProjects(state: Pick<AppState, "workspace" | "openProjects">) {
   const projects = state.workspace ? [state.workspace, ...state.openProjects] : state.openProjects;
   return projects.filter((project, index) => !project.remote && !!project.path && !project.path.startsWith("remote-project:")
     && projects.findIndex(item => item.path === project.path) === index);
@@ -13,7 +13,7 @@ export function canvasProjects(state: Pick<AppState, "workspace" | "openProjects
 
 export async function openDrama(path: string, title: string) {
   const start = useAppStore.getState();
-  if (start.selectingSessionId || start.settingsOpen || !canvasProjects(start).some(item => item.path === path)) return;
+  if (start.selectingSessionId || start.settingsOpen || !studioProjects(start).some(item => item.path === path)) return;
   const eligible = (item: AppState["sessions"][number]) => sessionMatchesProject(item, path) && !item.remoteWorkspace
     && (!item.source || item.source === "desktop") && !item.worktree && !start.sessionMeta[item.id]?.archived && !item.scheduledRun
     && (!item.sessionKind || item.sessionKind === "direct") && item.mode === "agent" && item.permissionMode === "auto"

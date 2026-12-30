@@ -1,8 +1,8 @@
 # 04. Data Storage (Schema v34)
 
-### Project-local Infinite canvas
+### Infinite canvas library
 
-`Canvas/.starai-board.json` v1 stores up to 200 cards, 600 links and 2,000 hidden media paths. Main validates the document (8 MiB maximum), compares its revision and replaces it by same-directory rename. Missing manifests allow legacy canvas media discovery. Invalid documents block editing rather than being overwritten. Removing a card hides its media on rediscovery without deleting files. Board history, approval tokens, queued operations and retry prompts are not persisted or replayed. This does not change the Host database schema.
+The bundled web workbench owns the local library (IndexedDB `infinite-canvas-v1`, media, channels and browser preferences) in the `pi-canvas://workbench` origin of the desktop profile. The library is shared across chats and projects, not stored in the Host database or a project directory. Use the workbench's export/import to move projects. No discovery, migration or deletion of former StarAI board files. The episode studio continues to read its own project files.
 
 ### Project path aliases (#2148)
 

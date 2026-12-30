@@ -152,6 +152,10 @@
         "to": "licenses"
       },
       {
+        "from": "resources/infinite-canvas.asar",
+        "to": "infinite-canvas.asar"
+      },
+      {
         "from": "resources/gen-ui",
         "to": "gen-ui"
       },

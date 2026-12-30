@@ -108,101 +108,8 @@ async function run() {
     resources: Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) =>
       [locale, { translation: flattenCatalog(catalog) }])) });
   Object.assign(window, { piDesktop: { platform: "darwin", invoke: async () => ({ ok: true, data: { plans: [], todos: [], tasks: [], pages: [], models: [], plugins: [], themes: [] } }), on: () => () => {} } });
-  localStorage.setItem("starai.canvas.workspaces.v1", JSON.stringify([{ path: "/a", sessionId: "a" }, { path: "/b", sessionId: "b" }]));
+  localStorage.setItem("starai.studio.workspaces.v1", JSON.stringify([{ path: "/a", sessionId: "a" }, { path: "/b", sessionId: "b" }]));
   api.pickProjectFolders = async () => { throw Error("Unexpected native picker"); };
-  const render = Promise.withResolvers<string>();
-  const images: Parameters<typeof api.canvasImage>[0][] = [];
-  const documents = new Map<string, Awaited<ReturnType<typeof api.canvasDocument>>>();
-  api.canvasDocument = async ({ sessionId, document, revision }) => {
-    const saved = documents.get(sessionId) ?? { revision: null };
-    if (!document) return saved;
-    check(revision === saved.revision, "stale write");
-    const next = { document: structuredClone(document), revision: crypto.randomUUID() };
-    documents.set(sessionId, next);
-    return next;
-  };
-  let submitted = 0, stops = 0;
-  const delayed = Promise.withResolvers<Awaited<ReturnType<typeof api.canvasAgent>>>();
-  const canceled = Promise.withResolvers<Awaited<ReturnType<typeof api.canvasAgent>>>();
-  const pair = Promise.withResolvers<Awaited<ReturnType<typeof api.canvasAgent>>>();
-  const portraits: string[] = [];
-  api.canvasStop = async () => {
-    stops++;
-    if (stops === 1) delayed.resolve({ reply: "", actions: [{ op: "remove", ids: ["sky"] }] });
-    else canceled.reject(Object.assign(Error("Canceled"), { code: "TURN_ABORTED" }));
-  };
-  let lastAttachments: unknown[] | undefined;
-  api.canvasImport = async ({ projectFiles, files }) => {
-    if (projectFiles?.length) {
-      return projectFiles.map(path => ({ kind: "text" as const, title: path.split("/").pop()!, text: projects.a[path] ?? "empty" }));
-    }
-    if (files?.length) {
-      const path = `Canvas/image-1798534118369-${crypto.randomUUID()}.png`;
-      projects.a[path] = "pasted";
-      return [{ kind: "image" as const, title: files[0]!.name ?? "pasted.png", path }];
-    }
-    return [];
-  };
-  api.canvasAgent = async turn => {
-    check(turn.sessionId === "a" && turn.models.providerId === "fixture" && !turn.nodes.some(n => "path" in n || "job" in n), "invalid context");
-    check(turn.models.thinkingLevel === "low", "canvas effort did not reach the planner");
-    if (turn.instruction === "按所附剧本拆镜") {
-      lastAttachments = turn.attachments;
-      return { reply: "**已读取剧本**：站台雨夜。", actions: [] };
-    }
-    if (turn.instruction === "feedback") return { reply: "Try a sunset.", actions: [] };
-    if (turn.instruction === "wait") return delayed.promise;
-    if (turn.instruction === "abort") return canceled.promise;
-    if (turn.instruction === "invalid") throw Object.assign(Error("Invalid plan"), { code: "CANVAS_INVALID_PLAN" });
-    if (turn.instruction === "limited") return { reply: "", actions: [
-      { op: "generate", id: "limited", kind: "video", title: "Test", prompt: "Limited", sources: ["song", "yu"] },
-    ] };
-    if (turn.instruction === "生成一个帅哥和美女的古风人物三视图") return { reply: "", actions: [
-      { op: "generate", id: "song", kind: "image", title: "松风公子", prompt: "Song" },
-      { op: "generate", id: "yu", kind: "image", title: "玉兰佳人", prompt: "Yu" },
-    ] };
-    if (turn.instruction === "生成一段他俩打架的视频") {
-      check(turn.selection.length === 0 && turn.nodes.slice(-2).every(n => n.status === "ready"), "wrong character context");
-      return pair.promise;
-    }
-    if (turn.instruction === "shots") return { reply: "", actions: [
-      { op: "create", id: "one", kind: "shot", title: "Arrival", text: "Station" },
-      { op: "create", id: "two", kind: "shot", title: "Departure", text: "Train" },
-      { op: "layout", ids: ["one", "two"], direction: "row" }, { op: "connect", from: "one", to: "two" },
-    ] };
-    if (turn.instruction === "clip") {
-      check(turn.history.length && turn.edges.some(e => e.to === "two"), "missing history or edges");
-      return { reply: "", actions: [{ op: "generate", id: `clip${turn.nodes.length}`, kind: "video", title: "Train", source: "sky", prompt: "Pan", seconds: 5 }] };
-    }
-    const edit = turn.instruction === "改成日落";
-    if (edit) check(turn.selection[0] === "sky", "wrong selection");
-    return { reply: "", actions: [{ op: "generate", id: edit ? "sunset" : "sky", title: "Sky", kind: "image", prompt: turn.instruction,
-      ...(edit ? { source: turn.selection[0] } : {}) }] };
-  };
-  api.canvasQuote = async request => {
-    if (request.prompt === "Limited") throw Object.assign(Error("Unsupported count"), { code: "CANVAS_VIDEO_IMAGE_COUNT",
-      details: { images: 2, limits: { min_images: 1, max_images: 1 } } });
-    if (request.prompt === "Sparring") {
-      check(portraits.length === 2 && JSON.stringify(request.references) === JSON.stringify(portraits), "lost character references");
-    } else check(request.reference === original && request.seconds === 5, "wrong clip source");
-    return { token: "approved", price: 0.11, unit: "second", seconds: 5, resolution: "720p" };
-  };
-  api.canvasRender = async request => {
-    check(request.token === "approved", "unapproved");
-    submitted++;
-    const path = `Canvas/video-1798534118365-${crypto.randomUUID()}.mp4`;
-    projects.a[path] = "clip";
-    return path;
-  };
-  api.canvasImage = async request => {
-    images.push(request);
-    if (images.length === 1) return render.promise;
-    if (images.length === 2) throw Error("offline");
-    const path = `Canvas/image-1798534118364-${crypto.randomUUID()}.png`;
-    if (request.prompt === "Song" || request.prompt === "Yu") portraits.push(path);
-    projects.a[path] = "variation";
-    return path;
-  };
   api.studioVideoModels = async () => ["minimax-h3", "live-video"].map(model => ({ model, min_images: 0, max_images: 9,
     min_seconds: 1, max_seconds: 30, default_seconds: 5, max_audio: 3, max_videos: 0, ratios: ["16:9", "9:16"], resolutions: ["768p"] }));
   let reads = 0;
@@ -243,99 +150,45 @@ async function run() {
   root.render(<AppShell />);
   await until(() => find(nav) && find(".composer-input") && !find(".is-booting"), "no sidebar entry");
   check(find(nav)?.innerText.trim() === "无限画布" && find(nav)?.previousElementSibling?.matches('[data-nav="plugins"]'), "canvas label or order");
+  check(!find(".infinite-canvas iframe"), "workbench loaded before first visit");
   await click(nav);
-  check(document.querySelectorAll(".canvas-project-list button").length === 2, "wrong project choices");
-  await click(".canvas-cancel");
-  check(!reads && !find(".drama-studio") && useAppStore.getState().sessions.length === 2, "cancel must not open or read a workspace");
+  const guest = ".infinite-canvas iframe";
+  await until(() => find(guest) && !find(".canvas-splash"), "workbench did not load");
+  const iframe = find(guest) as HTMLIFrameElement;
+  check(iframe.clientWidth > 800 && iframe.clientHeight > 650, "workbench clipped");
+  check(!iframe.contentDocument && !find(".studio-picker") && !find(".composer-input"), "guest origin or routing");
+  check(reads === 0 && !capture.length && !useAppStore.getState().workPanelOpen, "unrequested studio session");
   await click(nav);
-  await click('.canvas-picker [type="submit"]');
-  await until(() => find(".canvas-commands textarea") && find(".image-plane"), "no canvas");
-  check(!find(".composer-toolbar"), "generic chat in canvas");
+  await until(() => find(".composer-input") && iframe.clientWidth === 0, "did not return to chat");
+  await click(nav);
+  check(find(guest) === iframe, "guest disposed on navigation");
+  const exercise = Promise.withResolvers<void>();
+  Object.assign(window, { workbenchComplete: exercise.resolve });
+  api.workbenchGenerate = async (_id, input) => {
+    const request = input as { kind: string; model: string; body: { stream: boolean } };
+    check(request.kind === "text" && request.model === defaults.modelId, "unexpected model");
+    const chunk = { id: "chatcmpl-test", object: "chat.completion.chunk", created: 123, model: request.model,
+      choices: [{ index: 0, delta: { role: "assistant", content: "offline-reply" }, finish_reason: "stop" }] };
+    return { contentType: "text/event-stream", body: `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n` };
+  };
+  await exercise.promise;
+  await click(".open-episode-studio");
+  await click('.studio-picker [type="submit"]');
+  await until(() => find(".oh-drama-overview"), "no overview");
+  await click(".studio-folder-button");
+  await click(".studio-picker .studio-cancel");
+  check(find(".oh-drama-overview"), "folder cancel lost the active workspace");
   await settings(defaults);
   check(find('.studio-effort [aria-checked="true"]')?.textContent === "high", "wrong initial effort");
   await click('.studio-effort [role="radio"]', "low");
   await click('.studio-models [type="submit"]');
-  check(find(".canvas-commands form")?.innerText.includes("low"), "effort missing from composer");
-  await input(".canvas-commands textarea", "创建一个画布 生成一个风景图");
-  await click('.canvas-commands [type="submit"]');
-  check(find('.image-world [data-status="running"]') && !capture.length && images[0]?.model === defaults.image && images[0]?.sessionId === "a", "not a canvas job");
-  const original = `Canvas/image-1798534118363-${crypto.randomUUID()}.png`;
-  projects.a[original] = "landscape";
-  render.resolve(original);
-  await until(() => find('.image-world img[src]'), "no preview on canvas");
-  check(!find(".canvas-commands img"), "image in chat");
-  await input(".canvas-commands textarea", "改成日落");
-  await click('.canvas-commands [type="submit"]');
-  check(images[1]?.reference === original && find('.image-world [data-status="failed"]'), "lost edit target or error");
-  await click('.image-world [role="alert"] button');
-  await until(() => document.querySelectorAll('.image-world img').length === 2, "retry failed");
-  check(!capture.length && images.length === 3 && images[2].reference === original, "retry entered chat");
-  async function command(value: string) {
-    await input(".canvas-commands textarea", value);
-    await click('.canvas-commands [type="submit"]');
-  }
-  await command("feedback");
-  check(find(".canvas-log")?.innerText.includes("Try a sunset.") && images.length === 3, "discussion triggered media");
-  await command("shots");
-  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 2 && find(".canvas-edges path"), "missing shots or links");
-  await command("clip");
-  await until(() => submitted === 1 && !!find(".image-world video"), "video did not render directly");
-  check(!find(".canvas-quote") && !find(".canvas-commands video"), "unexpected confirmation dialog or chat video");
-  check(find(".canvas-card-cost")?.innerText === "¥0.55" && find(".canvas-log")?.innerText.includes("¥0.55"), "missing ¥ actual spend");
-  await command("生成一个帅哥和美女的古风人物三视图");
-  await click(".canvas-commands form > button");
-  await command("生成一段他俩打架的视频");
-  useAppStore.setState({ selectingSessionId: "a" });
-  await frame();
-  await frame();
-  check(stops === 0 && find(".image-plane"), "same-session refresh canceled the canvas request");
-  pair.resolve({ reply: "", actions: [{ op: "generate", id: "duel", kind: "video", title: "Duel", prompt: "Sparring", sources: ["song", "yu"] }] });
-  await until(() => submitted === 2 && document.querySelectorAll(".image-world video").length === 2, "expected paired duel clip");
-  useAppStore.setState({ selectingSessionId: undefined });
-  check(!find(".canvas-quote"), "unexpected duel quote review");
-  await command("wait");
-  await click(".canvas-commands form footer button");
-  check(stops === 1 && document.querySelectorAll(".image-world img").length === 4, "late reply applied after stop");
-  await command("abort");
-  await click(".canvas-commands form footer button");
-  check(stops === 2 && find(".canvas-log > div:last-child > div")?.innerText === "已取消", "canceled request reported a failure");
-  await command("limited");
-  check(find('.image-world [data-status="failed"]')?.innerText.includes("参考图数量") && !find(".canvas-quote"), "missing model limit");
-  const limitMessage = find('.canvas-log > div:last-child')?.innerText ?? "";
-  check(limitMessage.includes("引用了 2 张图") && limitMessage.includes("参考图数量为 1 张") && limitMessage.includes("更换视频模型"), "missing failure conclusion in conversation");
-  await command("invalid");
-  check(find(".canvas-log > div:last-child > div")?.innerText.includes("未提交生成任务") && submitted === 2, "invalid plan misreported");
-  // Test @ project file reference and Markdown reply rendering in CanvasCommands
-  await click('.canvas-composer-tools [aria-label*="(@)"]');
-  await until(() => find('.canvas-mention-menu [role="option"]'), "missing @ mention menu");
-  await click('.canvas-mention-menu [role="option"]', "剧集/EP01/剧本.md");
-  await until(() => find(".canvas-file-chip")?.innerText.includes("剧本.md"), "missing attached script chip");
-  await command("按所附剧本拆镜");
-  check(Array.isArray(lastAttachments) && lastAttachments.length === 1 && find(".canvas-log strong")?.innerText === "已读取剧本", "attachment or markdown missing");
-  // Test direct shot creation, undo, and in-canvas lightbox without layout flip
-  await click(".canvas-toolbar-actions button", "新建分镜");
-  await until(() => find(".canvas-card-dialog"), "missing direct card editor");
-  await input('.canvas-card-dialog textarea', "雨夜特写镜头");
-  await click('.canvas-card-dialog [type="submit"]');
-  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 3, "direct shot not created");
-  await click('.canvas-toolbar-actions [aria-label="撤销"]');
-  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 2, "undo did not revert direct shot");
-  find('.image-world [data-kind="image"]')!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  await until(() => find(".canvas-lightbox"), "double-click did not open in-canvas lightbox");
-  check(!!find(".image-plane"), "double-click ejected user from canvas");
-  await click(".canvas-lightbox-actions button", "关闭");
-  await click(".canvas-episodes");
-  await until(() => find(".oh-drama-overview"), "no overview");
-  await click(".studio-folder-button");
-  await click(".canvas-cancel");
-  check(find(".oh-drama-overview"), "folder cancel lost the active workspace");
   await settings(defaults, custom);
   check(!find('.studio-effort [role="radio"]') && find('.studio-effort')?.innerText.includes("不支持"), "off-only model offered reasoning");
   await click(".studio-models .studio-cancel");
   await settings(defaults);
   check(find('.studio-effort [aria-checked="true"]')?.textContent === "low", "cancel changed reasoning");
   await click(".studio-models .studio-cancel");
-  check(find(".work-panel-tab-label")?.innerText.trim() === "无限画布", "wrong title");
+  check(find(".work-panel-tab-label")?.innerText.trim() === "漫剧工作台", "wrong title");
   await until(() => find(".drama-studio")!.clientWidth >= 850, "artwork is not primary");
   const lead = find(".window-chrome-row .titlebar-nav")!.getBoundingClientRect();
   check(lead.left >= MAC_TRAFFIC_LIGHT_EDGE_DIP && lead.right < find(".work-panel-tab-button")!.getBoundingClientRect().left, "window controls overlap");
@@ -420,11 +273,8 @@ async function run() {
   check(capture[2]?.content === "Just a chat message" && !capture[2]?.studio, "canvas models leaked into chat");
   finish();
   await click(nav);
-  await click('.canvas-picker [type="submit"]');
-  await until(() => document.querySelectorAll('.image-world img').length === 4, "canvas files lost on reopen");
-  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 2 && document.querySelectorAll(".image-world video").length === 2
-    && !find('.image-world [data-status="skipped"]') && submitted === 2, "lost board or replayed a job");
-  await click(".canvas-episodes");
+  await click(".open-episode-studio");
+  await click('.studio-picker [type="submit"]');
   await until(() => find(".studio-model-button"), "no models after reopen");
   await settings(custom);
   await click(".studio-models .studio-reset");
@@ -466,10 +316,8 @@ async function run() {
   switchTo("b");
   await until(() => find(nav), "sidebar not restored");
   await click(nav);
-  await click('.canvas-picker [type="submit"]');
-  await until(() => find(".image-start"), "missing empty board");
-  check(!find(".image-world img"), "wrong project images");
-  await click(".canvas-episodes");
+  await click(".open-episode-studio");
+  await click('.studio-picker [type="submit"]');
   release();
   hold = undefined;
   await until(() => find(".drama-start"), "empty project not shown");

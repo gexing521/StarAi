@@ -1,5 +1,6 @@
 import { protocol } from "electron";
 import { GEN_UI_SCHEME_PRIVILEGES } from "./gen-ui-protocol";
+import { CANVAS_SCHEME_PRIVILEGES } from "./infinite-canvas-protocol";
 import { PLUGIN_ASSET_SCHEME_PRIVILEGES } from "./plugin-asset-protocol";
 import { PLUGIN_RENDERER_SCHEME_PRIVILEGES } from "./plugin-renderer-protocol";
 import { STARTUP_ANIMATION_SCHEME_PRIVILEGES } from "./startup-animation-protocol";
@@ -7,7 +8,7 @@ import { GENERATED_MEDIA_SCHEME_PRIVILEGES } from "./star-ai-media-protocol";
 
 /**
  * Reserve every host-owned scheme before the app is ready: the plugin
- * schemes, the GenUI visualization scheme, and the startup animation.
+ * schemes, GenUI, startup animation, generated media, and Infinite Canvas.
  *
  * Electron accepts `registerSchemesAsPrivileged` once per process: a second
  * call replaces the secure/fetch/CORS scheme lists that child processes
@@ -22,5 +23,6 @@ export function registerPluginSchemes(): void {
     GEN_UI_SCHEME_PRIVILEGES,
     STARTUP_ANIMATION_SCHEME_PRIVILEGES,
     GENERATED_MEDIA_SCHEME_PRIVILEGES,
+    CANVAS_SCHEME_PRIVILEGES,
   ]);
 }

@@ -70,7 +70,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-async function readBounded(response: Response, maxBytes: number): Promise<Uint8Array> {
+export async function readBounded(response: Response, maxBytes: number): Promise<Uint8Array> {
   const length = Number(response.headers.get("content-length") ?? 0);
   if (Number.isFinite(length) && length > maxBytes) {
     await response.body?.cancel().catch(() => {});

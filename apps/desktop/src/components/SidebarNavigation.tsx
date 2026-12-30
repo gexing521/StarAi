@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { sidebarModuleVisible } from "@pi-desktop/shared";
-import { Clapperboard } from "lucide-react";
+import { PanelsTopLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useUpdateState } from "../hooks/use-update-state";
 import { api } from "../lib/api";
 import { unreadAutomationNotificationCount } from "../lib/session-origin";
-import { useCanvasPicker } from "../features/drama/CanvasPicker";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
 import { useAppStore } from "../stores/app-store";
 import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
@@ -39,11 +38,7 @@ export function SidebarPrimaryNav({
   );
   const modules = useAppStore((s) => s.settings?.sidebarModules);
   const showNewTask = sidebarModuleVisible(modules, "newTask");
-  const showDrama = sidebarModuleVisible(modules, "drama");
-  const picker = useCanvasPicker();
-  const dramaActive = useAppStore(
-    (s) => s.page === "chat" && s.workPanelOpen && s.activeWorkPanelTabId === "drama",
-  );
+  const showCanvas = sidebarModuleVisible(modules, "drama");
   const showScheduled =
     scheduledTasksEnabled && sidebarModuleVisible(modules, "scheduled");
   const showPluginMarket = sidebarModuleVisible(modules, "pluginMarket");
@@ -52,7 +47,7 @@ export function SidebarPrimaryNav({
     setPage("plugins");
   };
 
-  if (!showNewTask && !showDrama && !showScheduled && !showPluginMarket) return null;
+  if (!showNewTask && !showCanvas && !showScheduled && !showPluginMarket) return null;
 
   return (
     <nav className="sidebar-primary-nav" aria-label={t("nav.primary")}>
@@ -116,23 +111,24 @@ export function SidebarPrimaryNav({
           <span className="sidebar-primary-label">{t("nav.pluginMarket")}</span>
         </button>
       )}
-      {showDrama && (
+      {showCanvas && (
         <Button
           type="button"
           variant="ghost"
-          className={cx("sidebar-primary-item", dramaActive && "active")}
+          className={cx("sidebar-primary-item", page === "canvas" && "active")}
           data-nav="drama"
-          aria-current={dramaActive ? "true" : undefined}
+          aria-current={page === "canvas" ? "page" : undefined}
           onClick={() => {
             onBeforeNavigate?.();
-            picker.show();
+            if (page !== "canvas") setPage("canvas");
+            else if (canNavBack()) navBack();
+            else setPage("chat");
           }}
         >
-          <Clapperboard size={15} strokeWidth={1.65} aria-hidden />
+          <PanelsTopLeft size={15} strokeWidth={1.65} aria-hidden />
           <span className="sidebar-primary-label">{t("settings.sidebarModule.drama")}</span>
         </Button>
       )}
-      {picker.dialog}
     </nav>
   );
 }

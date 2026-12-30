@@ -1,13 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { useSyncExternalStore } from "react";
-import { activeStudio, imageBoard } from "./image-board";
 import { useStudioModels } from "./useStudioModels";
 import { headAsk } from "../../lib/pending-asks";
 import { headPermission } from "../../lib/pending-permissions";
 import { useAppStore, type AppState } from "../../stores/app-store";
 import type { WorkPanelTab } from "../../lib/work-panel-tabs";
 
-const noBoard = () => () => {};
+function activeStudio(state: AppState) {
+  const { activeSessionId, selectingSessionId } = state;
+  if (!activeSessionId || (selectingSessionId && selectingSessionId !== activeSessionId)) return;
+  return state.page === "chat" && state.workPanelOpen && state.activeWorkPanelTabId === "drama"
+    ? state.workPanelTabs.find(tab => tab.kind === "drama") : undefined;
+}
 
 // Studio navigation is independent of the user's regular sidebar preference. Native menu
 // callbacks retain the same stable setter even when the active surface changes.
@@ -62,11 +65,7 @@ export function useStudioLayout(presented: boolean, available: number) {
   }, [tab, narrow]);
   const toggle = () => { if (tab && !required) setChoice({ tab, open: !open, narrow }); };
   const resize = (value: number) => setPreferred(Math.min(max, Math.max(320, value)));
-  const session = useAppStore(s => active ? s.sessions.find(item => item.id === s.activeSessionId) : undefined);
-  const board = active && tab && session?.projectPath && !session.worktree && !session.remoteWorkspace && choices.allowed
-    && session.mode === "agent" && session.permissionMode === "auto" ? imageBoard(tab, session.id, session.projectPath) : undefined;
-  const episodes = useSyncExternalStore(board?.store.subscribe ?? noBoard, () => board?.store.getState().episodes ?? true);
-  return { active, open, required, narrow, width, max, resize, toggle, reveal, focusRequest, setShot, choices, board, episodes,
+  return { active, open, required, narrow, width, max, resize, toggle, reveal, focusRequest, setShot, choices,
     shot: active && shot?.valid() ? shot : undefined };
 }
 

@@ -126,6 +126,18 @@ export function createStarAiBindings(account: StarAiSession, options?: StarAiBin
   }
 
   return { restrict, configure, suspend, close,
+    // Only the main process can submit through a published, currently granted route.
+    async workbenchChat(model: string, body: Record<string, unknown>, signal: AbortSignal, preferred?: string) {
+      const first = preferred && active.get(preferred);
+      const route = first && first.transport.accepts(model) ? first
+        : Array.from(active.values()).find(item => item.transport.accepts(model));
+      if (!route) throw starAiError("STARAI_MODEL_UNAVAILABLE", "StarAI model unavailable for this account.");
+      return fetch(`${route.baseUrl}/chat/completions`, {
+        method: "POST", redirect: "error", signal,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${route.secretValue}` },
+        body: JSON.stringify({ ...body, model }),
+      });
+    },
     get accountId() { return owner?.accountId; },
     get size() { return active.size; },
   };

@@ -71,7 +71,7 @@ export * from "./attachment-formats.js";
 export * from "./image-dimensions.js";
 export * from "./speech.js";
 export * from "./gen-ui.js";
-export * from "./canvas.js";
+export * from "./studio-capabilities.js";
 export * from "./image-generation.js";
 export * from "./video-generation.js";
 export * from "./preview-media.js";

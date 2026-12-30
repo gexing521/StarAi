@@ -76,7 +76,15 @@ storage, Target and network-interception methods remain denied.
   links, URL attributes, `foreignObject`, script, embedded media, and external
   image elements are removed before the SVG reaches the DOM. Invalid or
   oversized input fails closed to escaped source text.
-- Inline GenUI admits only `frame-src pi-genui:` in the parent. Its document
+- The parent permits `frame-src pi-genui: pi-canvas://workbench`. The second
+  origin serves only bundled static assets and known SPA routes. Its sandbox
+  permits scripts, a distinct persistent origin and downloads, not top navigation
+  or popups. It has no preload API. Script evaluation for channel adapters is
+  confined to this guest. Manually configured channels use browser networking.
+  The reserved StarAI group receives no secrets; the shell accepts requests only
+  from the visible workbench's origin and frame. Main checks the account, model,
+  inputs and native approval before each submission. Guest code cannot supply consent.
+- Inline GenUI remains isolated on `pi-genui:`. Its document
   responses enforce `sandbox allow-scripts` in the CSP header, in addition to
   the caller's opaque-origin iframe sandbox. Documents allow only bundled
   scripts and inline styles; fetches, frames, forms, and remote assets are
