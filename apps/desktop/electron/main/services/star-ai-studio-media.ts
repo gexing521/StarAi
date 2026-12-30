@@ -9,6 +9,8 @@ import {
   VIDEO_GENERATION_TIMEOUT_MS,
 } from "@pi-desktop/shared";
 import { generatedImageByteLimit, generatedImageType } from "@pi-desktop/agent-runtime";
+import { readBounded } from "./read-bounded.ts";
+export { readBounded };
 
 export type StarAiStudioTransport = {
   submit: (form: FormData, signal: AbortSignal) => Promise<Response>;
@@ -68,36 +70,6 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     }, ms);
     signal.addEventListener("abort", onAbort, { once: true });
   });
-}
-
-export async function readBounded(response: Response, maxBytes: number): Promise<Uint8Array> {
-  const length = Number(response.headers.get("content-length") ?? 0);
-  if (Number.isFinite(length) && length > maxBytes) {
-    await response.body?.cancel().catch(() => {});
-    throw studioError("MEDIA_TOO_LARGE", "Generated media exceeds the size limit.");
-  }
-  if (!response.body) throw studioError("MEDIA_INVALID_RESPONSE", "Empty media response.");
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => {});
-      throw studioError("MEDIA_TOO_LARGE", "Generated media exceeds the size limit.");
-    }
-    chunks.push(value);
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged;
 }
 
 function detectVideoFile(bytes: Uint8Array, contentType: string): StudioMediaFile {

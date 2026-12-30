@@ -100,8 +100,19 @@ test("normal prompt → Agent sidecar → Rust permissions → official MCP → 
   await once(socket, "message");
   assert.ok((await request(service, "/canvas/state?clientId=" + clientId, { snapshot: { projectId, title: "Test" } })).ok);
   canvasMcp.present({ service, ...await published.promise, sessionId, projectPath, visible: () => true });
-  const done = Promise.withResolvers();
-  const timer = setTimeout(() => done.reject(Error("No tool result returned to the fixture provider")), 20_000);
+  const launch = { projectPath, sidecarParams: { pluginTools: [{ name: "mcp_extra_search", mcpServerId: "extra" }] } };
+  const selected = await canvasMcp.preparePrompt(sessionId)("explicit", launch, dataDir, [], {
+    mcpServerIds: ["extra"], mcpToolNames: ["mcp_extra_search"],
+  });
+  assert.deepEqual(selected.mcpServerIds, ["extra", "0canvas"]);
+  assert.equal(selected.mcpToolNames.length, 14);
+  assert.ok(selected.mcpToolNames.includes("mcp_0canvas_canvas_insert_media"));
+  const retired = canvasMcp.preparePrompt(sessionId);
+  canvasMcp.present();
+  assert.deepEqual(await retired("expired", launch, dataDir, []), { canvasWorkflow: "unavailable" });
+  canvasMcp.present({ service, ...await published.promise, sessionId, projectPath, visible: () => true });
+  let done = Promise.withResolvers();
+  const timer = setTimeout(() => done.reject(Error("No tool result returned to the fixture provider")), 45_000);
   t.after(() => clearTimeout(timer));
   socket.on("message", async raw => {
     try {
@@ -123,7 +134,24 @@ test("normal prompt → Agent sidecar → Rust permissions → official MCP → 
       const body = JSON.parse(Buffer.concat(chunks).toString());
       const names = body.tools.map(tool => tool.function.name);
       const name = "mcp_0canvas_canvas_get_state";
-      assert.ok(names.includes(name) && names.includes("Read") && names.includes("Bash"), "Missing canvas or ordinary tools");
+      const system = body.messages.filter(row => ["system", "developer"].includes(row.role)).map(row => row.content).join("\n");
+      assert.ok(names.includes("Read") && names.includes("Bash"));
+      assert.ok(system.includes("Fixture persona") && system.includes("Fixture appendix") && system.includes("fixture/editing"));
+      if (count < 2) {
+        assert.ok(system.includes("Infinite Canvas workflow"), "No canvas operating instructions in provider request");
+        for (const term of ["selectedOnly", "referenceNodeIds", "autoRun", "submittedNodeIds", "generation_get_status", "localPath", "exportMedia"]) {
+          assert.ok(system.includes(term), `Missing workflow rule: ${term}`);
+        }
+        assert.ok(names.includes(name));
+        assert.ok(body.tools.find(tool => tool.function.name.endsWith("_canvas_insert_media"))?.function.parameters.properties.localPath);
+      } else {
+        assert.ok(!system.includes("Infinite Canvas workflow") && !names.includes(name));
+        assert.equal(system.includes("Canvas editor unavailable"), count === 2);
+      }
+      const declarations = system + JSON.stringify(body.tools);
+      for (const term of ["GenerateImages", "GenerateVideo", "GenerateAudio", "pi-desktop/imagegen", "models.generateImages"]) {
+        assert.equal(declarations.includes(term), count === 3, `Wrong visibility for ${term} on request ${count}`);
+      }
       assert.ok(!JSON.stringify(body).includes(service.token));
       res.writeHead(200, { "content-type": "text/event-stream" });
       const emit = (delta, finish_reason = null) => res.write("data: " + JSON.stringify({
@@ -132,10 +160,13 @@ test("normal prompt → Agent sidecar → Rust permissions → official MCP → 
       if (!count++) {
         emit({ role: "assistant", tool_calls: [{ index: 0, id: "read-board", type: "function", function: { name, arguments: "{}" } }] });
         emit({}, "tool_calls");
-      } else {
+      } else if (count === 2) {
         const result = body.messages.find(row => row.role === "tool" && row.tool_call_id === "read-board");
         assert.match(JSON.stringify(result?.content), /CLI round trip/);
         emit({ role: "assistant", content: "Read the canvas." });
+        emit({}, "stop");
+      } else {
+        emit({ role: "assistant", content: "Understood." });
         emit({}, "stop");
       }
       res.end("data: [DONE]\n\n");
@@ -153,7 +184,9 @@ test("normal prompt → Agent sidecar → Rust permissions → official MCP → 
     isTurnDispatchable: coordination.isTurnDispatchable,
     canvas: canvasMcp, recordTurnStart: coordination.recordTurnStart, acquireSessionOperation: async () => () => {},
     resolveAgentRuntimeLaunch: async () => ({ providerId: provider.id, modelId: provider.modelId, projectPath,
-      sidecarParams: { sessionId, projectPath, commandShell, mode: "agent", provider, pluginTools: [] } }),
+      sidecarParams: { sessionId, projectPath, commandShell, mode: "agent", provider, pluginTools: [], codemodeEnabled: true,
+        pluginSkills: [{ id: "pi-desktop/imagegen", name: "GenerateImages" }, { id: "fixture/editing", name: "Editing" }],
+        customSystemPrompt: { replace: "Fixture persona", append: "Fixture appendix" } } }),
     finishTurn: async () => {}, emitAgentEvent() {}, setNotificationViewingSessionId() {},
   });
   sidecar.onNotification((method, { event }) => {
@@ -166,7 +199,15 @@ test("normal prompt → Agent sidecar → Rust permissions → official MCP → 
   assert.equal(count, 2);
   assert.equal(turn.turnId, activeTurns.get(sessionId));
   await host.call("session.endTurn", { turnId: turn.turnId, status: "completed", createNotification: false });
-  canvasMcp.present();
+  for (const gallery of [true, false]) {
+    activeTurns.clear();
+    canvasMcp.present(undefined, gallery ? sessionId : null);
+    done = Promise.withResolvers();
+    const followUp = await handlers.get(IPC.invoke.agentPrompt)({ sessionId, viewingSessionId: sessionId, content: "What now?" });
+    await done.promise;
+    await host.call("session.endTurn", { turnId: followUp.turnId, status: "completed", createNotification: false });
+  }
+  assert.equal(count, 4);
   socket.close();
   await once(socket, "close");
   await sidecar.dispose();

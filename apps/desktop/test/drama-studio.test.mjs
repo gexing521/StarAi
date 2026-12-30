@@ -19,6 +19,8 @@ test("sidebar opens the bundled canvas directly and the separate episode studio 
   try {
     await bundle({ stdin: { contents: `export * from './infinite-canvas-protocol.ts'; export * from './infinite-canvas-mcp.ts';`,
       resolveDir: join(desktop, "electron/main") },
+      // Bundle the actual path resolver without pulling the ESM-only Agent sidecar into this CJS harness.
+      alias: { "@pi-desktop/host-runtime": join(root, "packages/host-runtime/src/workspace-files.ts") },
       outfile: join(temp, "canvas.cjs"), bundle: true, platform: "node", external: ["electron"] });
     await build({ configFile: false, root: desktop, base: "./", logLevel: "error",
       plugins: [tailwindcss()], esbuild: { jsx: "automatic" },
@@ -50,7 +52,7 @@ app.whenReady().then(async () => {
   wc.on('console-message', (e) => { if (e.level === 'error') console.error(e.message.slice(0, 340)); });
   await win.loadFile(join(__dirname, 'index.html'));
   await Promise.all([
-    (${exerciseWorkbench.toString()})(wc, canvasMcp),
+    (${exerciseWorkbench.toString()})(wc, canvasMcp, join(__dirname, "data", "scratch", "a")),
     wc.executeJavaScript('window.studioTest').then(ok => { if (!ok) throw Error('Studio did not run'); }),
   ]);
   win.destroy();

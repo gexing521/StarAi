@@ -31,6 +31,7 @@ export type SessionCodemodeBindings = {
   settleBatch(message: AssistantMessage): void;
   provider(): RuntimeProviderConfig;
   jevApiKey?: string;
+  imageGenerationEnabled?: boolean;
 };
 
 const ZERO_USAGE = {
@@ -79,6 +80,7 @@ export function createSessionCodemodeTool(bindings: SessionCodemodeBindings): Ag
   };
   return createCodemodeTool({
     runner: new NestedToolRunner(host),
+    imageGenerationEnabled: bindings.imageGenerationEnabled,
     callableTools: () =>
       bindings.active().filter((tool) => tool.name !== CODEMODE_TOOL_NAME && !bindings.excluded.has(tool.name)),
     models: createRuntimeModelHost({

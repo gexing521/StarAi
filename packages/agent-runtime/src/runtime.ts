@@ -15,6 +15,7 @@ import {
 import { MutationGuard, type MutationTermination } from "./mutation-guard.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
+import { canvasInstructions, workflowSkills, type CanvasWorkflow } from "./canvas-workflow.js";
 import { concreteResponseModel } from "./response-model.js";
 import { BatchPlanner, withBatchTurn } from "./batch-planner.js";
 import { TOOL_EXECUTION_SPECS, resolveBatchExecutionMode, toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
@@ -1054,6 +1055,7 @@ export type AgentRuntimeOptions = {
    * codemode-sandbox-boundary). Resolved by Electron main from settings.
    */
   codemodeEnabled?: boolean;
+  canvasWorkflow?: CanvasWorkflow;
   systemPrompt?: string;
   /** pi-compatible SYSTEM.md / APPEND_SYSTEM.md resolved for the session (issue #542). */
   customSystemPrompt?: CustomSystemPrompt;
@@ -1132,6 +1134,7 @@ export type RuntimeMatchConfig = {
   jevApiKey?: string;
   computerUseEnabled?: boolean;
   codemodeEnabled?: boolean;
+  canvasWorkflow?: CanvasWorkflow;
   pluginTools?: PluginToolDef[];
   pluginSkills?: PluginSkillDef[];
   trustedExtensions?: TrustedExtensionSpec[];
@@ -1969,6 +1972,7 @@ export class DesktopAgentRuntime {
   private jevApiKey?: string;
   private computerUseEnabled = false;
   private codemodeEnabled = false;
+  private readonly canvasWorkflow?: CanvasWorkflow;
   private activeProviderRetryAttempt = 0;
   private providerRetryInProgress = false;
   private suppressProviderRetryRunEnd = false;
@@ -2093,6 +2097,7 @@ export class DesktopAgentRuntime {
     this.jevApiKey = opts.jevApiKey;
     this.computerUseEnabled = opts.computerUseEnabled === true;
     this.codemodeEnabled = opts.codemodeEnabled === true;
+    this.canvasWorkflow = opts.canvasWorkflow;
     this.host = opts.host;
     this.batchPlanner = new BatchPlanner(this.host, this.sessionId);
     this.onDiagnostic = opts.onDiagnostic ?? (() => undefined);
@@ -2102,7 +2107,7 @@ export class DesktopAgentRuntime {
     this.streamSink = createStreamCoalescer(opts.onEvent);
     this.onEvent = (envelope) => this.streamSink.push(envelope);
     this.pluginTools = opts.pluginTools ?? [];
-    this.pluginSkills = [...(opts.pluginSkills ?? [])].sort((left, right) => left.id.localeCompare(right.id));
+    this.pluginSkills = workflowSkills(opts.pluginSkills ?? [], this.canvasWorkflow);
     this.trustedExtensionSpecs = opts.trustedExtensions ?? [];
     this.subagents = opts.subagents ?? [];
     this.subagentProviders = opts.subagentProviders ?? {};
@@ -2195,6 +2200,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         DEFAULT_RUNTIME_SYSTEM_PROMPT
       ).trim(),
       ...defaultSystemPromptParts.slice(1),
+      ...canvasInstructions(this.canvasWorkflow),
     ].join("\n\n");
     this.refreshToolDeclarationPolicy();
     this.restoreDeferredToolsFromContext();
@@ -2456,7 +2462,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   setPluginSkills(skills: PluginSkillDef[]): void {
     if (this.disposed) throw new Error("runtime disposed");
     if (this.getStatus().isRunning) throw new Error("cannot update skills during an active turn");
-    const sorted = [...skills].sort((left, right) => left.id.localeCompare(right.id));
+    const sorted = workflowSkills(skills, this.canvasWorkflow);
     if (pluginSkillsDigest(this.pluginSkills) === pluginSkillsDigest(sorted)) return;
     this.pluginSkills = sorted;
     this.rebuildToolCatalog();
@@ -2862,6 +2868,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ["computerUseEnabled", this.computerUseEnabled === (config.computerUseEnabled === true)],
       // Codemode changes the tool list as well.
       ["codemodeEnabled", this.codemodeEnabled === (config.codemodeEnabled === true)],
+      ["canvasWorkflow", this.canvasWorkflow === config.canvasWorkflow],
       ["thinkingLevel", this.thinkingLevel === clampThinkingLevel(config.provider, config.thinkingLevel)],
       ["pluginTools", current === next],
       ["commandShell", safeJson(this.commandShell) === safeJson(config.commandShell)],
@@ -4127,21 +4134,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     // mode-definitions): an agent-level custom mode or stage gets the Agent
     // tools, a contract-level one the Plan tools.
     const agentLevel = this.modeState.isAgentLevel();
-    const tools =
-      agentLevel
-        ? [
-            "Read",
-            "Bash",
-            "Edit",
-            "Write",
-            "Glob",
-            "Grep",
-            "BrowserPreview",
-            "PluginCheck",
-            "TodoWrite",
-          ]
-        : ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Write", "Edit"];
-    if (agentLevel) tools.push("PluginScaffold", "PluginPack", "GenerateImages", "GenerateVideo", "GenerateAudio");
+    const tools = agentLevel
+      ? ["Read", "Bash", "Edit", "Write", "Glob", "Grep", "BrowserPreview", "PluginCheck", "TodoWrite", "PluginScaffold", "PluginPack"]
+      : ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Write", "Edit"];
+    if (agentLevel && !this.canvasWorkflow) tools.push("GenerateImages", "GenerateVideo", "GenerateAudio");
     // Scheduled tasks belong to the builtin Agent mode itself; the Host
     // refuses them in every other mode.
     if (agentLevel && this.modeState.offersAgentModeOnlyTools()) {
@@ -4294,6 +4290,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       catalog: () => [...this.toolCatalog.values()],
       active: () => this.activeTools().filter((tool) => this.isToolAllowedInMode(tool.name)),
       excluded: CODEMODE_EXCLUDED_TOOL_NAMES,
+      imageGenerationEnabled: !this.canvasWorkflow,
       hooks: {
         beforeToolCall: (context) => this.beforeToolCall(context),
         afterToolCall: (context) => this.afterToolCall(context),

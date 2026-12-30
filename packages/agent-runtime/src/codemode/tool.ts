@@ -37,19 +37,23 @@ export type CodemodeToolOptions = {
   /** Tools a script may call right now: the session's active set minus control tools. */
   callableTools(): readonly AgentTool[];
   models?: CodemodeModelHost;
+  imageGenerationEnabled?: boolean;
   /** A nested call asked the turn to stop after this tool (mutation recovery). */
   onTerminate?(callerId: string): void;
   /** Test seam for asset locations. */
   assets?: CodemodeAssets;
 };
 
-function description(models: boolean): string {
+function description(models: boolean, images = true): string {
   return [
     "Run JavaScript in an isolated QuickJS sandbox to batch, chain, or filter tool calls locally, so only the final result enters the conversation. `code` is the body of an async function: top-level `await` and `return` work. There is no Node API, filesystem, network, timer, or module access.",
     "- `await tools.<Name>(args)` runs one of the tools currently available to you through the normal permission and approval flow. It resolves to the tool's text result and rejects with an Error on failure. On-demand tools must be activated with ToolSearch before a script can call them. `ALL_TOOLS` lists callable tools; `await searchTools(query)` finds them and `await describeTool(name)` shows a tool's arguments.",
     "- Read, Glob, and Grep calls may overlap (for example with `Promise.all`); every other tool runs one call at a time.",
     "- `text(value)`, `console.log(...)`, `image(dataUrl)`, and `return value` produce output; `exit()` ends the script early. Calls still running when the script ends are cancelled.",
-    ...(models ? ["- `await models.list()`, `await models.complete({ prompt, system?, maxOutputTokens? })`, `await models.classify({ state, questions })` and `await models.generateImages(args)` reach this session's auxiliary models when they are configured."] : []),
+    ...(models ? [images
+      ? "- `await models.list()`, `await models.complete({ prompt, system?, maxOutputTokens? })`, `await models.classify({ state, questions })` and `await models.generateImages(args)` reach this session's auxiliary models when they are configured."
+      : "- `await models.list()`, `await models.complete({ prompt, system?, maxOutputTokens? })` and `await models.classify({ state, questions })` reach this session's auxiliary models when configured."
+    ] : []),
     `- Optional first line: \`// @options: {"max_output_tokens": ${CODEMODE_LIMITS.defaultMaxOutputTokens}, "timeout_ms": ${CODEMODE_LIMITS.defaultTimeoutMs}}\` (at most ${CODEMODE_LIMITS.maxOutputTokens} tokens and ${CODEMODE_LIMITS.maxTimeoutMs} ms). A script may start at most ${CODEMODE_LIMITS.maxCalls} nested calls.`,
     "- A failed script reports which nested calls already ran. Their side effects are not undone.",
   ].join("\n");
@@ -73,7 +77,7 @@ export function createCodemodeTool(options: CodemodeToolOptions): AgentTool<Retu
   return {
     name: CODEMODE_TOOL_NAME,
     label: "Codemode",
-    description: description(options.models !== undefined),
+    description: description(options.models !== undefined, options.imageGenerationEnabled),
     parameters: codemodeSchema(),
     executionMode: "sequential",
     execute: async (toolCallId, params, signal, onUpdate) => {
@@ -153,7 +157,7 @@ export function createCodemodeTool(options: CodemodeToolOptions): AgentTool<Retu
           callerId: toolCallId,
           host: options.models,
           recorder,
-          ...(byName.has(CODEMODE_IMAGE_TOOL_NAME)
+          ...(options.imageGenerationEnabled !== false && byName.has(CODEMODE_IMAGE_TOOL_NAME)
             ? { generateImages: (args: unknown, callSignal: AbortSignal) => runNested(CODEMODE_IMAGE_TOOL_NAME, args, callSignal) }
             : {}),
         }),

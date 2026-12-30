@@ -1,5 +1,23 @@
 # 02. Agent Runtime
 
+**Infinite Canvas.** On a foreground local built-in Agent turn, Main can specify
+`canvasWorkflow: editor | unavailable` from the visible desktop view. This is a
+runtime binding, never persisted as a user message, persona or global preference.
+Only `editor` includes the captured MCP catalog. Both states omit standalone
+image, video and audio generators, the corresponding bundled generation skills
+and the CodeMode image helper. Missing editor access must not authorize a fallback.
+Closing the view restores the ordinary catalog on the next prompt. Preserve user
+instructions, other skills, file tools, permissions and explicit MCP selections.
+
+The workflow distinguishes analysis, draft graphs and paid runs. Resolve the
+selection and real reference IDs, check model capabilities, verify submitted node
+status and report partial results. Preserve sources. For local post-production,
+`canvas_get_nodes` accepts `exportMedia: true` for one stored media node and
+returns its scratch `localPath`. `canvas_insert_media` accepts `localPath` instead
+of `assetId` or `storageKey`, including `attachment:1` for the first current image.
+It returns the asset and node IDs. Confirm placement before reporting delivery;
+never reinsert a successful generation that already appears on the board.
+
 **Group employee execution.** One-shot completions, including the group router,
 never advertise tools. A local Agent group speaker with a tool-capable model
 can instead run a bounded provider loop with per-employee affinity. Responses

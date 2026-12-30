@@ -19,3 +19,9 @@
 - Bundle the pinned CLI, UI and native directory lock. Authenticate the private loopback service and scope its storage and media to the local project. Leave earlier Web and StarAI board data untouched.
 - Retain one ordinary conversation beside the editor. Discover the 13 official MCP tools for a visible editor and bind calls to the admitted turn and exact editor. Preserve StarAI account and generation approval boundaries.
 - Verified the Agent sidecar and Rust Host round trip with an offline provider, the actual editor and generation fixture in isolated Electron, and startup and shutdown from a macOS arm64 app bundle. Windows/Linux packages and live billing were not exercised.
+
+## Teach the ordinary Agent the Infinite Canvas workflow
+
+- Adapt the upstream CLI and editor instructions for selection, references, editable generation flows, status checks and verified delivery. Suppress standalone generation tools in the canvas view and restore them in ordinary chat.
+- Extend the managed MCP adapter with bounded original export and one-use file placement. The editor registers returned image, video and audio files without receiving native paths.
+- Verified offline provider requests across view changes, real Electron media placement and reload, file scope and revocation. No paid requests.

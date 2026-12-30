@@ -13,6 +13,13 @@
   Agent retains Read and Bash and receives the official MCP catalog. Exercise
   selection, text insertion, a generation flow and status. Reload and check that
   edits survive. Reject stale turns after hiding or changing the editor.
+- Inspect the provider request across editor, library and ordinary chat turns in
+  the same session. Verify the custom persona and unrelated skills remain, while
+  standalone media tools return only after closing the view. Check explicit MCP
+  selection and stale discovery without issuing a real provider request.
+- Export a generated image, place an edited copy plus audio and video files,
+  and reload. Check the source, new node IDs, asset title, image dimensions and
+  original bytes. Reject unbound paths, oversized media and stale transfers.
 - Verify unauthenticated HTTP and WebSockets fail, a second writer cannot attach,
   shutdown releases the directory lock, and a different project starts empty.
 - Check all four StarAI defaults with external networking blocked. Verify approval, cancellation,

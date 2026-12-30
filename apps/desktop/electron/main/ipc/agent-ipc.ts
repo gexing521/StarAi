@@ -31,7 +31,7 @@ export type AgentIpcDependencies = {
   getAgentHostBridge: () => AgentHostBridge | null;
   logger: Pick<Logger, "app">;
   agentExtensions: AgentExtensionBridge;
-  canvas?: Pick<import("../infinite-canvas-mcp").CanvasMcp, "capture">;
+  canvas?: Pick<import("../infinite-canvas-mcp").CanvasMcp, "preparePrompt">;
   cancelSessionTools: (sessionId: string, reason?: string) => void;
   persistenceOutbox: PersistenceOutbox;
   dataDir: string;
@@ -200,7 +200,7 @@ export function registerAgentIpc({
     const background = backgroundContinuationOrigin(req);
     const captureCanvas = req.viewingSessionId === req.sessionId && !modeOrigin && !background && !req.studio &&
       !req.sessionMessageId && !isAutomationRequest(req) && !scheduledRunsBySession?.has(req.sessionId)
-      ? canvas?.capture(req.sessionId) : undefined;
+      ? canvas?.preparePrompt(req.sessionId) : undefined;
     const startGoal = goalStartRequested(req);
     if (!sidecar) throw new Error("sidecar unavailable");
     const studio = studioModels(req.studio, req.sessionId);
@@ -635,8 +635,8 @@ export function registerAgentIpc({
         if (getHost() !== host || getSidecar() !== sidecar || !isTurnDispatchable(req.sessionId, durableTurnId)) throw new Error("Background continuation dispatch expired");
       }
       const canvasTools = captureCanvas && !session.remoteWorkspace && session.capabilities?.canUseLocalTools !== false &&
-        !preparedMode?.modeTurn && promptMode === "agent" && !mcpExpansion && !session.employeeId
-        ? await captureCanvas(durableTurnId, launch.projectPath, launch.sidecarParams.pluginTools) : undefined;
+        !preparedMode?.modeTurn && promptMode === "agent" && !session.employeeId
+        ? await captureCanvas(durableTurnId, launch, dataDir, preparedAttachments, mcpExpansion) : undefined;
       if (captureCanvas && (getHost() !== host || getSidecar() !== sidecar || !isTurnDispatchable(req.sessionId, durableTurnId))) {
         throw new Error("Canvas prompt admission expired");
       }
@@ -644,7 +644,6 @@ export function registerAgentIpc({
         "agent.prompt",
         {
           ...launch.sidecarParams,
-          ...canvasTools,
           mode: preparedMode?.modeTurn ? preparedMode.definition.id : promptMode,
           ...(modeDefinition ? { modeDefinition: toSidecarModeDefinition(modeDefinition) } : {}),
           ...(preparedMode?.modeTurn ? { modeTurn: preparedMode.modeTurn } : {}),
@@ -654,6 +653,7 @@ export function registerAgentIpc({
           content: background ? "" : modelContent,
           ...(completion ? { backgroundCompletion: completion } : {}),
           ...(mcpExpansion ? { mcpServerIds: mcpExpansion.mcpServerIds, mcpToolNames: mcpExpansion.mcpToolNames } : {}),
+          ...canvasTools,
           ...(sessionMessage ? { sessionMessage: sessionMessage.origin } : {}),
           attachments: [
             ...runtimePromptAttachments(preparedAttachments),

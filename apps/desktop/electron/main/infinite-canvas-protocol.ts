@@ -5,6 +5,7 @@ import { IPC } from "@pi-desktop/shared/protocol";
 import { canvasResource, isCanvasApi } from "./infinite-canvas-resource";
 import { CANVAS_ORIGIN, startCanvasCli, type CanvasOwner, type CanvasProcess, type CanvasTarget } from "./infinite-canvas-cli";
 import { canvasMcp } from "./infinite-canvas-mcp";
+import { consumeCanvasMedia } from "./infinite-canvas-media";
 
 export const CANVAS_SCHEME_PRIVILEGES: CustomScheme = {
   scheme: "pi-canvas",
@@ -43,6 +44,11 @@ function documentResponse(html: string, service: CanvasProcess) {
 /** No caller-supplied destinations, credentials, cookies, redirects or MCP requests. */
 export async function serveCanvas(request: Request, service: CanvasProcess) {
   const url = new URL(request.url);
+  const transfer = /^\/desktop-media\/([a-f0-9-]{36})$/.exec(url.pathname);
+  if (transfer && request.method === "GET" && request.url === `${CANVAS_ORIGIN}${url.pathname}`) {
+    if (request.headers.get("x-workbench-key") !== service.socketKey) return new Response(null, { status: 403 });
+    return consumeCanvasMedia(transfer[1], service);
+  }
   const file = request.method === "GET" ? canvasResource(request.url) : undefined;
   const api = !file && isCanvasApi(url, request.method);
   if (!api && (!file || request.method !== "GET")) return new Response(null, { status: 404 });
@@ -81,7 +87,7 @@ export function installInfiniteCanvasProtocol(dataDir: string,
     const web = contents;
     const visible = () => !!current && current === target && !!owner && !!web && !web.isDestroyed() &&
       web.mainFrame.frames.some(frame => frame.url.split(/[?#]/)[0] === `${CANVAS_ORIGIN}/canvas/${current.projectId}`);
-    canvasMcp.present(service && owner && current && web ? { ...owner, ...current, service, visible } : undefined);
+    canvasMcp.present(service && owner && current && web ? { ...owner, ...current, service, visible } : undefined, owner?.sessionId);
   }
   function hide() {
     owner = null;
@@ -112,6 +118,7 @@ export function installInfiniteCanvasProtocol(dataDir: string,
     hide();
     if (!view || disposed) return Promise.resolve(null);
     owner = view;
+    canvasMcp.present(undefined, view.sessionId);
     const launch = serial.then(async () => {
       if (disposed || owner !== view) return null;
       if (service && service.projectPath !== view.projectPath) await stop();

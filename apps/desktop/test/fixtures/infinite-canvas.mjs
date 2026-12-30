@@ -1,5 +1,5 @@
 // Only the main process holds the CLI's authenticated MCP client.
-export async function exerciseWorkbench(wc, mcp) {
+export async function exerciseWorkbench(wc, mcp, scratch) {
   async function until(read, label) {
     const limit = Date.now() + 8_000;
     do {
@@ -45,7 +45,7 @@ export async function exerciseWorkbench(wc, mcp) {
     if (await evaluate(`Boolean(document.querySelector('.agent-chat-input') || window.canvasView)`)) throw Error("Duplicate Agent or exposed preload");
     const capture = await until(() => mcp.capture("a"), "No MCP editor target");
     if (mcp.capture("b") || await capture("mismatch", "/b")) throw Error("Wrong session or project admitted");
-    const catalog = await capture("turn-1", "/a", [{ name: "mcp_other_search" }]);
+    const catalog = await capture("turn-1", "/a", [{ name: "mcp_other_search" }], { dataDir: join(scratch, "../..") });
     if (catalog?.pluginTools.length !== 14 || !catalog.mcpServerIds.includes("0canvas")) throw Error("Missing MCP catalog");
     const call = async (name, args = {}, turnId = "turn-1") => {
       const result = await mcp.call({ sessionId: "a", mode: "agent", turnId, toolName: "mcp_0canvas_" + name, args }, "/a", () => true);
@@ -73,6 +73,48 @@ export async function exerciseWorkbench(wc, mcp) {
       if (status.summary.failed) throw Error("StarAI fixture generation failed");
       return status.summary.succeeded === 1;
     }, "Offline generation did not complete");
+    const originalNode = flow.submittedNodeIds[0];
+    const exported = await call("canvas_get_nodes", { ids: [originalNode], exportMedia: true });
+    const localPath = exported.localPath;
+    const fs = require("node:fs/promises");
+    if (!localPath || !localPath.startsWith(await fs.realpath(scratch))) throw Error("No original media in session scratch");
+    const edited = join(scratch, "edited.png");
+    await fs.writeFile(edited, Buffer.from(await evaluate(`(() => { const c = document.createElement('canvas'); c.width=48; c.height=32; c.getContext('2d').fillRect(0,0,48,32); return c.toDataURL().split(',')[1]; })()`), "base64"));
+    await denied(call("canvas_insert_media", { localPath: edited, assetId: "invalid" }));
+    const placed = await call("canvas_insert_media", { localPath: edited, title: "Edited frame" });
+    if (!placed.nodeId || !placed.assetId || placed.nodeId === originalNode) throw Error("Edited file not registered and inserted");
+    const inventory = await call("assets_list", { ids: [placed.assetId] });
+    if (inventory.items[0]?.title !== "Edited frame") throw Error("Missing asset");
+    const copy = await call("canvas_get_nodes", { ids: [placed.nodeId], exportMedia: true });
+    if (!(await fs.readFile(edited)).equals(await fs.readFile(copy.localPath))) throw Error("Original bytes lost on transfer");
+    if (copy.nodes[0].metadata.naturalWidth !== 48 || copy.nodes[0].metadata.naturalHeight !== 32) throw Error("Wrong edit dimensions");
+    const wav = Buffer.alloc(1644);
+    wav.write("RIFF"); wav.writeUInt32LE(1636,4); wav.write("WAVEfmt ",8); wav.writeUInt32LE(16,16);
+    wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22); wav.writeUInt32LE(8000,24); wav.writeUInt32LE(16000,28);
+    wav.writeUInt16LE(2,32); wav.writeUInt16LE(16,34); wav.write("data",36); wav.writeUInt32LE(1600,40);
+    await fs.writeFile(join(scratch,"mix.wav"),wav);
+    const mix = await call("canvas_insert_media", { localPath: join(scratch,"mix.wav"), title: "Final mix" });
+    if (mix.nodeType !== "audio" || !mix.assetId) throw Error("No audio delivery");
+    const video = await evaluate(`(async () => {
+      const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 48;
+      const source = canvas.captureStream(24);
+      const recorder = new MediaRecorder(source, { mimeType: 'video/webm;codecs=vp8' });
+      const data = new Promise(resolve => { recorder.ondataavailable = e => resolve(e.data); });
+      recorder.start();
+      const ctx = canvas.getContext('2d');
+      for (let i = 0; i < 20; i++) {
+        ctx.fillRect(i * 2, 0, 3, 24);
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      recorder.stop(); source.getTracks().forEach(track => track.stop());
+      return Array.from(new Uint8Array(await (await data).arrayBuffer()));
+    })()`);
+    const clip = join(scratch, "final.webm");
+    await fs.writeFile(clip, Buffer.from(video));
+    const cut = await call("canvas_insert_media", { localPath: clip, title: "Final cut" });
+    if (cut.nodeType !== "video" || !cut.assetId) throw Error("No video delivery");
+    const replay = await call("canvas_get_nodes", { ids: [cut.nodeId], exportMedia: true });
+    if (!(await fs.readFile(replay.localPath)).equals(Buffer.from(video))) throw Error("Video changed on transfer");
     await wait(`document.body.innerText.includes('已保存')`, "MCP edit not saved");
     const original = guest().url;
     await evaluate(`location.assign('/canvas')`);
@@ -89,7 +131,10 @@ export async function exerciseWorkbench(wc, mcp) {
     await evaluate(`${first}.click()`);
     await wait(`document.body.innerText.includes('local-canvas-note')`, "Reload lost the saved node");
     await wait(`document.body.innerText.includes('MCP-visible-note')`, "MCP write lost on reload");
-    await until(() => mcp.capture("a"), "No MCP target after reload");
+    const restored = await until(() => mcp.capture("a"), "No MCP target after reload");
+    await restored("turn-2", "/a");
+    const persisted = await call("canvas_get_nodes", { ids: [originalNode, placed.nodeId, mix.nodeId, cut.nodeId] }, "turn-2");
+    if (persisted.nodes.length !== 4) throw Error("Lost a source or processed node on reload");
     await wc.executeJavaScript(`document.querySelector('.close-canvas').click()`);
     await until(async () => !mcp.capture("a") && await wc.executeJavaScript(`document.querySelector('.infinite-canvas').hidden`), "Closing did not revoke access");
     await wc.executeJavaScript(`document.querySelector('[data-nav="drama"]').click()`);

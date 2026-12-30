@@ -6,6 +6,10 @@ Each local project has its own library of canvases and assets. Conversations in 
 
 The **StarAI Desktop** group uses the signed-in account with the four defaults listed below. Confirm the model and billing in the desktop dialog before submitting. To use reference voice, connect one image or one to six recordings to the audio node. A separate, manually configured channel needs a browser-compatible provider. The ordinary conversation retains its own selected model and permissions.
 
+With an editor open, the Agent uses canvas nodes for image, video and voice generation. Select a frame and try “Set up a video shot using this frame, but don't run it yet.” To render, ask it to run the prepared shot. A queued job is not a finished clip. If the editor is unavailable, open the intended canvas before continuing.
+
+For an edit such as “Trim the clip and put the shorter cut next to the original,” the Agent can copy the source into session scratch, edit it locally and place the finished file as a new asset and node. It can also insert current image attachments or supported media from the workspace. The original stays on the board. Asking for feedback or alternative prompts alone does not request a render.
+
 ## Episode projects
 
 In the title bar choose **Drama studio** and select a local project. Canceling leaves the conversation alone. The project opens in a dedicated **Drama studio** session with Agent and full auto permissions. Use the toolbar folder to switch projects.

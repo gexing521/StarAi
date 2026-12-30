@@ -68,6 +68,26 @@ export const socketKey = randomBytes(32).toString("hex");
   await ui("services/storage-inspection/http.ts", [
     ['async openFolder() { await requestStorage("/api/storage-inspection/open-folder", { method: "POST" }); },', ''],
   ]);
+  // Desktop paths never cross MCP. A short-lived reference resolves once to
+  // bytes in the active guest, which owns decoding, thumbnails and persistence.
+  await ui("lib/agent/agent-site-tools.ts", [
+    ['import { useAssetStore, type Asset }', 'import { requestStorage } from "@workbench/lib/storage-request";\nimport { useAssetStore, flushAssetWrites, type Asset }'],
+    ['let media: ReturnType<typeof assetNode>;', `let media: ReturnType<typeof assetNode>;
+            let imported: string | undefined;
+            if (typeof input.storageKey === "string" && /^desktop-import:[a-f0-9-]{36}$/.test(input.storageKey)) {
+                const response = await requestStorage("/desktop-media/" + input.storageKey.slice(15), { signal });
+                const blob = await response.blob();
+                const kind = blob.type.split("/")[0];
+                if (kind !== "image" && kind !== "video" && kind !== "audio") throw new Error("INVALID_ARGUMENTS");
+                if (!useAssetStore.getState().hydrated) throw new Error("ASSET_NOT_FOUND");
+                signal.throwIfAborted();
+                imported = await saveMediaAsset(blob, kind, { title: String(input.title || "Media"), source: "StarAI", note: "" }, signal);
+                await flushAssetWrites();
+                signal.throwIfAborted();
+                input = { ...input, assetId: imported };
+            }`],
+    ['return { nodeId: id, nodeType: media.nodeType,', 'return { nodeId: id, ...(imported && { assetId: imported }), nodeType: media.nodeType,'],
+  ]);
   await ui("layouts/user-layout.tsx", [['<AgentPanel />', '']]);
   await ui("components/layout/builtin-application-actions.tsx", [
     ['{ id: "builtin:agent", type: "content" as const, title: "Agent", content: <CanvasAgentAction /> },', ''],

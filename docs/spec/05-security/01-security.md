@@ -90,6 +90,14 @@ storage, Target and network-interception methods remain denied.
   The reserved StarAI group receives no secrets; the shell accepts requests only
   from the visible workbench's origin and frame. Main checks the account, model,
   inputs and native approval before each submission. Guest code cannot supply consent.
+- Canvas media transfers are bound to an admitted tool call, not general file IPC.
+  Only Main resolves paths under the active workspace or session scratch, or
+  exact current attachment references. Validate media bytes and enforce the
+  generated-media size limit. A one-use `pi-canvas://workbench/desktop-media/`
+  reference requires the matching service, instance key and live turn. Revoke
+  on consumption or tool settlement. Only export an original for the requested
+  node on the captured canvas, using the fixed CLI asset route and a new scratch
+  filename. Never forward host paths or authorization to the guest.
 - Inline GenUI remains isolated on `pi-genui:`. Its document
   responses enforce `sandbox allow-scripts` in the CSP header, in addition to
   the caller's opaque-origin iframe sandbox. Documents allow only bundled
