@@ -24,7 +24,7 @@ Three properties are enforced, in this order, before any byte is written:
 | Topic | Decision |
 |---|---|
 | `Edit` parameters | `path`, `tag`, `ops` |
-| Compatibility input | A unique `old_string` and its `new_string` lower to one anchored operation (§11) |
+| Compatibility input | `old_string` / `new_string` (unique match, or `replace_all: true`) lower to minimal anchored operations (§11) |
 | Tag | 4 uppercase hex, derived from the whole normalized file |
 | Tag minted by | `Read`, `Grep`, `Write`, and every successful `Edit` |
 | Anchor unit | 1-indexed original line numbers of the tagged snapshot |
@@ -585,18 +585,33 @@ All of these are `Edit`-scoped and additive to
 unchanged; `Edit` no longer reports version or provenance problems as the generic
 `TOOL_FAILED`, because both are recoverable with a specific next action.
 
-A complete `old_string` / `new_string` pair can be used with omitted, null
-or whitespace-only `ops`. A nonempty `ops` always follows the anchored parser.
-A supplied nonempty tag must be valid and match the live file. Host core
-requires a nonempty `old_string` to match exactly once in the normalized file (`EDIT_LEGACY_MATCH_FAILED`
-otherwise) and replaces exactly the matched text: text before the match on its
-first line and after the match on its last line is kept. The substring result
-is lowered to one line-anchored op over only the lines that change and applied
-against the live tag, so line-ending and BOM preservation and the provenance
-check behave as for any other `Edit`. A replacement identical to `old_string`
-fails with `EDIT_NO_CHANGE`. A replacement whose only effect would be toggling
-the file's terminal newline also fails with `EDIT_NO_CHANGE`, because line-
-anchored operations preserve that newline state.
+A complete `old_string` / `new_string` pair (with optional boolean `replace_all`,
+defaulting to `false`) can be used with omitted, null or whitespace-only `ops`.
+A nonempty `ops` always follows the anchored parser. A supplied nonempty tag
+must be valid and match the live file. Both `old_string` and `new_string`
+normalize CRLF/CR to LF before matching. Host core resolves a nonempty
+`old_string` deterministically through up to four tiers, falling through only
+when an earlier tier finds zero matches:
+
+1. Exact substring match (must match uniquely unless `replace_all: true`, which
+   replaces every non-overlapping occurrence).
+2. Full-line match ignoring trailing `[ \t]` whitespace.
+3. Single-block (`replace_all: false`) multi-line match under a uniform
+   same-character leading-indentation offset, preserving inner relative
+   indentation and re-indenting `new_string` by the matched delta.
+4. Stripping a pasted `Read` header (`[path#TAG]`) and strictly consecutive `N:`
+   line-number prefixes from `old_string` (and matching consecutive prefixes on
+   `new_string`) before re-running tiers 1–2.
+
+Ambiguous matches (`>1` when `replace_all` is `false`) fail closed with
+`EDIT_LEGACY_MATCH_FAILED`, naming the match count, preview line numbers, and
+the `replace_all: true` option. Matched spans lower to minimal non-overlapping
+line-anchored operations over only the modified line ranges (coalesced only if
+needed to stay within `MAX_OPS_PER_CALL`) and apply against the live tag, so
+untouched intermediate lines are excluded from provenance anchors and
+line-ending / BOM preservation behaves as for any other `Edit`. A replacement
+identical to `old_string`, or one whose only effect would be toggling the
+file's terminal newline, fails with `EDIT_NO_CHANGE`.
 
 `MUTATION_RETRY_BUDGET_EXHAUSTED` is not in this table because it is not an
 `Edit` result: the tool call already failed with one of the codes above, and the

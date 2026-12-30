@@ -13,6 +13,7 @@ import {
   mutationTerminationAdvice, mutationTerminationMessage,
 } from "./mutation-recovery.js";
 import { MutationGuard, type MutationTermination } from "./mutation-guard.js";
+import { ToolResultReminderTracker } from "./tool-result-reminders.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { canvasInstructions, workflowSkills, type CanvasWorkflow } from "./canvas-workflow.js";
@@ -2025,6 +2026,7 @@ export class DesktopAgentRuntime {
    * discarding the structured diagnostics returned in `details`. */
   private failedHostToolCalls = new Set<string>();
   private readonly mutationGuard = new MutationGuard();
+  private readonly toolResultReminders = new ToolResultReminderTracker();
   private pendingMutationTermination?: MutationTermination;
   private terminatingToolCalls = new Set<string>();
   private delegateMutationTerminations = new Map<string, { code: string; message: string }>();
@@ -3491,7 +3493,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         case "Write":
           return `Create or overwrite a file. Deliverables go into the workspace; temporary/intermediate files go into the scratch directory.${scratchPathHint}${externalPathHint}`;
         case "Edit":
-          return `Replace, insert, or delete lines in an existing file with path, tag (4 hex from latest Read/Grep/Write/Edit), and ops. Prefer line numbers and new content. Ops: PUT N.=M: (or PUT N:) replace lines; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M (or CUT N) delete; REM delete file; MV DEST rename. Body rows start with + (e.g. PUT 48.=48:\n+const x = 2;). No -old or context rows. Re-ground on the returned tag after each write. On failure, Read the live file for stale tags or unseen lines, or fix syntax/range directly. If line syntax repeatedly fails, use a unique exact old_string/new_string pair instead of ops. Never edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
+          return `Replace, insert, or delete lines in an existing file with path, tag (4 hex from latest Read/Grep/Write/Edit), and ops. Prefer line numbers and new content. Ops: PUT N.=M: (or PUT N:) replace lines; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M (or CUT N) delete; REM delete file; MV DEST rename. Body rows start with + (e.g. PUT 48.=48:\n+const x = 2;). No -old or context rows. Re-ground on the returned tag after each write. On failure, Read the live file for stale tags or unseen lines, or fix syntax/range directly. If line syntax repeatedly fails, use a unique exact old_string/new_string pair instead of ops (or set replace_all: true). Never edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
         case "Bash":
           return `${commandShellToolDescription(this.commandShell, this.scratchDir)} Use Edit or Write instead of apply_patch, git apply, or patch; do not retry a failed shell patch command repeatedly.`;
         case "TodoWrite":
@@ -3592,13 +3594,19 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         old_string: Type.Optional(
           Type.String({
             description:
-              "Legacy text replacement: exact text to be replaced (must match exactly once in the target file).",
+              "Legacy text replacement: text to be replaced (must match uniquely unless replace_all is true).",
           }),
         ),
         new_string: Type.Optional(
           Type.String({
             description:
               "Legacy text replacement: new text to replace old_string with.",
+          }),
+        ),
+        replace_all: Type.Optional(
+          Type.Boolean({
+            description:
+              "Legacy text replacement: replace every non-overlapping match of old_string in the file (defaults to false).",
           }),
         ),
       },
@@ -4014,6 +4022,15 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             details = { ...details, truncated: true, ...(bounded.spillPath ? { outputSpillPath: bounded.spillPath } : {}) };
           }
         }
+        if (
+          toolName === "TodoWrite" &&
+          !delegate &&
+          result.ok &&
+          !result.isError &&
+          !result.denied
+        ) {
+          this.toolResultReminders.recordTodoWrite(recordParams?.todos);
+        }
         if (recovery?.hint) text += `\n\n${recovery.hint}`;
         if (!result.ok) this.failedHostToolCalls.add(toolCallId);
         // A visualization fragment gets one cheap static check in its Write
@@ -4026,6 +4043,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         ) {
           const issues = checkGenUiFragment(recordParams.content);
           if (issues.length > 0) text += `\n${genUiFragmentCheckNote(issues)}`;
+        }
+        if (!delegate && !this.remoteWorkspace && !result.denied) {
+          const reminder = await this.toolResultReminders.observeToolResult({
+            toolName,
+            params: recordParams,
+            rawContent: result.content,
+            ok: result.ok && !result.isError,
+            mode: this.mode,
+            workspaceRoot: this.workspaceRoot ?? this.projectPath,
+          });
+          if (reminder) text += `\n\n${reminder}`;
         }
         return {
           content: [{ type: "text", text }, ...imageBlocks],
@@ -7137,6 +7165,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.providerRetryAbort?.abort();
     this.providerRetryAbort = undefined;
     this.mutationGuard.clear("parent");
+    this.toolResultReminders.startTurn();
     this.pendingMutationTermination = undefined;
     this.turnHadError = false;
   }
@@ -10253,6 +10282,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.pathInstructionClaims.clear();
     this.failedHostToolCalls.clear();
     this.mutationGuard.clear();
+    this.toolResultReminders.clear();
     this.delegateMutationTerminations.clear();
     this.pendingMutationTermination = undefined;
     this.terminatingToolCalls.clear();

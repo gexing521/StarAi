@@ -28,7 +28,7 @@ export function mutationTerminationAdvice(
     return "Use one PUT header such as `PUT 48.=48:` followed by a newline and a + prefix on every new line, including blank lines. Use CUT alone for deletion. Do not repeat malformed ops.";
   }
   if (errorCode === "EDIT_LEGACY_MATCH_FAILED") {
-    return "Read the target again. Include enough unchanged surrounding text to make old_string unique, or use the latest tag and a single PUT range.";
+    return "Read the target again. Include enough unchanged surrounding text to make old_string unique (or set replace_all: true to replace every occurrence), or use the latest tag and a single PUT range.";
   }
   if (errorCode === "EDIT_RANGE_INVALID") {
     return "Use a single PUT range for replacement. Never CUT and PUT the same lines. Re-read the current range if line numbers changed.";

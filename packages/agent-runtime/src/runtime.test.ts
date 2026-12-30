@@ -1888,6 +1888,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect.objectContaining({
         tag: expect.any(Object),
         ops: expect.any(Object),
+        replace_all: expect.any(Object),
       }),
     );
 

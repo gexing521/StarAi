@@ -2287,3 +2287,22 @@ leaving Agent mode, explicit cancellation and disabling the setting withdraw pen
 continuation. Withdrawal does not kill the process. Started turns are not interrupted
 by disabling the setting. Failed/ambiguous dispatch is not automatically retried;
 the original result remains available via TaskWait. Intent lives only with the Host.
+
+
+### Append-only tool-result `<system-reminder>` notes
+
+Local parent workspace tools (`Read`, `Edit`, `Write`, `Glob`, `Grep`, `Bash`) may
+append a single bounded `<system-reminder>...</system-reminder>` block (`<= 480`
+characters) to the newly produced `toolResult` model text while leaving
+`toolResult.details` untouched so renderer cards stay clean and prior message
+prefixes are never mutated:
+
+- **Out-of-band disk change notice**: tracks an LRU watermark (up to 24
+  workspace files, verified by normalized SHA-256 / Hashline tag so `mtime`-only
+  touches emit zero tokens) across `Read`/`Write`/`Edit`. External edits or
+  `Bash` formatters that change a tracked file's normalized content are reported
+  at most once with the invalidated tag before the watermark advances.
+- **Long-chain checklist anchor**: in `agent` mode when an active `TodoWrite`
+  checklist still has incomplete items, emits a compact progress summary after
+  10 non-`TodoWrite` workspace tool calls (at most twice per turn, zero tokens
+  when no incomplete checklist exists).
