@@ -8,6 +8,8 @@ The homepage links directly to `https://download.starlinkaisite.com/windows-x64`
 
 Run `python3 -m unittest discover -s scripts/desktop-downloads` from the repository root. With Chrome installed and `playwright-core` on the Node module search path, run `node scripts/desktop-downloads/test_page.cjs`. This uses local fixtures, including installer responses, and tests keyboard selection, narrow layouts, platform switching, download focus and the capability controls without contacting the origin.
 
+The four capability buttons switch examples manually. The ring animates independently when visible. Test that it pauses and resumes with the motion button and starts still when the browser requests reduced motion.
+
 ## Publish
 
 The first release can be imported from an isolated directory containing the electron-builder output for the same version and commit. Include the Windows NSIS installer, its blockmap and latest.yml. Include the Mac DMG, ZIP, both blockmaps and latest-mac.yml for Mac downloads. Keep Linux update manifests with their referenced files when publishing Linux. The importer validates file sizes, SHA-512 hashes, and differential blockmaps before switching the active feeds and page. Each released version is immutable; rebuilds need a higher version.

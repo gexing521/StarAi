@@ -53,11 +53,13 @@
     canvas { width:100%; height:100%; position:absolute; inset:0; z-index:-1 }
     .node { position:absolute; gap:7px; border:1px solid #a1d0ff38; border-radius:12px; background:linear-gradient(130deg,#18263cef,#0b1425ee); padding:0 13px; height:43px; font-size:14px; box-shadow:0 7px 24px #03091255; color:#d8e6ff }
     .node svg { color:#adbdff; width:18px }
-    .node:nth-of-type(1) { top:17%; left:8% }
-    .node:nth-of-type(2) { top:9%; right:12% }
-    .node:nth-of-type(3) { top:52%; right:1% }
-    .node:nth-of-type(4) { bottom:5%; right:19% }
-    .node:nth-of-type(5) { bottom:16%; left:3% }
+    .node:nth-of-type(1) { top:14%; left:6% }
+    .node:nth-of-type(2) { top:14%; right:6% }
+    .node:nth-of-type(3) { bottom:14%; right:6% }
+    .node:nth-of-type(4) { bottom:14%; left:6% }
+    #motion { position:absolute; bottom:2%; right:0; display:grid; place-items:center; width:40px; height:40px; color:var(--muted); border-radius:50% }
+    #motion:hover { color:var(--aqua); background:#ffffff0c }
+    #motion svg { width:17px; height:17px; stroke-width:2.5 }
     .node:hover,.node[aria-pressed=true] { border-color:var(--aqua); color:var(--aqua); background:#0e303a; box-shadow:0 0 24px #60f6ff19 }
     .node[aria-pressed=true] svg,.node:hover svg { color:inherit }
     .controls { justify-content:center; gap:12px }
@@ -91,7 +93,7 @@
     @media(max-width:1050px) {
       main { grid-template-columns:47% 53% }
       .node { padding:0 9px; font-size:13px }
-      .node:nth-of-type(1),.node:nth-of-type(5) { left:4% }
+      .node:nth-of-type(1),.node:nth-of-type(4) { left:0 }
       .node:nth-of-type(2),.node:nth-of-type(3) { right:0 }
       #install { padding:23px }
       .steps li+li { padding-left:15px }
@@ -126,9 +128,9 @@
       .hint { margin-top:9px }
       h1 { margin:10px 0 5px }
       .orbit { height:310px }
-      .node:nth-of-type(1),.node:nth-of-type(5) { left:0 }
-      .node:nth-of-type(1) { top:10% }
-      .node:nth-of-type(4) { right:10% }
+      .node:nth-of-type(1),.node:nth-of-type(2) { top:6% }
+      .node:nth-of-type(3),.node:nth-of-type(4) { bottom:9% }
+      #motion { bottom:0; right:calc(50% - 20px) }
       .controls { gap:6px }
       #capability { min-height:74px; font-size:13px }
       footer { padding:12px 0 20px }
@@ -173,7 +175,7 @@
     <section class="download" id="download" aria-label="桌面版下载">
       <div class="intro">vVERSION_TEXT · 正式版</div>
       <h1>StarAI <span>桌面版</span></h1>
-      <p class="subtitle">写代码、做设计、生成视频，和 AI 团队一起创作。</p>
+      <p class="subtitle">写代码、画图、生成视频，为作品配音。</p>
       <div class="picker">
         <div class="os" hidden role="group" aria-label="选择电脑系统">
           <button data-os="win"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2 3h9v9H2zm11 0h9v9h-9zM2 14h9v9H2zm11 0h9v9h-9z"/></svg>Windows</button>
@@ -217,15 +219,15 @@
     <section class="showcase" id="explore" aria-label="探索 StarAI 能力">
       <div class="orbit" role="group" aria-label="切换能力示例">
         <canvas aria-hidden="true"></canvas>
-        <button class="node" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 5 0 0 1 14 0v2M16 4q7 4 0 8m2 3q5 1 4 6"/></svg>智能团队</button>
-        <button class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg>项目编程</button>
+        <button class="node" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg>项目编程</button>
         <button class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-4 3 2 5-6 4 4"/></svg>图像创作</button>
         <button class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>视频生成</button>
         <button class="node"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 11v3m4-7v10m4-14v18m4-14v11m4-9v6m4-5v4"/></svg>语音合成</button>
+        <button id="motion" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
       </div>
       <div class="controls">
         <button id="prev" aria-label="上一项能力" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
-        <p id="capability" aria-live="polite" aria-atomic="true"><b>Star Team · 多智能体协作</b><span>策划写脚本，设计出分镜，分工完成一支短片。</span></p>
+        <p id="capability" aria-live="polite" aria-atomic="true"><b>项目编程 · 从需求到测试</b><span>读懂项目结构，修改代码，运行测试验证结果。</span></p>
         <button id="next" aria-label="下一项能力" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       </div>
     </section>
@@ -289,7 +291,6 @@
     const nodes = [...document.querySelectorAll('.node')]
     const scenes = [
       [$('#capability b').textContent, $('#capability span').textContent],
-      ['项目编程 · 从需求到测试','读懂项目结构，修改代码，运行测试验证结果。'],
       ['图像创作 · 多图参考','组合人物、场景和光影参考，生成一张新海报。'],
       ['视频生成 · 让画面动起来','从一张分镜图出发，描述运镜，生成视频片段。'],
       ['语音合成 · 角色配音','选择音色，把对白和旁白转换成语音。']
@@ -307,20 +308,24 @@
     $('#prev').onclick = () => showScene(scene - 1)
     $('#next').onclick = () => showScene(scene + 1)
 
-    // Draw a prismatic, twisted ribbon from fine strands. Only redraw on input.
+    // Keep the controls and copy still while the light travels through the ribbon.
     const canvas = $('canvas')
     const ctx = canvas.getContext('2d')
     const {sin,cos,PI} = Math
     const tau = 2 * PI
-    let tilt = 0
+    let tilt = 0, targetTilt = 0, time = 0
     function drawOrbit() {
       if (!ctx) return
       const w = canvas.clientWidth, h = canvas.clientHeight
       const ratio = Math.min(devicePixelRatio || 1, 2)
-      canvas.width = w*ratio; canvas.height = h*ratio
-      ctx.scale(ratio,ratio)
+      if (canvas.width !== Math.round(w*ratio) || canvas.height !== Math.round(h*ratio)) {
+        canvas.width = Math.round(w*ratio); canvas.height = Math.round(h*ratio)
+      }
+      ctx.setTransform(ratio,0,0,ratio,0,0)
+      ctx.clearRect(0,0,w,h)
+      ctx.globalCompositeOperation='source-over'
       ctx.translate(w/2,h/2)
-      const r = Math.min(w*.26,h*.32)
+      const r = Math.min(w*.26,h*.302)
       for (let i=1;i<175;i++) {
         ctx.fillStyle = `rgba(171,214,255,${.12 + .42*sin(i)**2})`
         ctx.fillRect(sin(i*13.51)*w*.49,cos(i*3.26)*h*.47,i%3 ? 1 : 1.6,1.3)
@@ -329,29 +334,44 @@
       for (const angle of [-.24,.32]) {
         ctx.beginPath(); ctx.ellipse(0,0,w*.43,h*.31,angle,0,tau); ctx.stroke()
         ctx.setLineDash([2,6])
+        const phase = angle < 0 ? time*.49 : PI-time*.35
+        ctx.save()
+        ctx.rotate(angle)
+        ctx.translate(w*.43*cos(phase),h*.31*sin(phase))
+        ctx.fillStyle = angle < 0 ? '#89faff' : '#b3a2ff'
+        ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 9
+        ctx.beginPath(); ctx.arc(0,0,2.4,0,tau); ctx.fill()
+        ctx.restore()
       }
       ctx.setLineDash([])
-      ctx.scale(r,r); ctx.rotate(-.4+tilt)
-      const hue = [174,207,275,326,30][scene]
+      const rotation = -.4 + tilt + .24*sin(time*.42)
+      ctx.scale(r,r); ctx.rotate(rotation)
+      const hue = [174,258,312,26][scene] + 14*sin(time*.5)
       const spectrum = ctx.createLinearGradient(-1,-1,1,1)
       ;[0,23,55,90,123].forEach((delta,i) => spectrum.addColorStop(i/4,`hsl(${hue+delta},98%,65%)`))
       ctx.globalCompositeOperation='lighter'
+      const flow = time*.64 + tilt*2
+      const bend = .25*scene - time*.47
+      const strands = w < 420 ? 56 : 80
       ctx.strokeStyle=spectrum
-      for (let k=0;k<98;k++) {
-        const t = k/97*tau
+      for (let k=0;k<strands;k++) {
+        const t = k/strands*tau
         ctx.beginPath()
-        for (let j=0;j<=200;j++) {
-          const a = j/200*tau
-          const twist = (scene+2)*a + t + tilt*2
-          const radius = .94 + .32*cos(twist) + .14*sin(3*a+.25*scene)
+        for (let j=0;j<=150;j++) {
+          const a = j/150*tau
+          const twist = (scene+2)*a + t + flow
+          const radius = .94 + .32*cos(twist) + .14*sin(3*a+bend)
           const x = radius*cos(a)*1.06
           const y = radius*sin(a)*.85 + .29*sin(twist)
           if (!j) ctx.moveTo(x,y); else ctx.lineTo(x,y)
         }
-        ctx.globalAlpha = .23+.25*(.5+.5*cos(t*4)); ctx.lineWidth=.008; ctx.stroke()
+        ctx.globalAlpha = .42+.16*cos(t*4-time*.7); ctx.lineWidth=w<420 ? .014 : .01; ctx.stroke()
         if (k%4===0) { ctx.globalAlpha=.027; ctx.lineWidth=.095; ctx.stroke() }
       }
-      ctx.rotate(.4-tilt)
+      ctx.rotate(-rotation)
+      const pulse = 1 + .065*sin(time*1.6)
+      ctx.scale(pulse,pulse)
+      ctx.globalAlpha=1
       const halo = ctx.createRadialGradient(0,0,0,0,0,.58)
       halo.addColorStop(0,'#afffffaa'); halo.addColorStop(.35,'#408eff50'); halo.addColorStop(1,'#2b69ff00')
       ctx.fillStyle=halo; ctx.fillRect(-.6,-.6,1.2,1.2)
@@ -360,20 +380,47 @@
       for(let i=0;i<4;i++){ctx.quadraticCurveTo(.02,-.02,.34,0);ctx.rotate(PI/2)}
       ctx.fill()
     }
-    drawOrbit()
-    window.addEventListener('resize',drawOrbit)
     const orbit = $('.orbit')
     const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-    let frame = 0
-    function turn(value) {
-      if (reduced.matches) return
-      tilt = value
-      if (!frame) frame = requestAnimationFrame(() => { frame=0; drawOrbit() })
+    const motion = $('#motion')
+    let paused = reduced.matches, visible = true, frame = 0, last = 0
+    function tick(now) {
+      const elapsed = now - last
+      if (elapsed >= 1000/30 - 1) {
+        time += Math.min(elapsed, 80)/1000
+        tilt += (targetTilt - tilt)*.18
+        drawOrbit()
+        last = now
+      }
+      frame = requestAnimationFrame(tick)
     }
+    function syncMotion() {
+      cancelAnimationFrame(frame)
+      motion.title = paused ? '播放星环动画' : '暂停星环动画'
+      motion.setAttribute('aria-label', motion.title)
+      motion.querySelector('path').setAttribute('d', paused ? 'M6 4l13 8-13 8z' : 'M8 5v14M16 5v14')
+      if (ctx && visible && !paused && !document.hidden) {
+        last = performance.now()
+        frame = requestAnimationFrame(tick)
+      }
+    }
+    motion.hidden = !ctx
+    motion.onclick = () => { paused = !paused; syncMotion() }
+    reduced.addEventListener('change', () => { paused = reduced.matches; syncMotion() })
+    document.addEventListener('visibilitychange', syncMotion)
     orbit.addEventListener('pointermove', e => {
-      if (e.pointerType === 'mouse') turn(((e.clientX-orbit.getBoundingClientRect().left)/orbit.clientWidth-.5)*.55)
+      if (e.pointerType === 'mouse') targetTilt = ((e.clientX-orbit.getBoundingClientRect().left)/orbit.clientWidth-.5)*.55
     })
-    orbit.addEventListener('pointerleave', () => turn(0))
+    orbit.addEventListener('pointerleave', () => { targetTilt = 0 })
+    window.addEventListener('resize',drawOrbit)
+    drawOrbit()
+    syncMotion()
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting
+        syncMotion()
+      }).observe(orbit)
+    }
   </script>
 </body>
 </html>

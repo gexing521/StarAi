@@ -13,6 +13,7 @@ print(render_page('1.2.3', items))`], { cwd: __dirname, encoding: 'utf8' })
 
 async function check(browser) {
   const errors = []
+  assert.doesNotMatch(html, /团队|Star Team|多智能体协作/)
   for (const [platform, width, os] of [['MacIntel', 1440, 'mac'], ['Win32', 1280, 'win'],
     ['Linux x86_64', 1024, 'linux'], ['iPhone', 390, 'win'], ['iPhone', 320, 'win'], ['none', 375]]) {
     const page = await browser.newPage({ javaScriptEnabled: !!os, viewport: { width, height: 840 }, reducedMotion: 'reduce' })
@@ -45,12 +46,30 @@ async function check(browser) {
           assert.equal(await page.evaluate(() => document.activeElement.id), 'install')
         }
       }
-      const current = () => page.locator('#capability').innerText()
-      const first = await current()
-      await page.locator('#next').click()
-      assert.notEqual(await current(), first)
+      const topics = ['项目编程', '图像创作', '视频生成', '语音合成']
+      assert.deepEqual(await page.locator('.node').allTextContents(), topics)
+      for (const topic of topics) {
+        assert.equal(await page.locator('.node[aria-pressed=true]').textContent(), topic)
+        assert.ok((await page.locator('#capability b').innerText()).startsWith(topic))
+        await page.locator('#next').click()
+      }
       await page.locator('#prev').click()
-      assert.equal(await current(), first)
+      assert.equal(await page.locator('.node[aria-pressed=true]').textContent(), topics[3])
+      if (width === 1440 || width === 390) {
+        await page.locator('.node').first().click()
+        const moving = () => page.locator('canvas').evaluate(async canvas => {
+          const before = canvas.toDataURL()
+          for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame)
+          return before !== canvas.toDataURL()
+        })
+        assert.equal(await moving(), false, 'respect reduced motion')
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
+        assert.equal(await moving(), true, 'orbit moves without pointer input')
+        await page.getByRole('button', { name: '暂停星环动画' }).click()
+        assert.equal(await moving(), false, 'pause freezes the orbit')
+        await page.getByRole('button', { name: '播放星环动画' }).click()
+        assert.equal(await moving(), true, 'play resumes the orbit')
+      }
     }
     console.log('PASS', platform, width)
     await page.close()
