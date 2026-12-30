@@ -1218,6 +1218,10 @@ These are **token-level foundations** for common primitives. Detailed component 
 | Icon-only | none | 28px | — | radius-full | none | transparent; `.icon-btn-square` pins the width to `--ds-control-size` |
 | Danger | px-3 py-1.5 | 32px | text-sm 500 | radius-sm | none | error |
 
+The `unstyled` variant leaves sizing and interaction styles to the caller.
+Primary sidebar rows use it with `.sidebar-primary-item` so their icons and
+labels align at the leading edge in every state.
+
 An icon-only control states `.icon-btn-square`. `.icon-btn` alone takes its
 width from its content — glyph plus 8px of side padding — which is what a
 label-driven pill wants and what a control with no label must not inherit. The

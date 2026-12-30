@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { sidebarModuleVisible } from "@pi-desktop/shared";
-import { PanelsTopLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useUpdateState } from "../hooks/use-update-state";
 import { api } from "../lib/api";
 import { unreadAutomationNotificationCount } from "../lib/session-origin";
 import { usePluginBrowseState } from "../features/plugins/browse-state";
 import { useAppStore } from "../stores/app-store";
-import { IconClock, IconNewSession, IconPlug, IconSettings } from "./icons";
+import { IconClock, IconNewSession, IconPlug, IconSettings, IconWorkflow } from "./icons";
 import { StarAiBalanceControl } from "./StarAiBalanceControl";
 import { Button, cx, TooltipButton } from "./ui";
 
@@ -52,8 +51,9 @@ export function SidebarPrimaryNav({
   return (
     <nav className="sidebar-primary-nav" aria-label={t("nav.primary")}>
       {showNewTask && (
-        <button
+        <Button
           type="button"
+          variant="unstyled"
           className="sidebar-primary-item"
           data-nav="new-task"
           onClick={() => {
@@ -63,11 +63,12 @@ export function SidebarPrimaryNav({
         >
           <IconNewSession size={15} aria-hidden />
           <span className="sidebar-primary-label">{t("nav.newTask")}</span>
-        </button>
+        </Button>
       )}
       {showScheduled && (
-        <button
+        <Button
           type="button"
+          variant="unstyled"
           className={cx("sidebar-primary-item", page === "scheduled" && "active")}
           data-nav="scheduled"
           aria-current={page === "scheduled" ? "page" : undefined}
@@ -88,11 +89,12 @@ export function SidebarPrimaryNav({
               <span>{scheduledUnreadCount > 99 ? "99+" : scheduledUnreadCount}</span>
             </span>
           ) : null}
-        </button>
+        </Button>
       )}
       {showPluginMarket && (
-        <button
+        <Button
           type="button"
+          variant="unstyled"
           className={cx("sidebar-primary-item", page === "plugins" && "active")}
           data-nav="plugins"
           aria-current={page === "plugins" ? "page" : undefined}
@@ -109,12 +111,12 @@ export function SidebarPrimaryNav({
         >
           <IconPlug size={15} aria-hidden />
           <span className="sidebar-primary-label">{t("nav.pluginMarket")}</span>
-        </button>
+        </Button>
       )}
       {showCanvas && (
         <Button
           type="button"
-          variant="ghost"
+          variant="unstyled"
           className={cx("sidebar-primary-item", page === "canvas" && "active")}
           data-nav="drama"
           aria-current={page === "canvas" ? "page" : undefined}
@@ -123,7 +125,7 @@ export function SidebarPrimaryNav({
             setPage(page === "canvas" ? "chat" : "canvas");
           }}
         >
-          <PanelsTopLeft size={15} strokeWidth={1.65} aria-hidden />
+          <IconWorkflow size={15} aria-hidden />
           <span className="sidebar-primary-label">{t("settings.sidebarModule.drama")}</span>
         </Button>
       )}

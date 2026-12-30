@@ -117,6 +117,14 @@ test("settings sidebar modules hide and restore each sidebar module", async () =
     assert.ok(onlyDrama.includes(label("drama")));
     assert.equal(catalogs["zh-CN"].settings.sidebarModule.drama, "无限画布");
     assert.ok(defaults.indexOf(markers.pluginMarket) < defaults.indexOf(markers.drama));
+    // Primary rows share one layout. Generic button styles center the icon and label.
+    const primaryRow = (marker) =>
+      [...defaults.matchAll(/<button\b[^>]*>/g)].find(([tag]) => tag.includes(marker))?.[0];
+    for (const marker of [markers.newTask, markers.scheduled, markers.pluginMarket, markers.drama]) {
+      const row = primaryRow(marker);
+      assert.match(row, /class="[^"]*\bsidebar-primary-item\b/);
+      assert.doesNotMatch(row, /class="[^"]*\bbtn\b/);
+    }
     const defaultCard = renderSettings({});
     assert.ok(defaultCard.indexOf(label("pluginMarket")) < defaultCard.indexOf(label("drama")));
     assert.ok(defaultCard.includes(catalogs.en.settings.sidebarModules));
