@@ -1,9 +1,9 @@
 import { fork } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { WorkbenchView } from "@pi-desktop/shared/protocol";
 import { minimalChildEnv } from "./child-process-env.ts";
+import { prepareCanvasDirectory } from "./infinite-canvas-storage.ts";
 
 export const CANVAS_ORIGIN = "pi-canvas://workbench";
 export type CanvasTarget = { clientId: string; projectId: string };
@@ -14,14 +14,8 @@ export function isCanvasId(value: unknown): value is string {
 }
 export type CanvasProcess = CanvasEndpoint & {
   id: string;
-  projectPath: string | null;
   close: () => Promise<void>;
 };
-
-export function canvasDirectory(dataDir: string, projectPath: string | null) {
-  const scope = projectPath ? createHash("sha256").update(projectPath).digest("hex") : "unassigned";
-  return join(dataDir, "infinite-canvas", scope);
-}
 
 function validEndpoint(value: Partial<CanvasEndpoint>): value is CanvasEndpoint {
   return typeof value.url === "string" && /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(value.url)
@@ -31,14 +25,13 @@ function validEndpoint(value: Partial<CanvasEndpoint>): value is CanvasEndpoint 
 
 /** Launch only the embedded CLI; never discover or attach to an existing service. */
 export async function startCanvasCli(options: {
-  resources: string; dataDir: string; projectPath: string | null;
+  resources: string; dataDir: string;
   onExit: (id: string) => void;
   onTarget: (id: string, clientId: string, projectId: string | null, disconnected: boolean) => void;
   executable?: string;
 }): Promise<CanvasProcess> {
   const id = randomUUID();
-  const directory = canvasDirectory(options.dataDir, options.projectPath);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const directory = await prepareCanvasDirectory(options.dataDir);
   const child = fork(join(options.resources, "infinite-canvas.asar", "dist", "index.mjs"), [
     "serve", "--port", "0", "--data-dir", directory, "--skip-plugins",
   ], {
@@ -90,7 +83,7 @@ export async function startCanvasCli(options: {
   const timer = setTimeout(() => ready.reject(new Error("Canvas process timed out")), 15_000);
   try {
     const endpoint = await ready.promise;
-    return { id, ...endpoint, projectPath: options.projectPath, close };
+    return { id, ...endpoint, close };
   } catch (error) {
     await close();
     throw error;

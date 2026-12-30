@@ -111,6 +111,7 @@ async fn canvas_session_ownership_survives_reads_and_never_enters_search() {
         json!({"canvasId": "a/b"}),
         json!({"canvasId": 1}),
         json!({"canvasId": "a", "mode": "plan"}),
+        json!({"canvasId": "a", "projectPath": "/ordinary"}),
         json!({"canvasId": "a", "sessionKind": "employee"}),
     ] {
         assert!(call(invalid).await.is_err());

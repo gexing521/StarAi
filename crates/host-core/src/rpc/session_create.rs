@@ -29,7 +29,7 @@ pub(super) fn create(
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             || params.get("mode").is_some_and(|v| v != "agent")
             || params.get("isolated").and_then(Value::as_bool) == Some(true)
-            || text("projectPath").is_some_and(|path| path.starts_with("remote-project:"))
+            || text("projectPath").is_some()
         {
             return Err(rpc_err(1002, "Invalid canvas session", "INVALID_PARAMS"));
         }

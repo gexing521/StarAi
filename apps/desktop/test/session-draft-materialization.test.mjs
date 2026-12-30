@@ -32,7 +32,7 @@ function fixture(t) {
     const id = `created-${++created}`;
     await gate.promise;
     return { session: { id, title: "New task", mode: "agent", messageCount: 0, ...(input.canvasId && { canvasId: input.canvasId }),
-      projectPath: "/synthetic/project", updatedAt: "2026-11-02T00:00:00Z" } };
+      projectPath: input.projectPath, updatedAt: "2026-11-02T00:00:00Z" } };
   });
   t.mock.method(api, "prompt", async () => ({}));
   t.mock.method(api, "deriveSessionTitle", async () => ({ updated: false }));
@@ -66,10 +66,12 @@ test("library cannot submit or materialize a draft; the verified board owns the 
   f.set({ page: "canvas" });
   assert.equal(await f.get().sendPrompt("Not in a board"), false);
   assert.equal(f.created(), 0);
-  const canvasTarget = { canvasId: "board-1", entry: "first", projectPath: "/synthetic/project" };
+  const canvasTarget = { canvasId: "board-1", entry: "first" };
   f.set({ canvasTarget });
   f.gate.resolve();
   const id = await f.coordination.persistSessionAndSelect({ canvasTarget, draftConfiguration: { mode: "agent" } });
+  assert.equal(api.createSession.mock.calls[0].arguments[0].projectPath, undefined);
+  assert.equal(f.get().workspace.path, "/synthetic/project");
   assert.equal(await f.get().sendPrompt("Not connected yet"), false);
   f.set({ canvasConnectedId: id });
   assert.equal(await f.get().sendPrompt("Add a note on this board"), true);

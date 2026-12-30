@@ -1,7 +1,9 @@
 # 08. Component Spec
 
 **Infinite canvas.** The optional `drama` sidebar preference is visible by default below
-**Plugin marketplace**. Open the library with guidance to create or select a
+**Plugin marketplace**. All ordinary projects and temporary chats open the
+same hidden profile library. Leave the selected workspace and project list
+unchanged. Open the library with guidance to create or select a
 canvas. Do not create a board, show a composer or adopt an ordinary conversation
 at this stage. Once an editor is verified, resume its most recently updated
 Agent chat, or create one if there is none. Show the assistant beside the editor
@@ -17,7 +19,7 @@ recent remaining chat or starts an empty one. Preserve the board and its nodes.
 **My canvases** returns to the library and releases the editor. Leaving the
 canvas route restores the original chat or draft. While a turn or media request
 is running, keep the editor in the background and restore that board and chat
-on return to the same project. An idle exit still reopens at the library.
+on return from any project. An idle exit still reopens at the library.
 The library, asset browser, editor and other embedded pages use StarAI's resolved
 light or dark scheme at first paint and on changes, including system and plugin
 base themes. Do not restore a separate guest theme or reload the iframe to switch

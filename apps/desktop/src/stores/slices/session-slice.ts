@@ -802,7 +802,7 @@ export function createSessionSlice({
           if (!runtime.navigationIntentIsCurrent(intent)) return;
           if (!workspace) throw new Error(i18n.t("errors.workspaceActivationFailed"));
         }
-      } else if (state.workspace) {
+      } else if (!source.canvasId && state.workspace) {
         await get().clearProject({ navigationIntent: intent });
         if (!runtime.navigationIntentIsCurrent(intent)) return;
       }

@@ -47,7 +47,7 @@ export function CanvasAssistant({ board, resumeId, pendingMedia, children }: {
           await useAppStore.getState().selectSession(id, { record: false });
         }
       } else {
-        id = await persistSessionAndSelect({ projectPath: board.projectPath, canvasTarget: board,
+        id = await persistSessionAndSelect({ canvasTarget: board,
           draftConfiguration: { mode: "agent" } }) ?? undefined;
       }
       if (!live()) return;

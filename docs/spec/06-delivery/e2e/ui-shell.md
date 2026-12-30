@@ -25,7 +25,7 @@
 - During an Agent image and video countdown, close the canvas route. Verify
   the ordinary chat returns, a background edit succeeds on the same board,
   and manual generation and new prompt admission are blocked. Confirm one
-  submission per request. Reopen the canvas and verify the exact editor
+  submission per request. Switch ordinary projects, reopen and verify the exact editor
   client, history selection and turn survive. Check a pending video status
   call keeps its original deadline. After stopping the Agent with submitted
   media pending, open Plugins and let the results arrive in the background.
@@ -60,7 +60,10 @@
   and reload. Check the source, new node IDs, asset title, image dimensions and
   original bytes. Reject unbound paths, oversized media and stale transfers.
 - Verify unauthenticated HTTP and WebSockets fail, a second writer cannot attach,
-  shutdown releases the directory lock, and a different project starts empty.
+  shutdown releases the directory lock, and the same library reopens from a
+  second project and a temporary chat. Check board history, original media,
+  and an unchanged ordinary project list. Test first-open import from multiple
+  scopes, failure and retry, and deletion without reimport after restart.
 - With external networking blocked, use fake transports for the four StarAI
   defaults. Verify manual generation prompts for confirmation even during an
   Agent turn. A matching authorized Agent run skips the extra prompt. Reject

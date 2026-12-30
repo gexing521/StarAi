@@ -184,6 +184,15 @@ async function run() {
   const exercise = Promise.withResolvers<void>();
   Object.assign(window, {
     workbenchComplete: exercise.resolve,
+    switchWorkspace: (id: string | null) => {
+      if (id) switchTo(id);
+      else useAppStore.setState({ activeProjectPath: null, workspace: null, activeSessionId: undefined });
+    },
+    checkWorkspace: (path: string | null) => {
+      const state = useAppStore.getState();
+      check((state.workspace?.path ?? null) === path && state.openProjects.map(p => p.path).join() === "/a,/b",
+        "canvas changed ordinary projects");
+    },
     activeChat: () => useAppStore.getState().activeSessionId,
     setBoardRunning: (id: string, running: boolean) => useAppStore.setState(state => ({
       runningSessions: { ...state.runningSessions, [id]: running },
@@ -249,7 +258,7 @@ async function run() {
 
       await compose("Keep this draft");
       for (let i = 0; i < 6; i++) {
-        await api.createSession({ projectPath: board!.projectPath ?? undefined, canvasId: board!.canvasId,
+        await api.createSession({ canvasId: board!.canvasId,
           mode: "agent", title: i ? "Scene " + i : "新建任务" });
       }
       await state().refreshSessions();

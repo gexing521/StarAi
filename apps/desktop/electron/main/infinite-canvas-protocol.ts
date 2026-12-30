@@ -124,11 +124,11 @@ export function installInfiniteCanvasProtocol(dataDir: string,
       entry.projectId === canvasId && !!editorMounted(entry, canvasId);
     const session = await read(sessionId);
     if (hidden || !visible() || !session || session.id !== sessionId || session.canvasId !== canvasId ||
-      (session.projectPath ?? null) !== service.projectPath || session.mode !== "agent" || session.remoteWorkspace ||
+      session.projectPath != null || session.mode !== "agent" || session.remoteWorkspace ||
       session.scheduledRun || session.worktree || (session.source && session.source !== "desktop") ||
       (session.sessionKind && session.sessionKind !== "direct") || session.capabilities?.canUseLocalTools === false) return false;
     if (resuming) return canvasMcp.resume(sessionId);
-    return canvasMcp.connect({ sessionId, projectPath: service.projectPath, clientId, projectId: canvasId, service, visible });
+    return canvasMcp.connect({ sessionId, projectPath: null, clientId, projectId: canvasId, service, visible });
   }
   function hide() {
     owner = null;
@@ -166,7 +166,7 @@ export function installInfiniteCanvasProtocol(dataDir: string,
       hide();
       return Promise.resolve(null);
     }
-    if (mount && owner?.projectPath === view.projectPath && canvasMcp.backgroundSession) {
+    if (mount && owner && canvasMcp.backgroundSession) {
       return Promise.resolve(mount.id);
     }
     revoke();
@@ -174,9 +174,7 @@ export function installInfiniteCanvasProtocol(dataDir: string,
     mount = undefined;
     const launch = serial.then(async () => {
       if (disposed || owner !== view) return null;
-      if (service && service.projectPath !== view.projectPath) await stop();
-      if (disposed || owner !== view) return null;
-      service ??= await startCanvasCli({ resources, dataDir, projectPath: view.projectPath,
+      service ??= await startCanvasCli({ resources, dataDir,
         onTarget(id, clientId, projectId, disconnected) {
           if (service?.id !== id || !mount || mount.clientId !== clientId) return;
           mount.projectId = projectId ?? undefined;
@@ -232,11 +230,8 @@ let activeView: ((view: WorkbenchView | null, web: WebContents) => Promise<strin
 export function setCanvasView(input: unknown, web: WebContents) {
   if (!activeView) throw new Error("Canvas workspace unavailable");
   if (input === null) return activeView(null, web);
-  const { projectPath } = input as WorkbenchView;
-  if (projectPath !== null && (typeof projectPath !== "string" || !projectPath.trim() || projectPath.startsWith("remote-project:"))) {
-    throw new Error("Invalid local canvas scope");
-  }
-  return activeView({ projectPath }, web);
+  if ((input as WorkbenchView)?.projectPath !== null) throw new Error("Invalid canvas scope");
+  return activeView({ projectPath: null }, web);
 }
 
 type ReadOwner = (sessionId: string) => Promise<SessionSummary | null | undefined>;

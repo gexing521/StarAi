@@ -4,8 +4,8 @@ export const APP_ID = "com.starailink.desktop";
 export const APP_NAME = "StarAI";
 export const APP_VERSION = "0.0.30";
 
-/** A mount selects a library, never an ordinary conversation. */
-export type WorkbenchView = { projectPath: string | null };
+/** The profile library never inherits an ordinary project. */
+export type WorkbenchView = { projectPath: null };
 export type WorkbenchTarget = { entry: string; canvasId: string | null; disconnected: boolean };
 export type WorkbenchBinding = { entry: string; canvasId: string; sessionId: string | null };
 

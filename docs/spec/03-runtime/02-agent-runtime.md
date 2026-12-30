@@ -11,6 +11,8 @@ its polling deadlines bound to the original live editor until completion,
 cancellation, disconnection or target replacement. Preserve user
 instructions, other skills, file tools, permissions and explicit MCP selections.
 
+Board chats run with session scratch and no ordinary project. Changing the
+sidebar project cannot replace their library, file scope or running editor.
 Ordinary sessions never receive the board catalog. Only a session with a matching
 Host `canvasId` can access its current editor. The composer waits for a positive
 binding acknowledgement. A cancelled, expired or replaced target is unavailable

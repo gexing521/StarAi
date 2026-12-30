@@ -339,7 +339,7 @@ export function createSessionCoordination({
         ...(draftConfig?.fastMode ? { fastMode: true } : {}),
         providerId: inherited.providerId,
         modelId: inherited.modelId,
-        projectPath: projectPath ?? undefined,
+        projectPath: board ? undefined : projectPath ?? undefined,
         ...(board && { canvasId: board.canvasId }),
         ...(options.isolated ? { isolated: true } : {}),
       });
@@ -352,7 +352,7 @@ export function createSessionCoordination({
       throw error;
     }
     const sessionId = created.session.id;
-    if (board && (created.session.canvasId !== board.canvasId || (created.session.projectPath ?? null) !== board.projectPath)) {
+    if (board && (created.session.canvasId !== board.canvasId || created.session.projectPath != null)) {
       throw new Error("Canvas ownership was not persisted");
     }
     if (!runtime.navigationIntentIsCurrent(active) || (board && (get().page !== "canvas" || get().canvasTarget !== board))) {

@@ -7,7 +7,7 @@ import type { SessionRuntime } from "./session-runtime";
 export type Board = NonNullable<AppState["canvasTarget"]>;
 
 export function belongsToBoard(row: SessionSummary, board?: Board) {
-  return !!board && row.canvasId === board.canvasId && (row.projectPath ?? null) === board.projectPath &&
+  return !!board && row.canvasId === board.canvasId && row.projectPath == null &&
     (!row.source || row.source === "desktop") && !row.remoteWorkspace && !row.scheduledRun && !row.worktree &&
     (!row.sessionKind || row.sessionKind === "direct") && row.mode === "agent" && row.capabilities?.canUseLocalTools !== false;
 }

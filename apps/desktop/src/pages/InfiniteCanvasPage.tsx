@@ -29,8 +29,6 @@ export function OpenEpisodeStudio() {
 /** Library visits never adopt a chat. Only Main's verified editor event opens the assistant. */
 export function InfiniteCanvasPage({ visible, children }: { visible: boolean; children: ReactNode }) {
   const { t } = useTranslation();
-  const workspace = useAppStore(state => state.workspace);
-  const projectPath = workspace?.remote || workspace?.path.startsWith("remote-project:") ? null : workspace?.path ?? null;
   const board = useAppStore(state => state.canvasTarget);
   const connected = useAppStore(state => state.canvasConnectedId);
   const previous = useRef<{ board: NonNullable<typeof board>; sessionId: string } | null>(null);
@@ -50,17 +48,13 @@ export function InfiniteCanvasPage({ visible, children }: { visible: boolean; ch
     setFailed(false);
     setOffline(false);
     setResumeId(undefined);
-    if (previous.current?.board.projectPath !== projectPath) {
-      previous.current = null;
-      setEntry(undefined);
-    }
     const reset = (canvasId: string | null) => {
       if (!live || useAppStore.getState().page !== "canvas") return;
       const id = current;
       useAppStore.setState(state => ({
         ...switchWorkPanelSession(state, undefined), ...clearSessionPanes(),
         activeSessionId: undefined, selectingSessionId: undefined, messages: [], isRunning: false,
-        canvasTarget: canvasId && id ? { entry: id, canvasId, projectPath } : undefined,
+        canvasTarget: canvasId && id ? { entry: id, canvasId } : undefined,
         canvasConnectedId: undefined,
       }));
     };
@@ -75,14 +69,14 @@ export function InfiniteCanvasPage({ visible, children }: { visible: boolean; ch
       setOffline(target.disconnected);
       reset(target.canvasId);
     });
-    void api.workbenchView({ projectPath }).then(id => {
+    void api.workbenchView({ projectPath: null }).then(id => {
       if (!live) return;
       current = id;
       if (!id) { setFailed(true); return; }
       // Only Main can return the same mount. Replacing its iframe would
       // disconnect the running turn, including any delayed media submission.
       const saved = previous.current;
-      if (saved?.board.entry === id && saved.board.projectPath === projectPath) {
+      if (saved?.board.entry === id) {
         setResumeId(saved.sessionId);
         reset(saved.board.canvasId);
       } else {
@@ -96,7 +90,7 @@ export function InfiniteCanvasPage({ visible, children }: { visible: boolean; ch
       stop();
       void api.workbenchView(null).catch(console.error);
     };
-  }, [visible, projectPath, attempt]);
+  }, [visible, attempt]);
   if (!visible && !entry) return null;
   return <div className="route-page infinite-canvas" hidden={!visible} inert={!visible}>
     {entry && !failed ? <>

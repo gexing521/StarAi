@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
@@ -12,7 +12,7 @@ import { AgentSidecar, HostProcess } from "@pi-desktop/host-runtime";
 import { IPC } from "@pi-desktop/shared";
 import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
 import { builtinModeRuns } from "./helpers/builtin-mode-runs.mjs";
-import { startCanvasCli, CANVAS_ORIGIN, canvasDirectory } from "../electron/main/infinite-canvas-cli.ts";
+import { startCanvasCli, CANVAS_ORIGIN } from "../electron/main/infinite-canvas-cli.ts";
 import { canvasMcp } from "../electron/main/infinite-canvas-mcp.ts";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
@@ -27,7 +27,7 @@ async function workspace(t) {
   const dataDir = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "canvas-cli-"));
   const projectPath = join(dataDir, "Test project");
   await mkdir(projectPath);
-  const options = { dataDir, projectPath, resources: join(root, "apps/desktop/resources"),
+  const options = { dataDir, resources: join(root, "apps/desktop/resources"),
     executable: resolveElectronBinary(root).electronBinary, onExit() {}, onTarget() {} };
   const processes = [];
   t.after(async () => {
@@ -47,8 +47,8 @@ function request(service, path, body) {
     ...(body && { method: "POST", body: JSON.stringify(body) }) });
 }
 
-test("offline CLI requires authentication, isolates projects and releases its native lock", { timeout: 30_000 }, async t => {
-  const { dataDir, projectPath, start } = await workspace(t);
+test("offline CLI requires authentication, shares one profile library and releases its native lock", { timeout: 30_000 }, async t => {
+  const { dataDir, start } = await workspace(t);
   const first = await start();
   assert.equal((await fetch(first.url + "/health")).status, 403);
   assert.equal((await fetch(first.url + "/mcp", { method: "POST" })).status, 403);
@@ -63,13 +63,71 @@ test("offline CLI requires authentication, isolates projects and releases its na
     body: JSON.stringify({ clientId: "fixture", value: "first project" }) });
   assert.ok(save.ok);
   await first.close();
-  assert.ok(!existsSync(join(canvasDirectory(dataDir, projectPath), ".canvas.url")));
-  const other = await start({ projectPath: null });
-  assert.equal(await (await request(other, "/api/storage/state/fixture")).json(), null);
-  await other.close();
+  assert.ok(!existsSync(join(dataDir, "infinite-canvas", ".shared", ".canvas.url")));
   const restored = await start();
   assert.notEqual(restored.id, first.id);
   assert.equal((await (await request(restored, "/api/storage/state/fixture")).json()).value, "first project");
+});
+
+test("first open merges old boards, media and catalogs once without changing the originals", async t => {
+  const { dataDir, start } = await workspace(t);
+  const root = join(dataDir, "infinite-canvas");
+  const shared = join(root, ".shared");
+  const original = join(root, "a".repeat(64));
+  const nodes = Array.from({ length: 18 }, (_, i) => ({ id: "n" + i }));
+  const connections = nodes.slice(1).map((node, i) => ({ fromNodeId: nodes[i].id, toNodeId: node.id }));
+  const bytes = Buffer.from([1, 2, 3]);
+  for (const [directory, id] of [[original, "one"], [join(root, "unassigned"), "two"]]) {
+    for (const name of ["projects", "library", "assets/images", "scripts"]) {
+      await mkdir(join(directory, name), { recursive: true });
+    }
+    const row = (key, value) => JSON.stringify({ key, value });
+    await writeFile(join(directory, "projects", id + ".json"), row(id, { id, nodes, connections }));
+    await writeFile(join(directory, "assets/images", "frame.json"), row("frame", { mime: "image/png" }));
+    await writeFile(join(directory, "assets/images", "frame.png"), bytes);
+    await writeFile(join(directory, "library/state.json"), row("state", { version: 0, state: { assets: [{ id }] } }));
+    await writeFile(join(directory, "scripts/state.json"), row("state", { version: 0, state: { scripts: [] } }));
+    await writeFile(join(directory, ".canvas.url"), "stale");
+  }
+  const service = await start();
+  const read = async path => (await request(service, "/api/storage/" + path)).json();
+  assert.deepEqual((await read("projects")).map(row => row.key).sort(), ["one", "two"]);
+  assert.deepEqual((await read("projects/one")).value, { id: "one", nodes, connections });
+  assert.deepEqual((await read("library/state")).value.state.assets.map(asset => asset.id).sort(), ["one", "two"]);
+  assert.deepEqual(Buffer.from(await (await request(service, "/api/assets/images/frame")).arrayBuffer()), bytes);
+  assert.ok(!existsSync(join(shared, ".canvas.url")));
+  await service.close();
+  await rm(join(shared, "projects/one.json"));
+  const reopened = await start();
+  assert.equal(await (await request(reopened, "/api/storage/projects/one")).json(), null);
+  assert.deepEqual(JSON.parse(await readFile(join(original, "projects/one.json"), "utf8")).value.nodes, nodes);
+  assert.equal(JSON.parse(await readFile(join(original, "library/state.json"), "utf8")).value.state.assets.length, 1);
+});
+
+test("a failed import publishes nothing and retries from the intact originals", async t => {
+  const { dataDir, start } = await workspace(t);
+  const root = join(dataDir, "infinite-canvas");
+  const target = join(root, ".shared");
+  const first = join(root, "a".repeat(64), "projects");
+  const second = join(root, "b".repeat(64), "projects");
+  await mkdir(first, { recursive: true });
+  await mkdir(second, { recursive: true });
+  const source = join(first, "board.json");
+  const conflict = join(second, "board.json");
+  await writeFile(source, JSON.stringify({ key: "board", value: { id: "board" } }));
+  await writeFile(conflict, "different");
+  await assert.rejects(start(), /Conflicting canvas storage IDs/);
+  assert.ok(!existsSync(target));
+  assert.equal(await readFile(conflict, "utf8"), "different");
+  await rm(conflict);
+  if (process.platform !== "win32") {
+    await symlink(source, conflict);
+    await assert.rejects(start(), /Invalid canvas storage entry/);
+    assert.ok(!existsSync(target));
+    await rm(conflict);
+  }
+  const service = await start();
+  assert.equal((await (await request(service, "/api/storage/projects/board")).json()).value.id, "board");
 });
 
 test("opening prompt cannot follow a cancelled, closed, timed out or replaced view", async t => {
@@ -103,13 +161,13 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
   t.after(async () => { await sidecar.dispose(); await host.dispose(); });
   await host.handshake();
   sidecar.setHost(host);
-  const { session: { id: sessionId } } = await host.call("session.create", { mode: "agent", projectPath, canvasId: "fixture-board" });
+  const { session: { id: sessionId } } = await host.call("session.create", { mode: "agent", canvasId: "fixture-board" });
   const { session: ordinary } = await host.call("session.create", { mode: "agent", projectPath });
   await host.call("session.configure", { id: sessionId, mode: "agent", permissionMode: "auto" });
   const activeTurns = new Map();
   const coordination = createSessionCoordination({ activeTurns, getMainWindow: () => null, getViewingSessionId: () => null });
   const logger = { app() {}, flushChild() {} };
-  createHostRuntime({ runtimeState: { host, sidecar }, logger, dataDir, activeTurns, sessionProjects: new Map([[sessionId, projectPath]]),
+  createHostRuntime({ runtimeState: { host, sidecar }, logger, dataDir, activeTurns, sessionProjects: new Map([[sessionId, null]]),
     activeToolCalls: new Map(), plugins: { getTools: () => [], drainToasts: () => [] }, sendToRenderer() {},
     isQuitting: () => true, isTurnDispatchable: coordination.isTurnDispatchable }).wireHost(host);
   const published = Promise.withResolvers();
@@ -120,9 +178,9 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
   t.after(() => socket.terminate());
   await once(socket, "message");
   assert.ok((await request(service, "/canvas/state?clientId=" + clientId, { snapshot: { projectId, title: "Test" } })).ok);
-  const binding = { service, ...await published.promise, sessionId, projectPath, visible: () => true };
+  const binding = { service, ...await published.promise, sessionId, projectPath: null, visible: () => true };
   assert.equal(await canvasMcp.connect(binding), true);
-  const launch = { projectPath, sidecarParams: { pluginTools: [{ name: "mcp_extra_search", mcpServerId: "extra" }] } };
+  const launch = { sidecarParams: { pluginTools: [{ name: "mcp_extra_search", mcpServerId: "extra" }] } };
   assert.deepEqual(await canvasMcp.preparePrompt(sessionId)("mismatch", launch, dataDir, [], null, "another"),
     { canvasWorkflow: "unavailable" });
   const selected = await canvasMcp.preparePrompt(sessionId)("explicit", launch, dataDir, [], {
@@ -132,7 +190,7 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
   assert.equal(selected.mcpToolNames.length, 14);
   assert.ok(selected.mcpToolNames.includes("mcp_0canvas_canvas_insert_media"));
   const strictCall = args => canvasMcp.call({ sessionId, turnId: "explicit", mode: "agent",
-    toolName: "mcp_0canvas_canvas_get_state", args }, projectPath, () => true);
+    toolName: "mcp_0canvas_canvas_get_state", args }, null, () => true);
   for (const wrong of ["wrong", " " + projectId, 0, false]) {
     await assert.rejects(strictCall({ projectId: wrong }), /CANVAS_CHANGED/);
   }
@@ -275,8 +333,8 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
     getAgentHostBridge: () => null, dataDir, activeTurns, activeTurnUsages: new Map(), logger, modeRuns: builtinModeRuns,
     isTurnDispatchable: coordination.isTurnDispatchable,
     canvas: canvasMcp, recordTurnStart: coordination.recordTurnStart, acquireSessionOperation: async () => () => {},
-    resolveAgentRuntimeLaunch: async id => ({ providerId: provider.id, modelId: provider.modelId, projectPath,
-      sidecarParams: { sessionId: id, projectPath, commandShell, mode: "agent", provider, pluginTools: [], codemodeEnabled: true,
+    resolveAgentRuntimeLaunch: async id => ({ providerId: provider.id, modelId: provider.modelId,
+      sidecarParams: { sessionId: id, projectPath: id === ordinary.id ? projectPath : undefined, commandShell, mode: "agent", provider, pluginTools: [], codemodeEnabled: true,
         pluginSkills: [...builtinSkills({ disabledIds: directorEnabled ? [] : [directorId] }),
           { id: "fixture/editing", name: "Editing" }],
         customSystemPrompt: { replace: "Fixture persona", append: "Fixture appendix" } } }),

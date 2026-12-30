@@ -1,10 +1,24 @@
-# 04. Data Storage (Schema v34)
+# 04. Data Storage (Schema v37)
 
 ### Infinite canvas library
 
-The managed CLI owns canvases and media under `<dataDir>/infinite-canvas/<sha256(projectPath)>` or `unassigned` without a local project. The path is the local library's identity, not an isolated task worktree or a guest-supplied filesystem path. Moving or renaming the project does not move that library. The CLI holds the upstream directory lock. Channel settings and browser preferences remain in the profile's `pi-canvas://workbench` origin. Previous IndexedDB libraries and former StarAI board files remain untouched. Use upstream export/import for portability.
+The managed CLI owns one locked library at `<dataDir>/infinite-canvas/.shared`.
+Only Main chooses this path. It never registers a sidebar project. On first
+open, copy public board data, assets and their indexes from the former
+SHA-256 project directories and `unassigned` into a sibling staging directory.
+Merge catalog entries by ID and preserve media keys. Leave all originals in
+place. Refuse conflicting content under one ID and retry on the next open
+after a failed import. Publish by rename. An existing shared directory skips
+import, including after the last board is deleted. Browser preferences stay
+in the profile's `pi-canvas://workbench` origin. IndexedDB and older StarAI
+board files remain outside this migration.
 
-Rust Host stores the immutable board ID in the existing `kv` namespace `canvas.session.v1`, keyed by session ID. Write it in the same transaction as creation, copy it on fork, and remove it on session deletion. Summaries and details expose optional `canvasId`; select by both local library path and board ID. Ordinary task lists, recents, search and tray exclude board sessions. Neither board deletion nor a missing editor reassigns a transcript to another board. Historical session bookmarks are ignored, not deleted. Existing ordinary chats remain ordinary. This uses the existing schema and leaves the episode studio file format unchanged.
+Schema v37 backs up v36 and atomically clears `project_id` for direct Agent
+sessions marked in `canvas.session.v1`. Session IDs, histories, scratch and
+timestamps stay intact. Older hosts require the pre-upgrade database backup.
+New board sessions cannot specify an ordinary project.
+
+Rust Host stores the immutable board ID in the existing `kv` namespace `canvas.session.v1`, keyed by session ID. Write it in the same transaction as creation, copy it on fork, and remove it on session deletion. Summaries and details expose optional `canvasId`; select by board ID within the project-free scope. Ordinary task lists, recents, search and tray exclude board sessions. Neither board deletion nor a missing editor reassigns a transcript to another board. Historical session bookmarks are ignored, not deleted. Existing ordinary chats remain ordinary. The episode studio file format is unchanged.
 
 ### Project path aliases (#2148)
 
