@@ -20,9 +20,17 @@ The library, asset browser, editor and other embedded pages use StarAI's resolve
 light or dark scheme at first paint and on changes, including system and plugin
 base themes. Do not restore a separate guest theme or reload the iframe to switch
 colors. Keep the grid and image information controls independent of the theme.
-Use the upstream nodes, controls, library and assets. Preserve custom selections,
-the four shared model defaults and native generation approval. Offer a retry if
-the service cannot start or stops unexpectedly.
+Use the upstream nodes, controls, library and assets. Preserve custom selections
+and the four shared model defaults. Offer a retry if the service cannot start
+or stops unexpectedly.
+
+Manual StarAI generation requires native confirmation. Skip the second prompt
+for an authorized Agent generation in this chat and canvas. Show **Cancel**
+directly on pending image and video nodes. Move the control to the top right
+when a node is off screen or too small. Show a five-second countdown for
+Agent requests before submission. Cancel immediately without a second prompt.
+Preserve completed outputs and ignore late results. After submission, stopping
+locally cannot guarantee cancellation or a refund from the provider.
 
 **Drama studio.** Only the explicit title-bar action opens the local project chooser.
 Cancel has no side effects. Confirming opens the dedicated episode session (Agent,

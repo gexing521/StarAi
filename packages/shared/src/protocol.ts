@@ -324,6 +324,7 @@ export const IPC = {
     workbenchView: "pi-desktop/starai/workbench-view",
     workbenchBind: "pi-desktop/starai/workbench-bind",
     workbenchGenerate: "pi-desktop/starai/workbench-generate",
+    workbenchSettled: "pi-desktop/starai/workbench-settled",
     workbenchCancel: "pi-desktop/starai/workbench-cancel",
     studioVideoModels: "pi-desktop/starai/studio-video-models",
     starAiActivate: "pi-desktop/starai/activate",

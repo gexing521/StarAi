@@ -10,6 +10,7 @@ export function workbenchApi(invoke: <T>(channel: string, ...args: unknown[]) =>
     onWorkbenchStopped: (listener: (id: string) => void) =>
       window.piDesktop?.on?.(IPC.event.workbenchStopped, value => { if (typeof value === "string") listener(value); }) ?? (() => undefined),
     workbenchGenerate: (id: string, payload: unknown) => invoke<unknown>(IPC.invoke.workbenchGenerate, { id, payload }),
+    workbenchSettled: (id: string) => invoke<void>(IPC.invoke.workbenchSettled, id),
     workbenchCancel: (id: string) => invoke<void>(IPC.invoke.workbenchCancel, id),
     studioVideoModels: () => invoke<CanvasVideoProfile[]>(IPC.invoke.studioVideoModels, "profiles"),
   };

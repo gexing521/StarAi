@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog } from "electron";
 import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import { canvasVideoProfiles, IPC } from "@pi-desktop/shared";
 import { generateWorkbench, type WorkbenchApproval } from "../services/workbench-generation";
+import { canvasMcp } from "../infinite-canvas-mcp";
 import { bindCanvasSession, setCanvasView } from "../infinite-canvas-protocol";
 import type { SessionSummary } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
@@ -57,8 +58,14 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
     contents.once("render-process-gone", abort);
     contents.once("did-start-loading", abort);
     pending.set(id, controller);
+    let signal = controller.signal;
     try {
-      return await generateWorkbench(account, payload, details => confirmGeneration(window, details, controller.signal), controller.signal);
+      const agent = await canvasMcp.claimGeneration(payload, controller.signal);
+      signal = agent?.signal ?? signal;
+      return await generateWorkbench(account, payload, agent?.approve ?? (details => confirmGeneration(window, details, signal)), signal);
+    } catch (error) {
+      if (signal.aborted || (error instanceof Error && error.name === "AbortError")) return { cancelled: true };
+      throw error;
     } finally {
       pending.delete(id);
       contents.off("destroyed", abort);
@@ -66,6 +73,7 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
       contents.off("did-start-loading", abort);
     }
   });
+  handle(IPC.invoke.workbenchSettled, id => canvasMcp.generationSettled(id));
   handle(IPC.invoke.workbenchCancel, async id => { if (typeof id === "string") pending.get(id)?.abort(); });
   handle(IPC.invoke.studioVideoModels, async input => input === "profiles" ? profiles() : account.videoModels()?.map(row => row.model) ?? []);
   handle(IPC.invoke.starAiActivate, account.activate);

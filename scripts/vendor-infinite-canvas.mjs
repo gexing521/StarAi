@@ -5,6 +5,7 @@ import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "
 import { createRequire } from "node:module";
 import { createPackage } from "@electron/asar";
 import { embedCli } from "./infinite-canvas/embed-cli.mjs";
+import { installCancellation } from "./infinite-canvas/cancel.mjs";
 import { integrateDesktopModels } from "./infinite-canvas/integrate.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -45,6 +46,7 @@ try {
   run(pnpm, "install", "--frozen-lockfile", "--ignore-scripts", "--filter", "@basketikun/infinite-canvas...");
   await integrateDesktopModels(cwd);
   await embedCli(cwd);
+  await installCancellation(cwd);
   const env = { ...process.env, VITE_BASE: "/", VITE_ANALYTICS_GA4_ID: "", VITE_ANALYTICS_BAIDU_ID: "" };
   execFileSync(pnpm, ["run", "build:cli"], { cwd, stdio: "inherit", env });
   await cp(join(cli, "dist/ui"), join(stage, "dist/ui"), { recursive: true });

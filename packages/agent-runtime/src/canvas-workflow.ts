@@ -18,7 +18,7 @@ export function workflowSkills(skills: readonly PluginSkillDef[], workflow?: Can
   return skills.filter(skill => !workflow || !standaloneSkills.has(skill.id)).sort((a, b) => a.id.localeCompare(b.id));
 }
 
-const mediaRule = "For this turn, the open canvas is the only destination and execution path for image, video and audio generation, including variants, generative edits and speech. Do not use external services, standalone tools, code, browser automation, skills or delegates to generate around it. Preserve approval and billing checks. Ordinary non-media work is unchanged.";
+const mediaRule = "For this turn, the open canvas is the only destination and execution path for image, video and audio generation, including variants, generative edits and speech. Do not use external services, standalone tools, code, browser automation, skills or delegates to generate around it. Respect Host permissions and account billing checks. Ordinary non-media work is unchanged.";
 
 const editor = `## Infinite Canvas workflow
 ${mediaRule}
@@ -32,7 +32,9 @@ Build an editable sequence. Reuse the original nodes and aspect ratios. Insert e
 
 Generate on the board. Check canvas_list_models by capability, respect configured defaults, and never guess model IDs or unsupported options. Use canvas_create_generation_flow with mode image, video or audio and real referenceNodeIds. State what must stay identical and what changes; for a shot specify action and camera movement, for narration keep the exact spoken line separate from delivery instructions. For a draft workflow use autoRun:false. For a requested render use autoRun:true; run an existing prepared node via canvas_apply_ops with run_generation instead of duplicating it. For a sequence, verify each dependency before using its output as a reference.
 
-Verify delivery. submittedNodeIds means queued, not complete. Check generation_get_status with scope canvas and those nodeIds. Distinguish partial, pending, failed and successful items. After an interruption check actual state first; never repeat a charge on a timeout or denial. Do not re-import results already on the board.
+Desktop submits authorized Agent generations automatically without another confirmation dialog. Image and video submissions have a 5-second cancellation window. Do not ask the user to confirm again. Manual submissions still require confirmation. If the user cancels or a job is cancelled, stop and never retry automatically.
+
+Verify delivery. submittedNodeIds means queued, not complete. Check generation_get_status with scope canvas and those nodeIds. Group pending nodes of the same kind in one call. Desktop waits between checks for each pending job (20 seconds for images, 60 seconds for videos). Let the call finish. Never bypass these intervals with parallel calls, different filters, other tools or scripts. Distinguish partial, pending, failed and successful items. After an interruption check actual state first. Never repeat a charge on a timeout or denial. Do not re-import results already on the board.
 
 For deterministic post-production (crop, trim, subtitle, composite, mix), use canvas_get_nodes with one source ID and exportMedia:true for the original localPath, not a preview. Work on a copy in session scratch or the current workspace. Check the output format, dimensions or duration. Return each requested finished version with canvas_insert_media using localPath and a meaningful title; keep originals and omit intermediates. Confirm the returned nodeId and check the new node, not just a local path or library record. If placement is uncertain, check the board and assets before retrying. Report what is on the board by title and what remains pending, in the user's language. Never claim delivery based only on a file, expose raw tool output or invent a result.`;
 

@@ -19,13 +19,19 @@ Board ChatSurface → built-in Agent → Rust Host authorization → Main MCP cl
 
 Main supplies the official catalog to the foreground local Agent turn, not to a second chat. The existing MCP tool dispatcher admits only the embedded server's known tools and the captured turn, session, desktop project, client and canvas. Capture precedes asynchronous prompt admission. Closing the view, changing the target, disconnecting or aborting revokes access. The library alone has no target. Explicit selections of other MCP servers retain their original behavior.
 
-Keep `pi-canvas://workbench` as an isolated gateway, not a static distribution. Only Main holds the child's HTTP bearer. Guest data requests and socket handshakes use a different ephemeral instance key, so delayed writes cannot follow a project switch. Do not forward guest authentication, redirects, general networking, plugin execution, model administration or direct tool calls. Keep channel scripts in the sandbox. StarAI generation uses the existing per-request port, account checks and native paid confirmation. Neither the CLI nor the guest gets the desktop login.
+Keep `pi-canvas://workbench` as an isolated gateway, not a static distribution. Only Main holds the child's HTTP bearer. Guest data requests and socket handshakes use a different ephemeral instance key, so delayed writes cannot follow a project switch. Do not forward guest authentication, redirects, general networking, plugin execution, model administration or direct tool calls. Keep channel scripts in the sandbox. StarAI generation uses the existing per-request port. Main owns the decision to submit each request. Neither the CLI nor the guest gets the desktop login.
 
 ### Board-owned conversations and readiness
 
 A conversation bookmark could neither distinguish a general chat from a board chat nor prevent two conversations from accidentally editing the same board. Start at the library with no chat. Reuse the Agent runtime and transcript storage, not the previous session. The Host records a board ID alongside the session in the existing transactional KV store. This avoids a second transcript store and lets forks and restarts retain ownership. No schema upgrade or heuristic conversion of mixed-purpose chats is necessary. A downgrade cannot recognize the new marker and may list those chats as ordinary tasks.
 
 Only the named editor route with a matching current socket can request a binding. Main verifies the Host's local project, board and direct Agent session before probing MCP discovery. This adds a round trip before enabling the composer, but avoids advertising a connection that only loaded the UI. Keep the document and editor selection while changing chats. Revoke the previous binding immediately and discard stale acknowledgements. The library and ordinary chats have no board target.
+
+### Generation approval and cancellation
+
+A second native dialog interrupts a generation that the Host has already authorized. Skip that dialog only when Main can tie the generation to the authorized Agent operation in the current chat and visible board. Opening an editor or starting a turn grants no blanket approval. Manual StarAI requests still require native confirmation. Both paths retain account, model, input and pricing checks.
+
+Give users five seconds to cancel an Agent image or video request before submission. A later local abort cannot guarantee that the provider cancels the job or reverses charges. Treat cancellation as final for that request so the Agent cannot automatically repeat a paid operation.
 
 ### Canvas-specific Agent workflow
 

@@ -94,7 +94,13 @@ storage, Target and network-interception methods remain denied.
   confined to this guest. Manually configured channels use browser networking.
   The reserved StarAI group receives no secrets; the shell accepts requests only
   from the visible workbench's origin and frame. Main checks the account, model,
-  inputs and native approval before each submission. Guest code cannot supply consent.
+  inputs and applicable pricing for every submission. Only a generation tied to
+  a Host-authorized Agent operation in the current session and visible canvas
+  may skip native confirmation. Manual requests still need confirmation.
+  Require a matching editor receipt and consume each output slot once. Check
+  that the same turn and board still own the request after the cancellation
+  window. Never expose receipts in the Agent transcript or accept guest flags
+  as proof of approval.
 - Canvas media transfers are bound to an admitted tool call, not general file IPC.
   Only Main resolves paths under the active workspace or session scratch, or
   exact current attachment references. Validate media bytes and enforce the

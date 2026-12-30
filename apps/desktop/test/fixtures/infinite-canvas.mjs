@@ -1,5 +1,5 @@
 // Only the main process holds the CLI's authenticated MCP client.
-export async function exerciseWorkbench(wc, mcp, scratch, rows) {
+export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
   async function until(read, label) {
     const limit = Date.now() + 8_000;
     do {
@@ -133,19 +133,60 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows) {
     await wait(`${boardColor} !== '${lightBoard}'`, "Active editor did not recolor");
     const selected = await call("canvas_get_state", { selectedOnly: true });
     if (selected.nodes[0]?.id !== ids[0]) throw Error("Selection mismatch");
-    const flow = await call("canvas_create_generation_flow", { mode: "image", prompt: "offline image", autoRun: true });
+    const createFlow = mode => call("canvas_create_generation_flow", { mode, prompt: "offline " + mode, autoRun: true });
+    const cancel = async (mode, afterSubmit) => {
+      const flow = await createFlow(mode);
+      if (flow.desktopRuns || !flow.submittedNodeIds?.length) throw Error("Missing or exposed generation receipts");
+      const { x, y } = flow.nodes[0].position;
+      if (!afterSubmit) await call("canvas_apply_ops", { ops: [{ type: "set_viewport", viewport: { x: 118 - x, y: 140 - y, k: 1 } }] });
+      const button = `document.querySelector('[data-starai-cancel="${flow.submittedNodeIds[0]}"]')`;
+      await wait(`${button} && /[1-5]/.test(${button}.textContent)`, "No withdrawal countdown for " + mode);
+      if (!await evaluate(`(() => { const b = ${button}, r = b.getBoundingClientRect();
+        return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`)) throw Error("Inaccessible cancel button");
+      const waiting = call("generation_get_status", { scope: "canvas", nodeIds: flow.submittedNodeIds });
+      if (afterSubmit) await until(() => generation.submitted.includes(mode), "Generation never submitted");
+      await evaluate(`${button}.click()`);
+      await wait(`!${button}`, "Stop did not clear the " + mode + " indicator");
+      const status = await waiting;
+      if (status.summary.cancelled !== 1) throw Error("Wrong cancellation state: " + JSON.stringify(status));
+      if (afterSubmit) await until(() => generation.aborted.includes(mode), "Cancel did not abort transport");
+      else if (generation.submitted.length) throw Error("Charged before the undo deadline");
+    };
+    await cancel("image", false);
+    await cancel("video", false);
+    await cancel("video", true);
+    await call("canvas_apply_ops", { ops: [{ type: "set_viewport", viewport: state.viewport }] });
+    const flow = await createFlow("image");
     if (!flow.submittedNodeIds?.length) throw Error("Generation was not submitted");
-    await until(() => wc.executeJavaScript("window.generated === true"), "StarAI generation did not reach the desktop");
-    await until(async () => {
-      const status = await call("generation_get_status", { scope: "canvas", nodeIds: flow.submittedNodeIds });
-      if (status.summary.failed) throw Error("StarAI fixture generation failed");
-      return status.summary.succeeded === 1;
-    }, "Offline generation did not complete");
+    await until(() => generation.submitted.includes("image"), "StarAI generation did not reach the desktop");
+    const status = await call("generation_get_status", { scope: "canvas", nodeIds: flow.submittedNodeIds });
+    if (status.summary.succeeded !== 1 || generation.dialogs || generation.submitted.join(",") !== "video,image") {
+      throw Error("Unexpected Agent generation: " + JSON.stringify({ status, generation }));
+    }
+    const manual = await evaluate(`new Promise(resolve => {
+      const {port1, port2} = new MessageChannel();
+      port1.onmessage = ({data}) => { port1.close(); resolve(data.result?.cancelled); };
+      parent.postMessage({type:"starai:generate",payload:{kind:"image",model:"gpt-image-2.6-sunburst",
+        prompt:"manual",agent:true,confirm:true}}, "*", [port2]);
+    })`);
+    if (!manual || generation.dialogs !== 1 || generation.submitted.length !== 2) throw Error("Manual confirmation bypassed");
     const originalNode = flow.submittedNodeIds[0];
     const exported = await call("canvas_get_nodes", { ids: [originalNode], exportMedia: true });
     const localPath = exported.localPath;
     const fs = require("node:fs/promises");
     if (!localPath || !localPath.startsWith(await fs.realpath(scratch))) throw Error("No original media in session scratch");
+    const originalBytes = await fs.readFile(localPath);
+    const rerun = await call("canvas_apply_ops", { ops: [{ type: "run_generation", nodeId: originalNode, mode: "image", prompt: "rerun" }] });
+    if (rerun.desktopRuns || rerun.submittedNodeIds[0] !== originalNode) throw Error("Missing or exposed rerun receipt");
+    const stop = `document.querySelector('[data-starai-cancel="${originalNode}"]')`;
+    await wait(`${stop} && /[1-5]/.test(${stop}.textContent)`, "No offscreen undo for a rerun");
+    await until(() => generation.submitted.length === 3, "Image rerun not submitted");
+    await evaluate(`${stop}.click()`);
+    const cancelled = await call("generation_get_status", { scope: "canvas", nodeIds: [originalNode] });
+    if (cancelled.summary.cancelled !== 1 || generation.dialogs !== 1) throw Error("Image rerun not cancelled");
+    await until(() => generation.aborted.includes("image"), "Image rerun transport not stopped");
+    const kept = await call("canvas_get_nodes", { ids: [originalNode], exportMedia: true });
+    if (!(await fs.readFile(kept.localPath)).equals(originalBytes)) throw Error("Cancelling a rerun lost the original image");
     const edited = join(scratch, "edited.png");
     await fs.writeFile(edited, Buffer.from(await evaluate(`(() => { const c = document.createElement('canvas'); c.width=48; c.height=32; c.getContext('2d').fillRect(0,0,48,32); return c.toDataURL().split(',')[1]; })()`), "base64"));
     await denied(call("canvas_insert_media", { localPath: edited, assetId: "invalid" }));

@@ -1,4 +1,6 @@
 import { McpServerClient } from "./plugin-mcp.ts";
+import { CanvasGenerations } from "./infinite-canvas-generations.ts";
+import { CanvasPolling } from "./infinite-canvas-polling.ts";
 import type { CanvasOwner, CanvasProcess, CanvasTarget } from "./infinite-canvas-cli.ts";
 import { callWithCanvasMedia, desktopCanvasSchema, type MediaRoots } from "./infinite-canvas-media.ts";
 
@@ -71,7 +73,10 @@ export class CanvasMcp {
   private target?: Binding;
   private viewSession?: string | null;
   private opening?: { ready: Promise<Binding | undefined>; finish: (binding?: Binding) => void };
-  private turn?: { id: string; client: McpServerClient; names: Set<string>; roots?: MediaRoots; controller: AbortController };
+  private turn?: {
+    id: string; client: McpServerClient; names: Set<string>; roots?: MediaRoots;
+    controller: AbortController; polling: CanvasPolling; generations: CanvasGenerations;
+  };
 
   /** Probe discovery only. All editor reads and writes still require an admitted turn. */
   async connect(binding: Binding) {
@@ -162,7 +167,10 @@ export class CanvasMcp {
       if (target !== this.target || !target.visible() || target.projectPath !== (projectPath ?? null)) return;
       this.cancel(sessionId);
       const client = clientFor(target);
-      const turn = { id: turnId, client, names: new Set<string>(), roots, controller: new AbortController() };
+      const turn = {
+        id: turnId, client, names: new Set<string>(), roots, controller: new AbortController(),
+        polling: new CanvasPolling(), generations: new CanvasGenerations(),
+      };
       this.turn = turn;
       try {
         const catalog = await client.connect();
@@ -181,6 +189,22 @@ export class CanvasMcp {
         return;
       }
     };
+  }
+
+  async claimGeneration(payload: unknown, signal: AbortSignal) {
+    if (!payload || typeof payload !== "object" || !("desktopRun" in payload)) return;
+    const turn = this.turn;
+    if (!turn) throw new DOMException("Canvas generation cancelled", "AbortError");
+    const combined = AbortSignal.any([signal, turn.controller.signal]);
+    return { signal: combined, approve: await turn.generations.claim(payload, combined) };
+  }
+
+  async generationSettled(id: unknown) {
+    const turn = this.turn;
+    if (turn && typeof id === "string") {
+      const nodeId = await turn.generations.settled(id);
+      if (nodeId) turn.polling.completed(nodeId);
+    }
   }
 
   /** Called only after Rust Host permission admission, never from renderer IPC. */
@@ -202,9 +226,17 @@ export class CanvasMcp {
     const signal = turn.controller.signal;
     const result = await callWithCanvasMedia({
       name, args, service: target.service, projectId: target.projectId, sessionId, roots: turn.roots,
-      signal, current, invoke: async input => {
-        current();
-        return turn.client.callTool(name, { ...input, projectId: target.projectId }, signal);
+      signal, current, invoke: input => {
+        const request = async () => {
+          current();
+          const response = await turn.client.callTool(name, { ...input, projectId: target.projectId }, signal);
+          current();
+          // Register pending nodes before an early editor completion can wake their waiters.
+          if (name !== "generation_get_status") turn.polling.observe(name, input, response);
+          return response;
+        };
+        if (name === "generation_get_status") return turn.polling.check(input, signal, request);
+        return turn.generations.dispatch(name, input, target.projectId, current, request);
       },
     }).catch(error => {
       // Replacing a view also aborts in-flight requests. Distinguish that

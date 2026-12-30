@@ -109,6 +109,7 @@ async function run() {
       [locale, { translation: flattenCatalog(catalog) }])) });
   Object.assign(window, { piDesktop: { platform: "darwin", invoke: async () => ({ ok: true, data: { plans: [], todos: [], tasks: [], pages: [], models: [], plugins: [], themes: [] } }), on: () => () => {} } });
   const bridge = (window as unknown as { canvasBridge: { view: typeof api.workbenchView; bind: typeof api.workbenchBind;
+    generate: typeof api.workbenchGenerate; cancel: typeof api.workbenchCancel; settled: typeof api.workbenchSettled;
     create: typeof api.createSession; rename: typeof api.renameSession; remove: typeof api.deleteSession;
     list: typeof api.listSessions; on: typeof window.piDesktop.on } }).canvasBridge;
   const saved = { createSession: api.createSession, deriveSessionTitle: api.deriveSessionTitle, renameSession: api.renameSession,
@@ -276,12 +277,9 @@ async function run() {
       useAppStore.setState({ settings: { defaultMode: "agent", enterToSend: true, onboardingDismissed: true, ...settings, theme } });
     },
   });
-  api.workbenchGenerate = async (_id, input) => {
-    const request = input as { kind: string; model: string };
-    check(request.kind === "image" && request.model === defaults.image, "unexpected canvas model");
-    Object.assign(window, { generated: true });
-    return { files: [{ mimeType: "image/png", bytes: Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), c => c.charCodeAt(0)) }] };
-  };
+  api.workbenchGenerate = bridge.generate;
+  api.workbenchCancel = bridge.cancel;
+  api.workbenchSettled = bridge.settled;
   await exercise.promise;
   Object.assign(api, saved);
   await click(".close-canvas");

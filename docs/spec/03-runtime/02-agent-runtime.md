@@ -24,7 +24,19 @@ user to verify the board before continuing. Never retry automatically.
 
 The workflow distinguishes analysis, draft graphs and paid runs. Resolve the
 selection and real reference IDs, check model capabilities, verify submitted node
-status and report partial results. Preserve sources. For local post-production,
+status and report partial results. Only an authorized run on the current
+session and board can proceed without another native confirmation. Keep
+drafts unsubmitted. A `cancelled` result ends that request. Never resubmit
+it automatically or switch to a different generator.
+
+Main spaces `generation_get_status` calls for known pending jobs within each
+turn. Wait 20 seconds for images and 60 seconds for videos after submission or
+a queued or running result. Group jobs of the same kind. Mixed queries wait
+for the latest matching deadline. Completion can release the wait early.
+Aborting the turn interrupts the wait. The StarAI canvas adapter uses
+the same intervals when polling pending image and video jobs upstream.
+
+Preserve sources. For local post-production,
 `canvas_get_nodes` accepts `exportMedia: true` for one stored media node and
 returns its scratch `localPath`. `canvas_insert_media` accepts `localPath` instead
 of `assetId` or `storageKey`, including `attachment:1` for the first current image.

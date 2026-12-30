@@ -17,10 +17,11 @@ test("sidebar opens the library, board-owned chats connect and the episode studi
   const desktop = join(root, "apps/desktop");
   const temp = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "drama-studio-"));
   try {
-    await bundle({ stdin: { contents: `export * from './infinite-canvas-protocol.ts'; export * from './infinite-canvas-mcp.ts';`,
+    await bundle({ stdin: { contents: `export * from './infinite-canvas-protocol.ts'; export * from './infinite-canvas-mcp.ts'; export * from './ipc/star-ai-ipc.ts';`,
       resolveDir: join(desktop, "electron/main") },
       // Bundle the actual path resolver without pulling the ESM-only Agent sidecar into this CJS harness.
-      alias: { "@pi-desktop/host-runtime": join(root, "packages/host-runtime/src/workspace-files.ts") },
+      alias: { "@pi-desktop/host-runtime": join(root, "packages/host-runtime/src/workspace-files.ts"),
+        "@pi-desktop/agent-runtime": join(root, "packages/agent-runtime/src/image-generation/download.ts") },
       outfile: join(temp, "canvas.cjs"), bundle: true, platform: "node", external: ["electron"] });
     await build({ configFile: false, root: desktop, base: "./", logLevel: "error",
       plugins: [tailwindcss()], esbuild: { jsx: "automatic" },
@@ -37,6 +38,9 @@ test("sidebar opens the library, board-owned chats connect and the episode studi
 if (process.isMainFrame) contextBridge.exposeInMainWorld("canvasBridge", {
   view: view => ipcRenderer.invoke("test-view", view),
   bind: request => ipcRenderer.invoke("test-bind", request),
+  generate: (id, payload) => ipcRenderer.invoke("pi-desktop/starai/workbench-generate", { id, payload }),
+  cancel: id => ipcRenderer.invoke("pi-desktop/starai/workbench-cancel", id),
+  settled: id => ipcRenderer.invoke("pi-desktop/starai/workbench-settled", id),
   create: input => ipcRenderer.invoke("test-create", input),
   rename: (id, title) => ipcRenderer.invoke("test-rename", id, title),
   remove: id => ipcRenderer.invoke("test-delete", id),
@@ -49,7 +53,7 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld("canvasBridge", {
 });`);
     await writeFile(join(temp, "main.cjs"), `
 const { app, BrowserWindow, nativeTheme, protocol, session, ipcMain } = require("electron");
-const { CANVAS_SCHEME_PRIVILEGES, installInfiniteCanvasProtocol, setCanvasView, bindCanvasSession, canvasMcp } = require("./canvas.cjs");
+const { CANVAS_SCHEME_PRIVILEGES, installInfiniteCanvasProtocol, setCanvasView, bindCanvasSession, canvasMcp, registerStarAiIpc } = require("./canvas.cjs");
 protocol.registerSchemesAsPrivileged([CANVAS_SCHEME_PRIVILEGES]);
 const { join } = require("node:path");
 app.commandLine.appendSwitch("force-prefers-reduced-motion");
@@ -82,10 +86,32 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 1280, height: 800, useContentSize: true,
     webPreferences: { sandbox: true, backgroundThrottling: false, preload: join(__dirname, "preload.cjs") } });
   const wc = win.webContents;
+  const generation = { submitted: [], aborted: [], dialogs: 0 };
+  require("electron").dialog.showMessageBox = async () => { generation.dialogs++; return { response: 0 }; };
+  registerStarAiIpc({
+    assertMainWindowSender: e => { if (e.sender !== wc) throw Error("Unexpected sender"); },
+    handleWithEvent: (name, handle) => {
+      if (/workbench-(generate|cancel|settled)$/.test(name)) ipcMain.handle(name, handle);
+    },
+  }, {
+    studioAudio: async () => ({ check() {} }),
+    videoModels: () => [{ model: "minimax-h3", min_images: 0, max_images: 2, max_audio: 1, max_videos: 1,
+      min_seconds: 2, max_seconds: 15, default_seconds: 6, resolutions: ["768p"], ratios: ["16:9"],
+      prices: { "768p": 0.5 }, billing_mode: "per-second" }],
+    studioMedia: {
+      submit: (form, signal) => {
+        const kind = form.get("kind");
+        generation.submitted.push(kind);
+        signal.addEventListener("abort", () => generation.aborted.push(kind), { once: true });
+        return Response.json({ success: true, data: { id: "one", status: kind === "video" || form.get("prompt").includes("rerun") ? "running" : "completed", result_urls: [kind] } });
+      },
+      download: () => new Response(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")),
+    },
+  }, () => null);
   wc.on('console-message', (e) => { if (e.level === 'error') console.error(e.message.slice(0, 340)); });
   await win.loadFile(join(__dirname, 'index.html'));
   await Promise.all([
-    (${exerciseWorkbench.toString()})(wc, canvasMcp, join(__dirname, "data", "scratch", "board-chat-1"), rows),
+    (${exerciseWorkbench.toString()})(wc, canvasMcp, join(__dirname, "data", "scratch", "board-chat-1"), rows, generation),
     wc.executeJavaScript('window.studioTest').then(ok => { if (!ok) throw Error('Studio did not run'); }),
   ]);
   win.destroy();

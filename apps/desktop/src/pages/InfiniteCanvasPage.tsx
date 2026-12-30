@@ -110,6 +110,10 @@ function Workbench({ entry, onFailure }: { entry: string; onFailure: (failed: bo
         setLoaded(true);
         return;
       }
+      if (event.data?.type === "starai:settled" && typeof event.data.id === "string") {
+        void api.workbenchSettled(event.data.id).catch(console.error);
+        return;
+      }
       const [port] = event.ports;
       if (!port || event.data?.type !== "starai:generate") return;
       if (useAppStore.getState().page !== "canvas" || pending.size >= 4) {

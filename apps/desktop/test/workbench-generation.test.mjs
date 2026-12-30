@@ -30,7 +30,7 @@ function fixture() {
       download: kind => kind === "image" ? new Response(png) : new Response(Uint8Array.of(1, 2, 3), { headers: { "content-type": "video/mp4" } }),
     },
   };
-  return { calls, video, logout: () => { active = false; },
+  return { calls, video, transport: account.studioMedia, logout: () => { active = false; },
     run: (payload, confirm = approved, signal = new AbortController().signal) => generateWorkbench(account, payload, confirm, signal) };
 }
 const text = { kind: "text", model: models.modelId, body: { messages: [{ role: "user", content: "hello" }], reasoning_effort: "high" } };
@@ -68,4 +68,50 @@ test("invalid references, revoked terms, declines, cancellation and account chan
   await assert.rejects(f.run(image, approved, AbortSignal.abort()), { name: "AbortError" });
   await assert.rejects(f.run(text, async () => { f.logout(); return true; }), /signed out/);
   assert.equal(f.calls.length, 0);
+});
+
+test("canvas media polls at 20s/60s and never fetches again after abort", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [payload, interval] of [[image, 20_000], [video, 60_000]]) {
+    const { run, transport } = fixture();
+    const controller = new AbortController();
+    let reads = 0;
+    const pending = () => ok({ id: "fixture", status: "running" });
+    transport.submit = pending;
+    transport.get = () => { reads++; return pending(); };
+    const result = run(payload, approved, controller.signal);
+    const tick = async ms => {
+      t.mock.timers.tick(ms);
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    await tick(0);
+    for (const n of [0, 1]) {
+      await tick(interval - 1);
+      assert.equal(reads, n);
+      await tick(1);
+      assert.equal(reads, n + 1);
+    }
+    controller.abort();
+    await assert.rejects(result, { errorCode: "MEDIA_CANCELLED" });
+    await tick(interval * 2);
+    assert.equal(reads, 2);
+  }
+});
+
+test("a late completed response after cancellation cannot download or publish media", async () => {
+  for (const payload of [image, video]) {
+    const { run, transport } = fixture();
+    const controller = new AbortController();
+    const submitted = Promise.withResolvers();
+    const late = Promise.withResolvers();
+    let downloads = 0;
+    transport.submit = () => { submitted.resolve(); return late.promise; };
+    transport.download = () => { downloads++; throw Error("Unexpected download"); };
+    const result = run(payload, approved, controller.signal);
+    await submitted.promise;
+    controller.abort();
+    late.resolve(ok({ id: "fixture", status: "completed", result_urls: ["late"] }));
+    await assert.rejects(result, { errorCode: "MEDIA_CANCELLED" });
+    assert.equal(downloads, 0);
+  }
 });

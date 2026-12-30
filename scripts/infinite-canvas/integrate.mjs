@@ -36,6 +36,50 @@ export async function integrateDesktopModels(root) {
     ['const deleteGroup = (channel: ModelChannel, id: string) => {', 'const deleteGroup = (channel: ModelChannel, id: string) => { if (channel.id === "starai-desktop") return;'],
     ['const addGroup = (channel: ModelChannel) => {', 'const addGroup = (channel: ModelChannel) => { if (channel.id === "starai-desktop") return;'],
   ]);
+  // The guest attaches one ephemeral receipt per node to the MCP result.
+  // Only the Host-admitted invocation in main can redeem its slots.
+  await copyFile(join(import.meta.dirname, "desktop-runs.ts"), join(src, "lib/canvas/desktop-runs.ts"));
+  await adapt("lib/canvas/canvas-agent-ops.ts", [
+    ['import { canvasApply, nodeGenerate }', 'import { receipts } from "./desktop-runs";\nimport { canvasApply, nodeGenerate }'],
+    ['for (const operation of prepared.generations) void executeCommand(nodeGenerate, operation, { scope, session, signal, source: { kind: "agent" } }).catch((error) => console.error("[canvas] generation command", error));',
+      `const runs = prepared.generations.map(({ nodeId, mode: kind }) => ({
+            id: crypto.randomUUID(), nodeId, kind, slots: [] as string[],
+        }));
+        receipts.set(ops, runs);
+        for (const [index, operation] of prepared.generations.entries()) {
+            const desktopRun = runs[index];
+            const runScope = { ...scope, desktopRun };
+            void executeCommand(nodeGenerate, operation, { scope: runScope, session, signal, source: { kind: "agent" } })
+                .catch((error) => console.error("[canvas] generation command", error))
+                .finally(() => window.parent.postMessage({ type: "starai:settled", id: desktopRun.id }, "*"));
+        }`],
+  ]);
+  await adapt("lib/agent/canvas-tools.ts", [
+    ['import { nanoid }', 'import { receipts } from "../canvas/desktop-runs";\nimport { nanoid }'],
+    ['return summarizeCanvasChanges(snapshot, next, ops);', `const desktopRuns = receipts.get(ops);
+    const summary = summarizeCanvasChanges(snapshot, next, ops);
+    return desktopRuns?.length ? { ...summary, desktopRuns: desktopRuns.map(run => ({
+        ...run, slots: run.slots.length ? run.slots : [""],
+    })) } : summary;`],
+  ]);
+  await adapt("pages/canvas/use-canvas-tasks.ts", [
+    ['if (!models.tasks) return { signal };', 'if (!models.tasks) { bindDesktopSlot(owner, signal, slotId); return { signal }; }'],
+    ['import { useEffect, useRef', 'import { bindDesktopSlot } from "@workbench/lib/canvas/desktop-runs";\nimport { useEffect, useRef'],
+  ]);
+  const bindRun = node => `bindDesktopRun(commandContext.scope, controller.signal, () => stopGenerationByRunningId(${node}, new Set([controller])));`;
+  const stopHandlers = ["node", "item"].map(arg => {
+    const check = `if (webVideoSubmissionId) {
+                    const stillPendingSubmission =
+                        session.getSnapshot().nodes.find((${arg})`;
+    return [check, 'if (controller.signal.reason?.message === "task-stop") return;\n                ' + check];
+  });
+  await adapt("pages/canvas/hooks/use-node-generation.ts", [
+    ['import { bindHostActions }', 'import { bindDesktopRun } from "@workbench/lib/canvas/desktop-runs";\nimport { bindHostActions }'],
+    ['new AbortController(), context.signal);', 'new AbortController(), context.signal);\n                ' + bindRun("nodeId")],
+    ['sourceResource.signal]) : generationContext.signal);', 'sourceResource.signal]) : generationContext.signal);\n            ' + bindRun("nodeId")],
+    ['new AbortController(), context?.signal);', 'new AbortController(), context?.signal);\n            ' + bindRun("node.id")],
+    ...stopHandlers,
+  ]);
   await copyFile(join(import.meta.dirname, "starai-adapter.js"), join(src, "services/api/models/starai-adapter.js"));
   await adapt("services/api/models/browser.ts", [
     ['import { network }', 'import { withStarAi } from "./starai-adapter";\nimport { network }'],

@@ -4,6 +4,7 @@ import {
   MAX_IMAGE_REFERENCES, parseImageResolution, STARAI_DEFAULT_IMAGE_RESOLUTION, STARAI_STUDIO_ASPECT_RATIOS,
   STARAI_STUDIO_IMAGE_MODELS, STUDIO_VOICE_MODELS, VIDEO_GENERATION_TIMEOUT_MS,
 } from "@pi-desktop/shared";
+import { CANVAS_POLL_MS } from "../infinite-canvas-polling";
 import type { StarAiAccount } from "../star-ai-account";
 import { audioEnvelope, waitForAudio } from "./audio-generation-service";
 import { detectAudioType } from "./studio-audio-files";
@@ -68,11 +69,11 @@ export async function generateWorkbench(account: Account, input: unknown, approv
   const { kind, model, body, prompt } = input;
   const signal = AbortSignal.any([parent, AbortSignal.timeout(kind === "text" ? 180_000 : VIDEO_GENERATION_TIMEOUT_MS)]);
   signal.throwIfAborted();
-  const login = await account.studioAudio(); // Capture the account before showing a native confirmation.
+  const login = await account.studioAudio(); // Capture the account before awaiting authorization.
   const verify = () => { signal.throwIfAborted(); login.check(); };
   async function confirm(details: Omit<WorkbenchApproval, "model">) {
     verify();
-    check(await approve({ model, ...details }), "Generation cancelled.");
+    if (!await approve({ model, ...details })) throw new DOMException("Generation cancelled.", "AbortError");
     verify();
   }
   if (kind === "text") {
@@ -126,7 +127,7 @@ export async function generateWorkbench(account: Account, input: unknown, approv
     const files: StudioMediaFile[] = [];
     for (let i = 0; i < count; i++) {
       verify();
-      const result = await runStarAiStudioGeneration(account.studioMedia, { kind, model, prompt, aspectRatio, resolution, images }, signal);
+      const result = await runStarAiStudioGeneration(account.studioMedia, { kind, model, prompt, aspectRatio, resolution, images }, signal, { pollIntervalMs: CANVAS_POLL_MS.image });
       files.push(...result.files);
     }
     verify();
@@ -147,7 +148,7 @@ export async function generateWorkbench(account: Account, input: unknown, approv
   await confirm({ description: `${aspectRatio} · ${resolution} · ${seconds}s\n${prompt}`,
     price: formatStarAiMediaPrice(price * (limits.billing_mode === "per-second" ? seconds : 1)), unit: "request" });
   check(JSON.stringify(profile()) === terms, "Video terms changed; review the new price.");
-  const result = await runStarAiStudioGeneration(account.studioMedia, { kind, model, prompt, seconds, resolution, aspectRatio, ...refs }, signal);
+  const result = await runStarAiStudioGeneration(account.studioMedia, { kind, model, prompt, seconds, resolution, aspectRatio, ...refs }, signal, { pollIntervalMs: CANVAS_POLL_MS.video });
   verify();
   return { files: result.files };
 }
