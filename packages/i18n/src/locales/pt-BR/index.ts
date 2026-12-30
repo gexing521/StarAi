@@ -1,4 +1,4 @@
-import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
+import { historyEn } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const ptBR = {
@@ -239,7 +239,6 @@ export const ptBR = {
     pluginMarket: "Mercado de plugins",
     home: "Início",
     newTask: "Nova tarefa",
-    employees: employeesEn.employees.title,
     newProject: "Novo projeto",
     projects: "Projetos",
     remoteProjects: "Remoto",
@@ -379,6 +378,7 @@ export const ptBR = {
     emptyTitleInProject: "O que podemos construir em {{project}}?",
     emptyTitleTemporary: "O que você gostaria de explorar temporariamente?",
     emptyTitleTemporaryScoped: "O que você gostaria de explorar {{scope}}?",
+    archivedConversation: "Esta conversa arquivada é somente para leitura.",
     temporaryScope: "temporariamente",
     placeholder: "Peça ajuda ao StarAI para qualquer tarefa",
     placeholderHome: "Pergunte qualquer coisa",
@@ -1136,7 +1136,6 @@ export const ptBR = {
     sidebarModules: "Módulos da barra lateral",
     sidebarModule: {
       newTask: "Nova tarefa",
-      employees: employeesEn.employees.title,
       drama: "Tela infinita",
       scheduled: "Agendadas",
       pluginMarket: "Marketplace de plugins",
@@ -3390,19 +3389,7 @@ export const ptBR = {
       dismiss: "Dispensar"
     }
   },
-  ...employeesEn,
-  groupChat: {
-    ...employeesLocaleSlice("pt-BR").groupChat,
-    participation: {
-      ...employeesEn.groupChat.participation,
-      reviewIssues: {
-        plan: "Repasse pausado: a atribuição de tarefas ou uma dependência é inválida. Ao continuar, a última entrega é verificada novamente.",
-        delivery: "Repasse pausado: o resultado final ainda não foi verificado. Ao continuar, a última entrega é verificada novamente.",
-        unavailable: "Repasse pausado: a verificação da entrega está temporariamente indisponível. Ao continuar, a última entrega é verificada novamente.",
-        decision: "Repasse pausado: a verificação retornou uma resposta inválida. Ao continuar, a última entrega é verificada novamente.",
-      },
-    },
-  },
+  ...historyEn,
 } satisfies EnglishCatalog;
 
 export default ptBR;

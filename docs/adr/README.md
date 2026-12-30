@@ -26,6 +26,7 @@ git history.
 
 | ID | Title | Status |
 |---|---|---|
+| retire-digital-employees | [Retire digital employees and preserve conversation history](retire-digital-employees.md) | Accepted |
 | managed-infinite-canvas-cli | [Managed Infinite Canvas CLI and turn-scoped MCP](managed-infinite-canvas-cli.md) | Accepted |
 | embedded-infinite-canvas | [A separate origin for the bundled Infinite Canvas web application](embedded-infinite-canvas.md) | Superseded by managed-infinite-canvas-cli |
 | offline-document-preview | [Preview local chat documents in the host file tab](offline-document-preview.md) | Accepted (amends ADR 0241) |
@@ -432,8 +433,8 @@ git history.
 | plugin-transcript-selection-views | [Docked views can accept transcript selections](plugin-transcript-selection-views.md) | Accepted (issue #2395) |
 | opt-in-background-job-continuation | [Opt-in background job continuation](opt-in-background-job-continuation.md) | Proposed (#2143) |
 | plugin-turn-observation-model-context-and-suggestion-targets | [Publish turn observations, scoped model context, and Composer suggestion targets](plugin-turn-observation-model-context-and-suggestion-targets.md) | Accepted (#2470) |
-| employee-job-stage-ceilings | [Employee job scope and group stage ceilings](employee-job-stage-ceilings.md) | Accepted |
-| group-chat-v2-architecture | [StarAI Group Chat v2 Resilience, Durable Run Ledger, and Structured Protocol](group-chat-v2-architecture.md) | Accepted |
+| employee-job-stage-ceilings | [Employee job scope and group stage ceilings](employee-job-stage-ceilings.md) | Superseded by retire-digital-employees |
+| group-chat-v2-architecture | [StarAI Group Chat v2 Resilience, Durable Run Ledger, and Structured Protocol](group-chat-v2-architecture.md) | Superseded by retire-digital-employees |
 | in-chat-quotes | [In-chat quotes as inert prompt attachments](in-chat-quotes.md) | Accepted; amends only the quote portion of ADR 0268 |
 | starai-chat-binding-lifetime | [Managed StarAI chat bindings follow the login and group](starai-chat-binding-lifetime.md) | Accepted |
 | embedded-skydive-planning | [Embed planning in Computer, not a second desktop controller](embedded-skydive-planning.md) | Accepted |

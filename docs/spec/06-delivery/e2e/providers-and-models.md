@@ -29,6 +29,19 @@ For both chat IDs, check the vision badge and send a small PNG to a local mock
 transport. Verify the request includes image data, not just a path. The media
 row stays view-only. A custom text-only binding with the same ID stays text-only.
 
+## E2E-StarAI-managed-chat-compression
+
+Use a fixture relay and the managed loopback route. Send a large Unicode
+chat and verify that the compressed body restores the exact bound JSON,
+including the selected reasoning effort. Confirm that a small follow-up
+uses plain JSON, SSE stays readable, and the transport event contains
+byte counts and timing values without message text or credentials.
+Cancel or sign out during compression and verify zero submissions.
+Reject an upload with HTTP 413 or 415 and verify no retry. Simulate a
+pre-dispatch expiry and verify a single replay of the original gzip bytes.
+
+Coverage: `star-ai-transport-refresh.test.mjs` and `star-ai-chat-recovery.test.mjs`.
+
 ## E2E-StarAI-chat-access-expiry
 
 Send two managed streaming chats through the loopback transport with a fixture

@@ -1,4 +1,4 @@
-import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
+import { historyEn } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const fr = {
@@ -240,7 +240,6 @@ export const fr = {
     "pluginMarket": "Catalogue de plugins",
     "home": "Accueil",
     "newTask": "Nouvelle tâche",
-    employees: employeesEn.employees.title,
     "newProject": "Nouveau projet",
     "projects": "Projets",
     "remoteProjects": "Distant",
@@ -381,6 +380,7 @@ export const fr = {
     "emptyTitleInProject": "Que pouvons-nous construire dans {{project}} ?",
     "emptyTitleTemporary": "Qu'aimeriez-vous explorer temporairement ?",
     "emptyTitleTemporaryScoped": "Qu'aimeriez-vous explorer {{scope}} ?",
+    "archivedConversation": "Cette conversation archivée est en lecture seule.",
     "temporaryScope": "temporairement",
     "placeholder": "Demandez à StarAI de vous aider pour tout",
     "placeholderHome": "Demandez n'importe quoi",
@@ -1139,7 +1139,6 @@ export const fr = {
     sidebarModules: "Modules de la barre latérale",
     sidebarModule: {
       newTask: "Nouvelle tâche",
-      employees: employeesEn.employees.title,
       drama: "Toile infinie",
       scheduled: "Planifiées",
       pluginMarket: "Marketplace de plugins",
@@ -3420,19 +3419,7 @@ sklm: {
       "dismiss": "Ignorer"
     }
   },
-  ...employeesEn,
-  groupChat: {
-    ...employeesLocaleSlice("fr").groupChat,
-    participation: {
-      ...employeesEn.groupChat.participation,
-      reviewIssues: {
-        plan: "Relais suspendu : l'attribution des tâches ou une dépendance est invalide. En continuant, la dernière livraison est vérifiée à nouveau.",
-        delivery: "Relais suspendu : le résultat final n'est pas encore vérifié. En continuant, la dernière livraison est vérifiée à nouveau.",
-        unavailable: "Relais suspendu : la vérification de la livraison est temporairement indisponible. En continuant, la dernière livraison est vérifiée à nouveau.",
-        decision: "Relais suspendu : la vérification a renvoyé une réponse invalide. En continuant, la dernière livraison est vérifiée à nouveau.",
-      },
-    },
-  },
+  ...historyEn,
 } satisfies EnglishCatalog;
 
 export default fr;

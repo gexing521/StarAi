@@ -1,24 +1,17 @@
 use super::*;
 
 #[test]
-fn target_group_session_runs_in_place_and_stays_visible_in_sidebar() {
+fn target_direct_session_runs_in_place_and_stays_visible_in_sidebar() {
     let dir = tempfile::tempdir().unwrap();
     let mut st = AppState::open(dir.path()).unwrap();
     st.handshook = true;
 
-    let group = sessions::create_session(
+    let direct = sessions::create_session(
         &st.db,
         Some("Release War Room".into()),
         Some("agent".into()),
         None,
         None,
-        None,
-    )
-    .unwrap();
-    sessions::update_session_group_config(
-        &st.db,
-        &group.id,
-        &json!({ "mode": "discuss", "memberIds": ["pm", "eng"], "leaderId": "pm" }),
         None,
     )
     .unwrap();
@@ -31,44 +24,47 @@ fn target_group_session_runs_in_place_and_stays_visible_in_sidebar() {
             "prompt": "Summarize yesterday's blockers",
             "cadence": "daily",
             "schedule": { "hour": 9, "minute": 30, "weekday": 0 },
-            "targetSessionId": group.id,
+            "targetSessionId": direct.id,
             "maxConsecutiveFailures": 3
         }),
     )
     .unwrap()["task"]
         .clone();
     let task_id = created["id"].as_str().unwrap();
-    assert_eq!(created["targetSessionId"], json!(group.id));
+    assert_eq!(created["targetSessionId"], json!(direct.id));
     assert_eq!(created["maxConsecutiveFailures"], json!(3));
 
     let count_before = sessions::list_sessions(&st.db).unwrap().len();
     let launch = handle(&st, "scheduled.run", json!({ "id": task_id })).unwrap();
-    assert_eq!(launch["sessionId"], json!(group.id));
-    assert_eq!(launch["sessionKind"], json!("group"));
+    assert_eq!(launch["sessionId"], json!(direct.id));
+    assert_eq!(launch["sessionKind"], json!("direct"));
     assert_eq!(
         sessions::list_sessions(&st.db).unwrap().len(),
         count_before,
-        "targeting an existing group session must not spawn a new session"
+        "targeting an existing direct session must not spawn a new session"
     );
 
     let summary = sessions::list_sessions(&st.db)
         .unwrap()
         .into_iter()
-        .find(|s| s.id == group.id)
-        .expect("group session stays listed");
+        .find(|s| s.id == direct.id)
+        .expect("direct session stays listed");
     assert!(
         !summary.scheduled_run,
-        "targeted group sessions must not be hidden as automation-only runs"
+        "targeted direct sessions must not be hidden as automation-only runs"
     );
-    let detail = sessions::get_session(&st.db, &group.id).unwrap().unwrap();
+    let detail = sessions::get_session(&st.db, &direct.id).unwrap().unwrap();
     assert!(!detail.summary.scheduled_run);
     let page = crate::session_search::search(&st.db, "Release War Room", 0, 10).unwrap();
     let hit = page
         .hits
         .iter()
-        .find(|hit| hit.session.id == group.id)
+        .find(|hit| hit.session.id == direct.id)
         .unwrap();
-    assert!(!hit.session.scheduled_run, "search must not hide the group");
+    assert!(
+        !hit.session.scheduled_run,
+        "search must not hide the target chat"
+    );
 
     handle(
         &st,
@@ -78,11 +74,14 @@ fn target_group_session_runs_in_place_and_stays_visible_in_sidebar() {
     .unwrap();
 
     // Missing target session fails explicitly without creating a stray session.
-    sessions::delete_session(&st.db, &group.id).unwrap();
+    sessions::delete_session(&st.db, &direct.id).unwrap();
     let paused = scheduled::get_task(&st.db, task_id).unwrap().unwrap();
     assert!(!paused.enabled);
     assert_eq!(paused.auto_paused_reason.as_deref(), Some("target_missing"));
-    assert_eq!(paused.target_session_id.as_deref(), Some(group.id.as_str()));
+    assert_eq!(
+        paused.target_session_id.as_deref(),
+        Some(direct.id.as_str())
+    );
     let history = scheduled::list_runs(&st.db, Some(task_id), 10).unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].status, "completed");
@@ -94,13 +93,6 @@ fn target_group_session_runs_in_place_and_stays_visible_in_sidebar() {
         json!("SCHEDULE_TARGET_SESSION_NOT_FOUND")
     );
     let next = sessions::create_session(&st.db, None, None, None, None, None).unwrap();
-    sessions::update_session_group_config(
-        &st.db,
-        &next.id,
-        &json!({ "memberIds": ["pm", "eng"] }),
-        None,
-    )
-    .unwrap();
     let rebind = json!({ "id": task_id, "targetSessionId": next.id });
     let updated = handle(&st, "scheduled.update", rebind).unwrap();
     assert_eq!(updated["task"]["enabled"], false);
@@ -109,7 +101,7 @@ fn target_group_session_runs_in_place_and_stays_visible_in_sidebar() {
     assert_eq!(resumed["task"]["enabled"], true);
     let rebound = handle(&st, "scheduled.run", json!({"id":task_id})).unwrap();
     assert_eq!(rebound["sessionId"], next.id);
-    assert_eq!(rebound["sessionKind"], "group");
+    assert_eq!(rebound["sessionKind"], "direct");
 }
 
 #[test]
@@ -117,13 +109,6 @@ fn reuse_after_unbinding_does_not_send_a_direct_prompt_into_the_former_group() {
     let dir = tempfile::tempdir().unwrap();
     let st = AppState::open(dir.path()).unwrap();
     let group = sessions::create_session(&st.db, None, None, None, None, None).unwrap();
-    sessions::update_session_group_config(
-        &st.db,
-        &group.id,
-        &json!({ "memberIds": ["pm", "eng"] }),
-        None,
-    )
-    .unwrap();
     let task = handle(
         &st,
         "scheduled.create",
@@ -133,13 +118,35 @@ fn reuse_after_unbinding_does_not_send_a_direct_prompt_into_the_former_group() {
     .unwrap();
     let id = &task["task"]["id"];
     let run = handle(&st, "scheduled.run", json!({ "id": id })).unwrap();
-    assert_eq!(run["sessionKind"], "group");
+    assert_eq!(run["sessionKind"], "direct");
     handle(
         &st,
         "scheduled.finishRun",
         json!({ "runId": run["runId"], "status": "completed" }),
     )
     .unwrap();
+    // Simulate an older version converting the bound session to a group.
+    st.db
+        .conn()
+        .execute(
+            "UPDATE sessions SET session_kind='group' WHERE id=?1",
+            [&group.id],
+        )
+        .unwrap();
+    scheduled::automation::recover(&st.db).unwrap();
+    let paused = scheduled::get_task(&st.db, id.as_str().unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(!paused.enabled);
+    assert_eq!(paused.auto_paused_reason.as_deref(), Some("target_missing"));
+    assert!(handle(&st, "scheduled.run", json!({ "id": id })).is_err());
+    assert!(handle(
+        &st,
+        "scheduled.create",
+        json!({ "prompt":"New", "targetSessionId":group.id })
+    )
+    .is_err());
+    assert_eq!(sessions::list_sessions(&st.db).unwrap().len(), 1);
     handle(
         &st,
         "scheduled.update",

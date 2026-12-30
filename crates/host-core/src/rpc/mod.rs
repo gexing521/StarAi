@@ -2,10 +2,8 @@ mod background_continuations;
 mod background_jobs;
 mod computer_rpc;
 mod config_sync_rpc;
-mod employee_rpc;
 mod file_batches;
 mod gen_ui;
-mod group_runs_rpc;
 mod market_browse_rpc;
 mod modes_rpc;
 mod plugin_reviews_rpc;
@@ -2925,15 +2923,6 @@ async fn handle_request(
                 permission_mode,
                 fast_mode,
             )?;
-            let session = if let Some(kind) = params.get("sessionKind").and_then(|v| v.as_str()) {
-                let employee_id = params.get("employeeId").and_then(|v| v.as_str());
-                let group_config = params.get("groupConfig");
-                sessions::set_session_identity(&st.db, &session.id, kind, employee_id, group_config)
-                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?
-                    .unwrap_or(session)
-            } else {
-                session
-            };
             let Some(project) = isolated_project else {
                 let session = remote_tools::decorate_session(
                     &st.db,
@@ -2950,47 +2939,6 @@ async fn handle_request(
                 .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?;
             let session = remote_tools::session_value(&st.db, session)?;
             Ok(json!({ "session": session, "worktree": created }))
-        }
-        "session.updateGroupConfig" => {
-            let session_id = params
-                .get("sessionId")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
-            let group_config = params
-                .get("groupConfig")
-                .filter(|v| v.is_object())
-                .ok_or_else(|| rpc_err(1002, "groupConfig object required", "INVALID_PARAMS"))?;
-            let title = params.get("title").and_then(|v| v.as_str());
-            let st = state.lock().await;
-            let session =
-                sessions::update_session_group_config(&st.db, session_id, group_config, title)
-                    .map_err(session_collaboration_rpc_err)?
-                    .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?;
-            let session = remote_tools::decorate_session(
-                &st.db,
-                serde_json::to_value(session)
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
-            )?;
-            Ok(json!({ "session": session }))
-        }
-        "employee.knowledgeIndex" => employee_rpc::knowledge_index(&params),
-        "employee.knowledgeSearch" => employee_rpc::knowledge_search(&params),
-        "employee.knowledgeRead" => employee_rpc::knowledge_read(&params),
-        "groupRuns.get" => {
-            let st = state.lock().await;
-            group_runs_rpc::get(&st.db, &params)
-        }
-        "groupRuns.list" => {
-            let st = state.lock().await;
-            group_runs_rpc::list(&st.db)
-        }
-        "groupRuns.upsert" => {
-            let st = state.lock().await;
-            group_runs_rpc::upsert(&st.db, &params)
-        }
-        "groupRuns.delete" => {
-            let st = state.lock().await;
-            group_runs_rpc::delete(&st.db, &params)
         }
         "session.fork" => {
             let session_id = params
@@ -3253,30 +3201,6 @@ async fn handle_request(
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": true, "insertedUserMessageId": inserted_user_message_id }))
-        }
-        "session.replaceAssistantMessage" => {
-            let session_id = params
-                .get("sessionId")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
-            let message: UiMessage = serde_json::from_value(
-                params
-                    .get("message")
-                    .cloned()
-                    .ok_or_else(|| rpc_err(1002, "message required", "INVALID_PARAMS"))?,
-            )
-            .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
-            let st = state.lock().await;
-            let replaced = sessions::replace_assistant_message(&st.db, session_id, &message)
-                .map_err(|e| {
-                    let text = e.to_string();
-                    if text.starts_with("INVALID_PARAMS") {
-                        rpc_err(1002, text, "INVALID_PARAMS")
-                    } else {
-                        rpc_err(1000, text, "INTERNAL")
-                    }
-                })?;
-            Ok(json!({ "ok": true, "replaced": replaced }))
         }
         "session.saveInflightMessage" => {
             let session_id = params
@@ -3784,6 +3708,8 @@ async fn handle_request(
                     rpc_err(1008, message, "IDEMPOTENCY_CONFLICT")
                 } else if message.starts_with("session not found") {
                     rpc_err(1007, message, "SESSION_NOT_FOUND")
+                } else if message.starts_with("PERMISSION_DENIED:") {
+                    rpc_err(1003, message, "PERMISSION_DENIED")
                 } else {
                     rpc_err(1000, message, "INTERNAL")
                 }
@@ -3891,7 +3817,6 @@ async fn handle_request(
             Ok(json!({ "ok": true }))
         }
 
-        "search.group" => search_rpc::group(&state, &params).await,
         "search.sessions" => search_rpc::sessions(&state, &params).await,
         "search.context" => {
             let session_id = params
@@ -7198,85 +7123,6 @@ mod tests {
         )
         .await
         .unwrap();
-    }
-
-    #[tokio::test]
-    async fn replace_assistant_message_keeps_position_and_rejects_other_rows() {
-        let data_dir = tempfile::tempdir().unwrap();
-        let mut app_state = AppState::open(data_dir.path()).unwrap();
-        app_state.handshook = true;
-        let session = sessions::create_session_with_options(&app_state.db, Default::default())
-            .unwrap()
-            .id;
-        let state = Arc::new(Mutex::new(app_state));
-        let call = |method: &'static str, params: Value| {
-            let state = state.clone();
-            async move { handle_request(state, method, params, mpsc::unbounded_channel().0).await }
-        };
-        let reply = |id: &str, content: &str| {
-            json!({
-                "id": id, "role": "assistant", "content": content,
-                "createdAt": "2025-05-01T00:00:01Z", "status": "complete"
-            })
-        };
-        append_test_message(state.clone(), &session, "u1").await;
-        for (id, content) in [("a1", "first"), ("a2", "second")] {
-            call(
-                "session.appendMessage",
-                json!({ "sessionId": session, "message": reply(id, content) }),
-            )
-            .await
-            .unwrap();
-        }
-
-        let replaced = call(
-            "session.replaceAssistantMessage",
-            json!({ "sessionId": session, "message": reply("a1", "regenerated") }),
-        )
-        .await
-        .unwrap();
-        assert_eq!(replaced["replaced"], true);
-        let detail = sessions::get_session(&state.lock().await.db, &session)
-            .unwrap()
-            .unwrap();
-        let rows: Vec<_> = detail
-            .messages
-            .iter()
-            .map(|m| (m.id.as_str(), m.content.as_str()))
-            .collect();
-        assert_eq!(
-            rows,
-            [("u1", "hello"), ("a1", "regenerated"), ("a2", "second")]
-        );
-
-        let user = call(
-            "session.replaceAssistantMessage",
-            json!({ "sessionId": session, "message": reply("u1", "spoofed") }),
-        )
-        .await
-        .unwrap();
-        assert_eq!(user["replaced"], false);
-        let missing = call(
-            "session.replaceAssistantMessage",
-            json!({ "sessionId": session, "message": reply("absent", "x") }),
-        )
-        .await
-        .unwrap();
-        assert_eq!(missing["replaced"], false);
-        let mut streaming = reply("a2", "partial");
-        streaming["status"] = json!("streaming");
-        assert!(call(
-            "session.replaceAssistantMessage",
-            json!({ "sessionId": session, "message": streaming }),
-        )
-        .await
-        .is_err());
-        let detail = sessions::get_session(&state.lock().await.db, &session)
-            .unwrap()
-            .unwrap();
-        assert_eq!(detail.messages.len(), 3);
-        assert_eq!(detail.messages[0].content, "hello");
-        assert_eq!(detail.messages[2].content, "second");
     }
 
     #[tokio::test]

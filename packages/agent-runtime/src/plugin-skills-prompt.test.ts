@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   pluginSkillsPrompt,
+  selectSkillDescriptions,
   pluginSkillsPromptSections,
   SKILL_TOOL_NAME,
   type PluginSkillDef,
@@ -16,6 +17,23 @@ const skills: PluginSkillDef[] = [
 ];
 
 describe("pluginSkillsPrompt", () => {
+  it("keeps large catalogs discoverable and limits full descriptions to relevant entries", () => {
+    const many = Array.from({ length: 87 }, (_, i) => ({
+      id: "helper-" + i, name: "Helper " + i, description: "Irrelevant long description. ".repeat(12),
+    }));
+    many.push({ id: "demo/delivery", name: "Delivery", description: "Check shipments and 物流轨迹." });
+    const selected = selectSkillDescriptions(many, "帮忙查询物流轨迹");
+    const sections = pluginSkillsPromptSections(many, selected);
+    expect(sections["skill:demo/delivery"]).toContain("Check shipments");
+    expect(sections["skill:helper-25"]).toContain("helper-25");
+    expect(Object.values(sections).join("").length).toBeLessThan(6000);
+    expect(pluginSkillsPromptSections(many, selectSkillDescriptions(many, "/skill:helper-25"))["skill:helper-25"]).toContain("Irrelevant");
+    expect(pluginSkillsPromptSections([...many].reverse(), selected)).toEqual(sections);
+    expect(pluginSkillsPrompt(many)).not.toContain("Irrelevant");
+    expect(selectSkillDescriptions(many, "irrelevant long")).toHaveLength(6);
+    expect(selectSkillDescriptions(many, "物流轨迹更新", selected)).toBe(selected);
+  });
+
   it("returns nothing when no plugin taught a skill", () => {
     expect(pluginSkillsPrompt([])).toBeUndefined();
   });

@@ -80,8 +80,8 @@ journeys cover successful reads, saves and directory browsing.
 - Stream two Reads reusing an ID in consecutive replies. Check for two distinct
   final call IDs, each executed once after admission. Mix a Read with
   `EnterPlanMode` in one response: the error must reach the model without a
-  Host read. In a group, cancel the last queued writer while the first writer
-  is held; a subsequent read must wait until the first writer finishes.
+  Host read. Inspect the initial request for guidance to batch independent
+  Read, Glob and Grep calls.
 
 - Use isolated data/project paths and a local provider; no production profiles.
 - Run scripts/e2e-parallel-read-batches.mjs after building shared, agent-runtime
@@ -2271,7 +2271,7 @@ are withdrawn with ADR 0165.
   then switch to a session without the project.
   11) Move a project PDF with spaces and Unicode in its filename to another
   folder. Click an older relative Markdown link, cancel, then select the new
-  path. Click an absolute inline path to an absent file in a group reply.
+  path. Click an absolute inline path to an absent file in an assistant reply.
   Test a fresh search after a move and the optional search draft.
 - **Expected**:
   - Opening the session paints the transcript without throwing.
@@ -2992,6 +2992,10 @@ permission-request UI below has isolated fixture automation.
   `minCompleted: 1`; start a second service, time out with `mode: any` and the
   same defaults, stop with empty `delegationIds`, and confirm it is stopped.
   Both plain and model-generated redundant forms retain independent coverage.
+- Check that an explicit background start, a timed-out running snapshot and
+  a yielded Bash result suggest a single default wait. Read an independent
+  file before calling TaskWait with just the yielded job. Verify the final
+  result omits the hint, preserves both output tails and reports the exit code.
 - Expected: correct exit code and both final tails, per-stream UTF-8 limits,
   cross-session list/read/stop isolation, timeout and default stop preserve Bash,
   explicit stop reaches terminal state, repeated reads and desktop output agree.

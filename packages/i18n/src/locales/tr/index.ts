@@ -1,4 +1,4 @@
-import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
+import { historyEn } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const tr = {
@@ -249,7 +249,6 @@ export const tr = {
     pluginMarket: "Eklenti pazarı",
     home: "Ana sayfa",
     newTask: "Yeni görev",
-    employees: employeesEn.employees.title,
     newProject: "Yeni proje",
     projects: "Projeler",
     remoteProjects: "Uzak",
@@ -389,6 +388,7 @@ export const tr = {
     emptyTitleInProject: "{{project}} içinde ne oluşturalım?",
     emptyTitleTemporary: "Geçici olarak neyi keşfetmek istersiniz?",
     emptyTitleTemporaryScoped: "{{scope}} neyi keşfetmek istersiniz?",
+    archivedConversation: "Arşivlenen bu konuşma salt okunurdur.",
     temporaryScope: "Geçici olarak",
     placeholder: "StarAI’tan herhangi bir konuda yardım isteyin",
     placeholderHome: "Bir şey sorun",
@@ -1146,7 +1146,6 @@ export const tr = {
     sidebarModules: "Kenar çubuğu modülleri",
     sidebarModule: {
       newTask: "Yeni görev",
-      employees: employeesEn.employees.title,
       drama: "Sonsuz tuval",
       scheduled: "Zamanlanmış",
       pluginMarket: "Eklenti pazarı",
@@ -3455,19 +3454,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       dismiss: "Kapat",
     },
   },
-  ...employeesEn,
-  groupChat: {
-    ...employeesLocaleSlice("tr").groupChat,
-    participation: {
-      ...employeesEn.groupChat.participation,
-      reviewIssues: {
-        plan: "Devir duraklatıldı: görev ataması veya bir bağımlılık geçersiz. Devam edildiğinde son teslimat yeniden incelenir.",
-        delivery: "Devir duraklatıldı: nihai sonuç henüz doğrulanmadı. Devam edildiğinde son teslimat yeniden incelenir.",
-        unavailable: "Devir duraklatıldı: teslimat incelemesi geçici olarak kullanılamıyor. Devam edildiğinde son teslimat yeniden incelenir.",
-        decision: "Devir duraklatıldı: inceleme geçersiz bir yanıt döndürdü. Devam edildiğinde son teslimat yeniden incelenir.",
-      },
-    },
-  },
+  ...historyEn,
 } satisfies EnglishCatalog;
 
 export default tr;

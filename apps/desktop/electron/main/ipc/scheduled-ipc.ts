@@ -1,13 +1,12 @@
 import { IPC } from "@pi-desktop/shared";
 import type { HostProcess } from "../host-process";
 import type { IpcRegistrar } from "./types";
-import { executeScheduledTask, type DispatchGroup } from "../runtime/scheduled-runner";
+import { executeScheduledTask } from "../runtime/scheduled-runner";
 
 export type ScheduledIpcDependencies = {
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
   scheduledRunsBySession: Map<string, string>;
-  dispatchGroup: DispatchGroup;
   invoke: (channel: string, args: readonly unknown[]) => Promise<unknown>;
   isQuitting: () => boolean;
 };
@@ -16,7 +15,6 @@ export function registerScheduledIpc({
   registrar,
   getHost,
   scheduledRunsBySession,
-  dispatchGroup,
   invoke,
   isQuitting,
 }: ScheduledIpcDependencies): void {
@@ -48,9 +46,7 @@ export function registerScheduledIpc({
     return executeScheduledTask({
       host, id, automatic, runs: scheduledRunsBySession,
       isCurrent: () => !isQuitting() && getHost() === host,
-      dispatchGroup,
-      // The legacy run endpoint prepares direct prompts for the caller. Group
-      // runs must always be bound to a specific orchestrator turn here.
+      // The legacy run endpoint prepares the prompt for the caller.
       prompt: async (sessionId, content) => {
         if (!prepareOnly) await invoke(IPC.invoke.agentPrompt, [{ sessionId, content }]);
       },

@@ -1424,7 +1424,7 @@ pub fn recover_orphaned_sessions(db: &Database) -> Result<usize> {
 }
 
 fn ensure_session_for_append(db: &Database, session_id: &str) -> Result<String> {
-    match session_created_at(db, session_id) {
+    match transcript_timestamp(db, session_id, true) {
         Ok(created) => Ok(created),
         Err(error) if error.to_string().starts_with("session not found") => {
             if restore_orphaned_session(db, session_id)? {
@@ -1448,12 +1448,21 @@ fn ensure_session_for_append(db: &Database, session_id: &str) -> Result<String> 
 /// The session's created_at (RFC3339, used as the transcript header stamp) —
 /// doubles as the existence check before any transcript file is touched.
 fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
-    let ms: Option<i64> = db
+    transcript_timestamp(db, session_id, false)
+}
+
+// Check write access in the same lookup as the transcript header. Recovery
+// still needs to distinguish an archived row from a missing one.
+fn transcript_timestamp(db: &Database, session_id: &str, writing: bool) -> Result<String> {
+    let row: Option<(i64, bool)> = db
         .conn()
-        .prepare_cached("SELECT created_at FROM sessions WHERE id = ?1")?
-        .query_row(params![session_id], |r| r.get(0))
+        .prepare_cached("SELECT created_at, session_kind = 'direct' FROM sessions WHERE id = ?1")?
+        .query_row(params![session_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?;
-    ms.map(ms_to_ts)
+    if writing && matches!(row, Some((_, false))) {
+        return Err(anyhow!("PERMISSION_DENIED: retired chat, fork to continue"));
+    }
+    row.map(|(ms, _)| ms_to_ts(ms))
         .ok_or_else(|| anyhow!("session not found: {session_id}"))
 }
 
@@ -1660,69 +1669,6 @@ pub(crate) fn create_scoped_session(
         employee_id: None,
         group_config: None,
     })
-}
-
-/// Bind a session's AI Employee or Group Chat identity (`session_kind`,
-/// `employee_id`, `group_config_json`) atomically.
-pub fn set_session_identity(
-    db: &Database,
-    id: &str,
-    session_kind: &str,
-    employee_id: Option<&str>,
-    group_config: Option<&Value>,
-) -> Result<Option<SessionSummary>> {
-    let kind = match session_kind {
-        "direct" | "employee" | "group" => session_kind,
-        other => return Err(anyhow!("invalid sessionKind: {other}")),
-    };
-    let employee_id = employee_id
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    let group_json = group_config
-        .filter(|value| !value.is_null())
-        .map(serde_json::to_string)
-        .transpose()?;
-    let updated = db
-        .conn()
-        .prepare_cached(
-            "UPDATE sessions
-             SET session_kind = ?2, employee_id = ?3, group_config_json = ?4, updated_at = ?5
-             WHERE id = ?1 AND deleted_at IS NULL",
-        )?
-        .execute(params![id, kind, employee_id, group_json, now_ms()])?;
-    if updated == 0 {
-        return Ok(None);
-    }
-    session_summary(db, id)
-}
-
-/// Update `group_config_json` (and optional title) on an existing group session.
-pub fn update_session_group_config(
-    db: &Database,
-    id: &str,
-    group_config: &Value,
-    title: Option<&str>,
-) -> Result<Option<SessionSummary>> {
-    if session_has_running_turn(db, id)? {
-        return Err(anyhow!("AGENT_BUSY"));
-    }
-    let clipped = title
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(|t| t.chars().take(MAX_SESSION_TITLE_CHARS).collect::<String>());
-    let updated = db
-        .conn()
-        .prepare_cached(
-            "UPDATE sessions SET session_kind = 'group', employee_id = NULL, group_config_json = ?2,
-                title = COALESCE(?3, title), updated_at = ?4,
-                title_source = CASE WHEN ?3 IS NULL THEN title_source ELSE 'manual' END
-             WHERE id = ?1 AND deleted_at IS NULL",
-        )?
-        .execute(params![id, serde_json::to_string(group_config)?, clipped, now_ms()])?;
-    if updated == 0 {
-        return Ok(None);
-    }
-    session_summary(db, id)
 }
 
 /// The persisted per-session permission mode, or None for unknown sessions.
@@ -2067,12 +2013,10 @@ pub fn fork_session_through(
                 "INSERT INTO sessions (
                     id, title, project_id, provider_id, model_id, mode, thinking_level,
                     permission_mode, fast_mode, mode_snapshot_hash, source, pinned, last_seq,
-                    session_kind, employee_id, group_config_json,
                     created_at, updated_at
                  )
                  SELECT ?1, ?2, project_id, provider_id, model_id, mode, thinking_level,
                         permission_mode, fast_mode, mode_snapshot_hash, NULL, 0, ?3,
-                        session_kind, employee_id, group_config_json,
                         ?4, ?4
                  FROM sessions WHERE id = ?5",
             )?
@@ -2114,9 +2058,10 @@ pub fn fork_session_through(
         canvas_id: source.summary.canvas_id,
         // A new or forked session starts without a worktree (ADR 0329).
         worktree: None,
-        session_kind: source.summary.session_kind,
-        employee_id: source.summary.employee_id,
-        group_config: source.summary.group_config,
+        // Legacy conversations can be continued in a fork without reactivating staff.
+        session_kind: Some("direct".into()),
+        employee_id: None,
+        group_config: None,
     };
     let messages = records.into_iter().map(record_to_ui).collect();
     Ok(ForkSessionResult::Created(Box::new(SessionDetail {
@@ -2914,7 +2859,7 @@ pub fn save_inflight_message(
     turn_id: Option<&str>,
     message: &UiMessage,
 ) -> Result<bool> {
-    session_created_at(db, session_id)?;
+    transcript_timestamp(db, session_id, true)?;
     if message.role != "assistant" {
         return Err(anyhow!("in-flight checkpoint must be an assistant message"));
     }
@@ -3070,7 +3015,7 @@ pub fn append_compaction(
     {
         return Err(anyhow!("invalid compaction record"));
     }
-    let session_created = session_created_at(db, session_id)?;
+    let session_created = transcript_timestamp(db, session_id, true)?;
     transcripts::append_compaction(db.data_dir(), session_id, &session_created, compaction)
 }
 
@@ -3151,39 +3096,6 @@ pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage])
     rewrite_transcript(db, session_id, messages, &[])
 }
 
-/// Replace one settled assistant reply in place, keeping its id and position.
-/// Group chat regenerates a single member's reply this way. An absent row, or
-/// a row that is not an assistant reply, is left untouched and reports false.
-pub fn replace_assistant_message(
-    db: &Database,
-    session_id: &str,
-    message: &UiMessage,
-) -> Result<bool> {
-    model_system::validate(message)?;
-    if message.role != "assistant" || message.status.as_deref() == Some("streaming") {
-        return Err(anyhow!(
-            "INVALID_PARAMS: only a settled assistant reply can replace another"
-        ));
-    }
-    let role: Option<String> = db
-        .conn()
-        .prepare_cached("SELECT role FROM messages WHERE id = ?1 AND session_id = ?2")?
-        .query_row(params![message.id, session_id], |row| row.get(0))
-        .optional()?;
-    if role.as_deref() != Some("assistant") {
-        return Ok(false);
-    }
-    let (record, text) = ui_to_record(message);
-    if !transcripts::update_message(db.data_dir(), session_id, &record)? {
-        return Ok(false);
-    }
-    db.conn().execute(
-        "UPDATE messages SET text = ?3, is_error = ?4, streaming = 0 WHERE session_id = ?1 AND id = ?2",
-        params![session_id, record.id, text, record.is_error],
-    )?;
-    Ok(true)
-}
-
 /// Rewrite the transcript and reseat the index rows.
 ///
 /// `already_stored` names families the caller stored on its own way here, so
@@ -3194,6 +3106,7 @@ fn rewrite_transcript(
     messages: &[UiMessage],
     already_stored: &[String],
 ) -> Result<()> {
+    require_direct_session(db, session_id)?;
     // The guard writes from the OLD transcript, so it has to read it before the
     // rewrite below replaces it — and only when a family is actually dropped.
     if !dropped_revision_roots(db, session_id, messages, already_stored)?.is_empty() {
@@ -3212,7 +3125,7 @@ fn rewrite_transcript(
 
 /// The rewrite itself, with no regard for the revisions the caller drops.
 fn rewrite_transcript_body(db: &Database, session_id: &str, messages: &[UiMessage]) -> Result<()> {
-    let session_created = session_created_at(db, session_id)?;
+    let session_created = transcript_timestamp(db, session_id, true)?;
     crate::session_collaboration::validate_replacement(db, session_id, messages)?;
     let (records, texts) = records_and_texts(messages);
     let compactions: Vec<CompactionRecord> =
@@ -3320,6 +3233,7 @@ pub fn truncate_from(
             }
         },
     };
+    require_direct_session(db, session_id)?;
     let discarded = &messages[cut..];
     if discarded
         .first()
@@ -3523,6 +3437,7 @@ pub fn save_message_revision(
     if messages.is_empty() {
         return Err(anyhow!("messages required"));
     }
+    require_direct_session(db, session_id)?;
     let conn = db.conn();
     let next_index: i64 = conn
         .query_row(
@@ -3625,6 +3540,7 @@ pub fn refresh_message_revision(
     if messages.is_empty() {
         return Err(anyhow!("messages required"));
     }
+    require_direct_session(db, session_id)?;
     let conn = db.conn();
     let (is_active, created): (i64, i64) = conn
         .query_row(
@@ -4016,7 +3932,7 @@ fn activate_message_revision_with_prefix(
     revision_index: i64,
     prefix: Option<&[UiMessage]>,
 ) -> Result<Vec<UiMessage>> {
-    let session_created = session_created_at(db, session_id)?;
+    let session_created = transcript_timestamp(db, session_id, true)?;
     {
         let conn = db.conn();
         let known: i64 = conn.query_row(
@@ -4282,6 +4198,23 @@ pub fn session_count(db: &Database) -> Result<i64> {
 
 // ---- turns ------------------------------------------------------------------
 
+/// Historical employee and group sessions keep their transcripts and authors.
+pub(crate) fn require_direct_session(db: &Database, id: &str) -> Result<()> {
+    let kind: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT session_kind FROM sessions WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match kind.as_deref() {
+        Some("direct") => Ok(()),
+        Some(_) => Err(anyhow!("PERMISSION_DENIED: retired chat, fork to continue")),
+        None => Err(anyhow!("session not found: {id}")),
+    }
+}
+
 pub fn begin_turn(
     db: &Database,
     session_id: &str,
@@ -4294,7 +4227,7 @@ pub fn begin_turn(
         .prepare_cached(
             "INSERT INTO turns (id, session_id, provider_id, model_id, started_at)
              SELECT ?1, ?2, ?3, ?4, ?5
-             WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?2)
+             WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?2 AND session_kind = 'direct')
                AND NOT EXISTS (
                  SELECT 1 FROM turns WHERE session_id = ?2 AND status = 'running'
                )",
@@ -4311,14 +4244,7 @@ pub fn begin_turn(
             }
         })?;
     if inserted == 0 {
-        let session_exists: bool = db.conn().query_row(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
-            params![session_id],
-            |row| row.get(0),
-        )?;
-        if !session_exists {
-            return Err(anyhow!("session not found: {session_id}"));
-        }
+        require_direct_session(db, session_id)?;
         return Err(anyhow!("AGENT_BUSY"));
     }
     Ok(id)

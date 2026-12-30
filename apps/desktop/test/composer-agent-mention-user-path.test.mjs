@@ -38,6 +38,8 @@ api.composerCommands = async () => ({ commands: [
   { name: "compact", title: "Compact", kind: "builtin" },
 ] });
 let catalogReads = 0;
+let profileReads = 0;
+api.listUserSubagents = async () => { profileReads += 1; return { subagents: [] }; };
 api.fsIndex = async () => ({ entries: [{ path: "README.md", kind: "file" }, { path: "fixer", kind: "file" }], truncated: false });
 api.subagentCatalog = async () => {
   catalogReads += 1;
@@ -138,6 +140,10 @@ window.agentMentionProbe = async () => {
   check(JSON.stringify(headings()) === JSON.stringify(["Agents", "Files"]), "Agents and Files headings");
   check(!options().includes("@fixer"), "a root file named fixer must hide that agent");
   check(options().indexOf("@explorer") < options().indexOf("README.md"), "agents list above files");
+  check(profileReads === 0, "the menu must only read the Task catalog");
+  check(!document.querySelector(".composer-ac-avatar"), "the agent row should use the bot glyph");
+  await type("@codebase");
+  await until(() => options()[0] === "@explorer", "searching the catalog description failed");
 
   // Mid-sentence accept → one atomic chip that serializes to a resolvable token.
   await type("look @expl");

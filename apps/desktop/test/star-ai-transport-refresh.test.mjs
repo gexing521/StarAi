@@ -8,6 +8,7 @@ import { HostProcess } from "@pi-desktop/host-runtime";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { gunzipSync } from "node:zlib";
 import { applyNodeNetworkProxy } from "../../../packages/agent-runtime/dist/node-proxy.js";
 import { startSystemProxyRelay } from "../../../packages/agent-runtime/dist/system-proxy-relay.js";
 
@@ -65,8 +66,9 @@ async function fixture(t, { shortAccess = false, realHost } = {}) {
         });
       }
       assert.equal(path, "/pg/chat/completions");
-      const body = JSON.parse(init.body);
-      f.calls.push({ body, signal: init.signal });
+      const encoding = init.headers.get("Content-Encoding");
+      const body = JSON.parse(encoding === "gzip" ? gunzipSync(init.body).toString() : init.body);
+      f.calls.push({ body, signal: init.signal, encoding, bytes: Buffer.byteLength(init.body) });
       return f.chat(body, init.signal);
     },
   });
@@ -151,6 +153,37 @@ function blockPublication(f) {
   };
   return { started: started.promise, ...done };
 }
+
+test("managed chat compresses large UTF-8 requests and records only bounded timing metadata", async t => {
+  const f = await fixture(t);
+  const id = "20261219084500123456789AbCdEfGhIjKlMnOp";
+  f.chat = () => new Response("data: [DONE]\n\n", { headers: {
+    "Content-Type": "text/event-stream", "X-Oneapi-Request-Id": id,
+  } });
+  const messages = [{ role: "user", content: "代码".repeat(12000) }];
+  const large = await send(f.original, model, messages);
+  assert.equal(await large.text(), "data: [DONE]\n\n");
+  assert.equal(f.calls[0].encoding, "gzip");
+  assert.deepEqual(f.calls[0].body, { group, model, messages, stream: true });
+  const rawBytes = Buffer.byteLength(JSON.stringify(f.calls[0].body));
+  assert.ok(f.calls[0].bytes < rawBytes);
+  f.chat = () => Response.json({ ok: true }, { headers: { "X-Oneapi-Request-Id": "fixture-private-trace" } });
+  assert.equal(await status(f.original), 200);
+  assert.equal(f.calls[1].encoding, null);
+  const events = f.events.filter(e => e.action === "chat");
+  assert.equal(events.length, 2);
+  assert.equal(events[0].requestId, id);
+  assert.equal(events[0].requestBytes, rawBytes);
+  assert.equal(events[0].wireBytes, f.calls[0].bytes);
+  assert.equal(events[0].encoding, "gzip");
+  assert.equal(events[1].encoding, "identity");
+  assert.equal(events[1].wireBytes, events[1].requestBytes);
+  assert.equal(events[1].requestId, undefined);
+  for (const key of ["authMs", "serializeMs", "compressMs", "headersMs", "dispatchedAt"]) {
+    assert.ok(Number.isFinite(events[0][key]) && events[0][key] >= 0, key);
+  }
+  assert.doesNotMatch(JSON.stringify(events), /fixture-private|代码|Bearer|127\.0\.0\.1/);
+});
 
 test("system proxy: a running tool turn keeps its original route across live and idle catalog changes", async t => {
   const destinations = [];

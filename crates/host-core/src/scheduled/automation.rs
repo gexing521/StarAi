@@ -206,7 +206,7 @@ pub fn running(db: &Database, id: &str) -> Result<bool> {
     )?)
 }
 
-/// Keep the binding and run history. Never turn a deleted target into a fresh chat.
+/// Preserve deleted and retired target bindings. Never silently run them in a fresh chat.
 pub fn pause_missing_targets(conn: &rusqlite::Connection, target: Option<&str>) -> Result<()> {
     conn.execute(
         "UPDATE scheduled_tasks
@@ -218,7 +218,7 @@ pub fn pause_missing_targets(conn: &rusqlite::Connection, target: Option<&str>) 
            AND (enabled != 0 OR json_extract(config_json, '$.autoPausedReason') IS NOT 'target_missing')
            AND NOT EXISTS (SELECT 1 FROM sessions
                            WHERE id = json_extract(scheduled_tasks.config_json, '$.targetSessionId')
-                             AND deleted_at IS NULL)",
+                             AND session_kind = 'direct' AND deleted_at IS NULL)",
         params![now_ms(), target],
     )?;
     Ok(())
@@ -228,12 +228,12 @@ pub fn pause_missing_targets(conn: &rusqlite::Connection, target: Option<&str>) 
 pub(super) fn validate_target(db: &Database, config: &mut Value) -> Result<()> {
     if let Some(id) = config.get("targetSessionId").and_then(Value::as_str) {
         let exists: bool = db.conn().query_row(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1 AND deleted_at IS NULL)",
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1 AND session_kind = 'direct' AND deleted_at IS NULL)",
             [id],
             |row| row.get(0),
         )?;
         if !exists {
-            bail!("target session no longer exists");
+            bail!("target session is missing or retired");
         }
     }
     if config.get("autoPausedReason").and_then(Value::as_str) == Some("target_missing") {
@@ -281,8 +281,7 @@ pub struct ResolvedRunSession {
     pub starting_fresh: bool,
 }
 
-/// Resolve which session a scheduled run should target: a bound session (such
-/// as a group chat), a reused automation session, or a freshly created one.
+/// Resolve a bound direct chat, a reused automation session, or a fresh one.
 pub fn resolve_run_session(
     db: &Database,
     task: &super::ScheduledTask,
@@ -292,12 +291,13 @@ pub fn resolve_run_session(
     if let Some(ref target_id) = task.target_session_id {
         let Some(target) = crate::sessions::session_summary(db, target_id)
             .map_err(|e| ("INTERNAL", e.to_string()))?
+            .filter(|target| target.session_kind.as_deref() == Some("direct"))
         else {
             pause_missing_targets(db.conn(), Some(target_id))
                 .map_err(|e| ("INTERNAL", e.to_string()))?;
             return Err((
                 "SCHEDULE_TARGET_SESSION_NOT_FOUND",
-                "target session no longer exists".to_string(),
+                "target session is missing or retired".to_string(),
             ));
         };
         return Ok(ResolvedRunSession {

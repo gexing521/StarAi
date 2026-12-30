@@ -1,58 +1,19 @@
 # 03. Tools and Permissions
 
-**Employee defaults.** `auto` is the default employee tool preset for new
-employees and all starters (Read, Glob, Grep, Edit, Write, Bash and BrowserPreview).
-It is not a Host permission mode override. Direct sessions retain Agent mode's
-usual tools and approval path; delegates use their declared tools and parent
-restrictions. Group employees get the intersection of their preset and tool
-list. Only a full local `auto` set offers the registered media tools. Remote,
-non-Agent or explicitly non-tool models remain discussion-only in groups.
-
-**Group job and stage ceilings.** Job titles, not personal names or IDs,
-select a professional scope. Direct and group prompts name responsibilities,
-exclusions and handoff guidance. In groups the opening multi-member brief,
-explicit coordination, review and summary can only Read, Glob and Grep.
-Directors and unknown titles have that ceiling even outside those stages.
-Only engineering and architecture can run commands or write source files.
-Other recognized contributors may write bounded document formats. Image,
-audio and video generation require the matching discipline as well as the
-existing full preset. Check both tool exposure and dispatch; no role grants
-anything. Regeneration preserves the optional handoff `brief` flag; missing
-flags on old first-round multi-stage handoffs default to a brief. A worker
-answering a clarification is not automatically a coordinator.
-
-Within a group, read-only file calls may overlap. Exclusive operations wait
-for earlier readers and writers. Cancelling a queued writer releases that
-waiter, not the running work ahead of it. Different groups remain independent.
-Reject competing same-round file edits and identical
-commands, and allow only one image batch and one video generation attempt per
-send, including failures. Video model discovery does not consume the attempt.
-Keep the Host authorization gate for both media tools and the existing local
-preview root checks. Never use a profile to override a session denial, scope,
-or OS restriction. Stop, interjection and shutdown abort queued calls and signal
-active commands, outstanding permission requests and local handlers.
-
-Group employees keep their allowed tools until they answer, fail or are
-stopped. Do not impose a fixed number of tool rounds or calls. At the
-resolved model's automatic compaction threshold, compact older group
-history and then older exchanges into local status counts as needed. Keep
-recent tool calls paired with results and preserve deduplication across
-compaction. The speaker schedule and explicit run budget remain separate.
-Target 8,192 output tokens (16,384 for high reasoning and 32,768 for xhigh
-or max), respecting lower caller, model and remaining context limits. Never
-dispatch a length-truncated or unreturnable batch. Allow one smaller model
-request per employee turn after truncation, oversized calls or a transport
-interruption after tools. Keep the in-memory checkpoint and prior call IDs;
-do not restart the employee or bypass approvals, cancellation or media guards.
-Account for every attempt. Later speakers get missing peer IDs and rounds for
-this request only, not diagnostics or interrupted responses.
-
 > Decisions applied: D003, D004, D006, D013, D015, D093, D114, D115, D181, D186, D636,
 > D189, D190, D195 (ADR 0057), D315, D384 (ADR 0211), ADR 0087
 
 ## 0. Frozen policy summary
 
 ### Parallel file batches
+
+The runtime asks the model to group independent reads and bounded searches
+in one reply, combine related edits to the same file, and batch independent
+changes across distinct files. Dependent steps need separate replies. For
+large tasks, start independent assignments together in a Task-only reply,
+give each writer distinct files and continue local work until reports are
+needed. Keep small, tightly coupled work local. This guidance changes no
+permission, capacity, ordering or isolation rules.
 
 Stream progress immediately but do not issue file execution RPCs from partial
 tool calls. Resolve final call IDs and validate the complete assistant batch
@@ -1164,6 +1125,14 @@ same record read by the desktop. Runtime supplies its bound session identity;
 model arguments cannot select a different session. Host requires an existing
 local Agent-mode session and resolves both read and stop by (sessionId, id).
 Unknown and foreign IDs return the same NOT_FOUND error.
+
+For a finite Bash job, the model should do independent work, then use a
+single TaskWait with the default timeout when blocked. A yielded command,
+an explicit background start or a timed-out wait with a running snapshot
+includes a model-facing `waitHint` unless automatic continuation is requested.
+The hint stays out of the Host snapshot. A shorter explicit wait still
+expires as requested. Waiting ends on completion, and the original command
+deadline still applies to yielded commands.
 
 Waiting never kills a process. A one-second bounded Host observation can be
 abandoned on input or cancellation, and no global AppState lock is held during

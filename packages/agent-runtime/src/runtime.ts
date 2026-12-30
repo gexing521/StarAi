@@ -7,7 +7,7 @@ import {
   withAnthropicCacheBoundary,
 } from "./anthropic-cache-boundary.js";
 import { boundExternalToolOutput } from "./tool-output-spill.js";
-import { buildJobTools } from "./background-job-tools.js";
+import { bashWaitHint, buildJobTools } from "./background-job-tools.js";
 import {
   mutationFailureKey, isPatchCommand,
 } from "./mutation-recovery.js";
@@ -18,7 +18,7 @@ import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
 import { canvasInstructions, canvasTermination, workflowSkills, type CanvasWorkflow } from "./canvas-workflow.js";
 import { concreteResponseModel } from "./response-model.js";
 import { BatchPlanner, withBatchTurn } from "./batch-planner.js";
-import { TOOL_EXECUTION_SPECS, resolveBatchExecutionMode, toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
+import { DELEGATION_GUIDANCE, fileBatchGuidance, TOOL_EXECUTION_SPECS, resolveBatchExecutionMode, toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TOOL_ACTIVATION_SECTION, toolDeclarationPolicy, toolActivationSection, restoredToolActivation, syncToolActivation, type ToolDeclarationPolicy } from "./fixed-tool-declarations.js";
 import { orderSystemRows, SystemTranscriptJournal } from "./system-transcript-journal.js";
@@ -346,7 +346,7 @@ import type { CustomSystemPrompt } from "./custom-system-prompt.js";
 import { projectMemoryPrompt } from "./project-memory-prompt.js";
 import {
   pluginSkillsPrompt,
-  pluginSkillsPromptSections,
+  pluginSkillsPromptSections, selectSkillDescriptions,
   SKILL_TOOL_NAME,
   type PluginSkillDef,
 } from "./plugin-skills-prompt.js";
@@ -1389,7 +1389,8 @@ function commandShellToolDescription(
     shellSyntaxGuidance(shell),
     `The session scratch directory variable is ${shellScratchVariable(shell)}.`,
     `An optional timeout from 1 to ${MAX_COMMAND_TIMEOUT_SECONDS} seconds may be supplied; without it, the command defaults to a 60-second timeout.`,
-    `In a local Agent session, ordinary Bash can return a running job after a short wait. Do independent work if useful, then use TaskWait with the job reference before relying on the exit code or any files the command produces. The command keeps its original time limit. Set runInBackground: true for long-lived processes the user needs after the turn ends (dev servers, watchers, builds). A background call returns a backgroundTaskId immediately, survives turn aborts and timeouts, and its output is visible in the composer's running-tasks bar. In Agent mode on supported local Hosts, use TaskList to find it, TaskWait with its job reference to read results, and TaskStop with that reference to stop it. By default, background completion does not automatically resume the model. If notifyOnExit is available in the schema, it may arrange completion-triggered continuation for finite tests/builds.`,
+    "In a local Agent session, ordinary Bash can return a running job after a short wait. The command keeps its original time limit. Do independent work first, then use one TaskWait with the job reference and default timeout before relying on results or files. Avoid short polling loops.",
+    "Set runInBackground: true only when the process should survive turn aborts and timeouts. It returns backgroundTaskId immediately. On supported local Hosts use TaskList to find it and TaskStop with its reference to stop it. Completion does not resume the model unless notifyOnExit is available and explicitly requested for a finite test or build.",
     ...(formattedScratch ? [`The session scratch directory is ${formattedScratch}.`] : []),
   ].join(" ");
 }
@@ -1842,6 +1843,7 @@ export class DesktopAgentRuntime {
   private liveCommentary?: CommentaryTranscript;
   private pluginTools: PluginToolDef[];
   private pluginSkills: PluginSkillDef[];
+  private describedSkills: readonly string[] = [];
   private trustedExtensionSpecs: TrustedExtensionSpec[];
   private extensionRunner?: TrustedExtensionRunner;
   private trustedExtensionLoad?: Promise<void>;
@@ -2154,6 +2156,7 @@ export class DesktopAgentRuntime {
       DEFAULT_RUNTIME_SYSTEM_PROMPT,
       // Workflow rules.
       "Complete the requested work and relevant checks without expanding scope. Preserve unrelated user changes. Resolve recoverable blockers yourself.",
+      fileBatchGuidance().join(" "),
       // Visibility rules.
       "Keep progress updates brief and only when starting a major phase or reporting a key finding; do not narrate routine tool calls. The final response must state the outcome, verification, and remaining blockers. Never claim actions or checks you did not perform.",
       "A generated deliverable requires a successful tool result. Verify each file before linking its exact real path. Never invent a file, virtual mount or version. If creation failed, explain the blocker instead of claiming delivery.",
@@ -2161,12 +2164,7 @@ export class DesktopAgentRuntime {
       // Delegation steering (ADR 0089).
       ...(this.subagents.length
         ? [
-            `## Delegation
-Do the work yourself by default. Delegate only bounded, independent tasks with a clear benefit over direct execution.
-No recursive delegation, duplicate work, or agent debates.
-If the user names an expert, use that exact role. Copy only the user's exact relevant words into Task.userRequest; put your additions in Task.task. Do not substitute a role or add conflicting instructions. If the role is unavailable or the relevant text is unclear, tell the user or ask for clarification.
-Allow at most one optional review pass unless the user requests more. Fix and retest concrete, in-scope defects without restarting broad reviews.
-Do not invent objections or turn speculative risks into blockers. Stop when the requested work is complete and relevant checks pass, or report a genuine blocker.`,
+            DELEGATION_GUIDANCE,
             ...(this.subagentModelSummary()
               ? [this.subagentModelSummary()!]
               : []),
@@ -2594,7 +2592,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private composeSystemPrompt(): string {
     this.composedSections = {
       runtime: this.baseSystemPrompt,
-      ...pluginSkillsPromptSections(this.pluginSkills),
+      ...pluginSkillsPromptSections(this.pluginSkills, this.describedSkills),
       // The resumable-delegation list deliberately stays out: it changes on
       // every settlement, and a system-prompt change rewrites the request
       // prefix provider prompt caches key on (ADR 0337). `TaskList` carries it
@@ -4006,7 +4004,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           const receipt = result.ok && !result.isError && PATH_MUTATING_TOOLS.has(toolName)
             ? fileMutationReceipt(rawContent)
             : undefined;
-          text = JSON.stringify(receipt ?? rawContent, null, 2);
+          text = JSON.stringify(receipt ?? (isBash && !delegate && !this.remoteWorkspace && this.mode === "agent" ? bashWaitHint(rawContent) : rawContent), null, 2);
         }
         if (toolName.startsWith("mcp_") || toolName.startsWith("plugin_")) {
           const bounded = await boundExternalToolOutput({
@@ -4851,7 +4849,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    */
   private subagentGuidance(toolNames: readonly string[], instructions = this.projectInstructions ?? null, scoped = false): string[] {
     const tools = new Set(toolNames);
-    const blocks: string[] = [];
+    const blocks = fileBatchGuidance(tools);
     if (tools.has("Read") || tools.has("Grep") || tools.has("Glob")) {
       blocks.push(
         "Searching and reading: prefer Read, Grep, and Glob over shell text utilities. Read accepts only an existing regular text file, never a directory. If a file name is uncertain or a directory must be listed, use Glob when it is available; otherwise use a bounded available search or listing tool instead of guessing a file name or reading the directory. Scope every call — Grep takes a file-or-directory `path` plus `include`, `outputMode`, and `headLimit`; Glob takes a directory `path` and `limit`; Read takes `offset` and `limit` and always reports `totalLines`; use Grep to locate content in large files before reading a targeted range. Use `outputMode: \"filesWithMatches\"` or `\"count\"` when contents are not needed. Grep uses the system's `rg` when installed and an in-process searcher otherwise — call Grep rather than shelling out to `rg`. Your context is finite too: an unscoped search over the whole workspace costs the tokens you need to finish.",
@@ -4871,7 +4869,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       );
     }
     if (tools.has(SKILL_TOOL_NAME)) {
-      const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
+      const skillsPrompt = pluginSkillsPrompt(this.pluginSkills, this.describedSkills);
       if (skillsPrompt) blocks.push(skillsPrompt);
     }
     const projectPrompt = projectInstructionsPrompt(instructions ?? undefined);
@@ -5088,9 +5086,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       name: SUBAGENT_TOOL_NAME,
       label: "Task",
       description: [
-        "Start one subagent in the background and return immediately; you keep working while it runs, then converge with TaskWait when you need its report.\n\nPrefer doing the work yourself. Only delegate when it saves significant context or enables genuine parallelism — not for tasks you can finish in a few tool calls.",
-        "Use it only when the work is genuinely separable and substantial: parallel exploration of independent directions that each need many tool calls (one Task per direction in the same assistant message), a large multi-file implementation with a complete spec (fixer), an adversarial read-only review of a non-trivial change you already finished (code-reviewer), or a wide search whose raw output would fill this context (explorer, test-runner). A single file lookup or a small edit does not warrant delegation.",
-        "Do not delegate what you can finish in a couple of tool calls, and do not delegate anything that needs the user — a subagent cannot ask a question or propose a plan on your behalf.",
+        "Start one background subagent and return immediately. Launch independent assignments together in a Task-only batch, separate from file calls. Continue local work while they run. Use TaskWait when you need the reports.",
+        "Choose an available role for broad exploration, a well-specified change in disjoint files or an independent test run. Keep small edits and decisions requiring user input local. A subagent cannot ask the user or propose a plan.",
         ...(this.availableSubagentModelKeys().length
           ? [
               "Only pass `model` to intentionally use a listed delegation model or the session's exact model. Repeating the role's own Default model key keeps the pin. Changing a mode-private role's pinned model requires explicit user confirmation for this Task.",
@@ -5100,7 +5097,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             ]),
         "A fresh delegate cannot see this conversation. If the user explicitly names an expert, use that exact role and copy only the relevant, contiguous user text into `userRequest` (required for @expert). Put your paths, assumptions and reporting instructions in `task`, not in `userRequest`. Preserve all user restrictions; report conflicts, and ask for clarification rather than inventing a quote or substituting a role.",
         "Use `scope.write` on a new Task to enforce a one-off write boundary. It only narrows the role's existing access; tools such as Bash that cannot enforce the boundary are withheld. An empty write list forbids writing; omitting scope keeps existing behavior.",
-        "Make several Task calls in one assistant message to run them concurrently. Use TaskSend for corrections to a running delegate, TaskWait to converge and TaskStop to cancel. For a settled delegate, pass its `resume` delegationId and omit `model`, `scope` and `isolation`; its original role, workspace and restrictions still apply.",
+        "Use TaskSend for corrections to a running delegate and TaskStop to cancel. For a settled delegate, pass its `resume` delegationId and omit `model`, `scope` and `isolation`. Its original role, workspace and restrictions still apply.",
         `Available subagents:\n${catalog}`,
       ].join("\n\n"),
       parameters: Type.Object({
@@ -6110,7 +6107,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           Type.Number({
             minimum: 1,
             maximum: TASKWAIT_MAX_TIMEOUT_SECONDS,
-            description: `Max seconds to wait; defaults to ${TASKWAIT_DEFAULT_TIMEOUT_SECONDS}.`,
+            description: `Maximum seconds. Default ${TASKWAIT_DEFAULT_TIMEOUT_SECONDS}. Returns immediately on completion. Prefer the default over repeated short waits.`,
           }),
         ),
       }),
@@ -9877,11 +9874,14 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       const modeTurn = typeof input === "string" ? undefined : input.modeTurn;
       const modePromptChanged = await this.modeState.beginTurn(modeTurn, this.modeArtifactReader());
       if (this.runCancelled || this.disposed) throw turnAbortedError("Turn aborted while reading the mode run context");
+      const selected = selectSkillDescriptions(this.pluginSkills, typeof input === "string" ? input : input.text, this.describedSkills);
+      const skillsChanged = this.describedSkills !== selected;
+      this.describedSkills = selected;
       this.rebuildToolCatalog();
       this.resetDeferredToolsForPrompt();
       if (selectedTools.length) this.activateDeferredTools(selectedTools);
       this.setAgentTools(this.activeTools());
-      if (modePromptChanged) this.setAgentSystemPrompt(this.composeSystemPrompt());
+      if (modePromptChanged || skillsChanged) this.setAgentSystemPrompt(this.composeSystemPrompt());
       const completion = typeof input === "string" ? undefined : input.backgroundCompletion;
       const completionEntries = completion ? this.historyToEntries([completion]) : [];
       if (typeof modelInput !== "string" && modelInput.attachments?.some(attachment => attachment.lineRange !== undefined)) {

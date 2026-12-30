@@ -146,7 +146,14 @@ describe("session job controls", () => {
     });
     const result = wait.execute("wait", { job: snapshot.job, timeoutSeconds: 2 });
     await vi.advanceTimersByTimeAsync(2000);
-    expect((await result).details).toMatchObject({ status: "timeout", job: { state: "running", exitCode: null } });
+    const response = await result;
+    expect(response.details).toMatchObject({ status: "timeout", job: { state: "running", exitCode: null } });
+    const block = response.content[0];
+    if (block.type !== "text") throw new Error("Expected a Bash wait result");
+    expect(JSON.parse(block.text)).toMatchObject({
+      status: "timeout", state: "running", waitHint: expect.stringContaining("omit timeoutSeconds"),
+    });
+    expect(response.details).not.toHaveProperty("waitHint");
     expect(dispatch.mock.calls.map(call => call[0])).not.toContain("backgroundJobs.stop");
   });
 

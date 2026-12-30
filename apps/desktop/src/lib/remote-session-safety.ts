@@ -6,9 +6,10 @@ export function isRemoteSession(session?: Pick<SessionSummary, "id" | "source"> 
 
 /** Missing capabilities preserve local behavior, but never grant remote local access. */
 export function sessionAllows(
-  session: Pick<SessionSummary, "id" | "source" | "capabilities"> | undefined,
+  session: Pick<SessionSummary, "id" | "source" | "capabilities" | "sessionKind"> | undefined,
   capability: keyof SessionCapabilities,
 ): boolean {
+  if ((session?.sessionKind === "employee" || session?.sessionKind === "group") && capability !== "canRefresh") return false;
   if (isRemoteSession(session)) {
     return ["canPrompt", "canStop", "canRefresh", "canReadWorkspace"].includes(capability)
       && session?.capabilities?.[capability] === true;

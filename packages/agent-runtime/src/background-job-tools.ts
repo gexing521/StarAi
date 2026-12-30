@@ -10,6 +10,18 @@ import {
 } from "@pi-desktop/shared";
 import type { RuntimeHost } from "./host-client.js";
 
+const WAIT_HINT = "For a finite job, do independent work first. When blocked, omit timeoutSeconds or use a single long TaskWait unless a short deadline is required. It returns on completion. Avoid polling or waiting for a server to exit.";
+
+/** Hint only to the model. Preserve Host snapshots and automatic continuation. */
+export function bashWaitHint(result: unknown): unknown {
+  if (!record(result) || !record(result.job) || result.job.kind !== "bash" ||
+      result.continuationRequested === true) return result;
+  // Explicit background starts return an ID without a state. Yield and wait return snapshots.
+  const launched = result.state === undefined && typeof result.job.id === "string" && result.backgroundTaskId === result.job.id;
+  if (!launched && result.state !== "running") return result;
+  return { ...result, waitHint: WAIT_HINT };
+}
+
 const jobSchema = Type.Object({
   kind: Type.Union([Type.Literal("bash"), Type.Literal("delegation")]),
   id: Type.String({ minLength: 1 }),
@@ -73,8 +85,9 @@ type Options = {
 };
 
 function observation(snapshot: BackgroundJobSnapshot, status: string): Result {
+  const result = { status, ...snapshot };
   return {
-    content: [{ type: "text", text: JSON.stringify({ status, ...snapshot }) }],
+    content: [{ type: "text", text: JSON.stringify(status === "timeout" ? bashWaitHint(result) : result) }],
     details: { status, job: snapshot },
   };
 }
@@ -105,7 +118,7 @@ export function buildJobTools(
 
   const wait: AgentTool = {
     ...delegates.wait,
-    description: `${delegates.wait.description}\nFor a background Bash command, pass its job reference ({kind: "bash", id: backgroundTaskId}). Returns state, exitCode and bounded stdout/stderr tails. Timeout or interrupted waiting leaves the process running. Unless automatic completion was explicitly arranged when launching the job, call TaskWait again when needed. Omit job to keep the existing subagent defaults.`,
+    description: `${delegates.wait.description}\nFor background Bash, pass its job reference ({kind: "bash", id: backgroundTaskId}) for state, exitCode and bounded stdout/stderr tails. ${WAIT_HINT} Timeout or interruption leaves Bash running. Omit job for the subagent defaults.`,
     parameters: Type.Object({ ...(delegates.wait.parameters as TObject).properties, job: Type.Optional(jobSchema) }),
     execute: async (id, input, signal, update) => {
       const params = record(input) ? input : {};

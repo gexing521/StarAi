@@ -1,6 +1,6 @@
 import { dramaEn } from "../drama.js";
 import { dramaBoardsEn } from "../drama-boards.js";
-import { employeesEn } from "../employees-catalog.js";
+import { historyEn } from "../archived-conversations.js";
 export const en = {
   drama: dramaEn,
   dramaBoards: dramaBoardsEn,
@@ -249,7 +249,6 @@ export const en = {
     pluginMarket: "Plugin marketplace",
     home: "Home",
     newTask: "New task",
-    employees: employeesEn.employees.title,
     newProject: "New project",
     projects: "Projects",
     remoteProjects: "Remote",
@@ -389,6 +388,7 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     emptyTitleInProject: "What can we build in {{project}}?",
     emptyTitleTemporary: "What would you like to explore temporarily?",
     emptyTitleTemporaryScoped: "What would you like to explore {{scope}}?",
+    archivedConversation: "This archived conversation is read-only.",
     temporaryScope: "temporarily",
     placeholder: "Ask StarAI to help with anything",
     placeholderHome: "Ask anything",
@@ -1151,7 +1151,6 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     sidebarModules: "Sidebar modules",
     sidebarModule: {
       newTask: "New task",
-      employees: employeesEn.employees.title,
       drama: "Infinite canvas",
       scheduled: "Scheduled",
       pluginMarket: "Plugin marketplace",
@@ -3586,7 +3585,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       dismiss: "Dismiss",
     },
   },
-  ...employeesEn,
+  ...historyEn,
 } as const;
 
 type DeepStringify<T> = {

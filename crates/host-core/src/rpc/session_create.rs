@@ -8,6 +8,17 @@ pub(super) fn create(
     permission_mode: Option<String>,
     fast_mode: bool,
 ) -> Result<sessions::SessionSummary, JsonRpcError> {
+    // Reject retired identities before creating a row, worktree or mode snapshot.
+    if params.get("sessionKind").is_some_and(|v| v != "direct")
+        || params.get("employeeId").is_some_and(|v| !v.is_null())
+        || params.get("groupConfig").is_some_and(|v| !v.is_null())
+    {
+        return Err(rpc_err(
+            1002,
+            "Only direct sessions can be created",
+            "INVALID_PARAMS",
+        ));
+    }
     let text = |key: &str| params.get(key).and_then(Value::as_str).map(str::to_owned);
     let canvas_id = if let Some(value) = params.get("canvasId") {
         let id = value.as_str().unwrap_or_default();
@@ -17,10 +28,7 @@ pub(super) fn create(
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             || params.get("mode").is_some_and(|v| v != "agent")
-            || params.get("sessionKind").is_some_and(|v| v != "direct")
             || params.get("isolated").and_then(Value::as_bool) == Some(true)
-            || params.get("employeeId").is_some()
-            || params.get("groupConfig").is_some()
             || text("projectPath").is_some_and(|path| path.starts_with("remote-project:"))
         {
             return Err(rpc_err(1002, "Invalid canvas session", "INVALID_PARAMS"));

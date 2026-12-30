@@ -5,7 +5,7 @@
 <h1 align="center">StarAI Desktop</h1>
 
 <p align="center">
-  <strong>Local-First AI Workspace · Multi-Agent Team Relay · Multimodal Creative Studio · Hybrid Computer Use</strong>
+  <strong>Local-First AI Workspace · Coding Subagents · Multimodal Creative Studio · Hybrid Computer Use</strong>
 </p>
 
 <p align="center">
@@ -17,19 +17,19 @@
 
 ---
 
-**StarAI Desktop** is an all-in-one, local-first AI desktop client built for software engineering, document workflows, multi-agent team collaboration, multimodal media creation, and desktop automation. Open any local folder—or connect to a remote Linux workspace over SSH—and work seamlessly with autonomous coding agents, specialized AI employee teams, 4K image/video/audio generation tools, and hybrid visual computer control in one native application.
+**StarAI Desktop** is an all-in-one, local-first AI desktop client built for software engineering, document workflows, coding subagents, multimodal media creation, and desktop automation. Open any local folder—or connect to a remote Linux workspace over SSH—and work seamlessly with autonomous coding agents, specialized AI employee teams, 4K image/video/audio generation tools, and hybrid visual computer control in one native application.
 
 ## Capability Overview
 
 | Domain | Highlights |
 | --- | --- |
 | **Workspace & Coding Agent** | Agent / Goal / Plan modes, long-horizon execution with interruption recovery, `@path` mentions, Git worktree isolation, line-level diff review, and SSH remote workspaces |
-| **Star Agent & Star Team** | Custom AI employees with independent memory & skills, built-in product/engineering/creative team presets, goal-driven team planning, unlimited relay collaboration, and leader QA review |
+| **Coding subagents** | Delegate independent tasks to built-in roles for exploration, review, tests, fixes and UI design |
 | **Multimodal AI Studio** | Built-in 4K text/reference image generation & editing, multi-aspect AI video generation (up to 60-min tasks), voiceover dubbing, music synthesis, and two-way Live Voice calls |
 | **Computer Use & Web** | Accessibility + native OS OCR + Set-of-Mark (`[1]`, `[2]`) visual badges + Zoom + human-like cursor control with instant takeover; built-in key-free web search, web reader, and controlled browser |
 | **Multi-Model Gateway** | One login for Claude, GPT, Gemini, Grok, and flagship Chinese models with **256K–1M** context windows & adaptive thinking effort, plus BYOK OpenAI/Anthropic endpoints and local Ollama/vLLM |
 | **File Preview & Performance** | Side-panel offline preview for code, Markdown, PDF, DOCX, XLSX, PPTX, CSV/TSV, paged large files, and streaming local audio/video; virtualized viewport scrolling for long media-rich chats |
-| **Memory, Automations & MCP** | Auditable Markdown memory & project daily notes, scheduled tasks targeting chats or groups, slash-command Skills, MCP Server marketplace, and UI plugin extensions |
+| **Memory, Automations & MCP** | Auditable Markdown memory & project daily notes, scheduled tasks targeting individual chats, slash-command Skills, MCP Server marketplace, and UI plugin extensions |
 
 ---
 
@@ -43,11 +43,10 @@
 - **Built-in Multi-Format Side-Panel Preview**: Inspect project outputs without leaving the conversation—offline rendering for source code, Markdown (with inline large images, Mermaid diagrams, and KaTeX math), **PDF**, **DOCX**, **XLSX**, **PPTX**, and **CSV/TSV**, plus paged reading for multi-megabyte files and range-streamed local audio/video playback.
 - **Git Worktrees & SSH Remote Workspaces**: Isolate experimental agent changes in dedicated Git worktrees with reversible hunk-level diffs, or pair with a headless `pi-host` over SSH to run workspace reads, edits, and terminal commands directly on remote servers.
 
-### 2. Star Agent & Star Team (Multi-Agent Collaboration)
+### 2. Coding subagents
 
-- **Dedicated AI Employees (`Star Agent`)**: Create persistent AI employees with custom personas, tool permission presets, skills, preferred models, maximum supported thinking effort, and isolated memories—or start immediately with built-in presets across Product, Architecture, Engineering, UX Design, and Short-Drama / Pixel-MV production.
-- **Project-Scoped Team Planning (`Star Team`)**: Describe a goal and attach reference files; StarAI proposes a tailored team roster and division of labor inside your selected project for confirmation before work begins. You can also upgrade any 1:1 conversation into a group chat with full history preserved.
-- **Autonomous Relay & Quality Gate**: Team members hand off tasks automatically, maintain independent per-model context windows with smart compaction, expose expandable thinking summaries, and validate real output artifacts. Team leaders perform read-only QA reviews before final delivery, while you retain full control over Token budgets, pause/resume review, and interactive Q&A cards.
+Type @ in the composer to see available roles. The main agent can delegate independent searches, edits and tests while continuing local work.
+Previous employee and team chats are read-only. Scheduled tasks bound to those chats pause until you select another local conversation and resume the task.
 
 ### 3. Integrated Multimodal Creative Studio (Image · Video · Audio · Music)
 
@@ -70,8 +69,8 @@ Sign in to your StarAI account to unlock full multimodal generation out of the b
 ### 6. Persistent Memory, Scheduled Automations & Plugin / MCP Ecosystem
 
 - **Human-Readable Markdown Memory**: Stores global preferences (with user confirmation safeguards) and project-scoped daily notes and scratchpads as plain Markdown files you can inspect and edit anytime.
-- **Scheduled Automations**: Schedule recurring inspections, reports, or maintenance prompts delivered to individual sessions or **Star Team** group chats—queuing politely behind active turns and surfacing unread completion badges in the sidebar.
-- **Skills, Plugins & MCP Marketplace**: Invoke reusable workflows via `/` slash commands, distill successful group collaborations into new Skills, install community servers from the **MCP Marketplace**, or extend the UI and agent runtime with sandboxed plugins.
+- Schedule inspections, reports or maintenance prompts in individual sessions.
+- Use slash commands to select skills and the MCP marketplace to connect tools.
 
 ### 7. Native Performance & Frictionless In-App Updates
 
@@ -99,7 +98,7 @@ Get the latest installer from the **[official StarAI download page](https://star
 1. **Connect Models**: Launch StarAI and sign in to your **StarAI** account (enabling chat models, web search, and multimodal Studio tools in one step), or add custom providers under **Settings → Models**.
 2. **Work on a Local or Remote Project**: Open a project folder and try an exploratory prompt:
    > *"Read this repository's architecture and README, explain how data flows from the UI to the backend, and list how to run tests—don't modify any files yet."*
-3. **Launch a Multi-Agent Team (`Star Team`)**: Switch to **Star Team**, describe a feature or creative production goal with attached specs/assets, review the proposed team plan in your project, and let the agents collaborate to deliver verified artifacts.
+3. Type @ to choose explorer for code search or test-runner to run tests.
 4. **Create Media in Chat**: Attach a reference image or script and ask:
    > *"Generate a 4K cyberpunk key visual from this sketch, then turn it into a 5-second 16:9 video with a slow camera push-in and ambient synth music."*
 

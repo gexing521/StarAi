@@ -332,7 +332,6 @@ impl Database {
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;
-        let _ = db.group_run_recover_stale()?;
         Ok(db)
     }
 

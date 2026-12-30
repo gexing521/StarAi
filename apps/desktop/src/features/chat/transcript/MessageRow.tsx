@@ -330,7 +330,6 @@ export const MessageRow = memo(function MessageRow({
         onActivateRevision: (index) =>
           void activateMessageRevision(message.id, index),
       }),
-      groupMemoryText: editing ? undefined : message.content,
       quoteText: editing || isSessionMessage ? undefined : message.command || directories.text,
     });
   };

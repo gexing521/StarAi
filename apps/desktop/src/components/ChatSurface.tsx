@@ -19,9 +19,6 @@ import { headPermission } from "../lib/pending-permissions";
 import { headAsk } from "../lib/pending-asks";
 
 import { isRemoteSession } from "../lib/remote-session-safety";
-import { GroupChatHeader } from "../features/chat/group/GroupChatHeader";
-import { GroupInspectorDrawer } from "../features/chat/group/GroupInspectorDrawer";
-import { GroupAvatar } from "./employees/EmployeeAvatar";
 const StableComposer = memo(Composer);
 
 function i18nHasError(t: (key: string) => string, code: string) {
@@ -71,8 +68,7 @@ export const ChatSurface = memo(function ChatSurface({
   const [hiddenVendorModelKey, setHiddenVendorModelKey] = useState<string | null>(
     null,
   );
-  const [inspectorSession, setInspectorSession] = useState<string | null>(null);
-  const groupInspectorOpen = Boolean(activeSessionId && inspectorSession === activeSessionId);
+
   const providers = useAppStore((state) => state.providers);
   const activeSession = useAppStore((state) =>
     state.activeSessionId
@@ -146,9 +142,10 @@ export const ChatSurface = memo(function ChatSurface({
   // The empty state belongs to the session on screen. While a cold switch is
   // still resolving, the visible pane keeps its own transcript, so the hero must
   // not take over just because the destination projection is still empty.
+  const archived = activeSession?.sessionKind === "employee" || activeSession?.sessionKind === "group";
   const showEmptyState =
-    !hasTranscript && (!visibleSessionId || visibleSessionId === activeSessionId);
-  const vendorModelMissing = !isRemoteSession(activeSession) && vendorAccountOmitsSessionModel(
+    !archived && !hasTranscript && (!visibleSessionId || visibleSessionId === activeSessionId);
+  const vendorModelMissing = !archived && !isRemoteSession(activeSession) && vendorAccountOmitsSessionModel(
     activeSession,
     providers,
   );
@@ -190,8 +187,6 @@ export const ChatSurface = memo(function ChatSurface({
             ? t(`errors.${noticeCode}`)
             : noticeError
     : noticeError;
-  const isGroupSession = Boolean(activeSession?.sessionKind === "group" && activeSession.groupConfig);
-  const isEmployeeSession = Boolean(activeSession?.sessionKind === "employee" && activeSession.employeeId);
   return (
     <div
       ref={surfaceRef}
@@ -202,14 +197,6 @@ export const ChatSurface = memo(function ChatSurface({
         <div className="session-switch-progress" aria-hidden>
           <span />
         </div>
-      ) : null}
-      {(isGroupSession || isEmployeeSession) && activeSession ? (
-        <GroupChatHeader
-          key={activeSession.id}
-          session={activeSession}
-          inspectorOpen={groupInspectorOpen}
-          onToggleInspector={() => setInspectorSession(groupInspectorOpen ? null : activeSession.id)}
-        />
       ) : null}
       <div className="group-workbench-body">
         <div className="group-workbench-main" inert={sessionSwitching}>
@@ -235,16 +222,10 @@ export const ChatSurface = memo(function ChatSurface({
                   data-testid="home-icon"
                   aria-hidden
                 >
-                  {isGroupSession && activeSession ? (
-                    <GroupAvatar title={activeSession.title} image={activeSession.groupConfig?.avatarImage} size="xl" />
-                  ) : <HomeMascotLogo />}
+                  <HomeMascotLogo />
                 </div>
                 <h1>
-                  {isGroupSession && activeSession ? (
-                    activeSession.title
-                  ) : isEmployeeSession && activeSession ? (
-                    activeSession.title
-                  ) : heroProject ? (
+                  {heroProject ? (
                     <>
                       {emptyTitleParts.before}
                       <HomeProjectSwitcher name={heroProject} path={isRemoteSession(activeSession) ? null : workspace?.path || activeSession?.projectPath || null} />
@@ -278,17 +259,12 @@ export const ChatSurface = memo(function ChatSurface({
               />
             ))}
           </div>
-          <StableComposer variant="docked" dropZoneRef={surfaceRef} />
+          {archived ? (
+            <p role="status" className="archived-conversation">{t("chat.archivedConversation")}</p>
+          ) : <StableComposer variant="docked" dropZoneRef={surfaceRef} />}
         </>
       )}
         </div>
-        {isGroupSession && activeSession && groupInspectorOpen ? (
-          <GroupInspectorDrawer
-            key={activeSession.id}
-            session={activeSession}
-            onClose={() => setInspectorSession(null)}
-          />
-        ) : null}
       </div>
 
       {noticeError ? (

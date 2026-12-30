@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { gunzipSync } from "node:zlib";
 import { STARAI_REFRESH, StarAiSession } from "../electron/main/star-ai-session.ts";
 import { createStarAiTransport } from "../electron/main/star-ai-transport.ts";
 
@@ -52,6 +53,81 @@ test("concurrent expired chats share renewal and a late rejection reuses the new
   assert.deepEqual(results.map(r => r.status), [200, 200, 200]);
   assert.equal(f.renewals(), 1);
   assert.deepEqual(f.calls.slice(3).map(c => c.auth), Array(3).fill("Bearer fresh"));
+});
+
+test("large chats preserve effort, replay the same gzip body on expiry and never retry a size or encoding rejection", async () => {
+  const large = { ...body, reasoning_effort: "max", messages: [{ role: "user", content: "tool output ".repeat(9000) }] };
+  const f = fixture(n => n === 1 ? expired() : stream());
+  const signal = new AbortController().signal;
+  assert.equal((await f.session.submitChat(route, large, signal)).status, 200);
+  assert.equal(f.calls.length, 2);
+  assert.equal(typeof f.calls[0].body, "object");
+  assert.deepEqual(f.calls[0].body, f.calls[1].body);
+  assert.deepEqual(JSON.parse(gunzipSync(f.calls[0].body).toString()), { ...large, model: route.model, group: route.group });
+  for (const status of [413, 415]) {
+    const reject = fixture(() => new Response(null, { status }));
+    assert.equal((await reject.session.submitChat(route, large, signal)).status, status);
+    assert.equal(reject.calls.length, 1);
+  }
+  const offline = fixture(() => { throw new Error("network failure"); });
+  await assert.rejects(offline.session.submitChat(route, large, signal), /network failure/);
+  assert.equal(offline.calls.length, 1);
+});
+
+test("transport timings distinguish the allowed replay and sink faults do not affect the stream", async () => {
+  const f = fixture(n => n === 1 ? expired() : stream());
+  const events = [];
+  const result = await f.session.submitChat(route, { ...body, content: "x".repeat(65536) },
+    new AbortController().signal, undefined, event => {
+      events.push(event);
+      throw new Error("unavailable log");
+    });
+  assert.equal(await result.text(), "data: [DONE]\n\n");
+  assert.deepEqual(events.map(e => [e.status, e.replay, e.encoding]), [[401, false, "gzip"], [200, true, "gzip"]]);
+  assert.equal(events[0].wireBytes, events[1].wireBytes);
+  assert.equal(events[1].compressMs, 0);
+  assert.equal(events[1].serializeMs, 0);
+});
+
+test("cancelling or signing out while a large chat is being prepared prevents submission", async () => {
+  for (const logout of [false, true]) {
+    const f = fixture(stream);
+    const abort = new AbortController();
+    await f.session.session();
+    const pending = f.session.submitChat(route, { content: "x".repeat(100000) }, abort.signal);
+    // The cached session resolves first. Asynchronous compression is still pending.
+    await Promise.resolve();
+    if (logout) f.session.forget();
+    else abort.abort();
+    await assert.rejects(pending, logout ? { errorCode: "STARAI_LOGIN_REQUIRED" } : { name: "AbortError" });
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test("a simultaneous login renewal during compression can only replace credentials on the same login", async () => {
+  for (const replacement of [false, true]) {
+    let logins = 0;
+    const auth = [];
+    const serialized = Promise.withResolvers();
+    const account = new StarAiSession(async (url, init) => {
+      if (!url.endsWith(STARAI_REFRESH)) {
+        auth.push(init.headers.get("Authorization"));
+        return stream();
+      }
+      if (++logins > 1) return login("fresh", 42, replacement ? "replacement" : "login");
+      const initial = await login("old").json();
+      initial.data.access_expires_at = Date.now() / 1000 + 20;
+      return Response.json(initial);
+    }, async () => true);
+    const pending = account.submitChat(route, {
+      content: { toJSON() { serialized.resolve(); return "x".repeat(100000); } },
+    }, new AbortController().signal);
+    await serialized.promise;
+    await account.session();
+    if (replacement) await assert.rejects(pending, { errorCode: "STARAI_LOGIN_REQUIRED" });
+    else assert.equal((await pending).status, 200);
+    assert.deepEqual(auth, replacement ? [] : ["Bearer fresh"]);
+  }
 });
 
 test("a second expiry stops without another renewal or third submission", async () => {

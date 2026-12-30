@@ -10,7 +10,7 @@ export async function resolveComputerUseProvider(input: OneShotBindings & {
   listProviders: () => Promise<import("../runtime/provider-catalog").RuntimeProvider[]>;
 }) {
   const { sessionId, activeTurnModel } = input;
-  // The launch already resolved session pins, employee routing and defaults.
+  // The launch already resolved session pins and defaults.
   // Do not repeat selection against mutable settings or accept a tool-supplied id.
   const turn = activeTurnModel(sessionId);
   if (!turn) return null;

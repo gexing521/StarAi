@@ -265,9 +265,8 @@ export function registerAgentIpc({
     if (!session) {
       throw Object.assign(new Error("Session not found"), { errorCode: ErrorCodes.NOT_FOUND });
     }
-    // A direct submission queued behind an upgrade no longer owns this chat.
-    if (session.sessionKind === "group") {
-      throw Object.assign(new Error("Group chats require group dispatch"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    if (session.sessionKind === "employee" || session.sessionKind === "group") {
+      throw Object.assign(new Error("This archived conversation is read-only."), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     }
     if (background && (session.mode !== "agent" || settings.backgroundJobContinuationEnabled !== true || session.remoteWorkspace)) {
       throw Object.assign(new Error("Background continuation is no longer allowed"), { errorCode: "PERMISSION_DENIED" });
@@ -635,7 +634,7 @@ export function registerAgentIpc({
         if (getHost() !== host || getSidecar() !== sidecar || !isTurnDispatchable(req.sessionId, durableTurnId)) throw new Error("Background continuation dispatch expired");
       }
       const canvasTools = session.canvasId && captureCanvas && !session.remoteWorkspace && session.capabilities?.canUseLocalTools !== false &&
-        !preparedMode?.modeTurn && promptMode === "agent" && !session.employeeId
+        !preparedMode?.modeTurn && promptMode === "agent"
         ? await captureCanvas(durableTurnId, launch, dataDir, preparedAttachments, mcpExpansion, session.canvasId)
         : session.canvasId ? { canvasWorkflow: "unavailable" as const } : undefined;
       if (captureCanvas && (getHost() !== host || getSidecar() !== sidecar || !isTurnDispatchable(req.sessionId, durableTurnId))) {

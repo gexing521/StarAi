@@ -65,6 +65,8 @@ fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result
             "PERMISSION_DENIED: session communication requires Agent mode"
         ));
     }
+    sessions::require_direct_session(db, source)?;
+    sessions::require_direct_session(db, target)?;
     let permission_ceiling = permissions::effective_mode(db, source)?;
     permissions::check_target(db, target, &permission_ceiling)?;
     let pending: i64 = db.conn().query_row(

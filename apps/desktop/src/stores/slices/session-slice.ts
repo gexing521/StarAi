@@ -34,7 +34,6 @@ import {
   type SessionMeta,
 } from "../../lib/sidebar-preferences";
 import { api } from "../../lib/api";
-import { employeesApi } from "../../lib/employees-api";
 import { dropAskDraft } from "../../lib/pending-asks";
 import { isRemoteSession, safeSessionSummary, sessionAllows } from "../../lib/remote-session-safety";
 import { createRefreshCoordinator } from "../../lib/refresh-coordinator";
@@ -927,11 +926,8 @@ export function createSessionSlice({
     abortSession: async (sessionId) => {
       if (!sessionId) return;
       const target = get().sessions.find((session) => session.id === sessionId);
-      if (target?.sessionKind === "group") {
-        await employeesApi.stopGroupRun(sessionId);
-      } else {
-        await api.abort(sessionId);
-      }
+      if (!sessionAllows(target, "canStop")) return;
+      await api.abort(sessionId);
       set((state) => ({
         isRunning:
           state.activeSessionId === sessionId ? false : state.isRunning,

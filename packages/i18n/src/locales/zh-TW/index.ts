@@ -1,6 +1,6 @@
 import { dramaZhTW } from "../drama.js";
 import { dramaBoardsZhTW } from "../drama-boards.js";
-import { employeesZhTW } from "../employees-catalog.js";
+import { historyZhTW } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const zhTW = {
@@ -244,7 +244,6 @@ export const zhTW = {
     pluginMarket: "外掛市集",
     home: "首頁",
     newTask: "新建任務",
-    employees: employeesZhTW.employees.title,
     newProject: "新建專案",
     projects: "專案",
     remoteProjects: "遠端",
@@ -384,6 +383,7 @@ deleteRunningSessionBlocked: "請先停止執行中的會話，再刪除它。",
     emptyTitleInProject: "今天想在 {{project}} 裡做點什麼？",
     emptyTitleTemporary: "臨時聊點什麼？",
     emptyTitleTemporaryScoped: "{{scope}}聊點什麼？",
+    archivedConversation: "歷史對話，僅供檢視。",
     temporaryScope: "臨時",
     placeholder: "讓 StarAI 幫你做任何事",
     placeholderHome: "隨便問問",
@@ -1144,7 +1144,6 @@ deleteRunningSessionBlocked: "請先停止執行中的會話，再刪除它。",
     sidebarModules: "側邊欄模組",
     sidebarModule: {
       newTask: "新任務",
-      employees: employeesZhTW.employees.title,
       drama: "無限畫布",
       scheduled: "排程任務",
       pluginMarket: "外掛市集",
@@ -3466,7 +3465,7 @@ sklm: {
       dismiss: "關閉",
     },
   },
-  ...employeesZhTW,
+  ...historyZhTW,
 } satisfies EnglishCatalog;
 
 export default zhTW;

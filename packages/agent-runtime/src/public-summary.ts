@@ -4,15 +4,6 @@ import { isRecord } from "./agent-messages.js";
 
 const SUMMARY_LIMIT = 16_384;
 
-/** Keep the newest summaries bounded even on an employee with many tool rounds. */
-export function joinSummaries(previous: string, current: string) {
-  const value = previous && current ? `${previous}\n\n${current}` : previous || current;
-  if (value.length <= SUMMARY_LIMIT) return value;
-  const tail = value.slice(-SUMMARY_LIMIT);
-  const boundary = tail.indexOf("\n\n");
-  return boundary >= 0 ? tail.slice(boundary + 2) : tail.replace(/^[\uDC00-\uDFFF]/, "");
-}
-
 /**
  * A normalized thinking block can mix public summaries, private reasoning and
  * opaque replay data. Accept only the adapter's explicit summary channels,

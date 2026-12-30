@@ -32,14 +32,13 @@ import { pluginViewIcon } from "../../../lib/plugin-view-icons";
 import { pluginWorkPanelTab } from "../../../lib/work-panel-tabs";
 import { useAppStore } from "../../../stores/app-store";
 import { copySelectionOrFallback } from "../../../lib/chat-transcript-text";
-import { groupMemoryItems } from "../group/group-memory-items";
 import { requestChatQuote } from "../../../lib/chat-quote";
 import { sessionAllows } from "../../../lib/remote-session-safety";
 import { selectedMessageText } from "./quote-selection";
 
 export type OpenTranscriptMenu = (
   event: ReactMouseEvent<HTMLElement>,
-  request: ContextMenuRequest & { groupMemoryText?: string; quoteText?: string },
+  request: ContextMenuRequest & { quoteText?: string },
 ) => void;
 
 /**
@@ -58,8 +57,7 @@ export function TranscriptMenuProvider({ children, sessionId }: {
 }) {
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
   const { t } = useTranslation();
-  const openTranscriptMenu: OpenTranscriptMenu = useCallback((event, { groupMemoryText, quoteText, ...request }) => {
-    const memory = (selection: string) => groupMemoryItems(t, sessionId, groupMemoryText, selection);
+  const openTranscriptMenu: OpenTranscriptMenu = useCallback((event, { quoteText, ...request }) => {
     const state = useAppStore.getState();
     const session = state.sessions.find(item => item.id === sessionId);
     if (sessionId && quoteText?.trim() && session && sessionId === state.activeSessionId && !state.selectingSessionId &&
@@ -76,7 +74,7 @@ export function TranscriptMenuProvider({ children, sessionId }: {
     }
     const views = state.pluginViews.filter((view) => view.acceptsTranscriptSelection);
     if (views.length === 0) {
-      openContextMenu(event, request, memory);
+      openContextMenu(event, request);
       return;
     }
     const target = event.target instanceof Element ? event.target.closest(".message-bubble") : null;
@@ -84,13 +82,12 @@ export function TranscriptMenuProvider({ children, sessionId }: {
     if (!sessionId || sessionId !== state.activeSessionId || state.selectingSessionId || sessionId.startsWith("remote:") ||
         !target || !event.currentTarget.contains(target) || !selection || selection.isCollapsed ||
         !target.contains(selection.anchorNode) || !target.contains(selection.focusNode)) {
-      openContextMenu(event, request, memory);
+      openContextMenu(event, request);
       return;
     }
     openContextMenu(event, request, (text) => {
-      const items = memory(text);
-      if (!text.trim() || new TextEncoder().encode(text).length >= 64 * 1024) return items;
-      return [...items, ...views.map((view, index) => {
+      if (!text.trim() || new TextEncoder().encode(text).length >= 64 * 1024) return [];
+      return views.map((view, index) => {
         const Icon = pluginViewIcon(view.icon) ?? IconPlug;
         return {
           id: `plugin-selection:${view.ref}`,
@@ -113,7 +110,7 @@ export function TranscriptMenuProvider({ children, sessionId }: {
             );
           },
         };
-      })];
+      });
     });
   }, [openContextMenu, sessionId, t]);
 

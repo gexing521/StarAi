@@ -122,7 +122,8 @@ test("settings sidebar modules hide and restore each sidebar module", async () =
     assert.ok(defaultCard.includes(catalogs.en.settings.sidebarModules));
     for (const settings of [{}, { sidebarModules: { employees: true } }]) {
       assert.doesNotMatch(renderSidebar(settings), /data-nav="(?:employees|new-group)"/);
-      assert.equal(toggle(renderSettings(settings), label("employees")), "");
+      assert.equal(label("employees"), undefined);
+      assert.doesNotMatch(renderSettings(settings), /Star Atlas|sidebarModule\.employees/);
     }
     for (const id of Object.keys(markers)) {
       assert.match(toggle(defaultCard, label(id)), /aria-checked="true"/, `${id} switch on`);

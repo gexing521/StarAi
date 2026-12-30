@@ -152,3 +152,104 @@ async fn canvas_session_ownership_survives_reads_and_never_enters_search() {
     assert!(sessions::delete_session(db, id).unwrap());
     assert!(db.kv_get("canvas.session.v1", id).unwrap().is_none());
 }
+
+#[tokio::test]
+async fn retired_employee_routes_cannot_create_or_upgrade_a_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = AppState::open(dir.path()).unwrap();
+    app.handshook = true;
+    let state = Arc::new(Mutex::new(app));
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let call = |method, params| handle_request(state.clone(), method, params, tx.clone());
+    for invalid in [
+        json!({"sessionKind": "employee", "employeeId": "staff"}),
+        json!({"sessionKind": "group"}),
+        json!({"sessionKind": "direct", "groupConfig": {}}),
+        json!({"employeeId": "staff"}),
+    ] {
+        let error = call("session.create", invalid).await.unwrap_err();
+        assert_eq!(error.data.unwrap()["errorCode"], "INVALID_PARAMS");
+    }
+    assert!(sessions::list_sessions(&state.lock().await.db)
+        .unwrap()
+        .is_empty());
+    let created = call("session.create", json!({"sessionKind":"direct"}))
+        .await
+        .unwrap();
+    let id = &created["session"]["id"];
+    for method in [
+        "session.replaceAssistantMessage",
+        "session.updateGroupConfig",
+        "groupRuns.list",
+        "groupRuns.get",
+        "groupRuns.upsert",
+        "groupRuns.delete",
+        "search.group",
+        "employee.knowledgeIndex",
+        "employee.knowledgeSearch",
+        "employee.knowledgeRead",
+    ] {
+        let error = call(method, json!({"sessionId":id, "groupConfig": {}}))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, -32601, "{method}");
+    }
+    assert!(call("session.beginTurn", json!({"sessionId":id}))
+        .await
+        .is_ok());
+}
+
+#[tokio::test]
+async fn retired_history_is_readable_but_cannot_be_rewritten_or_extended() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = AppState::open(dir.path()).unwrap();
+    app.handshook = true;
+    let state = Arc::new(Mutex::new(app));
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let call = |method, params| handle_request(state.clone(), method, params, tx.clone());
+    for kind in ["employee", "group"] {
+        let created = call("session.create", json!({})).await.unwrap();
+        let id = created["session"]["id"].as_str().unwrap();
+        let message = |key: &str| {
+            json!({"sessionId":id, "message":{"id":key, "role":"user", "content":"Saved",
+                "createdAt":"2025-01-01T00:00:00Z", "status":"complete"}})
+        };
+        call("session.appendMessage", message(kind)).await.unwrap();
+        state
+            .lock()
+            .await
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET session_kind=?1 WHERE id=?2",
+                rusqlite::params![kind, id],
+            )
+            .unwrap();
+        for (method, params) in [
+            ("session.appendMessage", message("new")),
+            (
+                "session.replaceMessages",
+                json!({"sessionId":id,"messages":[]}),
+            ),
+            (
+                "session.truncateFrom",
+                json!({"sessionId":id,"truncateBefore":0}),
+            ),
+            (
+                "session.deleteMessage",
+                json!({"sessionId":id,"messageId":kind}),
+            ),
+        ] {
+            let error = call(method, params).await.unwrap_err();
+            assert!(
+                error.message.contains("retired chat"),
+                "{method}: {error:?}"
+            );
+        }
+        let session = sessions::get_session(&state.lock().await.db, id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(session.messages.len(), 1);
+        assert_eq!(session.messages[0].content, "Saved");
+    }
+}

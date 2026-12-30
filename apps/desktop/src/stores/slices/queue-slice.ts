@@ -8,8 +8,6 @@ import type {
   QueuedTurnSummary,
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
-import { employeesApi } from "../../lib/employees-api";
-import { groupActionErrorText } from "../../lib/group-action-error";
 import { useModesStore } from "../../features/modes/modes-store";
 import { isRemoteSession, sessionAllows } from "../../lib/remote-session-safety";
 import {
@@ -417,36 +415,6 @@ export function createQueueSlice({
           materializedKey = key;
         }
         if (!sessionId) throw new Error(i18n.t("errors.noActiveSession"));
-        const targetSession = get().sessions.find((session) => session.id === sessionId);
-        if (targetSession?.sessionKind === "group") {
-          const groupSessionId = sessionId;
-          set((state) => ({
-            error: null,
-            errorCode: null,
-            errorRetriable: false,
-            runningSessions: { ...state.runningSessions, [groupSessionId]: true },
-            ...(state.activeSessionId === groupSessionId ? { isRunning: true } : {}),
-          }));
-          try {
-            await employeesApi.sendGroupMessage({
-              sessionId: groupSessionId,
-              text: content,
-              attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences, true) : [],
-            });
-            onAccepted?.(groupSessionId);
-            return true;
-          } catch (groupErr) {
-            // A newer send or a Stop replaced this one: nothing failed.
-            const msg = groupActionErrorText(groupErr, "send");
-            if (!msg) return false;
-            set((state) => ({
-              runningSessions: { ...state.runningSessions, [groupSessionId]: false },
-              ...(state.activeSessionId === groupSessionId ? { isRunning: false, error: msg } : {}),
-            }));
-            get().showToast(msg, { variant: "error" });
-            return false;
-          }
-        }
         // Reusing an empty chat can display its inherited model while the
         // host is still saving the binding. A launch reads the durable row.
         while (!get().runningSessions[sessionId]) {

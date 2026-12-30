@@ -3,7 +3,7 @@ use rusqlite::Connection;
 use serde_json::json;
 
 #[test]
-fn v35_database_migrates_to_v36_and_supports_fencing_and_recovery() {
+fn v35_database_migrates_to_v36_and_preserves_inert_ledger() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("pi.sqlite");
 
@@ -39,84 +39,24 @@ fn v35_database_migrates_to_v36_and_supports_fencing_and_recovery() {
             .unwrap();
         assert_eq!(title, "Team");
 
-        let state_v1 = json!({ "sessionId": "g1", "running": true, "activeSpeakerIds": ["a"], "queuedSpeakerIds": [], "round": 1, "maxRounds": 2 });
-        let resume_v1 = json!({ "requestId": "u1", "configKey": "k1", "round": 2, "spokenInRound": [], "alreadySpokenIds": ["a"], "handoffIds": ["b"], "intended": ["a", "b"], "state": state_v1 });
-        assert!(db
-            .group_run_upsert(
-                "g1",
-                "run-1",
-                1,
-                "running",
-                Some("u1"),
-                "k1",
-                &state_v1,
-                Some(&resume_v1),
-                None,
-                Some(&json!({ "paid": ["GenerateImages"], "commands": [], "receipts": [], "unsafeToRepeat": ["1:a"] })),
-                true,
-            )
-            .unwrap());
-
-        // Stale sequence or wrong run_id without allow_replace must be rejected.
-        assert!(!db
-            .group_run_upsert(
-                "g1",
-                "run-1",
-                0,
-                "completed",
-                Some("u1"),
-                "k1",
-                &state_v1,
-                None,
-                None,
-                None,
-                false,
-            )
-            .unwrap());
-        assert!(!db
-            .group_run_upsert(
-                "g1",
-                "run-old",
-                99,
-                "completed",
-                Some("u0"),
-                "k1",
-                &state_v1,
-                None,
-                None,
-                None,
-                false,
-            )
-            .unwrap());
-        // New run with allow_replace wins.
-        let state_v2 = json!({ "sessionId": "g1", "running": true, "activeSpeakerIds": ["b"], "queuedSpeakerIds": [], "round": 1, "maxRounds": 2 });
-        assert!(db
-            .group_run_upsert(
-                "g1",
-                "run-2",
-                1,
-                "running",
-                Some("u2"),
-                "k1",
-                &state_v2,
-                Some(&resume_v1),
-                None,
-                None,
-                true,
-            )
-            .unwrap());
+        db.conn().execute(
+            "INSERT INTO group_runs (session_id,run_id,status,config_key,state_json,resume_json,updated_at)
+             VALUES ('g1','run-1','running','k','{}','{}',300)",
+            [],
+        ).unwrap();
     }
-
-    // Reopening recovers any leftover `running` row as `paused` + `interrupted` + `resumable`.
     {
         let db = Database::open(&db_path).unwrap();
-        let row = db.group_run_get("g1").unwrap().expect("recovered row");
-        assert_eq!(row["runId"], "run-2");
-        assert_eq!(row["status"], "paused");
-        assert_eq!(row["state"]["running"], false);
-        assert_eq!(row["state"]["notice"], "interrupted");
-        assert_eq!(row["state"]["resumable"], true);
-        assert_eq!(db.group_run_list_active_or_resumable().unwrap().len(), 1);
+        // No recovery, dispatch, rewrites or cursor deletion on startup.
+        let row: (String, i64, String) = db
+            .conn()
+            .query_row(
+                "SELECT status,updated_at,resume_json FROM group_runs WHERE session_id = 'g1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("running".into(), 300, "{}".into()));
     }
 
     // Deleting the session cascades cleanly.
@@ -133,72 +73,44 @@ fn v35_database_migrates_to_v36_and_supports_fencing_and_recovery() {
 }
 
 #[test]
-fn upgrade_to_group_clears_employee_id_and_fork_persists_session_identity() {
+fn retired_employee_and_group_chats_keep_history_and_only_fork_as_direct() {
+    use crate::sessions::{self, ForkSessionResult, UiMessage};
     let dir = tempfile::tempdir().unwrap();
-    let db_path = dir.path().join("upgrade-fork.db");
-    let db = Database::open(&db_path).unwrap();
-
-    let created = crate::sessions::create_session(
-        &db,
-        Some("Solo chat".to_string()),
-        None,
-        None,
-        None,
-        None,
-    )
-    .unwrap();
-    let emp_summary = crate::sessions::set_session_identity(
-        &db,
-        &created.id,
-        "employee",
-        Some("emp-pm"),
-        None,
-    )
-    .unwrap()
-    .expect("employee session");
-    assert_eq!(emp_summary.session_kind.as_deref(), Some("employee"));
-    assert_eq!(emp_summary.employee_id.as_deref(), Some("emp-pm"));
-
-    // Upgrading an employee session to group clears employee_id and sets group_config_json.
-    let group_cfg = json!({ "memberIds": ["emp-pm", "emp-eng"], "mode": "handoff" });
-    let upgraded = crate::sessions::update_session_group_config(
-        &db,
-        &created.id,
-        &group_cfg,
-        Some("Upgraded Team"),
-    )
-    .unwrap()
-    .expect("upgraded session");
-    assert_eq!(upgraded.session_kind.as_deref(), Some("group"));
-    assert_eq!(upgraded.employee_id, None);
-    assert_eq!(upgraded.title, "Upgraded Team");
-    assert_eq!(upgraded.group_config, Some(group_cfg.clone()));
-
-    // Forking a group session persists session_kind and group_config_json in SQLite.
-    let forked = match crate::sessions::fork_session_through(&db, &created.id, Some("Forked Team"), None).unwrap() {
-        crate::sessions::ForkSessionResult::Created(detail) => detail,
-        _ => panic!("expected Created fork"),
-    };
-    let reloaded = crate::sessions::session_summary(&db, &forked.summary.id)
-        .unwrap()
-        .expect("reloaded forked session");
-    assert_eq!(reloaded.session_kind.as_deref(), Some("group"));
-    assert_eq!(reloaded.employee_id, None);
-    assert_eq!(reloaded.group_config, Some(group_cfg));
-}
-
-#[test]
-fn running_turn_blocks_upgrade_until_settlement() {
-    use crate::sessions::*;
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(&dir.path().join("busy.db")).unwrap();
-    let chat = create_session(&db, None, None, None, None, None).unwrap();
-    let turn = begin_turn(&db, &chat.id, None, None).unwrap();
-    let config = json!({"memberIds":["pm", "eng"], "mode":"discuss"});
-    let err = update_session_group_config(&db, &chat.id, &config, None).unwrap_err();
-    assert_eq!(err.to_string(), "AGENT_BUSY");
-    let unchanged = session_summary(&db, &chat.id).unwrap().unwrap();
-    assert_eq!(unchanged.session_kind.as_deref(), Some("direct"));
-    end_turn(&db, &turn, "aborted", None, None, false).unwrap();
-    assert!(update_session_group_config(&db, &chat.id, &config, None).is_ok());
+    let db = Database::open_in_dir(dir.path()).unwrap();
+    for kind in ["employee", "group"] {
+        let source = sessions::create_session(&db, None, None, None, None, None).unwrap();
+        let message: UiMessage = serde_json::from_value(json!({
+            "id": kind, "role": "assistant", "content": "Legacy reply", "senderEmployeeId": "staff",
+            "createdAt": "2026-12-19T00:00:00Z"
+        }))
+        .unwrap();
+        sessions::append_message(&db, &source.id, &message, None).unwrap();
+        db.conn().execute(
+            "UPDATE sessions SET session_kind=?1,employee_id=?2,group_config_json=?3 WHERE id=?4",
+            rusqlite::params![kind, (kind=="employee").then_some("staff"), (kind=="group").then_some("{}"), source.id],
+        ).unwrap();
+        let err = sessions::begin_turn(&db, &source.id, None, None).unwrap_err();
+        assert!(err.to_string().starts_with("PERMISSION_DENIED:"));
+        let ForkSessionResult::Created(fork) =
+            sessions::fork_session_through(&db, &source.id, None, None).unwrap()
+        else {
+            panic!("Expected a direct fork");
+        };
+        let reloaded = sessions::session_summary(&db, &fork.summary.id)
+            .unwrap()
+            .unwrap();
+        for summary in [&fork.summary, &reloaded] {
+            assert_eq!(summary.session_kind.as_deref(), Some("direct"));
+            assert!(summary.employee_id.is_none());
+            assert!(summary.group_config.is_none());
+        }
+        sessions::begin_turn(&db, &fork.summary.id, None, None).unwrap();
+        let original = sessions::get_session(&db, &source.id).unwrap().unwrap();
+        assert_eq!(original.summary.session_kind.as_deref(), Some(kind));
+        assert_eq!(
+            original.messages[0].sender_employee_id.as_deref(),
+            Some("staff")
+        );
+        assert_eq!(original.messages[0].content, "Legacy reply");
+    }
 }

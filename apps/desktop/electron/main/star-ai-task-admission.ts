@@ -4,8 +4,7 @@ import { IPC } from "@pi-desktop/shared";
 // polling and cancellation must still work for already accepted tasks.
 const taskStarts = new Set<string>([
   IPC.invoke.workbenchGenerate, IPC.invoke.agentPrompt, IPC.invoke.agentQueuePush, IPC.invoke.agentSteer,
-  IPC.invoke.agentCompact, IPC.invoke.groupSend, IPC.invoke.groupRegenerate, IPC.invoke.groupContinue,
-  IPC.invoke.employeesGenerateAvatar, IPC.invoke.groupPlanGoal,
+  IPC.invoke.agentCompact,
   IPC.invoke.scheduledExecute, IPC.invoke.scheduledRun, IPC.invoke.liveVoicePrepare,
   IPC.invoke.liveVoiceConnect,
 ]);

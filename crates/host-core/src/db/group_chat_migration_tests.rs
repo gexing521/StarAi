@@ -46,39 +46,21 @@ fn v34_database_migrates_to_v35_preserving_existing_sessions_and_group_config() 
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].session_kind.as_deref(), Some("direct"));
 
-    // Verify group session creation and update round-trip
-    let group_cfg = json!({
-        "memberIds": ["suhe-pm", "luming-architect"],
-        "leaderId": "suhe-pm",
-        "mode": "handoff",
-        "maxRounds": 4
-    });
-    let updated = crate::sessions::set_session_identity(
-        &migrated,
-        &list[0].id,
-        "group",
-        None,
-        Some(&group_cfg),
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(updated.session_kind.as_deref(), Some("group"));
-    assert_eq!(updated.group_config, Some(group_cfg));
-
-    let next_cfg = json!({
-        "memberIds": ["suhe-pm", "luming-architect", "linche-designer"],
-        "leaderId": "suhe-pm",
-        "mode": "debate",
-        "maxRounds": 6
-    });
-    let renamed = crate::sessions::update_session_group_config(
-        &migrated,
-        &list[0].id,
-        &next_cfg,
-        Some("产研设计铁三角"),
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(renamed.title, "产研设计铁三角");
-    assert_eq!(renamed.group_config, Some(next_cfg));
+    // A v35 client could still have persisted a group identity. Preserve it
+    // when opening the database, even though new sessions are direct-only.
+    let group_cfg = json!({"memberIds": ["pm", "eng"], "mode": "handoff"});
+    migrated
+        .conn()
+        .execute(
+            "UPDATE sessions SET session_kind = 'group', group_config_json = ?1 WHERE id = ?2",
+            rusqlite::params![group_cfg.to_string(), list[0].id],
+        )
+        .unwrap();
+    drop(migrated);
+    let reopened = Database::open(&db_path).unwrap();
+    let row = crate::sessions::session_summary(&reopened, &list[0].id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.session_kind.as_deref(), Some("group"));
+    assert_eq!(row.group_config, Some(group_cfg));
 }

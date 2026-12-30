@@ -124,7 +124,7 @@ function withJsonObject(options: SimpleStreamOptions): SimpleStreamOptions {
   };
 }
 
-/** Single provider exchange. Only the bounded employee loop may dispatch its calls. */
+/** Single provider exchange. No tools are dispatched by this helper. */
 export async function requestCompletion(
   provider: RuntimeProviderConfig,
   context: Context,

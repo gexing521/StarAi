@@ -1,6 +1,6 @@
 import { dramaZhCN } from "../drama.js";
 import { dramaBoardsZhCN } from "../drama-boards.js";
-import { employeesZhCN } from "../employees-catalog.js";
+import { historyZhCN } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const zhCN = {
@@ -244,7 +244,6 @@ export const zhCN = {
     pluginMarket: "插件市场",
     home: "首页",
     newTask: "新建任务",
-    employees: employeesZhCN.employees.title,
     newProject: "新建项目",
     projects: "项目",
     remoteProjects: "远程",
@@ -384,6 +383,7 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
     emptyTitleInProject: "今天想在 {{project}} 里做点什么？",
     emptyTitleTemporary: "临时聊点什么？",
     emptyTitleTemporaryScoped: "{{scope}}聊点什么？",
+    archivedConversation: "历史会话，仅供查看。",
     temporaryScope: "临时",
     placeholder: "让 StarAI 帮你做任何事",
     placeholderHome: "随便问问",
@@ -1144,7 +1144,6 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
     sidebarModules: "侧边栏模块",
     sidebarModule: {
       newTask: "新任务",
-      employees: employeesZhCN.employees.title,
       drama: "无限画布",
       scheduled: "定时任务",
       pluginMarket: "插件市场",
@@ -3517,7 +3516,7 @@ sklm: {
       dismiss: "关闭",
     },
   },
-  ...employeesZhCN,
+  ...historyZhCN,
 } satisfies EnglishCatalog;
 
 export default zhCN;

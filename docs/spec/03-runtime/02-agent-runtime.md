@@ -46,27 +46,18 @@ of `assetId` or `storageKey`, including `attachment:1` for the first current ima
 It returns the asset and node IDs. Confirm placement before reporting delivery;
 never reinsert a successful generation that already appears on the board.
 
-**Group employee execution.** One-shot completions, including the group router,
-never advertise tools. A local Agent group speaker with a tool-capable model
-can instead run a bounded provider loop with per-employee affinity. Responses
-must pass the offered tool schema before dispatch. Allow at most eight tool
-rounds and sixteen calls per speaker start, then one text-only response;
-cap each output at 4096 tokens. Include declarations, handoffs, assistant calls
-and tool results in the existing group/model input limit. Drop older complete
-exchanges first, then shorten results, never silently truncate the user request.
-Accumulate request usage. Do not replay a speaker turn after dispatch.
+**Agent catalog and historical conversations.** The main process loads ordinary
+custom subagents from the Host and reserves space in the 16-entry catalog for
+each enabled built-in handle. A same-name custom role keeps its override.
+Exclude retired employee profiles before merging. The composer and Task use
+the same catalog. Historical employee and team conversations retain their
+stored messages, sender snapshots and citations. They cannot start turns.
 
-Only the calling speaker receives bounded, credential-filtered tool results.
-Other speakers can see a transient summary of recent statuses and successful
-output paths, not raw payloads. The coordinator must verify artifacts with
-available tools and report blockers. Model affinity IDs never authorize tools.
-
-An ordinary Handoff worker attempting an out-of-role source or screenplay
-write can receive a terminal local policy reply. End the tool batch, account
-for usage and do not ask the provider to diagnose it. Only the discipline and
-tool kind inform owner selection. Never dispatch or replay the denied arguments.
-The next worker uses its own grants and Host approvals. A Host denial, invalid
-tool call, paid operation or explicit user target cannot trigger this redirect.
+**Skill descriptions.** For catalogs with more than 20 skills, expose every
+enabled ID and name, plus at most six descriptions relevant to the request.
+Match explicit skill IDs first. Reuse the selected IDs across equivalent turns.
+Keep the skill bodies behind the existing permission-checked Skill tool.
+Selection does not grant access or alter session reasoning preferences.
 
 Trusted-extension `setThinkingLevel` updates both the runtime's public value and
 the Pi Agent state used by subsequent provider requests. Capability clamping
@@ -332,7 +323,7 @@ server or calculated value is capped at 30 seconds. The runtime captures the
 failed response status and headers from fetch because pi-ai's ordinary response
 callback only covers an established response.
 
-The turn and one-shot (including employee) idle watchdog measures each active provider attempt separately;
+The turn and one-shot idle watchdog measures each active provider attempt separately;
 retry backoff is outside that clock. Its default is 180 seconds with no provider
 events or SSE bytes. A nonempty chunk on a successful event stream counts even
 when the SDK discards a comment or provider ping. Count activity before parsing,

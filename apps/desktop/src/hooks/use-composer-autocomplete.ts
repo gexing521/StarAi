@@ -3,20 +3,15 @@ import {
   applyCompletion,
   compareMatches,
   DEFAULT_BUILTIN_MODE,
-  defaultEmployeeAvatarGlyph,
-  defaultEmployeeAvatarTone,
   detectTrigger,
   fileReferenceLabel,
   formatCommandInsert,
   formatFileInsert,
-  groupMentionHandle,
   fuzzyMatchCommand,
   fuzzyMatchPath,
   selectBestMatches,
   type ComposerCommand,
   type ComposerTrigger,
-  type EmployeeAvatarTone,
-  type EmployeeProfile,
   type FsIndexEntry,
   type FuzzyMatch,
 } from "@pi-desktop/shared";
@@ -28,7 +23,6 @@ import {
   readComposerCommandsCache,
 } from "../lib/composer-command-source";
 import { useAppStore } from "../stores/app-store";
-import { useEmployeesStore } from "../stores/employees-store";
 
 /**
  * Composer autocomplete state machine (D123–D125): trigger detection over
@@ -46,42 +40,11 @@ const FILE_SEARCH_DEBOUNCE_MS = 150;
 export type AutocompleteAgent = {
   name: string;
   description: string;
-  displayName?: string;
-  role?: string;
-  avatarTone?: EmployeeAvatarTone;
-  avatarGlyph?: string;
-  avatarImage?: string;
-};
-
-export type AutocompleteEmployee = {
-  id: string;
-  name?: string;
-  displayName: string;
-  role: string;
-  description: string;
-  avatarTone: EmployeeAvatarTone;
-  avatarGlyph: string;
-  avatarImage?: string;
-  isLeader?: boolean;
-  muted?: boolean;
 };
 
 export type AutocompleteItem =
   | { kind: "command"; command: ComposerCommand; match: FuzzyMatch }
-  | {
-      kind: "employee";
-      employee: AutocompleteEmployee;
-      match: FuzzyMatch;
-      nameRanges: Array<[number, number]>;
-      roleRanges: Array<[number, number]>;
-    }
-  | {
-      kind: "agent";
-      agent: AutocompleteAgent;
-      match: FuzzyMatch;
-      displayNameRanges?: Array<[number, number]>;
-      roleRanges?: Array<[number, number]>;
-    }
+  | { kind: "agent"; agent: AutocompleteAgent; match: FuzzyMatch }
   | { kind: "path"; entry: FsIndexEntry; match: FuzzyMatch };
 
 /**
@@ -95,8 +58,6 @@ let filesCache: {
   entries: FsIndexEntry[];
   truncated: boolean;
 } | null = null;
-
-/** The delegation catalog `Task` offers, for the `@` menu's Agents group (ADR 0346). */
 
 const COMMAND_GROUP_ORDER = {
   template: 0,
@@ -151,80 +112,8 @@ function filterCommands(
 }
 
 /**
- * Group chat members matching the `@` query by displayName, role, id, or
- * description. Preserves the group's member roster order when `query` is empty
- * (active members ahead of muted ones).
- */
-function filterGroupEmployees(
-  members: readonly AutocompleteEmployee[],
-  query: string,
-): AutocompleteItem[] {
-  const matched: Array<{
-    employee: AutocompleteEmployee;
-    match: FuzzyMatch;
-    nameRanges: Array<[number, number]>;
-    roleRanges: Array<[number, number]>;
-    order: number;
-  }> = [];
-
-  for (let i = 0; i < members.length; i += 1) {
-    const employee = members[i];
-    if (!query) {
-      matched.push({
-        employee,
-        match: { score: employee.muted ? -10 : 0, ranges: [] },
-        nameRanges: [],
-        roleRanges: [],
-        order: i,
-      });
-      continue;
-    }
-    const byDisplayName = fuzzyMatchCommand(query, employee.displayName);
-    const byRole = employee.role ? fuzzyMatchCommand(query, employee.role) : null;
-    const byId = fuzzyMatchCommand(query, employee.id);
-    const byDesc = employee.description ? fuzzyMatchCommand(query, employee.description) : null;
-
-    let best: FuzzyMatch | null = null;
-    if (byDisplayName) {
-      best = byDisplayName;
-    } else if (byRole) {
-      best = { score: Math.max(0, byRole.score - 5), ranges: [] };
-    } else if (byId) {
-      best = { score: Math.max(0, byId.score - 10), ranges: [] };
-    } else if (byDesc) {
-      best = { score: Math.max(0, byDesc.score - 20), ranges: [] };
-    }
-
-    if (best) {
-      matched.push({
-        employee,
-        match: best,
-        nameRanges: byDisplayName?.ranges ?? [],
-        roleRanges: byRole?.ranges ?? [],
-        order: i,
-      });
-    }
-  }
-
-  matched.sort((a, b) => {
-    if (a.match.score !== b.match.score) return b.match.score - a.match.score;
-    return a.order - b.order;
-  });
-
-  return matched.map(({ employee, match, nameRanges, roleRanges }) => ({
-    kind: "employee",
-    employee,
-    match,
-    nameRanges,
-    roleRanges,
-  }));
-}
-
-/**
- * Agents matching the `@` query, by displayName, role, slug name, or
- * description. A root entry of the same name hides its agent: send-time
- * resolution gives that token to the file, so the menu must not offer a
- * delegation it would not perform.
+ * Match the Task catalog by name or description. A same-named root entry
+ * wins at send time, so the menu must hide that agent too (ADR 0346).
  */
 function filterAgents(
   agents: readonly AutocompleteAgent[],
@@ -232,63 +121,24 @@ function filterAgents(
   entries: readonly FsIndexEntry[],
 ): AutocompleteItem[] {
   const shadowed = new Set(entries.map((entry) => entry.path));
-  const matched: Array<{
-    agent: AutocompleteAgent;
-    match: FuzzyMatch;
-    displayNameRanges?: Array<[number, number]>;
-    roleRanges?: Array<[number, number]>;
-  }> = [];
+  const matched: Array<{ agent: AutocompleteAgent; match: FuzzyMatch }> = [];
   for (const agent of agents) {
     if (shadowed.has(agent.name)) continue;
-    const byDisplayName = agent.displayName
-      ? fuzzyMatchCommand(query, agent.displayName)
-      : null;
     const byName = fuzzyMatchCommand(query, agent.name);
-    const byRole = agent.role ? fuzzyMatchCommand(query, agent.role) : null;
-    const byDescription =
-      byDisplayName || byName || byRole
-        ? null
-        : fuzzyMatchCommand(query, agent.description);
-
-    let match: FuzzyMatch | null = null;
     if (byName) {
-      match = byName;
-    } else if (byDisplayName) {
-      match = { score: byDisplayName.score, ranges: [] };
-    } else if (byRole) {
-      match = { score: Math.max(0, byRole.score - 5), ranges: [] };
-    } else if (byDescription) {
-      match = { score: Math.max(0, byDescription.score - 20), ranges: [] };
+      matched.push({ agent, match: byName });
+      continue;
     }
-
-    if (match) {
-      matched.push({
-        agent,
-        match,
-        displayNameRanges: byDisplayName?.ranges,
-        roleRanges: byRole?.ranges,
-      });
+    const description = fuzzyMatchCommand(query, agent.description);
+    if (description) {
+      matched.push({ agent, match: { score: Math.max(0, description.score - 20), ranges: [] } });
     }
   }
-  matched.sort((a, b) => {
-    // When browsing with empty query, place named AI employees ahead of raw built-in subagents.
-    if (!query) {
-      const aEmp = a.agent.displayName ? 0 : 1;
-      const bEmp = b.agent.displayName ? 0 : 1;
-      if (aEmp !== bEmp) return aEmp - bEmp;
-    }
-    return compareMatches(
-      { score: a.match.score, text: a.agent.name },
-      { score: b.match.score, text: b.agent.name },
-    );
-  });
-  return matched.map(({ agent, match, displayNameRanges, roleRanges }) => ({
-    kind: "agent",
-    agent,
-    match,
-    displayNameRanges,
-    roleRanges,
-  }));
+  matched.sort((a, b) => compareMatches(
+    { score: a.match.score, text: a.agent.name },
+    { score: b.match.score, text: b.agent.name },
+  ));
+  return matched.map(({ agent, match }) => ({ kind: "agent", agent, match }));
 }
 
 function filterFiles(entries: FsIndexEntry[], query: string): AutocompleteItem[] {
@@ -392,16 +242,9 @@ export function useComposerAutocomplete({
   agentMode?: string;
 }) {
   const sessionId = useAppStore((s) => s.activeSessionId);
-  const activeSession = useAppStore(
-    (s) => s.sessions.find((session) => session.id === s.activeSessionId) ?? null,
-  );
-  const isGroupSession = activeSession?.sessionKind === "group";
-  const employees = useEmployeesStore((s) => s.employees);
-  const employeesLoaded = useEmployeesStore((s) => s.loaded);
   const remoteSession = useAppStore(activeSessionHasRemoteWorkspace);
   const workspaceKey = useAppStore((s) => s.workspace?.path ?? "");
-  const hasWorkspace = workspaceKey !== "" && (!isGroupSession || (!remoteSession &&
-    activeSession.capabilities?.canAttach !== false && activeSession.capabilities?.canReadWorkspace !== false));
+  const hasWorkspace = workspaceKey !== "";
   const ready = useAppStore((s) => s.ready);
   const [commands, setCommands] = useState<ComposerCommand[] | null>(null);
   const [files, setFiles] = useState<{
@@ -494,20 +337,8 @@ export function useComposerAutocomplete({
     };
   }, [trigger?.mode, dismissed, workspaceKey, hasWorkspace, sessionId, agentMode]);
 
-  // Load AI employees on demand when `@` opens so group members and employee
-  // subagents show their displayName, role, and avatar instead of raw slugs.
-  const wantEmployees =
-    trigger?.mode === "file" && !dismissed && (isGroupSession || agentsEnabled);
-  useEffect(() => {
-    if (!wantEmployees || employeesLoaded) return;
-    if (typeof api.listUserSubagents !== "function") return;
-    void useEmployeesStore.getState().ensureLoaded();
-  }, [wantEmployees, employeesLoaded]);
-
-  // The Agents group reads the same catalog `Task` is built from. Group chats
-  // show their own members directly instead of mixing built-in coding subagents.
-  const wantAgents =
-    agentsEnabled && !isGroupSession && trigger?.mode === "file" && !dismissed;
+  // Use the same catalog as Task, with the active session and mode.
+  const wantAgents = agentsEnabled && trigger?.mode === "file" && !dismissed;
   useEffect(() => {
     if (!wantAgents) return;
     let cancelled = false;
@@ -524,55 +355,6 @@ export function useComposerAutocomplete({
       cancelled = true;
     };
   }, [wantAgents, agentKey, agentMode, sessionId]);
-
-  const employeesBySlug = useMemo(() => {
-    const map = new Map<string, EmployeeProfile>();
-    for (const emp of employees) {
-      map.set(emp.id, emp);
-      if (emp.name) map.set(emp.name, emp);
-    }
-    return map;
-  }, [employees]);
-
-  const groupMembers = useMemo<AutocompleteEmployee[]>(() => {
-    if (!isGroupSession || !activeSession?.groupConfig) return [];
-    const cfg = activeSession.groupConfig;
-    const mutedSet = new Set(cfg.mutedIds ?? []);
-    const leaderId = cfg.leaderId ?? cfg.memberIds[0];
-    return cfg.memberIds.map((id) => {
-      const emp = employeesBySlug.get(id);
-      const displayName = emp?.displayName ?? id;
-      return {
-        id,
-        name: emp?.name,
-        displayName,
-        role: emp?.role ?? "",
-        description: emp?.description ?? "",
-        avatarTone: emp?.avatarTone ?? defaultEmployeeAvatarTone(id),
-        avatarGlyph: emp?.avatarGlyph ?? defaultEmployeeAvatarGlyph(displayName, id),
-        avatarImage: emp?.avatarImage,
-        isLeader: leaderId === id,
-        muted: mutedSet.has(id),
-      };
-    });
-  }, [isGroupSession, activeSession?.groupConfig, employeesBySlug]);
-
-  const enrichedAgents = useMemo<AutocompleteAgent[] | null>(() => {
-    if (!agents) return null;
-    if (employeesBySlug.size === 0) return agents;
-    return agents.map((agent) => {
-      const emp = employeesBySlug.get(agent.name);
-      if (!emp) return agent;
-      return {
-        ...agent,
-        displayName: emp.displayName,
-        role: emp.role,
-        avatarTone: emp.avatarTone,
-        avatarGlyph: emp.avatarGlyph,
-        avatarImage: emp.avatarImage,
-      };
-    });
-  }, [agents, employeesBySlug]);
 
   // A truncated index keeps only the shallowest entries, so a deep file of a
   // large tree matches nothing in it. Once typing pauses, the query also
@@ -625,22 +407,18 @@ export function useComposerAutocomplete({
         ? filterCommands(
             commandsForSession(commands, { remote: remoteSession }),
             trigger.query,
-            isGroupSession || trigger.tokenStart > 0,
+            trigger.tokenStart > 0,
           )
         : [];
     }
-    if (isGroupSession && (!files || !hasWorkspace)) return filterGroupEmployees(groupMembers, trigger.query);
     if (!files) return [];
     const fileItems = filterFiles(
       foundHere ? [...foundHere.entries, ...files.entries] : files.entries,
       trigger.query,
     );
-    if (isGroupSession) {
-      return [...filterGroupEmployees(groupMembers, trigger.query), ...fileItems];
-    }
     const agentItems =
-      agentsEnabled && enrichedAgents
-        ? filterAgents(enrichedAgents, trigger.query, files.entries)
+      agentsEnabled && agents
+        ? filterAgents(agents, trigger.query, files.entries)
         : [];
     return [...agentItems, ...fileItems];
   }, [
@@ -650,11 +428,8 @@ export function useComposerAutocomplete({
     remoteSession,
     files,
     foundHere,
-    isGroupSession,
-    hasWorkspace,
-    groupMembers,
     agentsEnabled,
-    enrichedAgents,
+    agents,
   ]);
 
   // New query or mode restarts keyboard navigation at the top hit.
@@ -665,12 +440,8 @@ export function useComposerAutocomplete({
 
   const sourceReady =
     !!trigger &&
-    (trigger.mode === "slash" ? commands !== null : isGroupSession || files !== null);
-  const open =
-    !!trigger &&
-    !dismissed &&
-    sourceReady &&
-    !(isGroupSession && trigger.mode === "slash" && items.length === 0);
+    (trigger.mode === "slash" ? commands !== null : files !== null);
+  const open = !!trigger && !dismissed && sourceReady;
 
   const close = useCallback(() => {
     if (triggerKey) setDismissedKey(triggerKey);
@@ -690,17 +461,13 @@ export function useComposerAutocomplete({
       if (!trigger) return null;
       const item = items[index];
       if (!item) return null;
-      if (item.kind === "employee") {
-        const handle = groupMentionHandle(item.employee, groupMembers);
-        return applyCompletion(value, trigger, `@${handle} `);
-      }
       if (item.kind === "agent") {
         return {
           ...applyCompletion(value, trigger, ""),
           mention: {
             kind: "agent",
             id: item.agent.name,
-            label: item.agent.displayName || item.agent.name,
+            label: item.agent.name,
           },
         };
       }
@@ -725,7 +492,7 @@ export function useComposerAutocomplete({
           : formatFileInsert(item.entry.path, item.entry.kind);
       return applyCompletion(value, trigger, insert);
     },
-    [trigger, items, value, groupMembers],
+    [trigger, items, value],
   );
 
   return {

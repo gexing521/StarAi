@@ -3,17 +3,29 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
+import type { StarAiChatTiming } from "./star-ai-chat-body.ts";
 
 type Selection = { accountId: number; group: string; models: readonly string[] };
 type ChatBody = Record<string, unknown>;
 export type StarAiChatRoute = { accountId: number; group: string; model: string; sessionId?: string };
-export type StarAiTransportEvent = {
+type BindingEvent = {
   bindingId: number;
   action: "bound" | "restricted" | "extended" | "retired" | "drained" | "closed";
   inFlight: number;
   added?: number;
   removed?: number;
 };
+export type StarAiTransportEvent = BindingEvent | (StarAiChatTiming & {
+  action: "chat";
+  bindingId: number;
+  inFlight: number;
+});
+
+export function relayRequestId(response: Response): string | undefined {
+  const id = response.headers.get("X-Oneapi-Request-Id");
+  return id && /^\d{23}[A-Za-z0-9]{16}$/.test(id) ? id : undefined;
+}
+
 export type StarAiTransportError = {
   bindingId: number;
   phase: "submit" | "pipeline";
@@ -25,6 +37,7 @@ type SubmitChat = (
   route: StarAiChatRoute,
   body: ChatBody,
   signal: AbortSignal,
+  timing: (metrics: StarAiChatTiming) => void,
 ) => Promise<Response>;
 type TransportOptions = {
   onError?: (error: StarAiTransportError) => void;
@@ -142,6 +155,7 @@ async function handleChat(
     retired: () => boolean;
     enter: () => void;
     leave: () => void;
+    timing: (metrics: StarAiChatTiming) => void;
     onError?: (error: StarAiTransportError) => void;
   },
 ): Promise<void> {
@@ -184,7 +198,7 @@ async function handleChat(
     }
     let upstream: Response;
     try {
-      upstream = await submit(route, { ...body, group: route.group }, signal);
+      upstream = await submit(route, { ...body, group: route.group }, signal, lifecycle.timing);
     } catch (error) {
       if (signal.aborted) return fail(response, 401, "The local StarAI connection has changed.");
       const code = (error as { errorCode?: unknown } | null)?.errorCode;
@@ -205,8 +219,7 @@ async function handleChat(
       await upstream.body?.cancel().catch(() => {});
       return fail(response, 401, "The local StarAI connection has changed.");
     }
-    const rawRequestId = upstream.headers.get("X-Oneapi-Request-Id");
-    const requestId = rawRequestId && /^\d{23}[A-Za-z0-9]{16}$/.test(rawRequestId) ? rawRequestId : undefined;
+    const requestId = relayRequestId(upstream);
     if (!upstream.ok) {
       // The relay generates a 23-digit timestamp followed by 16 alphanumeric characters.
       const status = upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502;
@@ -273,7 +286,7 @@ export function createStarAiTransport(submit: SubmitChat, options?: TransportOpt
   let retired = false;
   let inFlight = 0;
   const bindingId = ++nextBindingId;
-  function report(action: StarAiTransportEvent["action"], counts?: { added?: number; removed?: number }) {
+  function report(action: BindingEvent["action"], counts?: { added?: number; removed?: number }) {
     options?.onEvent?.({ bindingId, action, inFlight, ...counts });
   }
 
@@ -293,6 +306,7 @@ export function createStarAiTransport(submit: SubmitChat, options?: TransportOpt
         bindingId,
         retired: () => retired,
         enter: () => { inFlight += 1; },
+        timing: metrics => options?.onEvent?.({ action: "chat", bindingId, inFlight, ...metrics }),
         leave: () => {
           inFlight = Math.max(0, inFlight - 1);
           if (retired && inFlight === 0 && listener) {

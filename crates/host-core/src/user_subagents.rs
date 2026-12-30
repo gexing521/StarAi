@@ -92,7 +92,7 @@ pub struct UserSubagentInput {
     pub model: Option<String>,
     pub fallback_models: Option<Vec<String>>,
     pub thinking_level: Option<String>,
-    /// Guard the one-time starter upgrade against external edits and unknown frontmatter.
+    /// Recognize and reject stale starter-upgrade requests from prior clients.
     pub if_unchanged_starter: Option<String>,
     pub max_tokens: Option<u32>,
     pub display_name: Option<String>,
@@ -315,12 +315,30 @@ impl UserSubagentRegistry {
     }
 
     pub fn list(&mut self) -> Result<Vec<UserSubagentRecord>> {
+        let mut records = self.scan()?;
+        records.retain(|record| !record.is_retired_profile());
+        Ok(records)
+    }
+
+    /// Omitting an existing file from a configuration snapshot would publish
+    /// a tombstone to other devices. Sync is storage-only and never dispatches.
+    pub(crate) fn list_for_sync(&mut self) -> Result<Vec<UserSubagentRecord>> {
         self.scan()
+    }
+
+    pub(crate) fn apply_sync(&mut self, input: UserSubagentInput, deleted: bool) -> Result<()> {
+        let id = input.id.clone().unwrap_or_default();
+        if deleted {
+            self.remove_inner(&id, true)?;
+        } else if self.update_inner(&id, input.clone(), true)?.is_none() {
+            self.insert(input)?;
+        }
+        Ok(())
     }
 
     pub fn active_for(&mut self, _project_path: Option<&str>) -> Result<Vec<UserSubagentRecord>> {
         Ok(self
-            .scan()?
+            .list()?
             .into_iter()
             .filter(|record| record.enabled)
             .collect())
@@ -331,6 +349,13 @@ impl UserSubagentRegistry {
     }
 
     pub fn create(&mut self, input: UserSubagentInput) -> Result<UserSubagentRecord> {
+        if input.is_retired_profile() {
+            bail!("SUBAGENT_INVALID: employee profiles are retired");
+        }
+        self.insert(input)
+    }
+
+    fn insert(&mut self, input: UserSubagentInput) -> Result<UserSubagentRecord> {
         let name = normalize_name(
             input
                 .id
@@ -349,14 +374,19 @@ impl UserSubagentRegistry {
         if description.is_empty() {
             bail!("SUBAGENT_INVALID: description is required");
         }
-        if self
-            .scan()?
+        let entries = self.scan()?;
+        if entries
             .iter()
             .any(|record| record.id == name || record.name == name)
         {
             bail!("SUBAGENT_INVALID: a subagent named \"{name}\" already exists");
         }
-        if self.scan()?.len() >= MAX_USER_SUBAGENTS {
+        if entries
+            .iter()
+            .filter(|record| !record.is_retired_profile())
+            .count()
+            >= MAX_USER_SUBAGENTS
+        {
             bail!("SUBAGENT_INVALID: at most {MAX_USER_SUBAGENTS} subagents");
         }
         let tools = normalize_tools(input.tools.as_ref());
@@ -364,25 +394,7 @@ impl UserSubagentRegistry {
             bail!("SUBAGENT_INVALID: grant at least one known tool");
         }
         let mut employee = EmployeeMeta::default();
-        employee_meta::apply_optional_scalar(&mut employee.display_name, input.display_name, 40);
-        employee_meta::apply_optional_scalar(&mut employee.role, input.role, 40);
-        employee_meta::apply_optional_scalar(&mut employee.category, input.category, 32);
-        employee.avatar_tone = employee_meta::normalize_avatar_tone(input.avatar_tone.as_deref());
-        employee_meta::apply_optional_scalar(&mut employee.avatar_glyph, input.avatar_glyph, 4);
-        employee.avatar_image =
-            employee_meta::normalize_avatar_image(input.avatar_image.as_deref());
-        employee.permission_preset =
-            employee_meta::normalize_permission_preset(input.permission_preset.as_deref());
-        if let Some(sources) = input.knowledge_sources {
-            employee.knowledge_sources = employee_meta::normalize_knowledge_sources(&sources);
-        }
-        employee.memory_enabled = input.memory_enabled;
-        if let Some(skills) = input.skills {
-            employee.skills = employee_meta::normalize_tokens(&skills, 32);
-        }
-        if let Some(servers) = input.mcp_servers {
-            employee.mcp_servers = employee_meta::normalize_tokens(&servers, 16);
-        }
+        employee.apply_metadata(&input);
         let record = UserSubagentRecord {
             id: name.clone(),
             name,
@@ -439,9 +451,24 @@ impl UserSubagentRegistry {
         id: &str,
         input: UserSubagentInput,
     ) -> Result<Option<UserSubagentRecord>> {
+        if input.is_retired_profile() {
+            bail!("SUBAGENT_INVALID: employee profiles are retired");
+        }
+        self.update_inner(id, input, false)
+    }
+
+    fn update_inner(
+        &mut self,
+        id: &str,
+        input: UserSubagentInput,
+        for_sync: bool,
+    ) -> Result<Option<UserSubagentRecord>> {
         let Some(current) = self.find(id)? else {
             return Ok(None);
         };
+        if !for_sync && current.is_retired_profile() {
+            return Ok(None);
+        }
         let name = input
             .name
             .as_deref()
@@ -468,16 +495,9 @@ impl UserSubagentRegistry {
         if matches!(input.expected_body.as_ref(), Some(old) if old != &old_body) {
             bail!("SUBAGENT_INVALID: instructions changed since review");
         }
-        if let Some(revision) = &input.if_unchanged_starter {
-            if revision != &current.updated_at
-                || raw != render_document(&current, &old_body)
-                || !fs::symlink_metadata(&current.path)?.is_file()
-            {
-                return Ok(Some(current));
-            }
-        }
-        let body = input.body.unwrap_or(old_body);
         let mut next = current.clone();
+        next.employee.apply_metadata(&input);
+        let body = input.body.unwrap_or(old_body);
         next.id = name.clone();
         next.name = name.clone();
         next.description = description;
@@ -500,44 +520,6 @@ impl UserSubagentRegistry {
             Some(value) => Some(value.min(MAX_TOKENS_CEILING)),
             None => current.max_tokens,
         };
-        employee_meta::apply_optional_scalar(
-            &mut next.employee.display_name,
-            input.display_name,
-            40,
-        );
-        employee_meta::apply_optional_scalar(&mut next.employee.role, input.role, 40);
-        employee_meta::apply_optional_scalar(&mut next.employee.category, input.category, 32);
-        if let Some(tone) = input.avatar_tone {
-            next.employee.avatar_tone = employee_meta::normalize_avatar_tone(Some(tone.as_str()));
-        }
-        employee_meta::apply_optional_scalar(
-            &mut next.employee.avatar_glyph,
-            input.avatar_glyph,
-            4,
-        );
-        if let Some(image) = input.avatar_image {
-            next.employee.avatar_image = if image.trim().is_empty() {
-                None
-            } else {
-                employee_meta::normalize_avatar_image(Some(image.as_str()))
-            };
-        }
-        if let Some(preset) = input.permission_preset {
-            next.employee.permission_preset =
-                employee_meta::normalize_permission_preset(Some(preset.as_str()));
-        }
-        if let Some(sources) = input.knowledge_sources {
-            next.employee.knowledge_sources = employee_meta::normalize_knowledge_sources(&sources);
-        }
-        if let Some(memory) = input.memory_enabled {
-            next.employee.memory_enabled = Some(memory);
-        }
-        if let Some(skills) = input.skills {
-            next.employee.skills = employee_meta::normalize_tokens(&skills, 32);
-        }
-        if let Some(servers) = input.mcp_servers {
-            next.employee.mcp_servers = employee_meta::normalize_tokens(&servers, 16);
-        }
         next.enabled = input.enabled.unwrap_or(current.enabled);
         next.path = current.path.clone();
         if next.id != current.id {
@@ -550,19 +532,16 @@ impl UserSubagentRegistry {
         if document.len() > MAX_SUBAGENT_BYTES {
             bail!("SUBAGENT_INVALID: document exceeds {MAX_SUBAGENT_BYTES} bytes");
         }
-        if input.if_unchanged_starter.is_some() {
+        if next.path == current.path {
+            fs::write(&next.path, &document)?;
+        } else {
+            // A retired document or draft might occupy a different handle's
+            // filename. Never overwrite it when renaming a custom agent.
             let directory = capability_dir(CapabilityLevel::Global, None, "subagents")?;
             let mut pending = tempfile::NamedTempFile::new_in(directory)?;
             pending.write_all(document.as_bytes())?;
-            if fs::read_to_string(&current.path)? != raw {
-                return self.find(id);
-            }
-            pending.persist(&next.path)?;
-        } else {
-            fs::write(&next.path, &document)?;
-        }
-        if next.path != current.path {
-            fs::remove_file(&current.path).ok();
+            pending.persist_noclobber(&next.path)?;
+            fs::remove_file(&current.path)?;
         }
         if next.enabled != current.enabled {
             self.state.set_enabled(
@@ -577,6 +556,15 @@ impl UserSubagentRegistry {
     }
 
     pub fn read(&mut self, id: &str) -> Result<Option<(UserSubagentRecord, String)>> {
+        Ok(self
+            .read_for_sync(id)?
+            .filter(|(record, _)| !record.is_retired_profile()))
+    }
+
+    pub(crate) fn read_for_sync(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<(UserSubagentRecord, String)>> {
         let Some(record) = self.find(id)? else {
             return Ok(None);
         };
@@ -589,16 +577,23 @@ impl UserSubagentRegistry {
     }
 
     pub fn remove(&mut self, id: &str) -> Result<bool> {
+        self.remove_inner(id, false)
+    }
+
+    fn remove_inner(&mut self, id: &str, for_sync: bool) -> Result<bool> {
         let Some(record) = self.find(id)? else {
             return Ok(false);
         };
+        if !for_sync && record.is_retired_profile() {
+            return Ok(false);
+        }
         fs::remove_file(&record.path).ok();
         let _ = self.scan()?;
         Ok(true)
     }
 
     pub fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<Option<UserSubagentRecord>> {
-        let Some(record) = self.find(id)? else {
+        let Some(record) = self.find(id)?.filter(|record| !record.is_retired_profile()) else {
             return Ok(None);
         };
         self.state.set_enabled(
@@ -617,7 +612,7 @@ impl UserSubagentRegistry {
         scope: ActivationScope,
     ) -> Result<Option<UserSubagentRecord>> {
         let _ = scope;
-        self.find(id)
+        Ok(self.find(id)?.filter(|record| !record.is_retired_profile()))
     }
 
     /// Handles the user turned off among the shipped subagent builtins.
@@ -885,6 +880,53 @@ mod tests {
         let error = registry.set_builtin_enabled("   ", false).unwrap_err();
         assert!(error.to_string().contains("SUBAGENT_INVALID"));
         assert!(registry.disabled_builtins().is_empty());
+    }
+
+    #[test]
+    fn retired_employee_profiles_are_inert_and_cannot_be_overwritten_by_renaming() {
+        let data = tempdir().unwrap();
+        let agents = tempdir().unwrap();
+        let dir = agents.path().join("subagents");
+        fs::create_dir(&dir).unwrap();
+        let profile = "---\nname: staff\ndescription: Legacy\ndisplayName: Staff\nrole: Engineer\navatarTone: cyan\nmemoryEnabled: false\n---\nLegacy.\n";
+        let document = "---\nname: worker\ndescription: Review code\nrole: reviewer\nthinkingLevel: high\n---\nReview.\n";
+        fs::write(dir.join("staff.md"), profile).unwrap();
+        fs::write(dir.join("worker.md"), document).unwrap();
+        crate::agent_capabilities::test_support::with_global_agents(agents.path(), || {
+            let mut registry = UserSubagentRegistry::new(data.path());
+            let rows = registry.list().unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].name, "worker");
+            assert_eq!(rows[0].thinking_level.as_deref(), Some("high"));
+            assert_eq!(registry.active_for(None).unwrap(), rows);
+            assert_eq!(registry.list_for_sync().unwrap().len(), 2);
+            assert_eq!(
+                registry.read_for_sync("staff").unwrap().unwrap().1,
+                "Legacy."
+            );
+            assert!(registry.read("staff").unwrap().is_none());
+            assert!(!registry.remove("staff").unwrap());
+            assert!(registry
+                .update(
+                    "worker",
+                    UserSubagentInput {
+                        name: Some("staff".into()),
+                        ..Default::default()
+                    }
+                )
+                .is_err());
+            assert!(registry
+                .create(UserSubagentInput {
+                    id: Some("another".into()),
+                    description: Some("Staff".into()),
+                    avatar_tone: Some("cyan".into()),
+                    ..Default::default()
+                })
+                .is_err());
+        });
+        assert_eq!(fs::read_to_string(dir.join("staff.md")).unwrap(), profile);
+        assert_eq!(fs::read_to_string(dir.join("worker.md")).unwrap(), document);
+        assert!(!dir.join("another.md").exists());
     }
 
     #[test]

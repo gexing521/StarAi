@@ -1,4 +1,4 @@
-import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
+import { historyEn } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const de = {
@@ -240,7 +240,6 @@ export const de = {
     "pluginMarket": "Plugin-Marktplatz",
     "home": "Startseite",
     "newTask": "Neue Aufgabe",
-    employees: employeesEn.employees.title,
     "newProject": "Neues Projekt",
     "projects": "Projekte",
     "remoteProjects": "Remote",
@@ -381,6 +380,7 @@ export const de = {
     "emptyTitleInProject": "Was können wir in {{project}} bauen?",
     "emptyTitleTemporary": "Was würden Sie gerne vorübergehend erkunden?",
     "emptyTitleTemporaryScoped": "Was würden Sie gerne {{scope}} erkunden?",
+    "archivedConversation": "Diese archivierte Unterhaltung ist schreibgeschützt.",
     "temporaryScope": "vorübergehend",
     "placeholder": "Bitten Sie StarAI um Hilfe bei allem",
     "placeholderHome": "Fragen Sie alles",
@@ -1139,7 +1139,6 @@ export const de = {
     sidebarModules: "Seitenleistenmodule",
     sidebarModule: {
       newTask: "Neue Aufgabe",
-      employees: employeesEn.employees.title,
       drama: "Unendliche Leinwand",
       scheduled: "Geplant",
       pluginMarket: "Plugin-Marktplatz",
@@ -3422,19 +3421,7 @@ sklm: {
       "dismiss": "Verwerfen"
     }
   },
-  ...employeesEn,
-  groupChat: {
-    ...employeesLocaleSlice("de").groupChat,
-    participation: {
-      ...employeesEn.groupChat.participation,
-      reviewIssues: {
-        plan: "Übergabe pausiert: Die Aufgabenzuweisung oder eine Abhängigkeit ist ungültig. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
-        delivery: "Übergabe pausiert: Das Endergebnis ist noch nicht bestätigt. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
-        unavailable: "Übergabe pausiert: Die Lieferprüfung ist vorübergehend nicht verfügbar. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
-        decision: "Übergabe pausiert: Die Prüfung hat eine ungültige Antwort geliefert. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
-      },
-    },
-  },
+  ...historyEn,
 } satisfies EnglishCatalog;
 
 export default de;

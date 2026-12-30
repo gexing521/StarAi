@@ -15,6 +15,7 @@ import {
   ScheduledExecutionSettings,
   type ScheduledModelSelection,
 } from "./ScheduledExecutionSettings";
+import { isRemoteSession, sessionAllows } from "../../lib/remote-session-safety";
 import { useAppStore } from "../../stores/app-store";
 import "./scheduled-editor.css";
 
@@ -48,8 +49,9 @@ export function ScheduledEditor({
   const sessions = useAppStore((state) => state.sessions);
   const needsTarget = task?.autoPausedReason === "target_missing";
   const [targetSessionId, setTargetSessionId] = useState("");
-  const groups = needsTarget ? sessions
-    .filter(session => session.sessionKind === "group" && session.groupConfig && !session.remoteWorkspace)
+  const targets = needsTarget ? sessions
+    .filter(session => !isRemoteSession(session) && session.source !== "pi-native" &&
+      !session.remoteWorkspace && !session.canvasId && sessionAllows(session, "canPrompt"))
     .map(session => ({ id: session.id, label: session.title || session.id, description: session.projectPath })) : [];
   const [title, setTitle] = useState(task?.title ?? "");
   const [prompt, setPrompt] = useState(task?.prompt ?? "");
@@ -117,7 +119,7 @@ export function ScheduledEditor({
     Number.isInteger(Number(minute)) && Number(hour) >= 0 && Number(hour) < 24 &&
     Number(minute) >= 0 && Number(minute) < 60;
   const valid = !!prompt.trim() && !!title.trim() &&
-    (!needsTarget || groups.some(group => group.id === targetSessionId)) &&
+    (!needsTarget || targets.some(target => target.id === targetSessionId)) &&
     ((cadence !== "daily" && cadence !== "weekly") || validTime) &&
     (cadence !== "weekly" || weekdays.length > 0) &&
     (cadence !== "interval" || validInterval);
@@ -200,9 +202,9 @@ export function ScheduledEditor({
           <SettingsMenuSelect
             label={t("groupChat.routines.targetLabel")}
             value={targetSessionId}
-            options={groups}
-            placeholder={t(groups.length ? "groupChat.routines.chooseGroup" : "groupChat.routines.noGroups")}
-            disabled={busy || !groups.length}
+            options={targets}
+            placeholder={t(targets.length ? "groupChat.routines.chooseSession" : "groupChat.routines.noSessions")}
+            disabled={busy || !targets.length}
             onChange={setTargetSessionId}
           />
         </Field>

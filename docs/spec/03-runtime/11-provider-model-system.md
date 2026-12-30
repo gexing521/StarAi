@@ -106,6 +106,17 @@ the bound account route. All groups, including Claude, use `User-Agent: StarAI`,
 client version is configured. `Accept` is `text/event-stream` for streaming
 turns and `application/json` otherwise.
 
+On this managed chat route only, serialize the final JSON once. At 64 KiB
+of UTF-8 or more, asynchronously try gzip and use `Content-Encoding: gzip`
+only when it reduces the body. A local encoding failure can fall back to
+plain JSON before dispatch. A rejected or unanswered POST must never be
+resent to negotiate compression. Recheck cancellation and login after
+encoding, and reuse the same bytes on an authorized expiry replay.
+Local provider logs record byte counts, encoding, phase timings, dispatch
+time, HTTP status and a validated relay request ID where available. Time
+to response headers includes both network and server work. Never log
+messages, credentials, group names or session IDs in these metrics.
+
 Group classification does not change messages, metadata, tool names, tool
 choices or responses. The runtime uses the standard Chat Completions format
 for tool-result images across groups. Electron Main does not add a client
@@ -957,39 +968,4 @@ For providers that populate every field, an empty voice query remains a free sea
 
 `GenerateAudio` shares the native video Host gate and time budget. In Agent chat, list available models and prices, search voices and play official previews without a charge. Ask for explicit approval before a paid `confirm: true` request. Speech, sound effects, sync and music use the same signed-in wallet. Main accepts only permitted local references. Up to six recordings and voice IDs combined are allowed, recordings first; a reference image is exclusive. Sync requires a video. Songs and instrumental tracks use `starai-music`.
 
-Submit `kind=audio` once with a stable client request ID. Poll the owner-scoped Studio generation. After a timeout, `taskId` alone resumes by generation or request ID. Never retry a paid submission automatically. On logout or account switch, stop returning results. Display completed local audio or MP4 files outside the process fold with playback controls, no autoplay, and a save action. Group runs keep the existing full Agent permission requirement and allow at most one paid attempt per request.
-
-### Group decision model
-
-For managed group chats, prefer `deepseek-v4.1-flash` on the live
-`DeepSeek【高并发】` chat grant for Smart discussion and unresolved intermediate
-handoffs. Require an enabled managed provider and matching model binding. Do not
-redirect custom providers, persist this selection, compare prices or change
-employee models. With no matching grant, keep the existing discussion router
-and use local roster order in Handoff. After dispatch, do not replay a decision
-on another model. Limit Flash to a tool-free, thinking-off, 220-token response
-with a ten-second abort signal and charge reported usage to the run budget.
-Malformed results, timeouts and unavailable candidates use local fallback.
-
-### Desktop employee model defaults
-
-All twelve shipped employee roles prefer `gpt-6.3-astra` through the canonical
-`gpt顶级渠道` binding. Resolve an enabled, live StarAI provider with an exact
-`starAiGroup.chatModels` grant and real model binding. Prefer the exact group
-name, then `[推荐]`, then a supported hyphen suffix; reject VIP or descriptive
-lookalikes and other accounts. Break ties by provider ID. This is a portable
-preference, not a persisted account-specific model pin.
-
-Four earlier pixel-MV, pixel-art, sprite-animation and storyboard IDs remain
-valid for historical documents and saved teams and receive the same live GPT
-top route when unpinned. Do not create these four roles or list them in new-team
-templates. The internal Flash group supervisor remains a separate policy.
-
-Use the same policy for direct sessions, group speakers and user delegates.
-Explicit session or employee pins take precedence, and preserve ordered
-fallback lists. If no matching grant exists, inherit the existing session or
-parent default. Never replace an explicit provider with another account or
-manufacture a grant. Built-in and mode-owned roles are not starters. New
-employees and all twelve current starters request `max`; choose the highest
-supported level without replacing that preference. The Host's initial `off`
-is not an employee override. An explicit employee `off` disables reasoning.
+Submit `kind=audio` once with a stable client request ID. Poll the owner-scoped Studio generation. After a timeout, `taskId` alone resumes by generation or request ID. Never retry a paid submission automatically. On logout or account switch, stop returning results. Display completed local audio or MP4 files outside the process fold with playback controls, no autoplay, and a save action.

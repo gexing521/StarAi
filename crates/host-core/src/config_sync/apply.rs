@@ -315,13 +315,7 @@ fn apply_entity(
         if !entity.deleted {
             input.body = Some(required_resource(bundle, entity)?);
         }
-        let id = input.id.clone().unwrap_or_default();
-        if entity.deleted {
-            st.user_subagents.remove(&id)?;
-        } else if st.user_subagents.update(&id, input.clone())?.is_none() {
-            st.user_subagents.create(input)?;
-        }
-        return Ok(());
+        return st.user_subagents.apply_sync(input, entity.deleted);
     }
     if entity.domain == domains::DOMAIN_MEMORY {
         let Some(paths) = mapped_project_paths(config, &entity.payload)? else {

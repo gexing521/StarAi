@@ -345,45 +345,6 @@ export class AgentSidecar {
     }
   }
 
-  /** Main-owned group turns do not have a child-side RPC caller. Bind cancellation
-   * to this exact Host and route local media through the same authorization gate. */
-  async executeGroupTool(params: {
-    sessionId: string; turnId: string; toolCallId: string; toolName: string; mode: string;
-    args: Record<string, unknown>; timeoutMs?: number;
-    declaredRisk?: string; planSafeActions?: string[];
-    expectedCommandShellId?: string; expectedCommandShellDialect?: string;
-  }, signal: AbortSignal): Promise<LocalToolResult> {
-    const host = this.host;
-    if (!host || this.closed) throw new Error("host unavailable");
-    const { sessionId, toolCallId, toolName, args } = params;
-    const local = ["BrowserPreview", "GenerateImages", "GenerateVideo", "GenerateAudio", "Computer", "Skill"].includes(toolName);
-    const hostCore = ["Read", "Glob", "Grep", "Write", "Edit", "Bash"].includes(toolName)
-      || toolName.startsWith("mcp_")
-      || toolName.startsWith("plugin_");
-    if (params.mode !== "agent" || (!local && !hostCore)) {
-      throw new Error("group tool unavailable");
-    }
-    const handler = local ? this.localTools.get(toolName) : undefined;
-    if (local && !handler) throw new Error("group handler unavailable");
-    signal.throwIfAborted();
-    const abort = () => {
-      this.localToolControllers.get(`${sessionId}:${toolCallId}`)?.abort();
-      void host.call("tools.abort", { sessionId, toolCallId, toolName }).catch(() => undefined);
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    const unsubscribe = this.onExit(abort);
-    try {
-      const result = handler
-        ? await this.runLocalTool(handler, { sessionId, toolCallId, args }, params)
-        : await host.call<LocalToolResult>("tools.execute", params);
-      signal.throwIfAborted();
-      return result;
-    } finally {
-      unsubscribe();
-      signal.removeEventListener("abort", abort);
-    }
-  }
-
   onExit(handler: ProcessExitHandler): () => void {
     if (this.closed) return () => undefined;
     this.exitHandlers.add(handler);

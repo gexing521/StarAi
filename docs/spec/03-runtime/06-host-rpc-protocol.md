@@ -905,12 +905,10 @@ against a live host, and replaying one after the final row would be wrong.
   `agents.update` / `agents.remove` / `agents.setEnabled` /
   `agents.setScope` — user subagent documents (`SUBAGENT_INVALID`)
   Creation never replaces a same-name file, including unreadable drafts.
-  Desktop startup may pass `subagent.ifUnchangedStarter` (the `updatedAt`
-  returned by `agents.read`) to `agents.update` for a default effort or
-  employee tool preset migration, passing the matching `tools` alongside
-  `permissionPreset`. Neither update changes session approval modes.
-  A changed revision, non-canonical document or symlink skips the update.
-  Ordinary editor updates do not pass this optional guard.
+  Legacy employee records stay on disk and remain outside the active registry.
+  Ignore them for discovery and reject creation, updates and interactive access
+  to them. Session creation accepts direct chats only. Archived team and
+  employee conversations cannot receive prompts, queued work or scheduled runs.
 - `mcp.list` / `mcp.active` / `mcp.upsert` / `mcp.remove` /
   `mcp.setEnabled` / `mcp.setScope` / `mcp.transfer` — user MCP server
   definitions (`MCP_INVALID`)

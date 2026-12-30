@@ -108,10 +108,10 @@
   verify that neither Star Command nor Star Atlas appears in the sidebar or
   sidebar settings. New task, Scheduled, Plugin marketplace and Infinite canvas remain available by default.
 - Open existing employee and group chats. Verify that their history remains
-  accessible and no directory link or group upgrade is offered. Check idle
-  and running task headers as well.
+  accessible in read-only mode. Check that no composer, directory link or
+  group upgrade is offered.
   Coverage: `sidebar-modules-visibility.test.mjs`, `topbar-title-rendering.test.mjs`,
-  `employees-ui.test.mjs` and `group-workspace.test.mjs`.
+  `employees-ui.test.mjs` and `group-chat-ui.test.mjs`.
 
 ## E2E-SIDEBAR-upgrade-layout-recovery
 

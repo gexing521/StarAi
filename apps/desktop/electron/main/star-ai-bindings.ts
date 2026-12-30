@@ -93,7 +93,7 @@ export function createStarAiBindings(account: StarAiSession, options?: StarAiBin
           continue;
         }
         const transport = createStarAiTransport(
-          (target, body, signal) => account.submitChat(target, body, signal, login.sid),
+          (target, body, signal, timing) => account.submitChat(target, body, signal, login.sid, timing),
           { onError: options?.onTransportError, onEvent: options?.onTransportEvent,
             onDrained: () => { draining.delete(transport); } },
         );
