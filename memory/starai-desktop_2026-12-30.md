@@ -25,3 +25,8 @@
 - Adapt the upstream CLI and editor instructions for selection, references, editable generation flows, status checks and verified delivery. Suppress standalone generation tools in the canvas view and restore them in ordinary chat.
 - Extend the managed MCP adapter with bounded original export and one-use file placement. The editor registers returned image, video and audio files without receiving native paths.
 - Verified offline provider requests across view changes, real Electron media placement and reload, file scope and revocation. No paid requests.
+
+## Follow the StarAI color scheme in Infinite Canvas
+
+- The bundled CLI UI uses the embedding window's resolved color scheme before first paint and on live changes. Ignore old workbench color preferences without deleting them. Keep the grid and image controls.
+- Reproduced the light-shell/dark-canvas mismatch in isolated Electron. Verified asset and editor colors, live system changes and an active selection across a theme switch.

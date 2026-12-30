@@ -167,7 +167,13 @@ async function run() {
   await click(nav);
   check(find(guest) === iframe, "guest disposed on navigation");
   const exercise = Promise.withResolvers<void>();
-  Object.assign(window, { workbenchComplete: exercise.resolve });
+  Object.assign(window, {
+    workbenchComplete: exercise.resolve,
+    setFixtureTheme: (theme: "light" | "dark" | "system") => {
+      const settings = useAppStore.getState().settings;
+      useAppStore.setState({ settings: { defaultMode: "agent", enterToSend: true, onboardingDismissed: true, ...settings, theme } });
+    },
+  });
   api.workbenchGenerate = async (_id, input) => {
     const request = input as { kind: string; model: string };
     check(request.kind === "image" && request.model === defaults.image, "unexpected canvas model");

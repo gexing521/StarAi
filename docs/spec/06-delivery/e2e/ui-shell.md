@@ -9,6 +9,11 @@
   The CLI library loads offline without a project chooser, new session or work
   panel. The original chat composer remains visible. No preload or embedded
   assistant is available in the guest.
+- Start StarAI in light mode over a dark OS and visit the library and asset page.
+  A saved dark workbench preference must not override the shell. Follow the system
+  and change its scheme, then switch the editor manually through StarAI. Check
+  the actual search and canvas surfaces, selection and continued MCP access.
+  Verify the independent theme switches are gone but grid and image controls remain.
 - Open a canvas and edit a text node. With a fixture provider, verify the ordinary
   Agent retains Read and Bash and receives the official MCP catalog. Exercise
   selection, text insertion, a generation flow and status. Reload and check that

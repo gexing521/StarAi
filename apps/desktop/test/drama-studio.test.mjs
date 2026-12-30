@@ -36,13 +36,14 @@ test("sidebar opens the bundled canvas directly and the separate episode studio 
     await writeFile(join(temp, "preload.cjs"), `const { contextBridge, ipcRenderer } = require("electron");
 if (process.isMainFrame) contextBridge.exposeInMainWorld("canvasView", view => ipcRenderer.invoke("test-view", view));`);
     await writeFile(join(temp, "main.cjs"), `
-const { app, BrowserWindow, protocol, session, ipcMain } = require("electron");
+const { app, BrowserWindow, nativeTheme, protocol, session, ipcMain } = require("electron");
 const { CANVAS_SCHEME_PRIVILEGES, installInfiniteCanvasProtocol, canvasMcp } = require("./canvas.cjs");
 protocol.registerSchemesAsPrivileged([CANVAS_SCHEME_PRIVILEGES]);
 const { join } = require("node:path");
 app.commandLine.appendSwitch("force-prefers-reduced-motion");
 app.setPath("userData", join(__dirname, "profile"));
 app.whenReady().then(async () => {
+  nativeTheme.themeSource = "dark"; // StarAI starts light, independently of the OS.
   const canvas = installInfiniteCanvasProtocol(join(__dirname, "data"), ${JSON.stringify(join(desktop, "resources"))});
   ipcMain.handle("test-view", (event, view) => canvas.show(view, event.sender));
   session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*"] }, (_, next) => next({cancel:true}));

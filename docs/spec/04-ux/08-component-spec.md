@@ -7,6 +7,10 @@ below it in narrow windows. Do not mount a second assistant. Only a visible open
 editor supplies MCP tools to the ordinary Agent. Toggling the sidebar entry or
 closing the editor returns to the same conversation. Keep the guest hidden and
 inert on other destinations to preserve pending saves, revoking MCP access.
+The library, asset browser, editor and other embedded pages use StarAI's resolved
+light or dark scheme at first paint and on changes, including system and plugin
+base themes. Do not restore a separate guest theme or reload the iframe to switch
+colors. Keep the grid and image information controls independent of the theme.
 Use the upstream nodes, controls, library and assets. Preserve custom selections,
 the four shared model defaults and native generation approval. Offer a retry if
 the service cannot start or stops unexpectedly.

@@ -17,6 +17,13 @@ export async function exerciseWorkbench(wc, mcp, scratch) {
   const create = `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === '新建画布' && !button.disabled)`;
   const toolbar = `document.querySelector('[data-canvas-action="create:text"]')`;
   const config = `JSON.parse(localStorage.getItem('infinite-canvas-v1:ai_config_store'))?.state?.config`;
+  const checkTheme = async (scheme, preference = scheme) => {
+    await wc.executeJavaScript(`window.setFixtureTheme('${preference}')`);
+    await until(() => wc.executeJavaScript(`document.documentElement.dataset.theme === '${scheme}'`), "Shell theme not applied");
+    await wait(`document.documentElement.classList.contains('dark') === ${scheme === "dark"} && getComputedStyle(document.documentElement).colorScheme === '${scheme}'`,
+      `Workbench did not follow ${preference} (${scheme})`);
+    if (await evaluate(`!!document.querySelector('[aria-label="切换到浅色主题"],[aria-label="切换到深色主题"]')`)) throw Error("Duplicate theme switch");
+  };
   const input = (field, value) => evaluate(`(() => {
     const textarea = document.querySelector('${field}');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, '${value}');
@@ -24,6 +31,21 @@ export async function exerciseWorkbench(wc, mcp, scratch) {
   })()`);
   try {
     await wait(create, "No workbench library");
+    await checkTheme("light");
+    await evaluate(`localStorage.setItem('infinite-canvas-v1:theme_store', JSON.stringify({version:1, state:{baseTheme:'dark'}})); location.assign('/assets')`);
+    await until(() => guest()?.url.endsWith("/assets"), "No asset page");
+    await wait(`document.querySelector('.asset-toolbar-search')`, "Asset search missing");
+    await checkTheme("light");
+    const searchColor = `getComputedStyle(document.querySelector('.asset-toolbar-search')).backgroundColor`;
+    const lightSearch = await evaluate(searchColor);
+    await checkTheme("dark", "system");
+    await wait(`${searchColor} !== '${lightSearch}'`, "Asset page did not recolor");
+    nativeTheme.themeSource = "light";
+    await checkTheme("light", "system");
+    await wait(`${searchColor} === '${lightSearch}'`, "Asset page did not return to light");
+    await evaluate(`location.assign('/canvas')`);
+    await until(() => guest()?.url.endsWith("/canvas"), "No library after asset page");
+    await wait(create, "No workbench after theme change");
     if (await evaluate("Boolean(window.piDesktop || window.require || window.process)")) throw Error("Native APIs exposed to guest");
     await wait(`${config}?.textModel`, "No channel selection");
     const prefs = await evaluate(config);
@@ -33,6 +55,12 @@ export async function exerciseWorkbench(wc, mcp, scratch) {
     }
     await evaluate(`${create}.click()`);
     await wait(toolbar, "No editor toolbar");
+    await checkTheme("light");
+    const appearance = `document.querySelector('[data-canvas-action="builtin:appearance"]')`;
+    await evaluate(`${appearance}.click()`);
+    await wait(`document.querySelector('[aria-label="网格样式"]') && document.querySelector('[aria-label="图片信息"]')`, "Lost board controls");
+    await checkTheme("light");
+    await evaluate(`${appearance}.click()`);
     await evaluate(`${toolbar}.click()`);
     const placeholder = `[...document.querySelectorAll('[data-node-id] div')].find(el => !el.children.length && el.textContent === '双击编辑文字')`;
     await wait(placeholder, "No text node");
@@ -63,6 +91,10 @@ export async function exerciseWorkbench(wc, mcp, scratch) {
     const { createdNodeIds: ids } = await call("canvas_create_text_nodes", { items: [{ text }] });
     await wait(`document.body.innerText.includes('${text}')`, "MCP edit did not render");
     await call("canvas_apply_ops", { ops: [{ type: "select_nodes", ids }] });
+    const boardColor = `getComputedStyle(document.querySelector('main.isolate')).backgroundColor`;
+    const lightBoard = await evaluate(boardColor);
+    await checkTheme("dark");
+    await wait(`${boardColor} !== '${lightBoard}'`, "Active editor did not recolor");
     const selected = await call("canvas_get_state", { selectedOnly: true });
     if (selected.nodes[0]?.id !== ids[0]) throw Error("Selection mismatch");
     const flow = await call("canvas_create_generation_flow", { mode: "image", prompt: "offline image", autoRun: true });
@@ -120,6 +152,7 @@ export async function exerciseWorkbench(wc, mcp, scratch) {
     await evaluate(`location.assign('/canvas')`);
     await until(() => guest()?.url.endsWith("/canvas"), "Library did not reopen");
     await wait(create, "Missing library on reload");
+    await checkTheme("dark");
     await evaluate(`${create}.click()`);
     await wait(toolbar, "Second project failed");
     await denied(call("canvas_create_text_nodes", { items: [{ text: "wrong-target" }] }));

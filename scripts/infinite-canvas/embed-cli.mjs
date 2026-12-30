@@ -89,7 +89,33 @@ export const socketKey = randomBytes(32).toString("hex");
     ['return { nodeId: id, nodeType: media.nodeType,', 'return { nodeId: id, ...(imported && { assetId: imported }), nodeType: media.nodeType,'],
   ]);
   await ui("layouts/user-layout.tsx", [['<AgentPanel />', '']]);
+  // Chromium resolves prefers-color-scheme inside the iframe from StarAI's
+  // color-scheme, including explicit overrides of the operating system theme.
+  // Use it before first paint and in the reactive store. Do not hydrate or
+  // overwrite the standalone workbench's saved theme.
+  const schemeQuery = 'matchMedia("(prefers-color-scheme: dark)")';
+  await adapt("apps/cli/ui/index.html", [
+    [/var s = JSON\.parse\(localStorage\.getItem\("infinite-canvas:theme_store"\).*\n\s*var t = [^;]+;/,
+      `var t = ${schemeQuery}.matches ? "dark" : "light";`],
+  ]);
+  await ui("stores/use-theme-store.ts", [
+    ['import { persist } from "zustand/middleware";', ''],
+    [/export const useThemeStore = create<ThemeStore>\(\)\(\s*persist\([\s\S]*?\n\);/, `const scheme = ${schemeQuery};
+const currentTheme = (): ThemeName => scheme.matches ? "dark" : "light";
+export const useThemeStore = create<ThemeStore>((set) => ({
+    baseTheme: currentTheme(), theme: currentTheme(), appearance: null, selection: null,
+    setTheme: (baseTheme) => set({ baseTheme, theme: baseTheme, selection: null }),
+}));
+scheme.addEventListener("change", () => useThemeStore.getState().setTheme(currentTheme()));`],
+  ]);
+  await ui("components/canvas/canvas-toolbar.tsx", [
+    [/<div [^>]+>主题模式<\/div>[\s\S]*?<div className="mt-3 px-1 pb-1.5 text-\[11px\] font-medium opacity-50">网格样式<\/div>/,
+      '<div className="px-1 pb-1.5 text-[11px] font-medium opacity-50">网格样式</div>'],
+    [/function CanvasThemeButton\([\s\S]*?\n}\n/, ''],
+  ]);
   await ui("components/layout/builtin-application-actions.tsx", [
+    [/const themeTitle = [^;]+;/, ''],
+    [/\{ id: "builtin:theme",[\s\S]*?title=\{themeTitle\} \/> },/, ''],
     ['{ id: "builtin:agent", type: "content" as const, title: "Agent", content: <CanvasAgentAction /> },', ''],
   ]);
   await ui("components/layout/app-config-modal.tsx", [

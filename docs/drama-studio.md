@@ -2,6 +2,8 @@
 
 Choose **Infinite canvas** below **Plugin marketplace**. StarAI starts the bundled [Infinite Canvas](https://github.com/basketikun/infinite-canvas) CLI on this computer. No separate installation, terminal, MCP setup or API key is needed. Open or create a canvas, then use the usual Agent conversation beside it. Try “Add three text nodes for the opening, conflict and ending” or “Summarize the nodes I selected.” The library itself is not an editor. Close the canvas to continue the same conversation without canvas tools.
 
+Change the theme in StarAI settings. The library, assets and editor follow StarAI's light or dark mode, including system changes when following the system. Switching colors keeps the canvas open and preserves your selection. Grid style and image information remain in the canvas appearance menu.
+
 Each local project has its own library of canvases and assets. Conversations in the same project share it. Chats without a project use a separate library. Data lives in the desktop profile, not the project folder. Export important work before clearing application data. The former Web library and old board files are not imported, converted or deleted. Use a previously exported Infinite Canvas archive to bring work into the local library.
 
 The **StarAI Desktop** group uses the signed-in account with the four defaults listed below. Confirm the model and billing in the desktop dialog before submitting. To use reference voice, connect one image or one to six recordings to the audio node. A separate, manually configured channel needs a browser-compatible provider. The ordinary conversation retains its own selected model and permissions.
