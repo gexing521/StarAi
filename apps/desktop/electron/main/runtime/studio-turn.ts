@@ -1,6 +1,6 @@
 import {
   canvasVideoModels, ErrorCodes, isStarAiProviderId, STARAI_STUDIO_IMAGE_MODELS, STUDIO_VOICE_MODELS,
-  type StudioTurnModels,
+  THINKING_LEVELS, type StudioTurnModels,
 } from "@pi-desktop/shared";
 import type { LocalToolHandler } from "../agent-sidecar";
 import type { RuntimeProvider } from "./provider-catalog";
@@ -18,8 +18,11 @@ export function studioModels(input: StudioTurnModels | undefined, sessionId: str
     || !STUDIO_VOICE_MODELS.some(id => id === input.voice) || /^(native-pi|remote):/.test(sessionId)) {
     throw Object.assign(new Error("Invalid canvas model selection"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
   }
-  const { providerId, modelId, image, video, voice } = input;
-  return { providerId, modelId, image, video, voice };
+  const { providerId, modelId, image, video, voice, thinkingLevel } = input;
+  if (thinkingLevel !== undefined && !THINKING_LEVELS.includes(thinkingLevel)) {
+    throw Object.assign(new Error("Invalid canvas reasoning effort"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+  }
+  return { providerId, modelId, image, video, voice, ...(thinkingLevel && { thinkingLevel }) };
 }
 
 export function studioLaunch(models: StudioTurnModels | undefined, session: {
@@ -31,7 +34,8 @@ export function studioLaunch(models: StudioTurnModels | undefined, session: {
     || session.capabilities?.canReadWorkspace === false) {
     throw Object.assign(new Error("Canvas requires a local project session"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
   }
-  return { providerId: models.providerId, modelId: models.modelId, studio: true };
+  return { providerId: models.providerId, modelId: models.modelId, studio: true,
+    ...(models.thinkingLevel && { thinkingLevel: models.thinkingLevel }) };
 }
 
 export function checkStudioProvider(provider: RuntimeProvider, modelId: string) {

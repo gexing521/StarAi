@@ -18,6 +18,13 @@
   Check both titles in one review, one video after approval and both images in
   the authorized upload in order. A missing second image or unsupported count
   must prevent submission. Stopping planning shows only the cancellation.
+- Search a long channel list by route and model. Select using Enter and check
+  the list stays inside the dialog. Change effort, save, and verify the next
+  canvas request uses that effort. A text-only route with no reasoning must
+  not offer effort levels. Canceling changes preserves the previous route.
+- Exercise a missing reference, a failed quote and a partial batch. Check the
+  reason and next action in the rail, not only on the card. Confirm that a
+  repaired tool call can produce one review but no automatic paid retries.
 - Request a landscape from the command rail. Verify a pending board node,
   then a project-backed preview without a chat prompt or chat image. Edit it,
   simulate a failure, retry manually and verify the original remains. Reopen

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { constants, copyFile, realpath } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import {
-  CANVAS_VIDEO_IMAGE_LIMIT, canvasFileKind, canvasImageDirectory, canvasVideoModels, isCanvasImage, STUDIO_VOICE_MODELS,
+  CANVAS_VIDEO_IMAGE_LIMIT, canvasFileKind, canvasImageDirectory, canvasInputIssue, canvasVideoProfiles, STUDIO_VOICE_MODELS,
   type CanvasMediaRequest, type CanvasQuote, type CanvasRender,
 } from "@pi-desktop/shared";
 import type { StarAiAccount } from "../star-ai-account";
@@ -17,15 +17,20 @@ const expired = () => starAiError("CANVAS_QUOTE_EXPIRED", "Refresh the price bef
 type Terms = Omit<CanvasQuote, "token">;
 type Login = Awaited<ReturnType<StarAiAccount["studioAudio"]>>;
 
-/** Copy the ordered inputs before the first await. Only video accepts a list. */
+/** Copy ordered inputs before the first await. Resolve types from project filenames, not caller labels. */
 function mediaRequest(input: unknown) {
   const request = (input ?? {}) as CanvasMediaRequest;
   const { reference, references, kind } = request;
-  if (references !== undefined && (kind !== "video" || reference !== undefined || !Array.isArray(references)
-    || !references.length || references.length > CANVAS_VIDEO_IMAGE_LIMIT)) throw invalid();
+  if (references !== undefined && ((kind !== "video" && kind !== "voice") || reference !== undefined || !Array.isArray(references)
+    || !references.length || references.length > CANVAS_VIDEO_IMAGE_LIMIT + 20)) throw invalid();
   const paths = references ? [...references] : reference !== undefined ? [reference] : [];
-  if (new Set(paths).size !== paths.length || (kind === "video" && !paths.every(isCanvasImage))) throw invalid();
-  return { ...request, paths };
+  if (new Set(paths).size !== paths.length) throw invalid();
+  const kinds = paths.map(path => {
+    const type = canvasFileKind(path);
+    if (!type || (type === "video" && !/\.(mp4|mov)$/.test(path))) throw invalid();
+    return type;
+  });
+  return { ...request, paths, kinds };
 }
 type MediaRequest = ReturnType<typeof mediaRequest>;
 
@@ -39,19 +44,18 @@ async function checkReferences(root: string, paths: string[]) {
 
 async function terms(account: StarAiAccount, login: Login, request: MediaRequest): Promise<Terms> {
   login.check();
-  const { model, kind, prompt, reference, seconds, ratio, instrumental } = request;
+  const { model, kind, prompt, paths, kinds, seconds, ratio, instrumental } = request;
   if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 8000 || !model || typeof model !== "string") throw invalid();
-  const ref = canvasFileKind(reference);
-  if (reference !== undefined && !ref) throw invalid();
+  const profile = kind === "video" ? account.videoModels()?.find(item => item.model === model) : undefined;
+  const limits = profile && canvasVideoProfiles([profile])[0];
+  const issue = canvasInputIssue(kind, model, kinds, limits ?? null, ratio, seconds);
+  if (issue) throw Object.assign(starAiError(issue, "Incompatible canvas inputs."), {
+    data: { limits, images: kinds.filter(k => k === "image").length, seconds, ratio },
+  });
   if (kind === "video") {
-    const profile = account.videoModels()?.find(item => item.model === model);
-    if (!profile || !canvasVideoModels([model]).length || !ratio || !profile.ratios.includes(ratio) || instrumental !== undefined) throw invalid();
-    const duration = seconds ?? profile.default_seconds;
-    const resolution = profile.resolutions[0];
-    const count = request.paths.length;
-    if (count < profile.min_images || count > profile.max_images) {
-      throw starAiError("CANVAS_VIDEO_IMAGE_COUNT", "The selected model does not support this image count.");
-    }
+    if (!profile || !limits || !ratio || instrumental !== undefined) throw invalid();
+    const duration = seconds ?? limits.default_seconds;
+    const resolution = limits.resolutions[0];
     if (!Number.isInteger(duration) || duration < profile.min_seconds || duration > profile.max_seconds || !resolution) throw invalid();
     const price = profile.prices[resolution];
     if (price === undefined || !Number.isFinite(price) || price < 0) throw invalid();
@@ -60,8 +64,7 @@ async function terms(account: StarAiAccount, login: Login, request: MediaRequest
   if (seconds !== undefined || ratio !== undefined) throw invalid();
   if (kind === "voice") {
     if (!STUDIO_VOICE_MODELS.some(id => id === model) || instrumental !== undefined) throw invalid();
-    if (model === STUDIO_VOICE_MODELS[0] ? ref !== "image" && ref !== "voice" : !!reference) throw invalid();
-  } else if (kind !== "music" || model !== "starai-music" || reference || (instrumental !== undefined && typeof instrumental !== "boolean")) throw invalid();
+  } else if (kind !== "music" || model !== "starai-music" || paths.length || (instrumental !== undefined && typeof instrumental !== "boolean")) throw invalid();
   const response = await login.models(AbortSignal.timeout(20000));
   if (!response.ok) throw invalid();
   const catalog = await response.json() as { success?: boolean; data?: { models?: { model: string; price: number; unit: string }[] } };
@@ -72,11 +75,14 @@ async function terms(account: StarAiAccount, login: Login, request: MediaRequest
 }
 
 function toolArgs(request: MediaRequest, quote: Terms) {
-  const { kind, model, prompt, reference } = request;
+  const { kind, model, prompt, paths, kinds } = request;
+  const images = paths.filter((_, i) => kinds[i] === "image");
+  const videos = paths.filter((_, i) => kinds[i] === "video");
+  const audio = paths.filter((_, i) => kinds[i] === "voice" || kinds[i] === "music");
   if (kind === "video") return { model, prompt, resolution: quote.resolution, seconds: quote.seconds, aspectRatio: request.ratio,
-    ...(request.paths.length ? { images: request.paths } : {}) };
+    ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(audio.length ? { audio } : {}) };
   if (kind === "music") return { model, prompt, confirm: true, instrumental: request.instrumental ?? true };
-  return { model, prompt, confirm: true, ...(reference ? canvasFileKind(reference) === "image" ? { image: reference } : { audio: [reference] } : {}) };
+  return { model, prompt, confirm: true, ...(images.length ? { image: images[0] } : audio.length ? { audio } : {}) };
 }
 
 /** An approval can only consume the exact quoted input once. No model-supplied consent. */
@@ -123,7 +129,11 @@ export function canvasMediaHandlers(getHost: CanvasHost, account: StarAiAccount,
         const result = await tool({ sessionId, toolCallId: token, args, signal: AbortSignal.timeout(60 * 60 * 1000) });
         const content = result.content as { result?: { path?: string }; files?: { path?: string }[] };
         const source = video ? content?.result?.path : content?.files?.[0]?.path;
-        if (!result.ok || !source) throw starAiError("CANVAS_OUTPUT_UNAVAILABLE", "Check generation history before retrying.");
+        if (!result.ok || !source) {
+          const code = result.errorCode && /^(?:MEDIA_[A-Z0-9_]+|STARAI_LOGIN_REQUIRED|AUDIO_FAILED|PERMISSION_DENIED|INVALID_ARGUMENT)$/.test(result.errorCode)
+            ? result.errorCode : "CANVAS_OUTPUT_UNAVAILABLE";
+          throw starAiError(code, "Check generation history before retrying.");
+        }
         await check();
         login.check();
         const path = `${canvasImageDirectory}/${request.kind}-${Date.now()}-${randomUUID()}${extname(source)}`;

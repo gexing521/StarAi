@@ -48,8 +48,14 @@ test("canvas generates via the authorized media transport, never a chat turn", a
   assert.deepEqual(gates.at(-1).args.items[0].images, [path]);
   assert.equal(submissions[1].get("model"), CANVAS_DEFAULT_MODELS.image);
   assert.equal(submissions[1].get("image[]").size, png.length);
+  const references = [next, path];
+  await run({ references, prompt: "Both characters in one scene" });
+  assert.deepEqual(gates.at(-1).args.items[0].images, references);
+  assert.equal(submissions[2].getAll("image[]").length, 2);
+  for (const bad of [{ references, reference: path }, { references: [] }, { references: [next, next] },
+    { references: [path, "../file.png"] }, { references: Array(5).fill(path) }]) await assert.rejects(run(bad));
   await rm(join(temp, "Canvas"), { recursive: true });
   await symlink(temp, join(temp, "Canvas"), "junction");
   await assert.rejects(run());
-  assert.equal(submissions.length, 2);
+  assert.equal(submissions.length, 3);
 });

@@ -5,6 +5,7 @@ import { Button, Select, Textarea, TooltipButton } from "../../components/ui";
 import { useAppStore } from "../../stores/app-store";
 import { MediaSession } from "./Media";
 import { ImageCanvas } from "./ImageCanvas";
+import { disposeImageBoard } from "./image-board";
 import { StudioSettings } from "./StudioSettings";
 import { VoiceDialog } from "./VoiceDialog";
 import { useStudio } from "./studio-layout";
@@ -30,6 +31,11 @@ export default function DramaWorkbench({ sessionId }: { sessionId: string }) {
   const studio = useStudio();
   const owner = useAppStore(state => projectOwner(state, sessionId));
   const tab = useAppStore(state => state.workPanelTabs.find(item => item.kind === "drama"));
+  useEffect(() => () => {
+    const state = useAppStore.getState();
+    const tabs = state.activeSessionId === sessionId ? state.workPanelTabs : state.workPanelContexts[sessionId]?.tabs ?? [];
+    if (!tabs.some(item => item.kind === "drama")) disposeImageBoard(sessionId);
+  }, [sessionId]);
   if (!owner || !tab) return <p className="drama-feedback" role="status">{t("drama.unavailable")}</p>;
   if (studio?.board && !studio.episodes) return <ImageCanvas key={owner} board={studio.board} />;
   return <Project key={owner} sessionId={sessionId} memory={memoryForTab(tab, owner)} />;

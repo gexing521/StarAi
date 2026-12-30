@@ -1,0 +1,77 @@
+.drama-review.studio-models {
+  width: min(536px, 94vw);
+  max-height: min(650px, 88vh);
+  overflow: hidden;
+  text-align: left;
+}
+.drama-review.studio-models form, .studio-models .studio-browser {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(646px, 87vh);
+  padding: 0;
+  gap: 0;
+  min-width: 0;
+}
+.studio-models form > header { padding: 22px 24px 14px; }
+.studio-models h3 { font-size: var(--text-lg); letter-spacing: -.015em; }
+.studio-models form > header p { margin-top: 5px; color: var(--os-fg2); }
+.studio-models .studio-fields { padding: 0 12px 12px; overflow: auto; overscroll-behavior: contain; }
+.studio-models .studio-model-row, .studio-models .studio-effort {
+  display: grid;
+  grid-template-columns: 18px auto minmax(0, 1fr) 16px;
+  width: 100%;
+  min-height: 60px;
+  height: auto;
+  gap: 9px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  color: var(--os-fg2);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+}
+.studio-models .studio-choice { display: grid; gap: 4px; text-align: right; color: var(--os-fg); }
+.studio-choice > * { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.studio-models .studio-choice strong { font-weight: var(--font-weight-medium); }
+.studio-models small { color: var(--os-fg2); font-weight: var(--font-weight-normal); font-size: var(--text-xs); line-height: 1.4; }
+.studio-models .studio-effort { grid-template-columns: 18px auto minmax(0, 1fr); min-height: 48px; margin-bottom: 10px; }
+.studio-models .studio-effort::after { content: ""; grid-column: 1/-1; height: 1px; margin-top: 10px; background: var(--os-border); }
+.studio-effort > :last-child { justify-self: end; }
+.studio-effort .settings-segment { flex-wrap: wrap; border-radius: var(--radius-sm); justify-content: flex-end; }
+.studio-effort .settings-segment-item { font-size: var(--text-sm); border-radius: var(--radius-xs); padding: 7px 8px; }
+.studio-models form > footer { padding: 14px 22px; border-top: 1px solid var(--os-border); flex-wrap: wrap; }
+.studio-models .studio-browser { height: min(480px, 87vh); grid-template-rows: auto auto minmax(0, 1fr); padding: 14px 0 10px; }
+.studio-models .studio-heading { display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+.studio-heading .btn { padding: 8px; }
+.studio-search { position: relative; margin: 12px 20px; }
+.studio-search > svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--os-muted); }
+.studio-search .field-input { width: 100%; padding-left: 34px; height: 36px; }
+.studio-results { overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 6px; scrollbar-gutter: stable; }
+.studio-results .studio-channel { padding: 12px 10px 5px; color: var(--os-fg2); font-size: var(--text-xs); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.studio-results .btn {
+  justify-content: space-between;
+  width: 100%;
+  height: auto;
+  min-height: 37px;
+  padding: 9px 11px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+  border-radius: var(--radius-sm);
+  scroll-margin: 8px;
+}
+.studio-results .btn span { min-width: 0; }
+.studio-results .btn small { display: block; margin-top: 3px; }
+.studio-results .btn svg { flex: none; color: var(--ds-accent); }
+.studio-results .btn[data-cursor] { background: var(--os-hover); }
+.studio-results .btn[aria-selected="true"] { color: var(--os-fg); font-weight: var(--font-weight-semibold); }
+.studio-models .studio-browser > p { grid-row: 3; place-self: center; }
+.studio-models button:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: -2px; }
+@media (max-width: 485px) {
+  .studio-models .studio-effort .settings-segment { grid-column: 1/-1; justify-self: stretch; justify-content: center; }
+  .studio-models .studio-model-row { grid-template-columns: 16px minmax(0, 1fr) 16px; gap: 5px 10px; }
+  .studio-models .studio-choice { grid-area: 2/2; text-align: left; }
+  .studio-model-row > svg:last-child { grid-area: 1/3/3; }
+}

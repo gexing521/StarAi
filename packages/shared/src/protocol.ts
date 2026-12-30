@@ -319,6 +319,7 @@ export const IPC = {
     canvasAgent: "pi-desktop/starai/canvas-agent",
     canvasStop: "pi-desktop/starai/canvas-stop",
     canvasDocument: "pi-desktop/starai/canvas-document",
+    canvasImport: "pi-desktop/starai/canvas-import",
     canvasQuote: "pi-desktop/starai/canvas-quote",
     canvasRender: "pi-desktop/starai/canvas-render",
     canvasImage: "pi-desktop/starai/canvas-image",

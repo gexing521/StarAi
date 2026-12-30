@@ -9,11 +9,14 @@ opens a dedicated Canvas creation session (Agent, full auto); never upgrade
 an existing conversation. Hide mode, permission and project pickers in the
 studio composer. The toolbar switches projects.
 
-The default board accepts questions and explicit edits in the right rail. Only
-native CanvasApply calls change the graph. Show text, shots, images, clips,
+The default board accepts questions, file drops/pastes, `@` card or project-file
+references, and explicit edits in the right rail, alongside direct toolbar card
+creation, in-place card editing/inspection, group drag, layout/linking and local
+undo on the board. Show text, shots, images, clips,
 voiceovers and original music on the board, not as chat attachments. Shift-click
 to extend the selection. Preserve source images when generating variations.
-Validate batches before dispatch, show progress and manual retry on cards, and
+Validate batches before dispatch, show progress and manual retry (using the
+current compatible model binding) on cards, and
 never submit a dependent job without its source. Video and audio need an explicit
 price review in the rail. Stop cancels planning and remaining work, not media
 already submitted. Only the main window can request generation through Host
@@ -24,8 +27,14 @@ unavailable or the model rejects the count, report that instead of dropping
 references. Refreshing the same session's transcript must not cancel planning.
 An explicit stop during planning shows cancellation, not an instruction error.
 
-**Models** edits folder-local image, video, voiceover and text choices. Save,
-cancel and restore defaults are explicit. The canvas composer opens the same
+**Models** edits folder-local image, video, voiceover, text and reasoning choices.
+Search names and channels within a bounded dialog list. Arrow keys move the
+cursor, Enter selects, and Escape returns to the draft before closing. Disable
+known tool-incompatible chat routes, distinguish unknown support, and use the
+same effort ladder as chat. Show video input and duration ranges. The command
+rail reports actual outcomes and specific failure reasons per job. Planning
+may repair rejected calls, never resubmit an accepted media job.
+Save, cancel and restore defaults are explicit. The canvas composer opens the same
 settings. An unavailable model is not a reason to silently select a different
 route. Studio turns do not repin chat sessions or change account preferences.
 Review media with the selected model name; voiceover belongs to a shot and

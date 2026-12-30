@@ -95,7 +95,7 @@ export function createImageGenerationTool(options: {
             continue;
           }
           try {
-            const loaded = item.images?.length ? await loadImages(item.images.slice(0, 1)) : undefined;
+            const loaded = item.images?.length ? await loadImages(item.images) : undefined;
             const outcome = await runStarAiStudioGeneration(
               starAi.studioMedia,
               {

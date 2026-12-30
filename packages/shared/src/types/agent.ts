@@ -12,6 +12,7 @@ import type { RacpPermissionMode } from "../racp.js";
 export type StudioTurnModels = {
   providerId: string;
   modelId: string;
+  thinkingLevel?: ThinkingLevel;
   image: string;
   video: string;
   voice: string;

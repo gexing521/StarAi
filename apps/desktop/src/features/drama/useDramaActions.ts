@@ -1,4 +1,5 @@
-import type { StudioTurnModels } from "@pi-desktop/shared";
+import { canvasInputIssue, type StudioTurnModels } from "@pi-desktop/shared";
+import { canvasReason } from "./canvas-feedback";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sessionAllows } from "../../lib/remote-session-safety";
@@ -164,6 +165,16 @@ export function useDramaActions(sessionId: string, memory: TabMemory, snapshot: 
         seconds: kind === "video" ? shot?.group?.durationSeconds ?? shot?.motion?.durationSeconds ?? shot?.durationSeconds : undefined,
         aspectRatio: kind === "audio" ? undefined : parseEpisodeAspect(snapshot.documents, directory) === "tall" ? "9:16" : "16:9" };
     });
+    if (kind === "image" || kind === "video") {
+      const limits = choices.profiles ? (choices.profiles.find(row => row.model === binding.video) ?? null) : undefined;
+      for (const item of items) {
+        const code = canvasInputIssue(kind, binding[kind], item.references.map(() => "image"), limits, item.aspectRatio, item.seconds);
+        if (code) {
+          setNotice(`${item.id} · ${binding[kind]}: ${canvasReason({ code, details: { limits: limits ?? undefined, images: item.references.length } }, "quote")}`);
+          return;
+        }
+      }
+    }
     try {
       const request = composing ? compositionRequest(production, job, sequence, versions) : generationRequest(production, job, items, model);
       const repeat = view.jobs.some(item => overlaps(item) && item.status === "dispatched_unknown");

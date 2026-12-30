@@ -174,6 +174,26 @@ test("one approval binds both reviewed images in order through the Host and mult
   assert.equal(submissions.length, 1);
 });
 
+test("video profile controls mixed inputs, ratios and duration before the first paid call", async t => {
+  const { root, owner, gates, media, video, profile, submissions } = await videoFixture(t);
+  const audio = frame.replace("image-", "voice-").replace(".png", ".mp3");
+  const clip = frame.replace("image-", "video-").replace(".png", ".mp4");
+  await writeFile(join(root, audio), Buffer.from("ID3\u0004\0\0\0\0\0\0sample"));
+  await writeFile(join(root, clip), Buffer.from("0000ftypisom00000000000000"));
+  const args = { ...video, references: [secondFrame, audio, clip, frame] };
+  await assert.rejects(media.quote(args), { errorCode: "CANVAS_VIDEO_MEDIA_COUNT" });
+  Object.assign(profile, { max_audio: 1, max_videos: 1 });
+  await assert.rejects(media.quote({ ...args, seconds: 12 }), { errorCode: "CANVAS_VIDEO_DURATION" });
+  await assert.rejects(media.quote({ ...args, ratio: "4:3" }), { errorCode: "CANVAS_VIDEO_RATIO" });
+  const { token } = await media.quote(args);
+  assert.equal(gates.length, 0);
+  await media.render({ ...owner, token });
+  assert.deepEqual(gates[0].args.images, [secondFrame, frame]);
+  assert.deepEqual(gates[0].args.audio, [audio]);
+  assert.deepEqual(gates[0].args.videos, [clip]);
+  assert.deepEqual(["image[]", "video[]", "audio[]"].map(key => submissions[0].getAll(key).length), [2, 1, 1]);
+});
+
 test("voice references and original music require separate live quotes and yield project files", async t => {
   const { root, owner, gates, getHost } = await fixture(t);
   const bytes = Buffer.from("ID3\u0004\0\0\0\0\0\0sample");
@@ -213,6 +233,12 @@ test("voice references and original music require separate live quotes and yield
   assert.equal(canvasFileKind(track), "music");
   assert.deepEqual(await readFile(join(root, track)), bytes);
   assert.equal(JSON.parse(forms[1].get("params")).make_instrumental, "instrumental");
+  const voices = [reference, voice];
+  const combined = await media.quote({ ...args, references: voices });
+  await media.render({ ...owner, token: combined.token });
+  assert.deepEqual(gates.at(-1).args.audio, voices);
+  assert.equal(forms.at(-1).getAll("audio[]").length, 2);
+  await assert.rejects(media.quote({ ...args, references: [voice, frame] }), { errorCode: "VOICE_REFERENCE" });
 });
 
 test("the board never submits a dependent movie after a failed frame, stale project or conflicting save", async t => {
@@ -261,4 +287,117 @@ test("the board never submits a dependent movie after a failed frame, stale proj
   assert.equal(board.store.getState().error, "save");
   assert.equal(images.mock.callCount(), 3);
   assert.equal(quotes.mock.callCount(), 0);
+});
+
+test("canvasImport validates media and text files, blocks path escapes, and supports model-switch retry and undo", async t => {
+  const { canvasImportHandler } = await import("../electron/main/services/canvas-import.ts");
+  const { rememberComposerPickerSelection } = await import("../electron/main/composer-picker.ts");
+  const { disposeImageBoard, imageBoard } = await import("../src/features/drama/image-board.ts");
+  const { api } = await import("../src/lib/api.ts");
+  const { useAppStore } = await import("../src/stores/app-store.ts");
+  const initial = useAppStore.getState();
+  t.after(() => {
+    disposeImageBoard("import-s");
+    useAppStore.setState(initial, true);
+  });
+
+  const { root, getHost } = await fixture(t);
+  const importer = canvasImportHandler(getHost);
+  const extDir = await realpath(await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "drop-src-")));
+  t.after(() => rm(extDir, { recursive: true, force: true }));
+
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  const droppedImg = join(extDir, "角色设定.png");
+  const droppedScript = join(extDir, "EP01剧本.md");
+  const binaryBad = join(extDir, "bad.txt");
+  await writeFile(droppedImg, png);
+  await writeFile(droppedScript, "# 第一场\n雨夜月台");
+  await writeFile(binaryBad, Buffer.from([0x68, 0x00, 0x69]));
+  await mkdir(join(root, "docs"));
+  await writeFile(join(root, "docs/outline.md"), "分集大纲内容");
+  await symlink(droppedScript, join(root, "docs/escape.md"));
+
+  const owner = { sessionId: "canvas", projectPath: root };
+  const token = rememberComposerPickerSelection([droppedImg, droppedScript], 42);
+  await assert.rejects(importer({ ...owner, token }, 99));
+  const validToken = rememberComposerPickerSelection([droppedImg, droppedScript], 42);
+  const imported = await importer({ ...owner, token: validToken }, 42);
+  assert.equal(imported.length, 2);
+  assert.equal(imported[0].kind, "image");
+  assert.equal(imported[0].title, "角色设定.png");
+  assert.equal(canvasFileKind(imported[0].path), "image");
+  assert.deepEqual(await readFile(join(root, imported[0].path)), png);
+  assert.deepEqual(imported[1], { kind: "text", title: "EP01剧本.md", text: "# 第一场\n雨夜月台" });
+
+  const fromProject = await importer({ ...owner, projectFiles: ["docs/outline.md"] }, 42);
+  assert.deepEqual(fromProject, [{ kind: "text", title: "outline.md", text: "分集大纲内容" }]);
+  await assert.rejects(importer({ ...owner, projectFiles: ["../outside.md"] }, 42));
+  await assert.rejects(importer({ ...owner, projectFiles: ["docs/escape.md"] }, 42));
+  const badToken = rememberComposerPickerSelection([binaryBad], 42);
+  await assert.rejects(importer({ ...owner, token: badToken }, 42), { errorCode: "MEDIA_INPUT_INVALID" });
+
+  const pasted = await importer({
+    ...owner,
+    files: [{ name: "screenshot.png", mimeType: "image/png", data: png }],
+  }, 42);
+  assert.equal(pasted[0].kind, "image");
+
+  // Verify board resilience across cloned tab objects, local undo, and model-switch retry
+  const tabA = { id: "drama", kind: "drama" };
+  const board = imageBoard(tabA, "import-s", root);
+  assert.equal(imageBoard({ ...tabA }, "import-s", root), board);
+
+  useAppStore.setState({
+    page: "chat",
+    activeSessionId: "import-s",
+    sessions: [{ id: "import-s", projectPath: root }],
+    workPanelOpen: true,
+    activeWorkPanelTabId: "drama",
+    workPanelTabs: [tabA],
+  });
+  t.mock.method(api, "canvasDocument", async () => ({ revision: "r1" }));
+  t.mock.method(api, "canvasImport", async () => imported);
+  board.update({ loading: false });
+
+  await board.importFiles({ token: "mock" }, { target: "chat" });
+  assert.equal(board.store.getState().nodes.length, 1);
+  assert.equal(board.store.getState().nodes[0].title, "角色设定.png");
+  assert.equal(board.store.getState().attachments.length, 1);
+  const pinnedId = board.pinAttachmentToCanvas(board.store.getState().attachments[0].id);
+  assert.ok(pinnedId);
+  assert.equal(board.store.getState().nodes.length, 2);
+  assert.equal(board.store.getState().attachments.length, 0);
+  assert.ok(board.undo());
+  assert.equal(board.store.getState().nodes.length, 1);
+
+  // Failed video card under model A can be retried after switching to model B
+  const imgId = board.store.getState().nodes[0].id;
+  board.update(s => ({
+    nodes: [
+      ...s.nodes,
+      {
+        id: "vid1",
+        kind: "video",
+        title: "Clip",
+        x: 0,
+        y: 330,
+        status: "failed",
+        problem: "imageCount",
+        job: { op: "generate", id: "vid1", kind: "video", title: "Clip", prompt: "Action", source: imgId, model: "old-video", ratio: "16:9" },
+      },
+    ],
+  }));
+  const quotedModels = [];
+  t.mock.method(api, "canvasQuote", async req => {
+    quotedModels.push(req.model);
+    return { token: "q1", price: 0.2, unit: "request" };
+  });
+  t.mock.method(api, "canvasRender", async () => frame.replace("image-", "video-").replace(".png", ".mp4"));
+  const retryPromise = board.send({ ...models, video: "new-video-h3" }, board.store.getState().nodes[1]);
+  await new Promise(r => setTimeout(r, 10));
+  board.store.getState().review?.decide(true);
+  await retryPromise;
+  assert.deepEqual(quotedModels, ["new-video-h3"]);
+  assert.equal(board.store.getState().nodes[1].status, "ready");
+  assert.equal(board.store.getState().nodes[1].job.model, "new-video-h3");
 });

@@ -2,19 +2,21 @@ import Type from "typebox";
 import * as Value from "typebox/value";
 import { isCanvasImage } from "./image-generation.js";
 import type { StudioTurnModels } from "./types/agent.js";
+import { THINKING_LEVELS } from "./types/models.js";
+import { STARAI_STUDIO_ASPECT_RATIOS } from "./video-generation.js";
 
 const strict = { additionalProperties: false };
 const id = Type.String({ pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$" });
 const ids = Type.Array(id, { minItems: 1, maxItems: 200, uniqueItems: true });
 export const CANVAS_VIDEO_IMAGE_LIMIT = 50;
-const videoSources = Type.Array(id, { minItems: 1, maxItems: CANVAS_VIDEO_IMAGE_LIMIT, uniqueItems: true,
-  description: "Video only: ordered reference image node IDs for one clip. Use instead of source, never together." });
+const sources = Type.Array(id, { minItems: 1, maxItems: CANVAS_VIDEO_IMAGE_LIMIT + 20, uniqueItems: true,
+  description: "Ordered reference card IDs for one output. Use instead of source, never both. No paths." });
 const title = Type.String({ minLength: 1, maxLength: 120 });
 const text = Type.String({ minLength: 1, maxLength: 8000 });
 const point = Type.Number({ minimum: -1000000, maximum: 1000000 });
 const writing = Type.Union([Type.Literal("text"), Type.Literal("shot")]);
 const media = Type.Union([Type.Literal("image"), Type.Literal("video"), Type.Literal("voice"), Type.Literal("music")]);
-const ratio = Type.String({ pattern: "^(16:9|9:16|1:1|4:3|3:4)$" });
+const ratio = Type.String({ pattern: `^(${STARAI_STUDIO_ASPECT_RATIOS.join("|")})$` });
 const edge = Type.Object({ from: id, to: id }, strict);
 const edges = Type.Array(edge, { maxItems: 600 });
 const action = Type.Union([
@@ -25,7 +27,7 @@ const action = Type.Union([
   Type.Object({ op: Type.Union([Type.Literal("connect"), Type.Literal("disconnect")]), from: id, to: id }, strict),
   Type.Object({ op: Type.Union([Type.Literal("remove"), Type.Literal("select")]), ids }, strict),
   Type.Object({ op: Type.Literal("generate"), id, kind: media, title, prompt: text, source: Type.Optional(id),
-    sources: Type.Optional(videoSources),
+    sources: Type.Optional(sources),
     seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 45 })), ratio: Type.Optional(ratio), instrumental: Type.Optional(Type.Boolean()) }, strict),
 ]);
 export const CanvasApplySchema = Type.Object({ actions: Type.Array(action, { minItems: 1, maxItems: 64 }) }, strict);
@@ -35,7 +37,7 @@ export type CanvasEdge = Type.Static<typeof edge>;
 export function validCanvasBatch(value: unknown): value is Type.Static<typeof CanvasApplySchema> {
   if (!Value.Check(CanvasApplySchema, value)) return false;
   const jobs = value.actions.filter(item => item.op === "generate");
-  return jobs.length <= 10 && jobs.every(job => !job.sources || (job.kind === "video" && job.source === undefined));
+  return jobs.length <= 10 && jobs.every(job => !job.sources || (job.kind !== "music" && job.source === undefined));
 }
 
 const node = { id, kind: Type.Union([writing, media]), title, x: point, y: point };
@@ -66,20 +68,29 @@ export function validCanvasDocument(value: unknown): value is CanvasDocument {
 
 const sessionId = Type.String({ minLength: 1, maxLength: 256 });
 const owner = { sessionId, projectPath: Type.String({ minLength: 1, maxLength: 4096 }) };
+const attachmentSchema = Type.Object({ name: title, text }, strict);
 const turnSchema = Type.Object({ ...owner, requestId: id, instruction: text, ratio,
-  models: Type.Object({ providerId: sessionId, modelId: sessionId, image: sessionId, video: sessionId, voice: sessionId }, strict),
+  models: Type.Object({ providerId: sessionId, modelId: sessionId, image: sessionId, video: sessionId, voice: sessionId,
+    thinkingLevel: Type.Optional(Type.Enum(THINKING_LEVELS)) }, strict),
   nodes: Type.Array(Type.Object({ ...node, text: Type.Optional(text), status: Type.Union([Type.Literal("ready"), Type.Literal("failed")]) }, strict), { maxItems: 200 }),
   edges, selection: Type.Array(id, { maxItems: 200 }),
+  attachments: Type.Optional(Type.Array(attachmentSchema, { maxItems: 8 })),
   history: Type.Array(Type.Object({ user: text, reply: text }, strict), { maxItems: 8 }),
 }, strict);
+export type CanvasAttachment = Type.Static<typeof attachmentSchema>;
 export type CanvasTurn = Type.Static<typeof turnSchema>;
 export function validCanvasTurn(value: unknown): value is CanvasTurn {
   return Value.Check(turnSchema, value) && !!value.instruction.trim() && JSON.stringify(value).length <= 180000;
 }
-export type CanvasAnswer = { reply: string; actions: CanvasAction[]; tokens?: number };
+export type CanvasAnswer = { reply: string; actions: CanvasAction[]; tokens?: number; repaired?: boolean };
 export type CanvasOwner = Pick<CanvasTurn, "sessionId" | "projectPath">;
 export type CanvasFileRequest = CanvasOwner & { document?: CanvasDocument; revision?: string | null };
 export type CanvasFileResult = { document?: CanvasDocument; revision: string | null };
+export type CanvasImportBytes = { name?: string; mimeType?: string; data: ArrayBuffer | Uint8Array };
+export type CanvasImportRequest = CanvasOwner & { token?: string; projectFiles?: string[]; files?: CanvasImportBytes[] };
+export type CanvasImportedItem =
+  | { kind: "image" | "video" | "voice"; title: string; path: string }
+  | { kind: "text"; title: string; text: string; truncated?: boolean };
 export type CanvasMediaRequest = CanvasOwner & { kind: "video" | "voice" | "music"; model: string; prompt: string;
   reference?: string; references?: string[]; ratio?: string; seconds?: number; instrumental?: boolean };
 export type CanvasQuote = { token: string; price: number; unit: "request" | "second"; resolution?: string; seconds?: number };
@@ -87,3 +98,5 @@ export type CanvasRender = CanvasOwner & { token: string };
 export function canvasModel(kind: CanvasGenerate["kind"], models: Pick<StudioTurnModels, "image" | "video" | "voice">) {
   return kind === "music" ? "starai-music" : models[kind];
 }
+
+export * from "./canvas-capabilities.js";

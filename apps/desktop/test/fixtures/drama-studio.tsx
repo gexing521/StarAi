@@ -32,7 +32,7 @@ async function click(selector: string, text?: string) {
 }
 async function input(selector: string, value: string) {
   const field = find(selector)!;
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+  Object.getOwnPropertyDescriptor(field instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
   field.dispatchEvent(new InputEvent("input", { bubbles: true }));
   await frame();
 }
@@ -56,15 +56,26 @@ const defaults = { image: "gpt-image-2.6-sunburst", video: "minimax-h3", voice: 
 const custom = { image: "gpt-image-2.6-flare", video: "live-video", voice: "starai-doubao-seed-audio-1-5", modelId: "fixture-chat" };
 async function settings(expected: typeof defaults, change?: typeof defaults) {
   await click(".studio-model-button");
-  await until(() => find(".studio-models option[value='live-video']"), "no live models");
-  check(!find(".studio-models option[value='minimax_h3_768p']"), "retired model offered");
+  await until(() => find(".studio-models [name=video]")?.textContent?.includes("张参考图"), "no video limits");
+  check(!find(".studio-models select"), "native model list");
   for (const key of Object.keys(expected) as (keyof typeof defaults)[]) {
-    const select = find(`.studio-models select[name='${key}']`) as HTMLSelectElement;
-    check(select?.selectedOptions[0]?.textContent?.includes(expected[key]), `wrong ${key}: ${select?.value}`);
+    const trigger = `.studio-models [name='${key}']`;
+    check(find(trigger)?.textContent?.includes(expected[key]), `wrong ${key}`);
     if (!change) continue;
-    select.value = [...select.options].find(o => o.textContent?.split(" · ")[0] === change[key])!.value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    await frame();
+    await click(trigger);
+    check(!find('[data-model="minimax_h3_768p"]'), "retired model offered");
+    if (key === "modelId") {
+      const search = '.studio-models [role="combobox"]';
+      check(document.activeElement === find(search) && find(".studio-channel"), "no channel search");
+      const panel = find(".studio-models")!;
+      const list = find('.studio-models [role="listbox"]')!;
+      check(panel.offsetHeight < window.innerHeight && list.scrollHeight > list.clientHeight, "unbounded choices");
+      await input(search, "Offline fixture-chat");
+      check(document.querySelectorAll('[role="option"][data-model]').length === 1, "channel search failed");
+      find(search)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await frame();
+    } else await click(`.studio-models [data-model='${change[key]}']`);
+    check(find(trigger)?.textContent?.includes(change[key]), "selection not reflected in draft");
   }
 }
 const projects: Record<string, Record<string, string>> = {
@@ -120,8 +131,25 @@ async function run() {
     if (stops === 1) delayed.resolve({ reply: "", actions: [{ op: "remove", ids: ["sky"] }] });
     else canceled.reject(Object.assign(Error("Canceled"), { code: "TURN_ABORTED" }));
   };
+  let lastAttachments: unknown[] | undefined;
+  api.canvasImport = async ({ projectFiles, files }) => {
+    if (projectFiles?.length) {
+      return projectFiles.map(path => ({ kind: "text" as const, title: path.split("/").pop()!, text: projects.a[path] ?? "empty" }));
+    }
+    if (files?.length) {
+      const path = `Canvas/image-1798534118369-${crypto.randomUUID()}.png`;
+      projects.a[path] = "pasted";
+      return [{ kind: "image" as const, title: files[0]!.name ?? "pasted.png", path }];
+    }
+    return [];
+  };
   api.canvasAgent = async turn => {
     check(turn.sessionId === "a" && turn.models.providerId === "fixture" && !turn.nodes.some(n => "path" in n || "job" in n), "invalid context");
+    check(turn.models.thinkingLevel === "low", "canvas effort did not reach the planner");
+    if (turn.instruction === "按所附剧本拆镜") {
+      lastAttachments = turn.attachments;
+      return { reply: "**已读取剧本**：站台雨夜。", actions: [] };
+    }
     if (turn.instruction === "feedback") return { reply: "Try a sunset.", actions: [] };
     if (turn.instruction === "wait") return delayed.promise;
     if (turn.instruction === "abort") return canceled.promise;
@@ -152,7 +180,8 @@ async function run() {
       ...(edit ? { source: turn.selection[0] } : {}) }] };
   };
   api.canvasQuote = async request => {
-    if (request.prompt === "Limited") throw Object.assign(Error("Unsupported count"), { code: "CANVAS_VIDEO_IMAGE_COUNT" });
+    if (request.prompt === "Limited") throw Object.assign(Error("Unsupported count"), { code: "CANVAS_VIDEO_IMAGE_COUNT",
+      details: { images: 2, limits: { min_images: 1, max_images: 1 } } });
     if (request.prompt === "Sparring") {
       check(portraits.length === 2 && JSON.stringify(request.references) === JSON.stringify(portraits), "lost character references");
     } else check(request.reference === original && request.seconds === 5, "wrong clip source");
@@ -174,7 +203,8 @@ async function run() {
     projects.a[path] = "variation";
     return path;
   };
-  api.studioVideoModels = async () => ["minimax-h3", "live-video", "minimax_h3_768p"];
+  api.studioVideoModels = async () => ["minimax-h3", "live-video"].map(model => ({ model, min_images: 0, max_images: 9,
+    min_seconds: 1, max_seconds: 30, default_seconds: 5, max_audio: 3, max_videos: 0, ratios: ["16:9", "9:16"], resolutions: ["768p"] }));
   let reads = 0;
   let denied = false;
   let hold: Promise<void> | undefined;
@@ -205,7 +235,8 @@ async function run() {
   api.prompt = async request => { capture.push(request); };
   useAppStore.setState({ sessions, page: "chat", ready: true, bootstrap: async () => {}, workPanelWidth: 360,
     openProjects: [{ name: "A", path: "/a" }, { name: "B", path: "/b" }],
-    providers: [{ id: "fixture", name: "Offline", enabled: true, authKind: "none", models: ["fixture-chat", "gpt-6.3-astra"].map(id => ({ id, name: id, thinkingLevels: [] })) }] });
+    providers: [{ id: "fixture", name: "Offline", enabled: true, authKind: "none", models: ["fixture-chat", "gpt-6.3-astra",
+      ...Array.from({ length: 45 }, (_, i) => `test-${i}`)].map(id => ({ id, name: id, thinkingLevels: id === "fixture-chat" ? ["off"] : ["low", "high"] })) }] });
   switchTo("a");
   const root = createRoot(find("#root")!, { onUncaughtError: (error, info) => { document.body.innerText = String(error) + info.componentStack; } });
   document.documentElement.style.setProperty("--ds-traffic-light-edge", `${MAC_TRAFFIC_LIGHT_EDGE_DIP}px`);
@@ -220,6 +251,11 @@ async function run() {
   await click('.canvas-picker [type="submit"]');
   await until(() => find(".canvas-commands textarea") && find(".image-plane"), "no canvas");
   check(!find(".composer-toolbar"), "generic chat in canvas");
+  await settings(defaults);
+  check(find('.studio-effort [aria-checked="true"]')?.textContent === "high", "wrong initial effort");
+  await click('.studio-effort [role="radio"]', "low");
+  await click('.studio-models [type="submit"]');
+  check(find(".canvas-commands form")?.innerText.includes("low"), "effort missing from composer");
   await input(".canvas-commands textarea", "创建一个画布 生成一个风景图");
   await click('.canvas-commands [type="submit"]');
   check(find('.image-world [data-status="running"]') && !capture.length && images[0]?.model === defaults.image && images[0]?.sessionId === "a", "not a canvas job");
@@ -271,16 +307,39 @@ async function run() {
   check(stops === 2 && find(".canvas-log > div:last-child > div")?.innerText === "已取消", "canceled request reported a failure");
   await command("limited");
   check(find('.image-world [data-status="failed"]')?.innerText.includes("参考图数量") && !find(".canvas-quote"), "missing model limit");
+  const limitMessage = find('.canvas-log > div:last-child')?.innerText ?? "";
+  check(limitMessage.includes("引用了 2 张图") && limitMessage.includes("参考图数量为 1 张") && limitMessage.includes("更换视频模型"), "missing failure conclusion in conversation");
   await command("invalid");
   check(find(".canvas-log > div:last-child > div")?.innerText.includes("未提交生成任务") && submitted === 2, "invalid plan misreported");
+  // Test @ project file reference and Markdown reply rendering in CanvasCommands
+  await click('.canvas-composer-tools [aria-label*="(@)"]');
+  await until(() => find('.canvas-mention-menu [role="option"]'), "missing @ mention menu");
+  await click('.canvas-mention-menu [role="option"]', "剧集/EP01/剧本.md");
+  await until(() => find(".canvas-file-chip")?.innerText.includes("剧本.md"), "missing attached script chip");
+  await command("按所附剧本拆镜");
+  check(Array.isArray(lastAttachments) && lastAttachments.length === 1 && find(".canvas-log strong")?.innerText === "已读取剧本", "attachment or markdown missing");
+  // Test direct shot creation, undo, and in-canvas lightbox without layout flip
+  await click(".canvas-toolbar-actions button", "新建分镜");
+  await until(() => find(".canvas-card-dialog"), "missing direct card editor");
+  await input('.canvas-card-dialog textarea', "雨夜特写镜头");
+  await click('.canvas-card-dialog [type="submit"]');
+  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 3, "direct shot not created");
+  await click('.canvas-toolbar-actions [aria-label="撤销"]');
+  check(document.querySelectorAll('.image-world [data-kind="shot"]').length === 2, "undo did not revert direct shot");
+  find('.image-world [data-kind="image"]')!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await until(() => find(".canvas-lightbox"), "double-click did not open in-canvas lightbox");
+  check(!!find(".image-plane"), "double-click ejected user from canvas");
+  await click(".canvas-lightbox-actions button", "关闭");
   await click(".canvas-episodes");
   await until(() => find(".oh-drama-overview"), "no overview");
   await click(".studio-folder-button");
   await click(".canvas-cancel");
   check(find(".oh-drama-overview"), "folder cancel lost the active workspace");
   await settings(defaults, custom);
+  check(!find('.studio-effort [role="radio"]') && find('.studio-effort')?.innerText.includes("不支持"), "off-only model offered reasoning");
   await click(".studio-models .studio-cancel");
   await settings(defaults);
+  check(find('.studio-effort [aria-checked="true"]')?.textContent === "low", "cancel changed reasoning");
   await click(".studio-models .studio-cancel");
   check(find(".work-panel-tab-label")?.innerText.trim() === "无限画布", "wrong title");
   await until(() => find(".drama-studio")!.clientWidth >= 850, "artwork is not primary");

@@ -1,14 +1,22 @@
 import {
   CANVAS_DEFAULT_MODELS, canvasVideoModels, imageGenerationBindings, isStarAiProviderId,
-  STARAI_STUDIO_IMAGE_MODELS, STUDIO_VOICE_MODELS, type StudioTurnModels,
+  STARAI_STUDIO_IMAGE_MODELS, STUDIO_VOICE_MODELS, type StudioTurnModels, type ThinkingLevel,
+  defaultThinkingLevelForProvider, sessionThinkingMenuLevels, resolveSessionThinkingLevel, THINKING_LEVELS,
 } from "@pi-desktop/shared";
+import { thinkingProviderForModel } from "../chat/composer/model";
 import { composerModelsForProvider } from "../../lib/composer-models";
 import { providerDisplayName } from "../../lib/provider-display";
 import { normalizeProjectPath } from "../../lib/sidebar-session-groups";
 import type { AppState } from "../../stores/app-state";
 
 export type Choices = Omit<StudioTurnModels, "providerId"> & { providerId?: string };
-export type ChatRoute = Pick<StudioTurnModels, "providerId" | "modelId"> & { label: string };
+export type ChatRoute = Pick<StudioTurnModels, "providerId" | "modelId"> & {
+  channel: string; levels: ThinkingLevel[]; defaultLevel: ThinkingLevel; tools?: boolean;
+};
+
+export function routeEffort(route: ChatRoute, level?: ThinkingLevel) {
+  return resolveSessionThinkingLevel(level, route.levels, route.defaultLevel);
+}
 type Workspace = { path: string; models: Choices; sessionId?: string };
 const key = "starai.canvas.workspaces.v1";
 const limit = 32;
@@ -26,6 +34,7 @@ export function preferences(value: Partial<Choices> | undefined): Choices {
     video: id(video, 128) && canvasVideoModels([video]).length ? video : defaults.video,
     voice: STUDIO_VOICE_MODELS.find(model => model === value?.voice) ?? defaults.voice,
     modelId: id(value?.modelId) ? value.modelId : defaults.modelId,
+    ...(value?.thinkingLevel && THINKING_LEVELS.includes(value.thinkingLevel) ? { thinkingLevel: value.thinkingLevel } : {}),
     ...(id(value?.modelId) && id(value?.providerId) ? { providerId: value.providerId } : {}),
   };
 }
@@ -63,10 +72,16 @@ export function workspaces(storage?: Pick<Storage, "getItem" | "setItem">) {
 export function chatRoutes({ providers, providerModels, settings }: Pick<AppState, "providers" | "providerModels" | "settings">) {
   const bindings = imageGenerationBindings(settings?.imageGenerationModels, settings?.imageGeneration);
   return providers.flatMap(provider => {
-    if (!provider.enabled || !(provider.hasSecret || provider.authKind === "none")) return [];
-    return composerModelsForProvider(provider, providerModels[provider.id], bindings).map(({ modelId }) => ({
-      providerId: provider.id, modelId, label: `${modelId} · ${providerDisplayName(provider)}`,
-    }));
+    if (!provider.enabled || !(provider.hasSecret || provider.authKind === "none" || provider.hasOauth)) return [];
+    const catalog = providerModels[provider.id];
+    const configured = { ...provider, models: provider.models.map(row => ({ ...row, thinkingLevels: row.thinkingLevels ?? [] })) };
+    return composerModelsForProvider(configured, catalog, bindings).map(({ modelId, toolCall }) => {
+      const binding = configured.models.find(row => row.id === modelId);
+      const effective = thinkingProviderForModel(configured, modelId, catalog);
+      const levels = sessionThinkingMenuLevels(effective?.supportedThinkingLevels);
+      return { providerId: provider.id, modelId, channel: providerDisplayName(provider), tools: toolCall, levels,
+        defaultLevel: resolveSessionThinkingLevel(binding?.defaultThinkingLevel, levels, defaultThinkingLevelForProvider(provider)) };
+    });
   });
 }
 

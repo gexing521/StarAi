@@ -13,8 +13,10 @@ export type CanvasImageRequest = {
   model: string;
   aspectRatio: string;
   reference?: string;
+  references?: string[];
 };
 
+export const MAX_IMAGE_REFERENCES = 4;
 export const canvasImageDirectory = "Canvas";
 export function isCanvasImage(path: unknown): path is string {
   return typeof path === "string" && /^Canvas\/image-\d{13}-[0-9a-f-]{36}\.(png|jpe?g|webp)$/u.test(path);
@@ -216,7 +218,7 @@ export function imageGenerationItems(value: unknown): ImageGenerationItem[] {
     if (
       images != null &&
       (!Array.isArray(images) ||
-        images.length > 4 ||
+        images.length > MAX_IMAGE_REFERENCES ||
         images.some((path) => typeof path !== "string" || !path.trim() || path.length > 4096))
     )
       invalid("images must contain at most 4 local image paths");

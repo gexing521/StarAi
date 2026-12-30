@@ -1,4 +1,6 @@
-import { modelSupportsConversation, validCanvasTurn, type CanvasTurn } from "@pi-desktop/shared";
+import { defaultThinkingLevelForProvider, modelSupportsConversation, resolveSessionThinkingLevel, validCanvasTurn,
+  type CanvasTurn, type CanvasVideoProfile } from "@pi-desktop/shared";
+import { bindingWithCatalogThinkingLevels } from "../models-dev-catalog";
 import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import { checkStudioProvider, studioModels } from "../runtime/studio-turn";
 import { bindOneShotProvider, type OneShotBindings } from "../runtime/one-shot-provider";
@@ -11,7 +13,7 @@ export type CanvasRuntime = Omit<OneShotBindings, "host"> & {
   listProviders: () => Promise<RuntimeProvider[]>;
 };
 
-export function canvasAgentHandlers(getHost: CanvasHost, runtime: CanvasRuntime) {
+export function canvasAgentHandlers(getHost: CanvasHost, runtime: CanvasRuntime, profiles: () => CanvasVideoProfile[]) {
   const running = new Map<string, { requestId: string; controller: AbortController }>();
   return {
     async stop(input: unknown) {
@@ -35,13 +37,26 @@ export function canvasAgentHandlers(getHost: CanvasHost, runtime: CanvasRuntime)
         checkStudioProvider(provider, models.modelId);
         const bound: RuntimeProviderConfig | null = await bindOneShotProvider({ ...runtime, host }, provider, models.modelId);
         if (!bound || !modelSupportsConversation(models.modelId, bound.modelConfig)) throw unavailable();
-        const { canvasAgent } = await import("@pi-desktop/agent-runtime");
-        await check();
-        signal.throwIfAborted();
-        const answer = await canvasAgent(bound, input, { signal, sessionId });
+        const { canvasAgent, modelConfigWithBinding, capabilitiesFromModelConfig } = await import("@pi-desktop/agent-runtime");
+        const binding = provider.models?.find(row => row.id === models.modelId);
+        const config = bound.modelConfig;
+        if (!config) throw unavailable();
+        if (config.toolCall === false) throw starAiError("CANVAS_TOOLS_UNSUPPORTED", "Choose a model with tool support.");
+        const modelConfig = modelConfigWithBinding(config, binding && bindingWithCatalogThinkingLevels(provider.id, binding, config));
+        const capabilities = capabilitiesFromModelConfig(modelConfig);
+        const thinkingLevel = resolveSessionThinkingLevel(models.thinkingLevel ?? binding?.defaultThinkingLevel,
+          capabilities.supportedThinkingLevels, defaultThinkingLevelForProvider(provider));
+        const video = profiles().find(row => row.model === models.video) ?? null;
+        const answer = await canvasAgent({ ...bound, modelConfig, ...capabilities, supportedThinkingLevels: [...capabilities.supportedThinkingLevels] },
+          { ...input, models: { ...models, thinkingLevel } },
+          { signal, sessionId, video, checkOwner: check });
         await check();
         signal.throwIfAborted();
         return answer;
+      } catch (error) {
+        if (controller.signal.aborted) throw starAiError("TURN_ABORTED", "Canvas stopped.");
+        if (signal.aborted) throw starAiError("TIMEOUT", "Canvas planning timed out.");
+        throw error;
       } finally { running.delete(sessionId); }
     },
   };

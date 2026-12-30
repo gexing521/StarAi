@@ -1,24 +1,62 @@
-import { useEffect } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { canvasModel } from "@pi-desktop/shared";
-import { LayoutDashboard, Maximize, Minus, Plus, RefreshCw } from "lucide-react";
+import { canvasModel, type CanvasAction } from "@pi-desktop/shared";
+import {
+  Clapperboard, Columns3, Expand, FilePlus2, Grid2x2, LayoutDashboard, Link2, Maximize,
+  MessageSquarePlus, Minus, Pencil, Plus, RefreshCw, Rows3, Trash2, Undo2, Upload, X,
+} from "lucide-react";
 import { Button, TooltipButton } from "../../components/ui";
 import { useAppStore } from "../../stores/app-store";
 import { useStudio } from "./studio-layout";
 import { StudioSettings } from "./StudioSettings";
 import { MediaPreview, MediaSession, ProjectImage } from "./Media";
 import { useInfiniteCanvas } from "./oh-story/use-infinite-canvas";
-import { initialReadableViewport } from "./oh-story/canvas-viewport";
+import { initialReadableViewport, screenToWorld } from "./oh-story/canvas-viewport";
+import { freshCardId, vacantAt, type Card } from "./canvas-graph";
+import { extractCanvasTransfer, hasComposerFileDrag, pickCanvasImportToken } from "./canvas-transfer";
+import { CardEditorDialog, CardKindIcon, MediaLightboxDialog, type CardDraftEditorState } from "./CanvasInspector";
 import type { ImageBoard } from "./image-board";
-import type { Card } from "./canvas-graph";
 import "./image-canvas.css";
 
-function Contents({ node, retry, busy }: { node: Card; retry: () => void; busy: boolean }) {
+const CARD_W = 400;
+const CARD_H = 290;
+
+function edgeEndpoints(a: { x: number; y: number }, b: { x: number; y: number }) {
+  const acx = a.x + CARD_W / 2;
+  const acy = a.y + CARD_H / 2;
+  const bcx = b.x + CARD_W / 2;
+  const bcy = b.y + CARD_H / 2;
+  const dx = bcx - acx;
+  const dy = bcy - acy;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0
+      ? { x1: a.x + CARD_W, y1: acy, x2: b.x - 4, y2: bcy }
+      : { x1: a.x, y1: acy, x2: b.x + CARD_W + 4, y2: bcy };
+  }
+  return dy >= 0
+    ? { x1: acx, y1: a.y + CARD_H, x2: bcx, y2: b.y - 4 }
+    : { x1: acx, y1: a.y, x2: bcx, y2: b.y + CARD_H + 4 };
+}
+
+function cardFooterSummary(node: Card, readyLabel: string): string {
+  if (node.job?.prompt) return node.job.prompt;
+  if (node.text) return `${Array.from(node.text).length} chars`;
+  if (node.path) {
+    const base = node.path.split("/").pop() ?? "";
+    if (/^(?:image|video|voice|music)-\d{13}-[0-9a-f-]{36}\./iu.test(base)) return readyLabel;
+    return base;
+  }
+  return "";
+}
+
+function Contents({ node, retry, retryModel, busy }: { node: Card; retry: () => void; retryModel?: string; busy: boolean }) {
   const { t } = useTranslation();
-  if (node.problem) return <div role="alert">
-    {t(node.problem === "failed" ? "drama.failedImage" : `drama.problem.${node.problem}`)}
-    {node.job && <Button size="sm" disabled={busy} onClick={retry}>{t("drama.retryImage")} · {node.job.model}</Button>}
+  if (node.problem) return <div className="canvas-card-alert" role="alert">
+    <p>{node.reason || t(node.problem === "failed" ? "drama.failedImage" : `drama.problem.${node.problem}`)}</p>
+    {node.job && <Button size="sm" disabled={busy} onClick={retry}>
+      {t("drama.retryImage")} · {retryModel ?? node.job.model}
+    </Button>}
   </div>;
   if (node.text) return <p className="canvas-writing" data-canvas-scroll>{node.text}</p>;
   if (node.path) {
@@ -26,81 +64,337 @@ function Contents({ node, retry, busy }: { node: Card; retry: () => void; busy: 
     if (node.kind === "image") return <ProjectImage version={{ ...version, kind: "image" }} alt={node.title} draggable={false} />;
     return <MediaPreview version={{ ...version, kind: node.kind === "video" ? "video" : "audio" }} />;
   }
-  return <div role="status">{node.status === "running" && <progress />}
-    {t(node.status === "review" ? "drama.status.awaiting_confirmation" : node.status === "running" ? "drama.generating" : "drama.status.pending")}</div>;
+  return <div className="canvas-card-status" role="status">
+    {node.status === "running" && <span className="canvas-spinner" aria-hidden />}
+    <span>{t(node.status === "review" ? "drama.status.awaiting_confirmation" : node.status === "running" ? "drama.generating" : "drama.status.pending")}</span>
+  </div>;
 }
 
 export function ImageCanvas({ board }: { board: ImageBoard }) {
   const { t } = useTranslation();
   const studio = useStudio()!;
   const state = useStore(board.store);
-  useEffect(() => { void board.restore(); return board.stop; }, [board]);
+  const [editor, setEditor] = useState<CardDraftEditorState>();
+  const [inspectId, setInspectId] = useState<string>();
+  const [dropping, setDropping] = useState(false);
+
+  useEffect(() => { void board.ensureLoaded(); }, [board]);
   const { reveal } = studio;
   useEffect(() => { if (state.review) reveal(); }, [state.review, reveal]);
-  const nodes = state.nodes.map(node => ({ ...node, width: 400, height: 290, initial: { x: node.x, y: node.y } }));
-  const busy = state.loading || !!state.pending;
-  const select = (id: string, extend = false) => board.update(s => ({ selection: !extend ? [id]
-    : s.selection.includes(id) ? s.selection.filter(item => item !== id) : [...s.selection, id] }));
-  const edit = (id: string) => { select(id); reveal(true); };
-  const open = (node: Card) => {
-    if (node.path) useAppStore.getState().openFileInWorkPanel(node.path);
-    else edit(node.id);
+
+  const nodes = state.nodes.map(node => ({ ...node, width: CARD_W, height: CARD_H, initial: { x: node.x, y: node.y } }));
+  const busy = state.loading || !!state.pending || !!state.importing;
+  const select = (id: string, extend = false) => board.update(s => ({
+    selection: !extend ? [id] : s.selection.includes(id) ? s.selection.filter(item => item !== id) : [...s.selection, id],
+  }));
+  const referenceInChat = (ids?: string[]) => {
+    if (ids) board.update({ selection: ids });
+    reveal(true);
   };
-  const canvas = useInfiniteCanvas({ nodes, positions: Object.fromEntries(nodes.map(n => [n.id, n.initial])),
-    viewport: state.viewport, selectedId: state.selection.at(-1), clearSelectionOnEscape: true, onActivate: open,
-    defaultViewport: (rects, size) => initialReadableViewport(rects.slice(-1), size), onCommit: board.commit,
+  const openEditorForCard = (node: Card) => {
+    if (node.text !== undefined && (node.kind === "text" || node.kind === "shot")) {
+      setEditor({ mode: "edit", id: node.id, kind: node.kind, title: node.title, text: node.text });
+    } else if (node.path) {
+      setInspectId(node.id);
+    } else {
+      referenceInChat([node.id]);
+    }
+  };
+
+  const canvas = useInfiniteCanvas({
+    nodes,
+    positions: Object.fromEntries(nodes.map(n => [n.id, n.initial])),
+    viewport: state.viewport,
+    selectedId: state.selection.at(-1),
+    selectedIds: state.selection,
+    canMove: !busy && !state.error,
+    clearSelectionOnEscape: true,
+    onActivate: openEditorForCard,
+    defaultViewport: (rects, size) => initialReadableViewport(rects.slice(-1), size),
+    onCommit: board.commit,
   });
   const { x, y, zoom } = canvas.viewport;
+
+  const viewportCenterAnchor = () => {
+    const el = canvas.viewportRef.current;
+    if (!el || !el.clientWidth || !el.clientHeight) return vacantAt(state.nodes);
+    const center = screenToWorld(canvas.viewport, { x: el.clientWidth / 2 - CARD_W / 2, y: el.clientHeight / 2 - CARD_H / 2 });
+    return vacantAt(state.nodes, center.x, center.y);
+  };
+
+  const startCreateCard = (kind: "text" | "shot") => {
+    if (busy || state.error) return;
+    const count = state.nodes.filter(n => n.kind === kind).length + 1;
+    const defaultTitle = `${t(`drama.card.${kind}`)} ${String(count).padStart(2, "0")}`;
+    setEditor({ mode: "create", kind, title: defaultTitle, text: "", anchor: viewportCenterAnchor() });
+  };
+
+  const handleImportClick = async () => {
+    if (busy || state.error) return;
+    const token = await pickCanvasImportToken();
+    if (token) await board.importFiles({ token }, { target: "canvas", anchor: viewportCenterAnchor() });
+  };
+
+  const handleCanvasDrop = async (event: DragEvent<HTMLDivElement>) => {
+    if (!hasComposerFileDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    setDropping(false);
+    if (busy || state.error) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const world = screenToWorld(canvas.viewport, {
+      x: event.clientX - rect.left - CARD_W / 2,
+      y: event.clientY - rect.top - CARD_H / 2,
+    });
+    const transfer = await extractCanvasTransfer(event.dataTransfer);
+    if (transfer) await board.importFiles(transfer, { target: "canvas", anchor: world });
+  };
+
+  const removeSelected = (ids = state.selection) => {
+    if (!ids.length || busy || state.error) return;
+    board.applyLocal([{ op: "remove", ids }], studio.choices.binding);
+  };
+
+  const connectSelectedChain = () => {
+    if (state.selection.length < 2 || busy || state.error) return;
+    const pairs: [string, string][] = [];
+    for (let i = 0; i < state.selection.length - 1; i++) {
+      pairs.push([state.selection[i]!, state.selection[i + 1]!]);
+    }
+    const allConnected = pairs.every(([from, to]) => state.edges.some(e => e.from === from && e.to === to));
+    const actions: CanvasAction[] = pairs
+      .filter(([from, to]) => allConnected || !state.edges.some(e => e.from === from && e.to === to))
+      .map(([from, to]) => ({ op: allConnected ? "disconnect" : "connect", from, to }));
+    if (actions.length) board.applyLocal(actions, studio.choices.binding);
+  };
+
+  const inspectedNode = inspectId ? state.nodes.find(n => n.id === inspectId && n.path) : undefined;
+  const selectedNodes = state.nodes.filter(n => state.selection.includes(n.id));
+  const primarySelected = selectedNodes.length === 1 ? selectedNodes[0] : undefined;
+
   return <MediaSession.Provider value={board.sessionId}>
     <section className="drama-studio image-studio" aria-label={t("drama.imageBoard")}>
       <header className="drama-toolbar">
-        <Button className="canvas-episodes" size="sm" variant="ghost" disabled={busy} onClick={() => board.update({ episodes: true })}>{t("drama.episodes")}</Button>
-        <span />
-        {state.review && <Button size="sm" onClick={() => reveal()}>{t("drama.confirm")}</Button>}
-        <TooltipButton tooltip={t("drama.refresh")} ariaLabel={t("drama.refresh")} disabled={busy} onClick={() => void board.restore()}><RefreshCw size={14} /></TooltipButton>
+        <Button className="canvas-episodes" size="sm" variant="ghost" disabled={busy} onClick={() => board.update({ episodes: true })}>
+          {t("drama.episodes")}
+        </Button>
+        <div className="canvas-toolbar-actions" role="group" aria-label={t("drama.creation")}>
+          <Button size="sm" variant="ghost" disabled={busy || !!state.error} onClick={() => startCreateCard("text")}>
+            <FilePlus2 size={14} aria-hidden />{t("drama.addText")}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy || !!state.error} onClick={() => startCreateCard("shot")}>
+            <Clapperboard size={14} aria-hidden />{t("drama.addShot")}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={busy || !!state.error} onClick={() => void handleImportClick()}>
+            <Upload size={14} aria-hidden />{t("drama.importMedia")}
+          </Button>
+          <TooltipButton tooltip={t("drama.undo")} ariaLabel={t("drama.undo")} disabled={!state.canUndo || busy || !!state.error}
+            onClick={() => board.undo()}><Undo2 size={14} /></TooltipButton>
+        </div>
+        <span className="canvas-toolbar-count">{nodes.length ? t("drama.targets", { total: nodes.length }) : null}</span>
+        {state.review && <Button size="sm" variant="primary" onClick={() => reveal()}>{t("drama.confirm")}</Button>}
+        <TooltipButton tooltip={t("drama.refresh")} ariaLabel={t("drama.refresh")} disabled={busy} onClick={() => void board.restore()}>
+          <RefreshCw size={14} />
+        </TooltipButton>
         <StudioSettings />
       </header>
       {state.error && <p className="drama-feedback" role="alert">{t(`drama.boardError.${state.error}`)}</p>}
-      <div className="image-plane" ref={canvas.viewportRef} tabIndex={0} aria-label={t("drama.imageBoard")} role="application"
+      {state.notice && !state.error && (
+        <div className="drama-feedback canvas-notice" role="status">
+          <span>{state.notice}</span>
+          <Button size="sm" variant="ghost" onClick={() => board.update({ notice: undefined })}><X size={13} /></Button>
+        </div>
+      )}
+      <div
+        className="image-plane"
+        ref={canvas.viewportRef}
+        tabIndex={0}
+        aria-label={t("drama.imageBoard")}
+        role="application"
+        data-panning={canvas.panning || canvas.spacePanning || undefined}
+        data-dropping={dropping || undefined}
         style={{ backgroundPosition: `${x}px ${y}px`, backgroundSize: `${Math.max(10, 24 * zoom)}px ${Math.max(10, 24 * zoom)}px` }}
-        onPointerDown={canvas.startPan} onKeyDown={canvas.onViewportKeyDown}>
+        onPointerDown={canvas.startPan}
+        onDragEnter={event => {
+          if (!hasComposerFileDrag(event.dataTransfer)) return;
+          event.preventDefault();
+          if (!busy && !state.error) setDropping(true);
+        }}
+        onDragOver={event => {
+          if (!hasComposerFileDrag(event.dataTransfer)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = busy || state.error ? "none" : "copy";
+          if (!busy && !state.error) setDropping(true);
+        }}
+        onDragLeave={event => {
+          const next = event.relatedTarget;
+          if (next instanceof Node && event.currentTarget.contains(next)) return;
+          setDropping(false);
+        }}
+        onDrop={event => void handleCanvasDrop(event)}
+        onKeyDown={event => {
+          const mod = event.metaKey || event.ctrlKey;
+          if (mod && event.key.toLowerCase() === "z" && !event.shiftKey) {
+            event.preventDefault();
+            board.undo();
+            return;
+          }
+          if (mod && event.key.toLowerCase() === "a") {
+            event.preventDefault();
+            board.update({ selection: state.nodes.map(n => n.id) });
+            return;
+          }
+          if ((event.key === "Delete" || event.key === "Backspace") && state.selection.length && !busy && !state.error) {
+            event.preventDefault();
+            removeSelected();
+            return;
+          }
+          canvas.onViewportKeyDown(event);
+        }}
+      >
+        {dropping && (
+          <div className="canvas-drop-overlay" aria-hidden>
+            <Upload size={26} />
+            <strong>{t("drama.dropToCanvas")}</strong>
+            <small>{t("drama.dropFormats")}</small>
+          </div>
+        )}
         {!nodes.length && !state.error && <div className="image-start">
           <LayoutDashboard size={32} strokeWidth={1.5} />
           <p>{state.loading ? t("common.loading") : t("drama.boardHint")}</p>
-          <Button variant="primary" disabled={state.loading} onClick={() => reveal(true)}>{t("drama.write")}</Button>
+          <div className="image-start-actions">
+            <Button variant="primary" disabled={state.loading} onClick={() => reveal(true)}>{t("drama.write")}</Button>
+            <Button disabled={state.loading} onClick={() => void handleImportClick()}>
+              <Upload size={14} aria-hidden />{t("drama.importMedia")}
+            </Button>
+          </div>
         </div>}
         <div className="image-world" style={{ transform: `translate(${x}px,${y}px) scale(${zoom})` }}>
           <svg className="canvas-edges" aria-hidden="true" width="1" height="1">
+            <defs>
+              <marker id="canvas-edge-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="currentColor" />
+              </marker>
+            </defs>
             {state.edges.map(({ from, to }, i) => {
-              const a = canvas.positions[from]!, b = canvas.positions[to]!;
-              return <line key={`${from}:${to}:${i}`} x1={a.x + 200} y1={a.y + 145} x2={b.x + 200} y2={b.y + 145}
-                data-active={state.selection.includes(from) || state.selection.includes(to) || undefined} />;
+              const a = canvas.positions[from], b = canvas.positions[to];
+              if (!a || !b) return null;
+              const pts = edgeEndpoints(a, b);
+              const active = state.selection.includes(from) || state.selection.includes(to) || undefined;
+              return <line key={`${from}:${to}:${i}`} {...pts} data-active={active} markerEnd="url(#canvas-edge-arrow)" />;
             })}
           </svg>
           {nodes.map((node, index) => {
             const point = canvas.positions[node.id] ?? node.initial;
-            return <article key={node.id} data-selected={state.selection.includes(node.id) || undefined} data-status={node.status} data-kind={node.kind}
-              tabIndex={0} aria-label={node.title} style={{ left: point.x, top: point.y, width: node.width, height: node.height }}
+            const binding = studio.choices.binding;
+            const retryModel = binding && node.job ? canvasModel(node.job.kind, binding) : node.job?.model;
+            return <article
+              key={node.id}
+              data-selected={state.selection.includes(node.id) || undefined}
+              data-status={node.status}
+              data-kind={node.kind}
+              tabIndex={0}
+              aria-label={node.title}
+              style={{ left: point.x, top: point.y, width: node.width, height: node.height }}
               onPointerDown={e => {
                 if (e.shiftKey || e.metaKey || e.ctrlKey) { e.stopPropagation(); select(node.id, true); }
-                else if (!busy && !state.error) canvas.startDrag(e, node.id);
-              }} onDoubleClick={e => { if (!(e.target as Element).closest("button,video,audio")) open(node); }}
+                else if (!state.error) canvas.startDrag(e, node.id);
+              }}
+              onDoubleClick={e => { if (!(e.target as Element).closest("button,video,audio")) openEditorForCard(node); }}
               onKeyDown={e => {
                 if (e.target === e.currentTarget && e.key === " ") { e.preventDefault(); select(node.id, e.shiftKey); }
-                else canvas.onNodeKeyDown(e, node);
-              }}>
-              <header><strong title={node.title}>{node.title}</strong><span>{t(`drama.card.${node.kind}`)}</span></header>
-              <Contents node={node} busy={busy || !!state.error} retry={() => {
-                const binding = studio.choices.binding;
-                if (!binding || !node.job || node.job.model !== canvasModel(node.job.kind, binding)) studio.choices.show();
+                else if (e.target === e.currentTarget && (e.key === "Delete" || e.key === "Backspace") && !busy && !state.error) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  removeSelected(state.selection.includes(node.id) ? state.selection : [node.id]);
+                } else canvas.onNodeKeyDown(e, node);
+              }}
+            >
+              <header>
+                <span className="canvas-card-heading">
+                  <CardKindIcon kind={node.kind} size={14} />
+                  <strong title={node.title}>{node.title}</strong>
+                </span>
+                <span className="canvas-card-head-right">
+                  <span className="canvas-card-kind">{t(`drama.card.${node.kind}`)}</span>
+                  <span className="canvas-card-quick">
+                    {(node.path || node.text !== undefined) && (
+                      <TooltipButton
+                        tooltip={t(node.text !== undefined ? "drama.editCard" : "drama.inspectCard")}
+                        ariaLabel={t(node.text !== undefined ? "drama.editCard" : "drama.inspectCard")}
+                        onClick={() => openEditorForCard(node)}
+                      >
+                        {node.text !== undefined ? <Pencil size={13} /> : <Expand size={13} />}
+                      </TooltipButton>
+                    )}
+                    {!busy && !state.error && (
+                      <TooltipButton
+                        tooltip={t("drama.removeCard")}
+                        ariaLabel={t("drama.removeCard")}
+                        onClick={() => removeSelected([node.id])}
+                      >
+                        <Trash2 size={13} />
+                      </TooltipButton>
+                    )}
+                  </span>
+                </span>
+              </header>
+              <Contents node={node} busy={busy || !!state.error} retryModel={retryModel} retry={() => {
+                if (!binding || !node.job) studio.choices.show();
                 else void board.send(binding, state.nodes[index]!);
               }} />
-              <footer><span title={node.job?.prompt}>{node.job?.prompt ?? node.path?.split("/").pop()}</span>
-                {node.status === "ready" && <Button size="sm" variant="ghost" onClick={() => edit(node.id)}>{t("drama.write")}</Button>}
+              <footer>
+                <span title={node.job?.prompt}>{cardFooterSummary(node, t("drama.status.succeeded"))}</span>
+                {node.status === "ready" && (
+                  <Button size="sm" variant="ghost" onClick={() => referenceInChat([node.id])}>
+                    {t("drama.write")}
+                  </Button>
+                )}
               </footer>
             </article>;
           })}
         </div>
+        {selectedNodes.length > 0 && !state.error && (
+          <div className="canvas-selection-bar" role="toolbar" aria-label={t("drama.selectionActions")}>
+            <span className="canvas-selection-count">{t("drama.selectedCount", { n: selectedNodes.length })}</span>
+            <Button size="sm" variant="ghost" onClick={() => referenceInChat()}>
+              <MessageSquarePlus size={13} aria-hidden />{t("drama.referenceInChat")}
+            </Button>
+            {primarySelected && (primarySelected.text !== undefined || primarySelected.path) && (
+              <Button size="sm" variant="ghost" onClick={() => openEditorForCard(primarySelected)}>
+                {primarySelected.text !== undefined ? <Pencil size={13} aria-hidden /> : <Expand size={13} aria-hidden />}
+                {t(primarySelected.text !== undefined ? "drama.editCard" : "drama.inspectCard")}
+              </Button>
+            )}
+            {selectedNodes.length >= 2 && !busy && (
+              <>
+                <TooltipButton tooltip={t("drama.layoutRow")} ariaLabel={t("drama.layoutRow")}
+                  onClick={() => board.applyLocal([{ op: "layout", ids: state.selection, direction: "row" }], studio.choices.binding)}>
+                  <Columns3 size={14} />
+                </TooltipButton>
+                <TooltipButton tooltip={t("drama.layoutColumn")} ariaLabel={t("drama.layoutColumn")}
+                  onClick={() => board.applyLocal([{ op: "layout", ids: state.selection, direction: "column" }], studio.choices.binding)}>
+                  <Rows3 size={14} />
+                </TooltipButton>
+                <TooltipButton tooltip={t("drama.layoutGrid")} ariaLabel={t("drama.layoutGrid")}
+                  onClick={() => board.applyLocal([{ op: "layout", ids: state.selection, direction: "grid" }], studio.choices.binding)}>
+                  <Grid2x2 size={14} />
+                </TooltipButton>
+                <TooltipButton tooltip={t("drama.connectSelected")} ariaLabel={t("drama.connectSelected")}
+                  onClick={connectSelectedChain}>
+                  <Link2 size={14} />
+                </TooltipButton>
+              </>
+            )}
+            {!busy && (
+              <TooltipButton tooltip={t("drama.removeCard")} ariaLabel={t("drama.removeCard")} onClick={() => removeSelected()}>
+                <Trash2 size={14} />
+              </TooltipButton>
+            )}
+            <TooltipButton tooltip={t("common.close")} ariaLabel={t("common.close")} onClick={() => board.update({ selection: [] })}>
+              <X size={14} />
+            </TooltipButton>
+          </div>
+        )}
         <div className="image-zoom">
           <TooltipButton tooltip="−" ariaLabel="−" onClick={canvas.zoomOut}><Minus size={15} /></TooltipButton>
           <Button variant="ghost" size="sm" onClick={canvas.resetZoom}>{Math.round(zoom * 100)}%</Button>
@@ -108,6 +402,80 @@ export function ImageCanvas({ board }: { board: ImageBoard }) {
           <TooltipButton tooltip={t("drama.fitImages")} ariaLabel={t("drama.fitImages")} onClick={canvas.fitAll}><Maximize size={14} /></TooltipButton>
         </div>
       </div>
+      {editor && (
+        <CardEditorDialog
+          draft={editor}
+          onClose={() => setEditor(undefined)}
+          onSave={({ kind, title, text }) => {
+            if (editor.mode === "create") {
+              const id = freshCardId(state.nodes.map(n => n.id), kind === "shot" ? "s" : "t");
+              const anchor = editor.anchor ?? viewportCenterAnchor();
+              board.applyLocal([
+                { op: "create", id, kind, title, text },
+                { op: "move", id, x: Math.round(anchor.x), y: Math.round(anchor.y) },
+              ], studio.choices.binding);
+            } else if (editor.id) {
+              board.applyLocal([{ op: "update", id: editor.id, title, text }], studio.choices.binding);
+            }
+            setEditor(undefined);
+          }}
+          onAskAgent={({ kind, title, text }) => {
+            let targetId = editor.id;
+            if (editor.mode === "create") {
+              const id = freshCardId(state.nodes.map(n => n.id), kind === "shot" ? "s" : "t");
+              const anchor = editor.anchor ?? viewportCenterAnchor();
+              if (board.applyLocal([
+                { op: "create", id, kind, title, text },
+                { op: "move", id, x: Math.round(anchor.x), y: Math.round(anchor.y) },
+              ], studio.choices.binding)) {
+                targetId = id;
+              }
+            } else if (editor.id) {
+              board.applyLocal([{ op: "update", id: editor.id, title, text }], studio.choices.binding);
+            }
+            setEditor(undefined);
+            if (targetId) referenceInChat([targetId]);
+          }}
+        />
+      )}
+      {inspectedNode && (
+        <MediaLightboxDialog
+          node={inspectedNode}
+          busy={busy || !!state.error}
+          related={{
+            upstream: state.edges.filter(e => e.to === inspectedNode.id)
+              .map(e => state.nodes.find(n => n.id === e.from)).filter((n): n is Card => !!n),
+            downstream: state.edges.filter(e => e.from === inspectedNode.id)
+              .map(e => state.nodes.find(n => n.id === e.to)).filter((n): n is Card => !!n),
+          }}
+          onRename={title => board.applyLocal([{ op: "update", id: inspectedNode.id, title }], studio.choices.binding)}
+          onReference={() => {
+            setInspectId(undefined);
+            referenceInChat([inspectedNode.id]);
+          }}
+          onOpenInPanel={() => {
+            const path = inspectedNode.path;
+            setInspectId(undefined);
+            if (path) useAppStore.getState().openFileInWorkPanel(path);
+          }}
+          onRemove={() => {
+            const id = inspectedNode.id;
+            setInspectId(undefined);
+            removeSelected([id]);
+          }}
+          onJumpTo={id => {
+            const target = state.nodes.find(n => n.id === id);
+            if (!target) return;
+            board.update({ selection: [id] });
+            if (target.path) setInspectId(id);
+            else {
+              setInspectId(undefined);
+              openEditorForCard(target);
+            }
+          }}
+          onClose={() => setInspectId(undefined)}
+        />
+      )}
     </section>
   </MediaSession.Provider>;
 }

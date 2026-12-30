@@ -38,6 +38,8 @@ export interface UseInfiniteCanvasOptions<Node extends InfiniteCanvasNode> {
   readonly positions: Readonly<Record<string, CanvasPoint>>;
   readonly viewport: CanvasViewport | undefined;
   readonly selectedId: string | undefined;
+  readonly selectedIds?: readonly string[] | undefined;
+  readonly canMove?: boolean | undefined;
   readonly defaultViewport?: ((rects: readonly CanvasRect[], size: CanvasSize, positions: Readonly<Record<string, CanvasPoint>>) => CanvasViewport) | undefined;
   readonly onCommit: (patch: InfiniteCanvasPatch) => void;
   readonly onActivate: (node: Node) => void;
@@ -90,8 +92,10 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
   const viewportRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<CanvasSize>({ width: 0, height: 0 });
   const [liveViewport, setLiveViewport] = useState<CanvasViewport>();
-  const [liveNode, setLiveNode] = useState<{ readonly id: string; readonly point: CanvasPoint }>();
+  const [liveNodes, setLiveNodes] = useState<{ readonly primaryId: string; readonly points: Readonly<Record<string, CanvasPoint>> }>();
   const [panning, setPanning] = useState(false);
+  const [spacePanning, setSpacePanning] = useState(false);
+  const spaceRef = useRef(false);
   const [undoResetSnapshot, setUndoResetSnapshot] = useState<{
     readonly positions: Record<string, CanvasPoint>;
     readonly viewport: CanvasViewport;
@@ -106,11 +110,13 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     node.id,
     options.positions[node.id] ?? node.initial
   ]));
-  if (liveNode !== undefined) positions[liveNode.id] = liveNode.point;
+  if (liveNodes !== undefined) {
+    for (const [id, point] of Object.entries(liveNodes.points)) {
+      if (id in positions) positions[id] = point;
+    }
+  }
   const rects = nodeRects(options.nodes, positions);
   const computeDefault = options.defaultViewport ?? ((bounds, nextSize) => fitRects(bounds, nextSize));
-  // The default tracks window size only until the first gesture. Moving the focal node
-  // must not move the camera under the pointer.
   const committedViewport = options.viewport ?? (size.width > 0 && size.height > 0 ? computeDefault(rects, size, options.positions) : DEFAULT_CANVAS_VIEWPORT);
   const viewport = liveViewport ?? committedViewport;
 
@@ -120,6 +126,35 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
   useEffect(() => () => {
     activeGestureCleanup.current?.();
     activeGestureCleanup.current = undefined;
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || event.repeat) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (
+        INTERACTIVE_TAGS.has(target.tagName) || target.isContentEditable || target.closest("dialog")
+      )) return;
+      if (!viewportRef.current?.contains(document.activeElement) && document.activeElement !== document.body) return;
+      spaceRef.current = true;
+      setSpacePanning(true);
+    };
+    const clearSpace = () => {
+      if (!spaceRef.current) return;
+      spaceRef.current = false;
+      setSpacePanning(false);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "Space") clearSpace();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearSpace);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clearSpace);
+    };
   }, []);
 
   useIsomorphicLayoutEffect(() => {
@@ -138,12 +173,21 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && event.target instanceof Element && event.target.closest("[data-canvas-scroll]")) return;
       event.preventDefault();
-      const bounds = element.getBoundingClientRect();
-      const next = zoomAt(
-        latest.current.viewport,
-        wheelZoomFactor(event.deltaY, event.deltaMode),
-        { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
-      );
+      const cur = latest.current.viewport;
+      let next: CanvasViewport;
+      if (!event.ctrlKey && !event.metaKey && (event.shiftKey || (event.deltaY === 0 && event.deltaX !== 0))) {
+        const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+        const dx = (event.shiftKey && event.deltaX === 0 ? event.deltaY : event.deltaX) * scale;
+        const dy = (event.shiftKey && event.deltaX === 0 ? 0 : event.deltaY) * scale;
+        next = { ...cur, x: cur.x - dx, y: cur.y - dy };
+      } else {
+        const bounds = element.getBoundingClientRect();
+        next = zoomAt(
+          cur,
+          wheelZoomFactor(event.deltaY, event.deltaMode),
+          { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+        );
+      }
       setLiveViewport(next);
       clearTimeout(wheelCommit.current);
       wheelCommit.current = setTimeout(() => {
@@ -220,18 +264,13 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     options.onCommit({ positions: restore.positions, viewport: restore.viewport });
   };
 
-  const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.target instanceof Element && event.target.closest("article, button, video, audio, input, select, textarea, a") !== null) return;
-    if (event.button !== 0 && event.button !== 1) return;
-    event.preventDefault();
+  const beginPanGesture = (element: HTMLElement, pointerId: number, clientX: number, clientY: number, clearOnClick: boolean) => {
     flushWheel();
     activeGestureCleanup.current?.();
-    const element = event.currentTarget;
-    const pointerId = event.pointerId;
     safeSetPointerCapture(element, pointerId);
     element.focus({ preventScroll: true });
     const origin = viewport;
-    const start = { x: event.clientX, y: event.clientY };
+    const start = { x: clientX, y: clientY };
     let moved = false;
     let next = origin;
     let finished = false;
@@ -265,7 +304,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
       detach();
       setPanning(false);
       if (moved) commitViewport(next);
-      else {
+      else if (clearOnClick) {
         selectedHere.current = undefined;
         options.onCommit({ selectedId: null });
       }
@@ -277,26 +316,62 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     element.addEventListener("lostpointercapture", end);
   };
 
+  const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const onInteractive = event.target instanceof Element && event.target.closest("button, video, audio, input, select, textarea, a") !== null;
+    if (onInteractive) return;
+    const forcePan = spaceRef.current || event.button === 1;
+    if (!forcePan && event.target instanceof Element && event.target.closest("article") !== null) return;
+    if (event.button !== 0 && event.button !== 1) return;
+    event.preventDefault();
+    beginPanGesture(event.currentTarget, event.pointerId, event.clientX, event.clientY, !forcePan);
+  };
+
   const startDrag = (event: ReactPointerEvent<HTMLElement>, id: string) => {
+    if (event.button === 1 || (event.button === 0 && spaceRef.current)) {
+      if (viewportRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        beginPanGesture(viewportRef.current, event.pointerId, event.clientX, event.clientY, false);
+      }
+      return;
+    }
     if (event.button !== 0 || (event.target instanceof Element && event.target.closest("button, video, audio, input, select, textarea, a") !== null)) return;
     event.stopPropagation();
+    if (options.canMove === false) {
+      if (id !== options.selectedId) selectedHere.current = id;
+      options.onCommit({ selectedId: id });
+      return;
+    }
     activeGestureCleanup.current?.();
     const element = event.currentTarget;
     const pointerId = event.pointerId;
     safeSetPointerCapture(element, pointerId);
-    const origin = positions[id] ?? { x: 0, y: 0 };
+    const groupIds = options.selectedIds && options.selectedIds.length > 1 && options.selectedIds.includes(id)
+      ? [...options.selectedIds]
+      : [id];
+    const origins: Record<string, CanvasPoint> = {};
+    for (const memberId of groupIds) {
+      origins[memberId] = positions[memberId] ?? { x: 0, y: 0 };
+    }
     const start = { x: event.clientX, y: event.clientY };
     const zoom = viewport.zoom;
     let moved = false;
-    let next = origin;
+    let nextPoints = origins;
     let finished = false;
     const move = (moveEvent: PointerEvent) => {
       const dx = moveEvent.clientX - start.x;
       const dy = moveEvent.clientY - start.y;
       if (!moved && Math.hypot(dx, dy) < CLICK_SLOP) return;
       moved = true;
-      next = { x: origin.x + dx / zoom, y: origin.y + dy / zoom };
-      setLiveNode({ id, point: next });
+      const worldDx = Math.round(dx / zoom);
+      const worldDy = Math.round(dy / zoom);
+      nextPoints = Object.fromEntries(
+        groupIds.map(memberId => [
+          memberId,
+          { x: origins[memberId]!.x + worldDx, y: origins[memberId]!.y + worldDy },
+        ]),
+      );
+      setLiveNodes({ primaryId: id, points: nextPoints });
     };
     const detach = () => {
       element.removeEventListener("pointermove", move);
@@ -310,15 +385,21 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
       if (finished) return;
       finished = true;
       detach();
-      setLiveNode(undefined);
+      setLiveNodes(undefined);
     };
     const end = () => {
       if (finished) return;
       finished = true;
       detach();
-      setLiveNode(undefined);
-      if (moved) options.onCommit({ positions: { ...options.positions, [id]: next }, viewport });
-      else {
+      setLiveNodes(undefined);
+      if (moved) {
+        if (groupIds.length === 1 && id !== options.selectedId) {
+          selectedHere.current = id;
+          options.onCommit({ positions: { ...options.positions, ...nextPoints }, viewport, selectedId: id });
+        } else {
+          options.onCommit({ positions: { ...options.positions, ...nextPoints }, viewport });
+        }
+      } else {
         if (id !== options.selectedId) selectedHere.current = id;
         options.onCommit({ selectedId: id });
       }
@@ -337,6 +418,7 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
       options.onActivate(node);
       return;
     }
+    if (options.canMove === false) return;
     const delta = arrowDelta(event.key, event.shiftKey ? 40 : 10);
     if (delta === undefined) return;
     event.preventDefault();
@@ -379,7 +461,8 @@ export function useInfiniteCanvas<Node extends InfiniteCanvasNode>(options: UseI
     positions,
     viewport,
     panning,
-    draggingId: liveNode?.id,
+    spacePanning,
+    draggingId: liveNodes?.primaryId,
     zoomIn,
     zoomOut,
     resetZoom,
