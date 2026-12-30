@@ -106,7 +106,8 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     if (mcp.capture("b") || await capture("mismatch", "/b")) throw Error("Wrong session or project admitted");
     const catalog = await capture("turn-1", "/a", [{ name: "mcp_other_search" }], { dataDir: join(scratch, "../..") });
     if (catalog?.pluginTools.length !== 14 || !catalog.mcpServerIds.includes("0canvas")) throw Error("Missing MCP catalog");
-    const call = async (name, args = {}, turnId = "turn-1") => {
+    let activeTurn = "turn-1";
+    const call = async (name, args = {}, turnId = activeTurn) => {
       const result = await mcp.call({ sessionId: chat, mode: "agent", turnId, toolName: "mcp_0canvas_" + name, args }, "/a", () => true);
       return JSON.parse(result.content[0].text);
     };
@@ -134,35 +135,87 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     const selected = await call("canvas_get_state", { selectedOnly: true });
     if (selected.nodes[0]?.id !== ids[0]) throw Error("Selection mismatch");
     const createFlow = mode => call("canvas_create_generation_flow", { mode, prompt: "offline " + mode, autoRun: true });
-    const cancel = async (mode, afterSubmit) => {
-      const flow = await createFlow(mode);
-      if (flow.desktopRuns || !flow.submittedNodeIds?.length) throw Error("Missing or exposed generation receipts");
+    const showNode = async flow => {
       const { x, y } = flow.nodes[0].position;
-      if (!afterSubmit) await call("canvas_apply_ops", { ops: [{ type: "set_viewport", viewport: { x: 118 - x, y: 140 - y, k: 1 } }] });
-      const button = `document.querySelector('[data-starai-cancel="${flow.submittedNodeIds[0]}"]')`;
-      await wait(`${button} && /[1-5]/.test(${button}.textContent)`, "No withdrawal countdown for " + mode);
+      await call("canvas_apply_ops", { ops: [
+        { type: "set_viewport", viewport: { x: 118 - x, y: 140 - y, k: 1 } },
+        { type: "select_nodes", ids: flow.submittedNodeIds },
+      ] });
+    };
+    const withdrawal = async flow => {
+      if (flow.desktopRuns || !flow.submittedNodeIds?.length) throw Error("Missing or exposed generation receipts");
+      const button = `document.querySelector('[data-starai-cancel="${flow.submittedNodeIds[0]}"][aria-label="撤回提交"]')`;
+      await wait(`${button} && /[1-5]/.test(${button}.textContent)`, "Missing withdrawal countdown");
+      return button;
+    };
+    const withdraw = async mode => {
+      const flow = await createFlow(mode);
+      await showNode(flow);
+      const button = await withdrawal(flow);
+      await wait(`document.querySelector('[data-node-id="${flow.submittedNodeIds[0]}"]')?.innerText.includes("待提交")`,
+        "A pending request must not appear to be generating");
       if (!await evaluate(`(() => { const b = ${button}, r = b.getBoundingClientRect();
-        return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`)) throw Error("Inaccessible cancel button");
+        return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`)) throw Error("Inaccessible withdrawal button");
       const waiting = call("generation_get_status", { scope: "canvas", nodeIds: flow.submittedNodeIds });
-      if (afterSubmit) await until(() => generation.submitted.includes(mode), "Generation never submitted");
       await evaluate(`${button}.click()`);
-      await wait(`!${button}`, "Stop did not clear the " + mode + " indicator");
+      await wait(`!${button}`, "Withdrawal did not clear the " + mode + " indicator");
       const status = await waiting;
       if (status.summary.cancelled !== 1) throw Error("Wrong cancellation state: " + JSON.stringify(status));
-      if (afterSubmit) await until(() => generation.aborted.includes(mode), "Cancel did not abort transport");
-      else if (generation.submitted.length) throw Error("Charged before the undo deadline");
+      if (generation.requests.length || generation.submitted.length) throw Error("Withdrawal reached the desktop generator");
     };
-    await cancel("image", false);
-    await cancel("video", false);
-    await cancel("video", true);
-    await call("canvas_apply_ops", { ops: [{ type: "set_viewport", viewport: state.viewport }] });
-    const flow = await createFlow("image");
-    if (!flow.submittedNodeIds?.length) throw Error("Generation was not submitted");
-    await until(() => generation.submitted.includes("image"), "StarAI generation did not reach the desktop");
-    const status = await call("generation_get_status", { scope: "canvas", nodeIds: flow.submittedNodeIds });
-    if (status.summary.succeeded !== 1 || generation.dialogs || generation.submitted.join(",") !== "video,image") {
-      throw Error("Unexpected Agent generation: " + JSON.stringify({ status, generation }));
+    await withdraw("image");
+    await withdraw("video");
+    const video = await evaluate(`(async () => {
+      const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 48;
+      const source = canvas.captureStream(24);
+      const recorder = new MediaRecorder(source, { mimeType: 'video/webm;codecs=vp8' });
+      const data = new Promise(resolve => { recorder.ondataavailable = e => resolve(e.data); });
+      recorder.start();
+      const ctx = canvas.getContext('2d');
+      for (let i = 0; i < 20; i++) {
+        ctx.fillRect(i * 2, 0, 3, 24);
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      recorder.stop(); source.getTracks().forEach(track => track.stop());
+      return Array.from(new Uint8Array(await (await data).arrayBuffer()));
+    })()`);
+    generation.video = Buffer.from(video);
+    const started = {};
+    const flows = [];
+    for (const mode of ["image", "video"]) {
+      started[mode] = Date.now();
+      const flow = await createFlow(mode);
+      await withdrawal(flow);
+      flows.push(flow);
     }
+    await until(() => generation.submitted.length >= 2, "Image and video did not reach StarAI");
+    if (generation.requests.length !== 2 || generation.submitted.slice().sort().join() !== "image,video" ||
+        generation.requests.some(({ kind, at }) => at - started[kind] < 4_950)) throw Error("Missing or premature submission");
+    for (const flow of flows) {
+      await showNode(flow);
+      const node = `document.querySelector('[data-node-id="${flow.submittedNodeIds[0]}"]')`;
+      await wait(`${node}?.innerText.includes("生成中") && !document.querySelector('[data-starai-cancel]') &&
+        !document.querySelector('[aria-label="停止生成"],[aria-label="取消生成"]')`, "Submitted generation is missing or still cancellable");
+    }
+    // Keep both providers in flight while exercising late IPC and Agent turn cancellation.
+    for (const { id } of generation.requests) await host(`window.canvasBridge.cancel(${JSON.stringify(id)})`);
+    if (generation.aborted.length) throw Error("Late IPC cancellation aborted a submitted job");
+    mcp.cancel(chat);
+    if (generation.aborted.length) throw Error("Stopping the Agent aborted a submitted job");
+    generation.results.resolve();
+    const next = await until(() => mcp.capture(chat), "No editor after stopping the Agent");
+    activeTurn = "after-submit";
+    await next(activeTurn, "/a", [], { dataDir: join(scratch, "../..") });
+    const nodeIds = flows.flatMap(flow => flow.submittedNodeIds);
+    await until(async () => {
+      const { nodes } = await call("canvas_get_nodes", { ids: nodeIds });
+      return nodes.length === 2 && nodes.every(node => node.metadata?.status === "success");
+    }, "Image and video were not written back after stopping the Agent");
+    const status = await call("generation_get_status", { scope: "canvas", nodeIds });
+    if (status.summary.succeeded !== 2 || generation.dialogs || generation.aborted.length) {
+      throw Error("Unexpected Agent generation: " + JSON.stringify({ status, aborted: generation.aborted }));
+    }
+    await call("canvas_apply_ops", { ops: [{ type: "set_viewport", viewport: state.viewport }] });
     const manual = await evaluate(`new Promise(resolve => {
       const {port1, port2} = new MessageChannel();
       port1.onmessage = ({data}) => { port1.close(); resolve(data.result?.cancelled); };
@@ -170,21 +223,21 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
         prompt:"manual",agent:true,confirm:true}}, "*", [port2]);
     })`);
     if (!manual || generation.dialogs !== 1 || generation.submitted.length !== 2) throw Error("Manual confirmation bypassed");
-    const originalNode = flow.submittedNodeIds[0];
+    const [originalNode, videoNode] = nodeIds;
     const exported = await call("canvas_get_nodes", { ids: [originalNode], exportMedia: true });
     const localPath = exported.localPath;
     const fs = require("node:fs/promises");
     if (!localPath || !localPath.startsWith(await fs.realpath(scratch))) throw Error("No original media in session scratch");
     const originalBytes = await fs.readFile(localPath);
+    const resultClip = await call("canvas_get_nodes", { ids: [videoNode], exportMedia: true });
+    if (!(await fs.readFile(resultClip.localPath)).equals(generation.video)) throw Error("Generated video bytes lost");
     const rerun = await call("canvas_apply_ops", { ops: [{ type: "run_generation", nodeId: originalNode, mode: "image", prompt: "rerun" }] });
     if (rerun.desktopRuns || rerun.submittedNodeIds[0] !== originalNode) throw Error("Missing or exposed rerun receipt");
-    const stop = `document.querySelector('[data-starai-cancel="${originalNode}"]')`;
-    await wait(`${stop} && /[1-5]/.test(${stop}.textContent)`, "No offscreen undo for a rerun");
-    await until(() => generation.submitted.length === 3, "Image rerun not submitted");
-    await evaluate(`${stop}.click()`);
+    const undo = await withdrawal(rerun);
+    await evaluate(`${undo}.click()`);
     const cancelled = await call("generation_get_status", { scope: "canvas", nodeIds: [originalNode] });
-    if (cancelled.summary.cancelled !== 1 || generation.dialogs !== 1) throw Error("Image rerun not cancelled");
-    await until(() => generation.aborted.includes("image"), "Image rerun transport not stopped");
+    if (cancelled.summary.cancelled !== 1 || generation.dialogs !== 1 || generation.submitted.length !== 2 ||
+        generation.aborted.length) throw Error("Image rerun was not withdrawn before submission");
     const kept = await call("canvas_get_nodes", { ids: [originalNode], exportMedia: true });
     if (!(await fs.readFile(kept.localPath)).equals(originalBytes)) throw Error("Cancelling a rerun lost the original image");
     const edited = join(scratch, "edited.png");
@@ -204,20 +257,6 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     await fs.writeFile(join(scratch,"mix.wav"),wav);
     const mix = await call("canvas_insert_media", { localPath: join(scratch,"mix.wav"), title: "Final mix" });
     if (mix.nodeType !== "audio" || !mix.assetId) throw Error("No audio delivery");
-    const video = await evaluate(`(async () => {
-      const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 48;
-      const source = canvas.captureStream(24);
-      const recorder = new MediaRecorder(source, { mimeType: 'video/webm;codecs=vp8' });
-      const data = new Promise(resolve => { recorder.ondataavailable = e => resolve(e.data); });
-      recorder.start();
-      const ctx = canvas.getContext('2d');
-      for (let i = 0; i < 20; i++) {
-        ctx.fillRect(i * 2, 0, 3, 24);
-        await new Promise(resolve => requestAnimationFrame(resolve));
-      }
-      recorder.stop(); source.getTracks().forEach(track => track.stop());
-      return Array.from(new Uint8Array(await (await data).arrayBuffer()));
-    })()`);
     const clip = join(scratch, "final.webm");
     await fs.writeFile(clip, Buffer.from(video));
     const cut = await call("canvas_insert_media", { localPath: clip, title: "Final cut" });

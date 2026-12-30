@@ -155,3 +155,42 @@ test("only a Host-admitted MCP generation grants a live claim, revoked by cancel
     await assert.rejects(mcp.claimGeneration(input, freshSignal()), aborted);
   }
 });
+
+test("the editor releases a whole batch only after removing its withdrawal control", async t => {
+  const { beforeSubmission, withdrawalSeconds } = await import("../../../scripts/infinite-canvas/cancel-state.ts");
+  const tick = clock(t);
+  t.mock.method(performance, "now", () => Date.now());
+  const runs = new CanvasGenerations();
+  const r = receipt("image", ["first", "second"]);
+  const signal = freshSignal();
+  await runs.dispatch(flow, { ...start, count: 2 }, "board", () => {}, async () => reply([r]));
+  const first = beforeSubmission(r, signal);
+  const check = first.then(() => assert.equal(withdrawalSeconds(r.nodeId), 0));
+  assert.equal(withdrawalSeconds(r.nodeId), 5);
+  tick(4_999);
+  assert.equal(withdrawalSeconds(r.nodeId), 1);
+  assert.equal(beforeSubmission(r, signal), first);
+  tick(1);
+  await check;
+  for (const slot of r.slots) {
+    const approve = await runs.claim(payload(r, slot), signal);
+    assert.equal(await approve(), true, "main must not add a second countdown");
+  }
+  assert.equal(beforeSubmission(r, signal), first, "late slots cannot reopen the window");
+});
+
+test("withdrawal before submission prevents every slot from reaching the transport", async t => {
+  const { beforeSubmission, withdrawalSeconds } = await import("../../../scripts/infinite-canvas/cancel-state.ts");
+  const tick = clock(t);
+  t.mock.method(performance, "now", () => Date.now());
+  for (const kind of ["image", "video"]) {
+    const r = receipt(kind);
+    const controller = new AbortController();
+    const waiting = beforeSubmission(r, controller.signal);
+    tick(4_999);
+    controller.abort();
+    await assert.rejects(waiting, aborted);
+    tick(30_000);
+    assert.equal(withdrawalSeconds(r.nodeId), 0);
+  }
+});

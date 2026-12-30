@@ -20,3 +20,47 @@ export function cancelledMedia(node: CanvasNodeData, previous?: CanvasNodeMetada
   }
   return { ...node, metadata };
 }
+
+// Hold the entire batch on the editor side. Removing the controls and
+// releasing the requests happen together, before any billable IPC can start.
+const windows = new WeakMap<object, Promise<void>>();
+const seconds = new Map<string, number>();
+const listeners = new Set<() => void>();
+
+export function subscribeWithdrawal(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function withdrawalSeconds(nodeId: string) {
+  return seconds.get(nodeId) ?? 0;
+}
+
+export function beforeSubmission(run: { nodeId: string }, owner: AbortSignal) {
+  const existing = windows.get(run);
+  if (existing) return existing;
+  owner.throwIfAborted();
+  const waiting = new Promise<void>((resolve, reject) => {
+    const deadline = performance.now() + 5_000;
+    let timer: ReturnType<typeof setTimeout>;
+    function refresh() {
+      const left = deadline - performance.now();
+      clearTimeout(timer);
+      if (owner.aborted || left <= 0) {
+        owner.removeEventListener("abort", refresh);
+        seconds.delete(run.nodeId);
+        if (owner.aborted) reject(owner.reason);
+        else resolve();
+      } else {
+        const value = Math.ceil(left / 1_000);
+        seconds.set(run.nodeId, value);
+        timer = setTimeout(refresh, Math.ceil(left - (value - 1) * 1_000));
+      }
+      listeners.forEach(listener => listener());
+    }
+    owner.addEventListener("abort", refresh, { once: true });
+    refresh();
+  });
+  windows.set(run, waiting);
+  return waiting;
+}

@@ -27,11 +27,11 @@ A conversation bookmark could neither distinguish a general chat from a board ch
 
 Only the named editor route with a matching current socket can request a binding. Main verifies the Host's local project, board and direct Agent session before probing MCP discovery. This adds a round trip before enabling the composer, but avoids advertising a connection that only loaded the UI. Keep the document and editor selection while changing chats. Revoke the previous binding immediately and discard stale acknowledgements. The library and ordinary chats have no board target.
 
-### Generation approval and cancellation
+### Generation approval and withdrawal
 
 A second native dialog interrupts a generation that the Host has already authorized. Skip that dialog only when Main can tie the generation to the authorized Agent operation in the current chat and visible board. Opening an editor or starting a turn grants no blanket approval. Manual StarAI requests still require native confirmation. Both paths retain account, model, input and pricing checks.
 
-Give users five seconds to cancel an Agent image or video request before submission. A later local abort cannot guarantee that the provider cancels the job or reverses charges. Treat cancellation as final for that request so the Agent cannot automatically repeat a paid operation.
+Users can withdraw Agent image and video requests during a five-second countdown before submission. Never retry a withdrawn request automatically. Once generation starts, cancellation is unavailable. The editor continues to receive the result even if the user stops the Agent turn. This keeps a paid result accessible while the canvas remains open. Recovery after closing the canvas or quitting the app is outside this guarantee.
 
 ### Canvas-specific Agent workflow
 

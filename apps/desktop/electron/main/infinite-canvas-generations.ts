@@ -5,6 +5,7 @@ type Run = {
   nodeId: string;
   kind: string;
   slots: Set<string>;
+  submitAfter: number;
   current: () => void;
 };
 function record(value: unknown): value is Fields {
@@ -52,7 +53,9 @@ export class CanvasGenerations {
           typeof kind !== "string" || !["text", "image", "video", "audio"].includes(kind) || (expected && kind !== expected) ||
           !Array.isArray(slots) || !slots.length || slots.length > (kind === "image" || kind === "text" ? 15 : 1) ||
           !slots.every(slot => typeof slot === "string") || (flow && args.count != null && slots.length > Number(args.count))) continue;
-        this.runs.set(id, { kind, nodeId, slots: new Set(slots), current });
+        // The editor holds all slots until the countdown closes. Enforce the
+        // same minimum in main without adding a second five-second wait.
+        this.runs.set(id, { kind, nodeId, slots: new Set(slots), current, submitAfter: Date.now() + 5_000 });
       }
       return result;
     } finally {
@@ -81,7 +84,8 @@ export class CanvasGenerations {
     };
     current();
     return async () => {
-      if (run.kind === "image" || run.kind === "video") await delay(5_000, undefined, { signal });
+      const remaining = run.submitAfter - Date.now();
+      if ((run.kind === "image" || run.kind === "video") && remaining > 0) await delay(remaining, undefined, { signal });
       current();
       return true;
     };

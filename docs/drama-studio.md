@@ -16,7 +16,7 @@ The **StarAI Desktop** group uses the signed-in account with the four defaults l
 
 With an editor open, the Agent uses canvas nodes for image, video and voice generation. Select a frame and try “Set up a video shot using this frame, but don't run it yet.” To render, ask it to run the prepared shot. The Agent checks pending images every 20 seconds and videos every 60 seconds. If the editor is unavailable, open the intended canvas before continuing.
 
-Use **Cancel** on the image or video node to stop a generation. For Agent requests, cancel during the five-second countdown to prevent submission. After submission, cancellation stops local work and keeps completed results. The provider may still finish the job and charge your account. A refund is not guaranteed. The Agent will not retry a cancelled generation automatically.
+For images and videos requested through the Agent, use the control on the node during the five-second countdown to withdraw the request. The Agent will not retry it automatically. Once generation starts, you cannot cancel it. Stopping the chat leaves the job running. Keep StarAI and the current canvas open so the result can appear on its node. Recovery after closing the canvas or quitting StarAI is not guaranteed.
 
 For an edit such as “Trim the clip and put the shorter cut next to the original,” the Agent can copy the source into session scratch, edit it locally and place the finished file as a new asset and node. It can also insert current image attachments or supported media from the workspace. The original stays on the board. Asking for feedback or alternative prompts alone does not request a render.
 

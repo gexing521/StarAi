@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+import { subscribeWithdrawal, withdrawalSeconds } from "@workbench/lib/canvas/cancel-state";
 import type { CanvasNodeData } from "@infinite-canvas/shared/canvas/schema/canvas";
 import type { CanvasTheme } from "@workbench/lib/canvas-theme";
 import type { ViewportTransform } from "@workbench/types/canvas";
@@ -10,16 +11,10 @@ import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { getCommandErrorMessage } from "@workbench/lib/error-debug";
 
-// The adapter can start the countdown before React commits the loading card.
-// These timestamps affect presentation only. Main owns the actual deadline.
-const deadlines = new Map<string, number>();
-const eventName = "starai:undo-window";
-window.addEventListener(eventName, event => {
-  const detail = (event as CustomEvent).detail;
-  if (typeof detail?.nodeId !== "string" || !Number.isFinite(detail.until)) return;
-  if (detail.until > Date.now()) deadlines.set(detail.nodeId, detail.until);
-  else deadlines.delete(detail.nodeId);
-});
+export function GenerationPhase({ nodeId }: { nodeId: string }) {
+  const pending = useSyncExternalStore(subscribeWithdrawal, () => withdrawalSeconds(nodeId) > 0);
+  return pending ? "待提交" : "生成中";
+}
 
 type ControlProps = {
   theme: CanvasTheme;
@@ -66,37 +61,23 @@ export function GenerationControls({ nodes, viewport, size, isGenerating, ...pro
 
 function CancelGeneration({ node, theme, commandOptions, floating }: ControlProps & { node: CanvasNodeData; floating?: boolean }) {
   const label = node.metadata?.prompt?.trim() || node.title;
-  const remaining = () => Math.max(0, Math.ceil(((deadlines.get(node.id) ?? 0) - Date.now()) / 1000));
-  const [seconds, setSeconds] = useState(remaining);
-  useEffect(() => {
-    let timer: number;
-    const tick = () => {
-      window.clearTimeout(timer);
-      const value = remaining();
-      setSeconds(value);
-      if (value > 0) timer = window.setTimeout(tick, 200);
-    };
-    tick();
-    window.addEventListener(eventName, tick);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener(eventName, tick);
-    };
-  }, [node.id]);
+  const seconds = useSyncExternalStore(subscribeWithdrawal, () => withdrawalSeconds(node.id));
+  if (!seconds) return null;
   return (
-    <Button type="button" data-starai-cancel={node.id} aria-label="取消生成" variant="outline"
+    <Button type="button" data-starai-cancel={node.id} aria-label="撤回提交" variant="outline"
       title={label}
       className="pointer-events-auto h-9 max-w-full shrink-0 gap-2 rounded-full px-3.5 text-xs shadow-md backdrop-blur transition hover:brightness-95"
       style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
       onClick={() => {
+        if (!withdrawalSeconds(node.id)) return;
         void executeCommand(nodeStop, { nodeId: node.id }, commandOptions).catch(error => {
           if (!commandOptions.scope.signal.aborted) toast.error(getCommandErrorMessage(error), workbenchMessageOptions.error);
         });
       }}>
       {floating && <span className="max-w-36 truncate border-r pr-2">{node.type === "video" ? "视频" : "图片"} · {label}</span>}
       <Square aria-hidden className="size-3 fill-current text-red-500" />
-      取消生成
-      {seconds > 0 && <span className="border-l pl-2 tabular-nums opacity-75">{seconds} 秒后提交</span>}
+      撤回提交
+      <span className="border-l pl-2 tabular-nums opacity-75">{seconds} 秒后提交</span>
     </Button>
   );
 }

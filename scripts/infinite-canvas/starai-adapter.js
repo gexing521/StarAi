@@ -6,19 +6,19 @@ import { desktopRequest } from "@workbench/lib/canvas/desktop-runs";
 import { toast } from "sonner";
 const managed = call => call.groupId === "starai-desktop" && call.baseUrl === "pi-canvas://workbench/starai";
 
-function request(payload, signal) {
+async function request(payload, signal) {
   signal?.throwIfAborted();
   const desktop = desktopRequest(signal);
+  if (desktop?.key && (payload.kind === "image" || payload.kind === "video")) {
+    await desktop.wait();
+    signal.throwIfAborted();
+  }
   const { port1, port2 } = new MessageChannel();
-  const undo = desktop?.key && (payload.kind === "image" || payload.kind === "video");
-  const notify = until => window.dispatchEvent(new CustomEvent("starai:undo-window", { detail: { nodeId: desktop.key.nodeId, until } }));
-  if (undo) notify(Date.now() + 5_000);
   if (desktop?.key) payload.desktopRun = desktop.key;
   return new Promise((resolve, reject) => {
     function close() {
       signal?.removeEventListener("abort", abort);
       port1.close();
-      if (undo) notify(0);
     }
     function abort() {
       port1.postMessage("cancel");

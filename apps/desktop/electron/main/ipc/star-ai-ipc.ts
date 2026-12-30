@@ -45,7 +45,7 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
     const { session } = await host.call<{ session?: SessionSummary }>("session.get", { id, messageLimit: 1 });
     return getHost() === host ? session : null;
   }));
-  const pending = new Map<string, AbortController>();
+  const pending = new Map<string, () => void>();
   handle(IPC.invoke.workbenchGenerate, async (input, window) => {
     const { id, payload } = (input ?? {}) as { id?: unknown; payload?: unknown };
     if (typeof id !== "string" || !/^[\da-f-]{36}$/.test(id) || pending.has(id) || pending.size >= 4) {
@@ -57,16 +57,25 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
     contents.once("destroyed", abort);
     contents.once("render-process-gone", abort);
     contents.once("did-start-loading", abort);
-    pending.set(id, controller);
-    let signal = controller.signal;
+    // A turn or renderer request may withdraw pending work. Once a media
+    // submission starts, keep polling for the original editor until teardown.
+    let submitted = false;
+    const withdraw = () => { if (!submitted) abort(); };
+    pending.set(id, withdraw);
+    const { signal } = controller;
+    let turn: AbortSignal | undefined;
     try {
-      const agent = await canvasMcp.claimGeneration(payload, controller.signal);
-      signal = agent?.signal ?? signal;
-      return await generateWorkbench(account, payload, agent?.approve ?? (details => confirmGeneration(window, details, signal)), signal);
+      const agent = await canvasMcp.claimGeneration(payload, signal);
+      turn = agent?.signal;
+      turn?.throwIfAborted();
+      turn?.addEventListener("abort", withdraw, { once: true });
+      return await generateWorkbench(account, payload, agent?.approve ?? (details => confirmGeneration(window, details, signal)),
+        signal, () => { submitted = true; });
     } catch (error) {
-      if (signal.aborted || (error instanceof Error && error.name === "AbortError")) return { cancelled: true };
+      if (!submitted && (signal.aborted || (error instanceof Error && error.name === "AbortError"))) return { cancelled: true };
       throw error;
     } finally {
+      turn?.removeEventListener("abort", withdraw);
       pending.delete(id);
       contents.off("destroyed", abort);
       contents.off("render-process-gone", abort);
@@ -74,7 +83,7 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
     }
   });
   handle(IPC.invoke.workbenchSettled, id => canvasMcp.generationSettled(id));
-  handle(IPC.invoke.workbenchCancel, async id => { if (typeof id === "string") pending.get(id)?.abort(); });
+  handle(IPC.invoke.workbenchCancel, async id => { if (typeof id === "string") pending.get(id)?.(); });
   handle(IPC.invoke.studioVideoModels, async input => input === "profiles" ? profiles() : account.videoModels()?.map(row => row.model) ?? []);
   handle(IPC.invoke.starAiActivate, account.activate);
   handle(IPC.invoke.starAiSetVideoModel, account.setVideoModel);

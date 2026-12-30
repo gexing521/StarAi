@@ -64,7 +64,8 @@ function chatBody(value: unknown) {
 }
 
 /** The guest supplies content, never paths, credentials, provider endpoints, prices or consent. */
-export async function generateWorkbench(account: Account, input: unknown, approve: Approve, parent: AbortSignal) {
+export async function generateWorkbench(account: Account, input: unknown, approve: Approve, parent: AbortSignal,
+  onMediaSubmit?: () => void) {
   check(record(input) && typeof input.model === "string");
   const { kind, model, body, prompt } = input;
   const signal = AbortSignal.any([parent, AbortSignal.timeout(kind === "text" ? 180_000 : VIDEO_GENERATION_TIMEOUT_MS)]);
@@ -127,6 +128,7 @@ export async function generateWorkbench(account: Account, input: unknown, approv
     const files: StudioMediaFile[] = [];
     for (let i = 0; i < count; i++) {
       verify();
+      if (i === 0) onMediaSubmit?.();
       const result = await runStarAiStudioGeneration(account.studioMedia, { kind, model, prompt, aspectRatio, resolution, images }, signal, { pollIntervalMs: CANVAS_POLL_MS.image });
       files.push(...result.files);
     }
@@ -148,6 +150,8 @@ export async function generateWorkbench(account: Account, input: unknown, approv
   await confirm({ description: `${aspectRatio} · ${resolution} · ${seconds}s\n${prompt}`,
     price: formatStarAiMediaPrice(price * (limits.billing_mode === "per-second" ? seconds : 1)), unit: "request" });
   check(JSON.stringify(profile()) === terms, "Video terms changed; review the new price.");
+  verify();
+  onMediaSubmit?.();
   const result = await runStarAiStudioGeneration(account.studioMedia, { kind, model, prompt, seconds, resolution, aspectRatio, ...refs }, signal, { pollIntervalMs: CANVAS_POLL_MS.video });
   verify();
   return { files: result.files };

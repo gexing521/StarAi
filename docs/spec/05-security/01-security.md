@@ -98,9 +98,11 @@ storage, Target and network-interception methods remain denied.
   a Host-authorized Agent operation in the current session and visible canvas
   may skip native confirmation. Manual requests still need confirmation.
   Require a matching editor receipt and consume each output slot once. Check
-  that the same turn and board still own the request after the cancellation
-  window. Never expose receipts in the Agent transcript or accept guest flags
-  as proof of approval.
+  that the same turn and board still own the request at submission, after
+  any withdrawal window. Stopping the turn revokes access to new operations.
+  An already submitted job can still deliver its result to the open editor.
+  Never expose receipts in the Agent transcript or accept guest flags as
+  proof of approval.
 - Canvas media transfers are bound to an admitted tool call, not general file IPC.
   Only Main resolves paths under the active workspace or session scratch, or
   exact current attachment references. Validate media bytes and enforce the

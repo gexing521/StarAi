@@ -215,7 +215,7 @@ identify the platform validation still needed.
 
 | Acceptance | Scenarios |
 |---|---|
-| C / E / Security — Infinite canvas sessions, generation and cancellation | E2E-SIDEBAR-infinite-canvas |
+| C / E / Security — Infinite canvas sessions, generation and pre-submission withdrawal | E2E-SIDEBAR-infinite-canvas |
 | C / E / Quality — Goal-first teams, specialist directory and review | E2E-GROUP-goal-delivery, E2E-GROUP-workspace, E2E-SIDEBAR-new-group-templates, E2E-EMPLOYEES-creative-crews |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |

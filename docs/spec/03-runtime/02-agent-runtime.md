@@ -26,15 +26,18 @@ The workflow distinguishes analysis, draft graphs and paid runs. Resolve the
 selection and real reference IDs, check model capabilities, verify submitted node
 status and report partial results. Only an authorized run on the current
 session and board can proceed without another native confirmation. Keep
-drafts unsubmitted. A `cancelled` result ends that request. Never resubmit
-it automatically or switch to a different generator.
+drafts unsubmitted. Only Agent image and video requests have a five-second
+withdrawal window before submission. A `cancelled` result ends that request.
+Never resubmit it automatically or switch to a different generator. Once
+generation starts, users cannot cancel it.
 
 Main spaces `generation_get_status` calls for known pending jobs within each
 turn. Wait 20 seconds for images and 60 seconds for videos after submission or
 a queued or running result. Group jobs of the same kind. Mixed queries wait
 for the latest matching deadline. Completion can release the wait early.
-Aborting the turn interrupts the wait. The StarAI canvas adapter uses
-the same intervals when polling pending image and video jobs upstream.
+Stopping the turn interrupts the Agent's status wait. The StarAI canvas
+adapter continues polling submitted image and video jobs at the same
+intervals and delivers results to the current editor while it remains open.
 
 Preserve sources. For local post-production,
 `canvas_get_nodes` accepts `exportMedia: true` for one stored media node and

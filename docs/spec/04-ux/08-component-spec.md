@@ -25,12 +25,12 @@ and the four shared model defaults. Offer a retry if the service cannot start
 or stops unexpectedly.
 
 Manual StarAI generation requires native confirmation. Skip the second prompt
-for an authorized Agent generation in this chat and canvas. Show **Cancel**
-directly on pending image and video nodes. Move the control to the top right
-when a node is off screen or too small. Show a five-second countdown for
-Agent requests before submission. Cancel immediately without a second prompt.
-Preserve completed outputs and ignore late results. After submission, stopping
-locally cannot guarantee cancellation or a refund from the provider.
+for an authorized Agent generation in this chat and canvas. Show a withdrawal
+control only during the five-second countdown on Agent image and video nodes.
+Move it to the top right when the node is off screen or too small. Withdraw
+without a second prompt. Remove the control when generation starts. Neither
+node controls nor the prompt bar may cancel a running job. Stopping the chat
+leaves the editor waiting for the result on the original node.
 
 **Drama studio.** Only the explicit title-bar action opens the local project chooser.
 Cancel has no side effects. Confirming opens the dedicated episode session (Agent,

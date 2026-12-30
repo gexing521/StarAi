@@ -86,12 +86,15 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 1280, height: 800, useContentSize: true,
     webPreferences: { sandbox: true, backgroundThrottling: false, preload: join(__dirname, "preload.cjs") } });
   const wc = win.webContents;
-  const generation = { submitted: [], aborted: [], dialogs: 0 };
+  const generation = { requests: [], submitted: [], aborted: [], dialogs: 0, results: Promise.withResolvers() };
   require("electron").dialog.showMessageBox = async () => { generation.dialogs++; return { response: 0 }; };
   registerStarAiIpc({
     assertMainWindowSender: e => { if (e.sender !== wc) throw Error("Unexpected sender"); },
     handleWithEvent: (name, handle) => {
-      if (/workbench-(generate|cancel|settled)$/.test(name)) ipcMain.handle(name, handle);
+      if (/workbench-(generate|cancel|settled)$/.test(name)) ipcMain.handle(name, (event, input) => {
+        if (name.endsWith("workbench-generate")) generation.requests.push({ id: input.id, kind: input.payload.kind, at: Date.now() });
+        return handle(event, input);
+      });
     },
   }, {
     studioAudio: async () => ({ check() {} }),
@@ -99,13 +102,20 @@ app.whenReady().then(async () => {
       min_seconds: 2, max_seconds: 15, default_seconds: 6, resolutions: ["768p"], ratios: ["16:9"],
       prices: { "768p": 0.5 }, billing_mode: "per-second" }],
     studioMedia: {
-      submit: (form, signal) => {
+      submit: async (form, signal) => {
         const kind = form.get("kind");
         generation.submitted.push(kind);
-        signal.addEventListener("abort", () => generation.aborted.push(kind), { once: true });
-        return Response.json({ success: true, data: { id: "one", status: kind === "video" || form.get("prompt").includes("rerun") ? "running" : "completed", result_urls: [kind] } });
+        const aborted = () => generation.aborted.push(kind);
+        signal.addEventListener("abort", aborted, { once: true });
+        try {
+          await generation.results.promise;
+          signal.throwIfAborted();
+          return Response.json({ success: true, data: { id: kind, status: "completed", result_urls: [kind] } });
+        } finally {
+          signal.removeEventListener("abort", aborted);
+        }
       },
-      download: () => new Response(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")),
+      download: path => new Response(path === "video" ? generation.video : Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64")),
     },
   }, () => null);
   wc.on('console-message', (e) => { if (e.level === 'error') console.error(e.message.slice(0, 340)); });

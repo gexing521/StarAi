@@ -51,14 +51,17 @@
   Agent turn. A matching authorized Agent run skips the extra prompt. Reject
   stale, mismatched and reused output slots. Keep run IDs out of the transcript.
   Verify account changes, invalid references and changed video pricing block submission.
-- Run an image and a video through the Agent. Cancel on each node during the
-  five-second countdown and verify zero submissions. Repeat after submission.
-  Check that cancellation needs no confirmation, completed outputs remain,
-  late results are ignored, status reads `cancelled` and the Agent does not retry.
+- Request an image and a video through the Agent. Withdraw each during its
+  five-second countdown. Check for zero submissions, a `cancelled` status
+  and no automatic retry. Verify manual runs have no countdown.
+- Let the countdown expire and verify the withdrawal control disappears.
+  Once generation starts, check that neither the node nor the prompt bar
+  offers cancellation. Send a late cancellation and stop the chat. Keep the
+  current editor open and verify each result reaches its original node once.
 - Use controlled time to check pending images at 20 seconds and videos at
   60 seconds in both the Agent and StarAI canvas transport. Verify mixed
   queries respect both deadlines, completion releases a waiting query and
-  stopping a turn interrupts the wait.
+  stopping a turn ends the Agent's wait while submitted jobs keep polling.
 
 **Coverage** (C, E, Security, M6+, partially automated) includes the
 [component](../../04-ux/08-component-spec.md), [IPC](../../03-runtime/01-ipc-protocol.md),
