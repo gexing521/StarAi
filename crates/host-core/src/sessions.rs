@@ -18,6 +18,8 @@ pub use history_mutations::{
     activate_message_revision_canonical, delete_message, retract_pending_prompt, running_turn,
 };
 mod model_system;
+mod summary;
+pub(crate) use summary::{summary_from_row, SUMMARY_SELECT};
 mod usage;
 pub use usage::{record_usage, session_usage_cost};
 
@@ -177,6 +179,9 @@ pub struct SessionSummary {
     /// deleting the task frees its sessions back into the ordinary lists.
     #[serde(default)]
     pub scheduled_run: bool,
+    /// Immutable board owner within the local library, absent on ordinary chats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas_id: Option<String>,
     /// The session's isolated worktree (ADR 0329); absent for every other
     /// session. Filled in by the list and single-summary reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1452,48 +1457,8 @@ fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("session not found: {session_id}"))
 }
 
-pub(crate) const SUMMARY_SELECT: &str =
-    "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
-            s.thinking_level, s.permission_mode, s.updated_at, s.created_at,
-            (s.session_kind = 'direct' AND EXISTS (
-              SELECT 1 FROM task_runs r
-              JOIN scheduled_tasks t ON t.id = r.task_id
-              WHERE r.session_id = s.id
-                AND COALESCE(json_extract(t.config_json, '$.targetSessionId'), '') != s.id
-            )) AS scheduled_run,
-            s.fast_mode, s.session_kind, s.employee_id, s.group_config_json";
 const SUMMARY_FROM: &str = "FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
-
-pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary> {
-    let session_kind: Option<String> = row.get("session_kind").ok();
-    let employee_id: Option<String> = row.get("employee_id").ok().flatten();
-    let group_config: Option<Value> = row
-        .get::<_, Option<String>>("group_config_json")
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str(&raw).ok());
-    Ok(SessionSummary {
-        id: row.get(0)?,
-        title: row.get(1)?,
-        message_count: row.get(2)?,
-        project_path: row.get(3)?,
-        model_id: row.get(4)?,
-        provider_id: row.get(5)?,
-        mode: row.get(6)?,
-        thinking_level: row.get(7)?,
-        permission_mode: row.get(8)?,
-        updated_at: ms_to_ts(row.get(9)?),
-        created_at: ms_to_ts(row.get(10)?),
-        // Derived from task ownership, never from the mere presence of a run.
-        scheduled_run: row.get("scheduled_run")?,
-        fast_mode: row.get("fast_mode")?,
-        worktree: None,
-        session_kind: session_kind.or_else(|| Some("direct".into())),
-        employee_id,
-        group_config,
-    })
-}
 
 /// Attach isolated-worktree badges. Sessions without a worktree are untouched.
 fn attach_worktrees(db: &Database, summaries: &mut [SessionSummary]) -> Result<()> {
@@ -1593,6 +1558,15 @@ pub fn create_session_with_mode_snapshot(
     options: SessionCreateOptions,
     mode_snapshot: Option<&Value>,
 ) -> Result<SessionSummary> {
+    create_scoped_session(db, options, mode_snapshot, None)
+}
+
+pub(crate) fn create_scoped_session(
+    db: &Database,
+    options: SessionCreateOptions,
+    mode_snapshot: Option<&Value>,
+    canvas_id: Option<String>,
+) -> Result<SessionSummary> {
     let SessionCreateOptions {
         title,
         mode,
@@ -1620,9 +1594,8 @@ pub fn create_session_with_mode_snapshot(
     validate_thinking_level(&thinking_level)?;
     let permission_mode = permission_mode.unwrap_or_else(default_permission_mode);
     validate_permission_mode(&permission_mode)?;
-    let transaction = prepared
-        .as_ref()
-        .map(|_| db.conn().unchecked_transaction())
+    let transaction = (prepared.is_some() || canvas_id.is_some())
+        .then(|| db.conn().unchecked_transaction())
         .transpose()?;
     if let Some(prepared) = &prepared {
         crate::mode_runs::store_session_snapshot(db, prepared)?;
@@ -1659,6 +1632,9 @@ pub fn create_session_with_mode_snapshot(
             now,
             prepared.as_ref().and_then(|value| value.snapshot_hash())
         ])?;
+    if let Some(board) = &canvas_id {
+        db.kv_set("canvas.session.v1", &id, &json!(board))?;
+    }
     if let Some(transaction) = transaction {
         transaction.commit()?;
     }
@@ -1677,6 +1653,7 @@ pub fn create_session_with_mode_snapshot(
         created_at: ms_to_ts(now),
         // The run row that owns this transcript is written after creation.
         scheduled_run: false,
+        canvas_id,
         // A new or forked session starts without a worktree (ADR 0329).
         worktree: None,
         session_kind: Some("direct".into()),
@@ -2103,6 +2080,9 @@ pub fn fork_session_through(
         if inserted == 0 {
             return Err(anyhow!("session not found: {source_id}"));
         }
+        if let Some(board) = &source.summary.canvas_id {
+            db.kv_set("canvas.session.v1", &id, &json!(board))?;
+        }
         for (seq, record) in records.iter().enumerate() {
             insert_index_row(&tx, &id, seq as i64, None, record, texts[seq].as_deref())?;
         }
@@ -2131,6 +2111,7 @@ pub fn fork_session_through(
         created_at,
         // A fork is the user's own conversation, not the automation's transcript.
         scheduled_run: false,
+        canvas_id: source.summary.canvas_id,
         // A new or forked session starts without a worktree (ADR 0329).
         worktree: None,
         session_kind: source.summary.session_kind,
@@ -2232,6 +2213,9 @@ pub fn configure_session_with_mode_snapshot(
         return Err(anyhow!("mode must be a valid mode id"));
     }
     let mode = normalize_mode(Some(mode));
+    if mode != "agent" && db.kv_get("canvas.session.v1", id)?.is_some() {
+        return Err(anyhow!("Canvas conversations require Agent mode"));
+    }
     if let Some(level) = thinking_level {
         validate_thinking_level(level)?;
     }
@@ -2281,6 +2265,7 @@ pub fn configure_session_with_mode_snapshot(
 pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
     let tx = db.conn().unchecked_transaction()?;
     let n = tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+    db.kv_delete("canvas.session.v1", id)?;
     crate::scheduled::automation::pause_missing_targets(&tx, Some(id))?;
     tx.commit()?;
     if n > 0 {
@@ -2459,6 +2444,11 @@ pub fn move_session_project(
     id: &str,
     project_path: Option<&str>,
 ) -> Result<MoveSessionProjectResult> {
+    if db.kv_get("canvas.session.v1", id)?.is_some() {
+        return Err(anyhow!(
+            "Cannot move a canvas conversation between libraries"
+        ));
+    }
     if get_session(db, id)?.is_none() {
         return Ok(MoveSessionProjectResult::NotFound);
     }
@@ -5722,6 +5712,7 @@ mod tests {
             permission_mode: "inherit".into(),
             // Ownership is derived from `task_runs`, so an import is never one.
             scheduled_run: false,
+            canvas_id: None,
             fast_mode: false,
             worktree: None,
             session_kind: Some("direct".into()),
@@ -5779,6 +5770,7 @@ mod tests {
             permission_mode: "inherit".into(),
             // Ownership is derived from `task_runs`, so an import is never one.
             scheduled_run: false,
+            canvas_id: None,
             fast_mode: false,
             worktree: None,
             session_kind: Some("direct".into()),
@@ -7063,6 +7055,7 @@ mod tests {
             permission_mode: "inherit".into(),
             // Ownership is derived from `task_runs`, so an import is never one.
             scheduled_run: false,
+            canvas_id: None,
             fast_mode: false,
             worktree: None,
             session_kind: Some("direct".into()),

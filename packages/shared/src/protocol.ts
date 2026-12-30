@@ -4,13 +4,10 @@ export const APP_ID = "com.starailink.desktop";
 export const APP_NAME = "StarAI";
 export const APP_VERSION = "0.0.30";
 
-/** Local workbench ownership. Null session IDs alone never authorize draft adoption. */
-export type WorkbenchView = {
-  sessionId: string | null;
-  projectPath: string | null;
-  draft?: boolean;
-  adoptDraft?: boolean;
-};
+/** A mount selects a library, never an ordinary conversation. */
+export type WorkbenchView = { projectPath: string | null };
+export type WorkbenchTarget = { entry: string; canvasId: string | null; disconnected: boolean };
+export type WorkbenchBinding = { entry: string; canvasId: string; sessionId: string | null };
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -325,6 +322,7 @@ export const IPC = {
     starAiLogin: "pi-desktop/starai/login",
     starAiCatalog: "pi-desktop/starai/catalog",
     workbenchView: "pi-desktop/starai/workbench-view",
+    workbenchBind: "pi-desktop/starai/workbench-bind",
     workbenchGenerate: "pi-desktop/starai/workbench-generate",
     workbenchCancel: "pi-desktop/starai/workbench-cancel",
     studioVideoModels: "pi-desktop/starai/studio-video-models",
@@ -562,6 +560,7 @@ export const IPC = {
   event: {
     /** Main completed a foreground StarAI setup check; the shell owns the model picker. */
     starAiSetupRequired: "pi-desktop/starai/event/setupRequired",
+    workbenchTarget: "pi-desktop/starai/event/workbenchTarget",
     workbenchStopped: "pi-desktop/starai/event/workbenchStopped",
     starAiDirectoryStatus: "pi-desktop/starai/event/directoryStatus",
     pluginChanged: "pi-desktop/event/pluginChanged",

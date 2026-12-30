@@ -15,6 +15,7 @@ mod scheduled_rpc;
 mod scheduled_settings;
 mod scheduled_tools;
 mod search_rpc;
+mod session_create;
 mod session_display;
 mod todos;
 mod window_corner_rpc;
@@ -2917,36 +2918,13 @@ async fn handle_request(
             } else {
                 None
             };
-            let session = sessions::create_session_with_mode_snapshot(
+            let session = session_create::create(
                 &st.db,
-                sessions::SessionCreateOptions {
-                    title: params
-                        .get("title")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    mode: params
-                        .get("mode")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    provider_id: params
-                        .get("providerId")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    model_id: params
-                        .get("modelId")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    project_path: params
-                        .get("projectPath")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    thinking_level,
-                    permission_mode,
-                    fast_mode,
-                },
-                params.get("modeSnapshot"),
-            )
-            .map_err(modes_rpc::error)?;
+                &params,
+                thinking_level,
+                permission_mode,
+                fast_mode,
+            )?;
             let session = if let Some(kind) = params.get("sessionKind").and_then(|v| v.as_str()) {
                 let employee_id = params.get("employeeId").and_then(|v| v.as_str());
                 let group_config = params.get("groupConfig");

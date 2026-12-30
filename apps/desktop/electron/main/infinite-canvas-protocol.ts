@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { app, protocol, type CustomScheme, type WebContents } from "electron";
-import { IPC, type WorkbenchView } from "@pi-desktop/shared/protocol";
-import { canvasBookmarks } from "./infinite-canvas-bookmarks";
+import { IPC, type WorkbenchBinding, type WorkbenchTarget, type WorkbenchView } from "@pi-desktop/shared/protocol";
+import type { SessionSummary } from "@pi-desktop/shared";
 import { canvasResource, isCanvasApi } from "./infinite-canvas-resource";
-import { CANVAS_ORIGIN, startCanvasCli, type CanvasProcess } from "./infinite-canvas-cli";
+import { CANVAS_ORIGIN, isCanvasId, startCanvasCli, type CanvasProcess } from "./infinite-canvas-cli";
 import { canvasMcp } from "./infinite-canvas-mcp";
 import { consumeCanvasMedia } from "./infinite-canvas-media";
 
@@ -17,7 +17,7 @@ function scriptHash(script: string) {
   return `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
 }
 
-type CanvasDocument = { clientId: string; resumeId?: string; autoOpen: boolean };
+type CanvasDocument = { clientId: string; autoOpen: false };
 
 function documentResponse(html: string, service: CanvasProcess, document: CanvasDocument) {
   const url = service.url.replace("http:", "ws:");
@@ -72,17 +72,15 @@ export async function serveCanvas(request: Request, service: CanvasProcess, docu
 
 type Mount = {
   id: string;
-  owner: WorkbenchView;
   clientId?: string;
-  resumeId?: string;
   projectId?: string;
-  opening: boolean;
+  disconnected: boolean;
+  target?: WorkbenchTarget;
 };
 
 export function installInfiniteCanvasProtocol(dataDir: string,
   resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "resources")) {
   let service: CanvasProcess | undefined;
-  const bookmarks = canvasBookmarks(dataDir);
   let mount: Mount | undefined;
   let owner: WorkbenchView | null = null;
   let contents: WebContents | undefined;
@@ -93,26 +91,41 @@ export function installInfiniteCanvasProtocol(dataDir: string,
     return contents && !contents.isDestroyed() && contents.mainFrame.frames.some(frame =>
       frame.name === entry.id && frame.url.split(/[?#]/)[0] === `${CANVAS_ORIGIN}/canvas/${projectId}`);
   }
+  let bindingRevision = 0;
+  function revoke() {
+    bindingRevision++;
+    canvasMcp.present();
+  }
   function refresh() {
     const entry = mount;
-    if (!entry || !service || !owner || entry.owner !== owner) return;
-    const { clientId, projectId } = entry;
-    if (!clientId || !projectId || !editorVisible(entry, projectId)) {
-      if (!entry.opening) canvasMcp.present(undefined, owner.sessionId);
-      return;
-    }
-    entry.opening = false;
-    if (entry.resumeId !== projectId) {
-      entry.resumeId = projectId;
-      bookmarks.save(owner, projectId);
-    }
-    const visible = () => mount === entry && owner === entry.owner && entry.clientId === clientId &&
-      entry.projectId === projectId && !!editorVisible(entry, projectId);
-    canvasMcp.present({ ...owner, clientId, projectId, service, visible });
+    if (!entry || !service || !owner || !contents || contents.isDestroyed()) return;
+    const canvasId = entry.clientId && entry.projectId && editorVisible(entry, entry.projectId) ? entry.projectId : null;
+    if (entry.target?.canvasId === canvasId && entry.target.disconnected === entry.disconnected) return;
+    revoke();
+    entry.target = { entry: entry.id, canvasId, disconnected: entry.disconnected };
+    contents.send(IPC.event.workbenchTarget, entry.target);
+  }
+  async function bind(request: WorkbenchBinding, web: WebContents, read: ReadOwner) {
+    const entry = mount;
+    const { sessionId, canvasId } = request;
+    if (!entry || !owner || !service || web !== contents || entry.id !== request.entry ||
+      entry.target?.canvasId !== canvasId || !entry.clientId || !editorVisible(entry, canvasId)) return false;
+    revoke();
+    if (sessionId === null) return true;
+    const revision = bindingRevision;
+    const { clientId } = entry;
+    const visible = () => revision === bindingRevision && mount === entry && !!owner && entry.clientId === clientId &&
+      entry.projectId === canvasId && !!editorVisible(entry, canvasId);
+    const session = await read(sessionId);
+    if (!visible() || !session || session.id !== sessionId || session.canvasId !== canvasId ||
+      (session.projectPath ?? null) !== service.projectPath || session.mode !== "agent" || session.remoteWorkspace ||
+      session.scheduledRun || session.worktree || (session.source && session.source !== "desktop") ||
+      (session.sessionKind && session.sessionKind !== "direct") || session.capabilities?.canUseLocalTools === false) return false;
+    return canvasMcp.connect({ sessionId, projectPath: service.projectPath, clientId, projectId: canvasId, service, visible });
   }
   function hide() {
     owner = null;
-    canvasMcp.present();
+    revoke();
   }
   function detach() {
     hide();
@@ -142,21 +155,9 @@ export function installInfiniteCanvasProtocol(dataDir: string,
       hide();
       return Promise.resolve(null);
     }
-    const last = mount;
-    const adopting = view.adoptDraft && view.sessionId && last?.owner.draft && owner === last.owner;
+    revoke();
     owner = view;
-    canvasMcp.beginOpening(view.sessionId);
-    // Only a draft materializing in place can hand an editor to a different chat.
-    if (last && last.owner.projectPath === view.projectPath && (adopting ||
-      (last.owner.sessionId === view.sessionId && last.owner.draft === view.draft &&
-        (last.opening || (last.projectId && editorVisible(last, last.projectId)))))) {
-      last.owner = view;
-      if (adopting && last.resumeId) bookmarks.save(view, last.resumeId);
-      refresh();
-      return Promise.resolve(last.id);
-    }
     mount = undefined;
-    const draftId = last?.owner.draft && view.draft && last.owner.projectPath === view.projectPath ? last.resumeId : undefined;
     const launch = serial.then(async () => {
       if (disposed || owner !== view) return null;
       if (service && service.projectPath !== view.projectPath) await stop();
@@ -165,8 +166,7 @@ export function installInfiniteCanvasProtocol(dataDir: string,
         onTarget(id, clientId, projectId, disconnected) {
           if (service?.id !== id || !mount || mount.clientId !== clientId) return;
           mount.projectId = projectId ?? undefined;
-          // The bridge normally publishes an empty snapshot during hydration.
-          if (disconnected) mount.opening = false;
+          mount.disconnected = disconnected;
           refresh();
         },
         onExit(id) {
@@ -175,18 +175,13 @@ export function installInfiniteCanvasProtocol(dataDir: string,
           const stopped = mount;
           mount = undefined;
           if (!stopped) return;
-          canvasMcp.present(undefined, owner?.sessionId);
+          revoke();
           if (contents && !contents.isDestroyed()) contents.send(IPC.event.workbenchStopped, stopped.id);
         },
       });
       if (disposed || owner !== view) return null;
-      const resumeId = draftId ?? await bookmarks.read(view);
-      if (!service || disposed || owner !== view) return null;
-      mount = { id: randomUUID(), owner: view, resumeId, opening: true };
+      mount = { id: randomUUID(), disconnected: false };
       return mount.id;
-    }).catch(error => {
-      if (owner === view) canvasMcp.present(undefined, view.sessionId);
-      throw error;
     });
     serial = launch.then(() => undefined, () => undefined);
     return launch;
@@ -197,14 +192,13 @@ export function installInfiniteCanvasProtocol(dataDir: string,
     if (request.method === "GET" && canvasResource(request.url)?.file === "index.html") {
       const url = new URL(request.url);
       const entry = url.searchParams.get("entry");
-      const autoOpen = entry !== null;
-      if (!mount || (autoOpen ? entry !== mount.id : !mount.clientId)) return new Response(null, { status: 403 });
+      if (!mount || (entry !== null ? entry !== mount.id : !mount.clientId)) return new Response(null, { status: 403 });
       // Full document navigations retire the previous socket even inside one iframe.
       mount.clientId = randomUUID();
       mount.projectId = undefined;
-      if (!autoOpen) mount.opening = false;
+      mount.disconnected = false;
       refresh();
-      document = { clientId: mount.clientId, resumeId: mount.resumeId, autoOpen };
+      document = { clientId: mount.clientId, autoOpen: false };
     }
     try { return await serveCanvas(request, service, document); }
     catch { return new Response(null, { status: 502 }); }
@@ -213,9 +207,10 @@ export function installInfiniteCanvasProtocol(dataDir: string,
     disposed = true;
     detach();
     await serial;
-    await Promise.all([stop(), bookmarks.flush()]);
+    await stop();
   };
   activeView = show;
+  activeBind = bind;
   return { show, dispose };
 }
 
@@ -223,12 +218,19 @@ let activeView: ((view: WorkbenchView | null, web: WebContents) => Promise<strin
 export function setCanvasView(input: unknown, web: WebContents) {
   if (!activeView) throw new Error("Canvas workspace unavailable");
   if (input === null) return activeView(null, web);
-  const { sessionId, projectPath, draft, adoptDraft } = input as WorkbenchView;
-  if ((draft !== undefined && (draft !== true || sessionId !== null)) ||
-    (adoptDraft !== undefined && (adoptDraft !== true || !sessionId))) throw new Error("Invalid canvas draft scope");
-  if ((sessionId !== null && (typeof sessionId !== "string" || !sessionId || /^(native-pi|remote):/.test(sessionId))) ||
-    (projectPath !== null && (typeof projectPath !== "string" || !projectPath.trim() || projectPath.startsWith("remote-project:")))) {
+  const { projectPath } = input as WorkbenchView;
+  if (projectPath !== null && (typeof projectPath !== "string" || !projectPath.trim() || projectPath.startsWith("remote-project:"))) {
     throw new Error("Invalid local canvas scope");
   }
-  return activeView({ sessionId, projectPath, draft, adoptDraft }, web);
+  return activeView({ projectPath }, web);
+}
+
+type ReadOwner = (sessionId: string) => Promise<SessionSummary | null | undefined>;
+let activeBind: ((request: WorkbenchBinding, web: WebContents, read: ReadOwner) => Promise<boolean>) | undefined;
+export function bindCanvasSession(input: unknown, web: WebContents, read: ReadOwner) {
+  const { entry, canvasId, sessionId } = (input ?? {}) as WorkbenchBinding;
+  if (!activeBind || !isCanvasId(entry) || !isCanvasId(canvasId) || (sessionId !== null && !isCanvasId(sessionId))) {
+    throw new Error("Invalid canvas session");
+  }
+  return activeBind({ entry, canvasId, sessionId }, web, read);
 }

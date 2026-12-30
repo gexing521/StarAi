@@ -1,15 +1,16 @@
 # 08. Component Spec
 
 **Infinite canvas.** The optional `drama` sidebar preference is visible by default below
-**Plugin marketplace**. One click opens the conversation's last editor without a
-library step, project picker or new chat. On first use or after deletion, create
-a blank canvas. Keep the editor when the home draft becomes a conversation.
-Use **My canvases** to open the shared library and select a different board.
-Show the current ChatSurface beside the editor, or
-below it in narrow windows. Do not mount a second assistant. Only a visible open
-editor supplies MCP tools to the ordinary Agent. Toggling the sidebar entry or
-closing the editor returns to the same conversation. Keep the guest hidden and
-inert on other destinations to preserve pending saves, revoking MCP access.
+**Plugin marketplace**. Open the library with guidance to create or select a
+canvas. Do not create a board, show a composer or adopt an ordinary conversation
+at this stage. Once an editor is verified, resume its most recently updated
+Agent chat, or create one if there is none. Show the assistant beside the editor
+or below it in narrow windows. Display connection state and a retry action.
+Only show the composer after the connection check succeeds. Examples fill an
+editable draft without submitting it. **New chat** starts a separate history
+on this board without reloading the editor. Limit the history picker to this
+board and library. **My canvases** returns to the library. Closing the view
+restores the original chat or draft and revokes the editor's tool access.
 The library, asset browser, editor and other embedded pages use StarAI's resolved
 light or dark scheme at first paint and on changes, including system and plugin
 base themes. Do not restore a separate guest theme or reload the iframe to switch

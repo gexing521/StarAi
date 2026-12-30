@@ -17,6 +17,7 @@ import {
 } from "../../lib/pending-permissions";
 import type { AppState } from "../app-state";
 import type { InteractionRuntime } from "../runtime/interaction-runtime";
+import { canvasNavigation } from "../runtime/canvas-navigation";
 import type { SessionRuntime } from "../runtime/session-runtime";
 import { resolveSettingsTab } from "../../lib/settings-search";
 import type { StoreAccess } from "./types";
@@ -82,10 +83,11 @@ export function createInteractionSlice({
       // Settings is a dialog over the page; a page navigation dismisses it,
       // exactly as leaving the former full-window Settings route did.
       set((state) => {
-        if (!record) return { page, settingsOpen: false };
+        const navigation = canvasNavigation(state, page, runtime);
+        if (!record) return { ...navigation, page, settingsOpen: false };
         const entry = {
           page,
-          sessionId: page === "chat" ? state.activeSessionId : undefined,
+          sessionId: page === "chat" ? (state.page === "canvas" ? navigation.activeSessionId : state.activeSessionId) : undefined,
         };
         const stack = state.navStack.slice(0, state.navIndex + 1);
         const last = stack[stack.length - 1];
@@ -93,6 +95,7 @@ export function createInteractionSlice({
           last?.page === entry.page && last?.sessionId === entry.sessionId;
         const nextStack = same ? stack : [...stack, entry].slice(-50);
         return {
+          ...navigation,
           page,
           settingsOpen: false,
           navStack: nextStack,
@@ -131,7 +134,7 @@ export function createInteractionSlice({
       if (state.navIndex <= 0) return;
       const index = state.navIndex - 1;
       const entry = state.navStack[index];
-      set({ navIndex: index, page: entry.page });
+      set({ ...canvasNavigation(state, entry.page, runtime), navIndex: index, page: entry.page });
       if (entry.page === "chat" && entry.sessionId) {
         void get().selectSession(entry.sessionId, {
           record: false,
@@ -147,7 +150,7 @@ export function createInteractionSlice({
       if (state.navIndex >= state.navStack.length - 1) return;
       const index = state.navIndex + 1;
       const entry = state.navStack[index];
-      set({ navIndex: index, page: entry.page });
+      set({ ...canvasNavigation(state, entry.page, runtime), navIndex: index, page: entry.page });
       if (entry.page === "chat" && entry.sessionId) {
         void get().selectSession(entry.sessionId, {
           record: false,

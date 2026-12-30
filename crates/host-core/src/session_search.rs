@@ -156,7 +156,7 @@ pub fn search(db: &Database, query: &str, offset: i64, limit: i64) -> Result<Sea
                  OR pi_search_contains(p.path, ?1)) AS metadata_match
          FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
          LEFT JOIN matched ON matched.session_id = s.id
-         WHERE s.deleted_at IS NULL AND (matched.count > 0 OR metadata_match)
+         WHERE s.deleted_at IS NULL AND canvas_id IS NULL AND (matched.count > 0 OR metadata_match)
          ORDER BY s.updated_at DESC, s.id ASC LIMIT ?4 OFFSET ?3",
         summary_select = sessions::SUMMARY_SELECT,
     );

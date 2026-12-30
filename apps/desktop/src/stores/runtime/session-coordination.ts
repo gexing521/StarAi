@@ -40,6 +40,7 @@ export type PersistSessionOptions = {
   title?: string;
   intent?: number;
   projectPath?: string | null;
+  canvasTarget?: AppState["canvasTarget"];
   draftConfiguration?: DraftSessionConfiguration | null;
   /** Run the new session in its own git worktree (ADR 0329). */
   isolated?: boolean;
@@ -202,10 +203,10 @@ export function createSessionCoordination({
         activeSessionId: summary.id,
         selectingSessionId: undefined,
         messages,
-        page: "chat" as const,
+        page: summary.canvasId ? "canvas" : "chat",
         isRunning: false,
-        navStack: commit.navStack as AppState["navStack"],
-        navIndex: commit.navIndex,
+        navStack: summary.canvasId ? current.navStack : commit.navStack as AppState["navStack"],
+        navIndex: summary.canvasId ? current.navIndex : commit.navIndex,
       };
     });
     rememberSessionCompactions(summary.id, session);
@@ -218,7 +219,7 @@ export function createSessionCoordination({
     set((state) => {
       if (
         !state.activeSessionId &&
-        (state.page === "chat" || state.page === "canvas") &&
+        state.page === "chat" &&
         state.messages.length === 0 &&
         state.retainedSessionIds.length === 0
       ) {
@@ -242,7 +243,7 @@ export function createSessionCoordination({
   ): void {
     const messages: UiMessage[] = [];
     runtime.cacheSessionTranscript(summary.id, messages, EMPTY_SESSION_WINDOW);
-    if (options.activate) scheduleHomeDraftAdopt(summary.id);
+    if (options.activate && !summary.canvasId) scheduleHomeDraftAdopt(summary.id);
     set((current) => {
       const commit = commitForkedSessionState(current, summary, {
         activate: options.activate,
@@ -267,10 +268,10 @@ export function createSessionCoordination({
         selectingSessionId: undefined,
         draftConfiguration: null,
         messages,
-        page: current.page === "canvas" ? "canvas" as const : "chat" as const,
+        page: summary.canvasId ? "canvas" : "chat",
         isRunning: current.runningSessions[summary.id] ?? false,
-        navStack: commit.navStack as AppState["navStack"],
-        navIndex: commit.navIndex,
+        navStack: summary.canvasId ? current.navStack : commit.navStack as AppState["navStack"],
+        navIndex: summary.canvasId ? current.navIndex : commit.navIndex,
       };
     });
   }
@@ -324,7 +325,8 @@ export function createSessionCoordination({
           providerDefaultThinkingLevel,
         );
     const previousSessionId = state.activeSessionId;
-    revealEmptyCreatingSession(active);
+    const board = options.canvasTarget;
+    if (!board) revealEmptyCreatingSession(active);
     let created: Awaited<ReturnType<typeof api.createSession>>;
     try {
       created = await api.createSession({
@@ -338,10 +340,11 @@ export function createSessionCoordination({
         providerId: inherited.providerId,
         modelId: inherited.modelId,
         projectPath: projectPath ?? undefined,
+        ...(board && { canvasId: board.canvasId }),
         ...(options.isolated ? { isolated: true } : {}),
       });
     } catch (error) {
-      if (previousSessionId && runtime.navigationIntentIsCurrent(active)) {
+      if (!board && previousSessionId && runtime.navigationIntentIsCurrent(active)) {
         void get().selectSession(previousSessionId, {
           navigationIntent: active,
         });
@@ -349,7 +352,10 @@ export function createSessionCoordination({
       throw error;
     }
     const sessionId = created.session.id;
-    if (!runtime.navigationIntentIsCurrent(active)) {
+    if (board && (created.session.canvasId !== board.canvasId || (created.session.projectPath ?? null) !== board.projectPath)) {
+      throw new Error("Canvas ownership was not persisted");
+    }
+    if (!runtime.navigationIntentIsCurrent(active) || (board && (get().page !== "canvas" || get().canvasTarget !== board))) {
       commitCreatedEmptySession(created.session, { activate: false });
       return null;
     }

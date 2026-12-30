@@ -9,10 +9,12 @@ and the CodeMode image helper. Missing editor access must not authorize a fallba
 Closing the view restores the ordinary catalog on the next prompt. Preserve user
 instructions, other skills, file tools, permissions and explicit MCP selections.
 
-A prompt submitted while opening the workbench waits up to 20 seconds from
-entry for the first verified editor. Admission checks the same binding again
-before discovery. A closed, cancelled, timed-out or superseded entry is
-`unavailable` for that prompt, even if another editor becomes visible later.
+Ordinary sessions never receive the board catalog. Only a session with a matching
+Host `canvasId` can access its current editor. The composer waits for a positive
+binding acknowledgement. A cancelled, expired or replaced target is unavailable
+for that prompt even if another editor becomes visible later. Strict provider
+`null` placeholders are omitted at the top level of canvas arguments. Reject
+any explicit nonmatching `projectId`; preserve nested operation values.
 
 The workflow distinguishes analysis, draft graphs and paid runs. Resolve the
 selection and real reference IDs, check model capabilities, verify submitted node

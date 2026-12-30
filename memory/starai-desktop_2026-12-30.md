@@ -36,3 +36,10 @@
 - Enter the editor directly, create a blank board on first use or after deletion, and remember manual choices per local conversation without splitting the project's asset library. Keep existing boards accessible through My canvases.
 - Separate process, mount and socket identities. Wait for the opening editor on an immediate prompt, adopt the visible draft on first send and reject obsolete targets on switches or cancellation.
 - Verified the real offline Electron editor and menu, immediate commands, saved edits, draft adoption, project changes, deleted boards and the Agent/Host/MCP round trip with a fixture provider. Build, typecheck, lint and 268 targeted desktop tests passed. The architecture check still reports three existing Rust computer modules above the line limit.
+
+## Give each canvas its own Agent conversations
+
+- Open the library without adopting a chat or creating a blank board. Show the assistant only in a verified editor. New chats keep the same board, examples are editable drafts, and closing restores the prior chat.
+- Persist ownership in Host KV on creation and fork, not in a conversation bookmark. Exclude board sessions from ordinary project tasks, recents, search, tray and empty-task reuse. Leave older mixed-purpose chats and boards intact.
+- Reproduced `CANVAS_CHANGED` on strict null parameters. Omit top-level null placeholders, reject different board IDs, and require Host ownership and MCP discovery before reporting a connection.
+- On macOS arm64 against base `9111fe012`, 181 targeted desktop tests (including isolated Electron and the offline fixture-provider round trip) and 18 Host tests passed. JS and Host builds, desktop typecheck, lint and Clippy passed. No live provider or paid generation. Repository-wide architecture and Rust formatting checks still report pre-existing issues.

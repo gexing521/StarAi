@@ -35,7 +35,7 @@ const REFRESH_AFTER_INVOKE = new Set<string>([
 export function trayVisibleSessions(
   sessions: readonly SessionSummary[],
 ): SessionSummary[] {
-  return sessions.filter((session) => session.scheduledRun !== true);
+  return sessions.filter((session) => session.scheduledRun !== true && !session.canvasId);
 }
 
 export function createTraySessions({

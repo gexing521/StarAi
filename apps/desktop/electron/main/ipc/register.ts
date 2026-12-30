@@ -299,7 +299,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     assertMainWindowSender,
   };
 
-  if (dependencies.starAi) registerStarAiIpc(registrar, dependencies.starAi);
+  if (dependencies.starAi) registerStarAiIpc(registrar, dependencies.starAi, getHost);
 
   registerAppIpc({
     registrar,

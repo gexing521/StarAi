@@ -1,5 +1,5 @@
 // Only the main process holds the CLI's authenticated MCP client.
-export async function exerciseWorkbench(wc, mcp, scratch, startup) {
+export async function exerciseWorkbench(wc, mcp, scratch, rows) {
   async function until(read, label) {
     const limit = Date.now() + 8_000;
     do {
@@ -30,9 +30,11 @@ export async function exerciseWorkbench(wc, mcp, scratch, startup) {
     textarea.dispatchEvent(new InputEvent('input', { bubbles: true }));
   })()`);
   try {
-    await wait(toolbar, "One click should enter the editor, not the library");
-    await until(() => mcp.capture("a"), "One click did not connect the current conversation");
-    const initial = guest().url;
+    const chat = "board-chat-1";
+    const host = code => wc.executeJavaScript(code);
+    const connected = id => until(async () => mcp.capture(id) && await host(`window.activeChat() === '${id}' && !!document.querySelector('.canvas-status[data-connected=true]') && !!document.querySelector('.canvas-assistant .composer-input')`), `Not connected: ${id}`);
+    await wait(create, "The library should be the first destination");
+    if (rows.size !== 1 || mcp.capture("a") || await evaluate(`!!document.querySelector('button h2')`)) throw Error("Library adopted an ordinary chat or created a board");
     await checkTheme("light");
     await evaluate(`localStorage.setItem('infinite-canvas-v1:theme_store', JSON.stringify({version:1, state:{baseTheme:'dark'}})); location.assign('/assets')`);
     await until(() => guest()?.url.endsWith("/assets"), "No asset page");
@@ -55,11 +57,25 @@ export async function exerciseWorkbench(wc, mcp, scratch, startup) {
       videoModel: "minimax-h3", audioModel: "starai-doubao-seed-audio-1-5-reference" })) {
       if (prefs[key] !== `starai-desktop::${expected}`) throw Error(`Wrong ${key}: ${prefs[key]}`);
     }
-    if (await evaluate(`document.querySelectorAll('button h2').length`) !== 1) throw Error("Duplicate canvas on reopen");
-    await wc.executeJavaScript(`document.querySelector('.close-canvas').click()`);
-    await until(() => wc.executeJavaScript(`document.querySelector('.infinite-canvas').hidden`), "Did not close library");
-    await wc.executeJavaScript(`document.querySelector('[data-nav="drama"]').click()`);
-    await until(() => guest()?.url === initial && mcp.capture("a"), "Library re-entry did not restore the conversation canvas");
+    await evaluate(`${create}.click()`);
+    await connected(chat);
+    const firstClient = await evaluate("window.canvasSocket.clientId");
+    if (mcp.capture("a") || rows.size !== 2) throw Error("Ordinary chat adopted");
+    if (!await host(`(() => { const f = document.querySelector('.infinite-canvas iframe').getBoundingClientRect();
+      const a = document.querySelector('.canvas-assistant').getBoundingClientRect();
+      return f.width > 530 && f.height > 650 && a.width >= 320 && f.right <= a.left + 1; })()`)) throw Error("Assistant overlaps editor");
+    await host(`document.querySelector('.canvas-example').click()`);
+    await until(() => host(`document.querySelector('.composer-input')?.textContent.includes('夏日海报')`), "Example not editable");
+    await host(`window.checkChat()`);
+    await host(`document.querySelector('.canvas-new-chat').click()`);
+    await connected("board-chat-2");
+    if (mcp.capture(chat) || rows.get(chat).canvasId !== rows.get("board-chat-2").canvasId ||
+      await evaluate("window.canvasSocket.clientId") !== firstClient || await host(`document.querySelector('.composer-input')?.textContent.includes('夏日海报')`)) throw Error("New chat lost board or inherited draft");
+    const selectChat = async id => {
+      await host(`(() => { const select = document.querySelector('.canvas-history'); select.value = '${id}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await connected(id);
+    };
+    await selectChat(chat);
     await wait(toolbar, "No editor toolbar");
     await checkTheme("light");
     const appearance = `document.querySelector('[data-canvas-action="builtin:appearance"]')`;
@@ -76,20 +92,20 @@ export async function exerciseWorkbench(wc, mcp, scratch, startup) {
     await wait(`document.querySelector('[data-node-id] textarea')?.value === 'local-canvas-note'`, "Text was not accepted");
     await evaluate(`document.querySelector('[data-node-id] textarea').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))`);
     await wait(`document.body.innerText.includes('local-canvas-note')`, "Node edit lost");
-    if (await evaluate(`Boolean(document.querySelector('.agent-chat-input') || window.canvasView)`)) throw Error("Duplicate Agent or exposed preload");
-    const capture = await until(() => mcp.capture("a"), "No MCP editor target");
+    if (await evaluate(`Boolean(document.querySelector('.agent-chat-input') || window.canvasBridge)`)) throw Error("Duplicate Agent or exposed preload");
+    const capture = await until(() => mcp.capture(chat), "No MCP editor target");
     if (mcp.capture("b") || await capture("mismatch", "/b")) throw Error("Wrong session or project admitted");
     const catalog = await capture("turn-1", "/a", [{ name: "mcp_other_search" }], { dataDir: join(scratch, "../..") });
     if (catalog?.pluginTools.length !== 14 || !catalog.mcpServerIds.includes("0canvas")) throw Error("Missing MCP catalog");
     const call = async (name, args = {}, turnId = "turn-1") => {
-      const result = await mcp.call({ sessionId: "a", mode: "agent", turnId, toolName: "mcp_0canvas_" + name, args }, "/a", () => true);
+      const result = await mcp.call({ sessionId: chat, mode: "agent", turnId, toolName: "mcp_0canvas_" + name, args }, "/a", () => true);
       return JSON.parse(result.content[0].text);
     };
     const denied = async operation => {
       try { await operation; } catch { return; }
       throw Error("Stale canvas operation admitted");
     };
-    const state = await call("canvas_get_state");
+    const state = await call("canvas_get_state", { projectId: null, selectedOnly: null });
     if (!guest().url.endsWith("/" + state.projectId)) throw Error("Wrong MCP target");
     await denied(call("canvas_get_state", { projectId: "another" }));
     await denied(call("canvas_get_state", {}, "other-turn"));
@@ -119,7 +135,7 @@ export async function exerciseWorkbench(wc, mcp, scratch, startup) {
     const edited = join(scratch, "edited.png");
     await fs.writeFile(edited, Buffer.from(await evaluate(`(() => { const c = document.createElement('canvas'); c.width=48; c.height=32; c.getContext('2d').fillRect(0,0,48,32); return c.toDataURL().split(',')[1]; })()`), "base64"));
     await denied(call("canvas_insert_media", { localPath: edited, assetId: "invalid" }));
-    const placed = await call("canvas_insert_media", { localPath: edited, title: "Edited frame" });
+    const placed = await call("canvas_insert_media", { localPath: edited, title: "Edited frame", assetId: null, storageKey: null });
     if (!placed.nodeId || !placed.assetId || placed.nodeId === originalNode) throw Error("Edited file not registered and inserted");
     const inventory = await call("assets_list", { ids: [placed.assetId] });
     if (inventory.items[0]?.title !== "Edited frame") throw Error("Missing asset");
@@ -159,78 +175,42 @@ export async function exerciseWorkbench(wc, mcp, scratch, startup) {
     const library = `[...document.querySelectorAll('[aria-label="画布菜单"] button')].find(button => button.textContent.includes('我的画布'))`;
     await wait(library, "Missing My canvases menu action");
     await evaluate(`${library}.click()`);
-    await until(() => guest()?.url.endsWith("/canvas") && !mcp.capture("a"), "Library did not revoke the editor");
+    await until(async () => guest()?.url.endsWith("/canvas") && !mcp.capture(chat) && await host(`!document.querySelector('.canvas-assistant')`), "Library did not revoke the editor");
     await wait(create, "Missing library on reload");
     await checkTheme("dark");
     await evaluate(`${create}.click()`);
     await wait(toolbar, "Second project failed");
     await denied(call("canvas_create_text_nodes", { items: [{ text: "wrong-target" }] }));
     if (original === guest().url || await evaluate(`!!document.querySelector('[data-node-id]')`)) throw Error("Projects not isolated");
-    await until(() => mcp.capture("a"), "Second canvas not connected");
-    const second = guest().url;
-    const switchChat = async id => {
-      await wc.executeJavaScript(`window.switchCanvasChat(${JSON.stringify(id)})`);
-      if (id) await until(() => mcp.capture(id), `No editor for chat ${id}`);
-      await until(() => wc.executeJavaScript(`!!document.querySelector('.infinite-canvas iframe') && !document.querySelector('.canvas-splash')`), "Editor did not load");
-      await wait(toolbar, "Missing toolbar after switching");
-      return guest().url;
-    };
-    const beforeSwitch = mcp.capture("a");
-    await beforeSwitch("just-before-switch", "/a");
-    await call("canvas_create_text_nodes", { items: [{ text: "save-before-switch" }] }, "just-before-switch");
-    await evaluate(`${toolbar}.click()`);
-    await wait(placeholder, "No manual edit before switching");
-    const parallel = await switchChat("parallel");
-    if ([original, second].includes(parallel) || mcp.capture("a")) throw Error("Another chat reused an unrelated editor");
-    const admitted = await startup.get("parallel");
-    if (admitted?.canvasWorkflow !== "editor" || admitted.pluginTools.length !== 13) throw Error("Immediate instruction missed editor");
-    const immediate = await mcp.call({ sessionId: "parallel", mode: "agent", turnId: "immediate",
-      toolName: "mcp_0canvas_canvas_get_state", args: {} }, "/a", () => true);
-    if (!parallel.endsWith("/" + JSON.parse(immediate.content[0].text).projectId)) throw Error("Immediate command reached wrong canvas");
-    if (await switchChat("a") !== second) throw Error("Did not remember the manually created canvas");
-    await wait(`document.body.innerText.includes('save-before-switch')`, "Lost edit on immediate chat switch");
-    await wait(placeholder, "Lost manual edit on immediate chat switch");
+    await connected("board-chat-3");
+    if (await host(`document.querySelector('.canvas-history').options.length`) !== 1 || mcp.capture(chat)) throw Error("Cross-board history");
+    const attempt = id => host(`window.canvasBridge.bind({ entry: document.querySelector('.infinite-canvas iframe').name,
+      canvasId: '${rows.get("board-chat-3").canvasId}', sessionId: '${id}' })`);
+    if (await attempt("a") || await attempt(chat) || mcp.capture("a") || mcp.capture(chat)) throw Error("Main accepted wrong owner");
     await evaluate(`location.assign('/canvas')`);
     await until(() => guest()?.url.endsWith("/canvas"), "Could not return to library");
     const first = `[...document.querySelectorAll('button h2')].find(h => h.textContent === '无限画布 1')`;
     await wait(first, "Saved canvas missing");
-    if (mcp.capture("a") || await evaluate(`document.querySelectorAll('button h2').length`) !== 3) throw Error("Expected a shared, unbound library");
+    if (mcp.capture("board-chat-3") || await evaluate(`document.querySelectorAll('button h2').length`) !== 2) throw Error("Expected two independent boards");
     await evaluate(`${first}.click()`);
     await wait(`document.body.innerText.includes('local-canvas-note')`, "Reload lost the saved node");
     await wait(`document.body.innerText.includes('MCP-visible-note')`, "MCP write lost on reload");
-    const restored = await until(() => mcp.capture("a"), "No MCP target after reload");
+    await connected("board-chat-2");
+    if (rows.size !== 4 || await host(`document.querySelector('.canvas-history').options.length`) !== 2) throw Error("History not restored");
+    await selectChat(chat);
+    const restored = await until(() => mcp.capture(chat), "No MCP target after reload");
     await restored("turn-2", "/a");
     const persisted = await call("canvas_get_nodes", { ids: [originalNode, placed.nodeId, mix.nodeId, cut.nodeId] }, "turn-2");
     if (persisted.nodes.length !== 4) throw Error("Lost a source or processed node on reload");
     await wc.executeJavaScript(`document.querySelector('.close-canvas').click()`);
-    await until(async () => !mcp.capture("a") && await wc.executeJavaScript(`document.querySelector('.infinite-canvas').hidden`), "Closing did not revoke access");
-    await wc.executeJavaScript(`document.querySelector('[data-nav="drama"]').click()`);
-    await until(() => mcp.capture("a"), "Reopening did not restore access");
-    await denied(call("canvas_get_state"));
-    if (await switchChat("parallel") !== parallel) throw Error("Chat bookmark overwritten by a different conversation");
-    await evaluate(`location.assign('/canvas')`);
-    await until(() => guest()?.url.endsWith("/canvas"), "No library to remove test canvas");
-    const remove = `document.querySelector('[aria-label="选择 无限画布 3"]')?.closest('.group')?.querySelector('[aria-label="删除"]')`;
-    await wait(remove, "Missing removal action");
-    await evaluate(`${remove}.click()`);
-    const confirm = `document.querySelector('[role="alertdialog"] [aria-label="删除"]')`;
-    await wait(confirm, "Missing removal confirmation");
-    await evaluate(`${confirm}.click()`);
-    await wait(`!document.querySelector('[role="alertdialog"]') && document.querySelectorAll('button h2').length === 2`, "Deleted test canvas still listed");
-    if (await switchChat("a") !== original) throw Error("Manual selection did not update the original chat");
-    const replacement = await switchChat("parallel");
-    if ([original, second, parallel].includes(replacement)) throw Error("Missing target did not get a fresh board");
-    const draft = await switchChat("");
-    const draftClient = await evaluate("window.canvasSocket.clientId");
-    if (draft === replacement || mcp.capture("parallel")) throw Error("Draft retained conversation access");
-    await wc.executeJavaScript("window.sendCanvasDraft()");
-    await until(() => mcp.capture("materialized"), "First prompt did not inherit the draft canvas");
-    if (guest().url !== draft || await evaluate("window.canvasSocket.clientId") !== draftClient) throw Error("Remounted the draft editor");
-    const otherProject = await switchChat("b");
-    if ([original, second, parallel, replacement, draft].includes(otherProject)) throw Error("Shared boards across projects");
-    if (await switchChat("materialized") !== draft) throw Error("Draft bookmark lost on CLI restart");
-    if (await switchChat("a") !== original) throw Error("Chat bookmark lost on CLI restart");
+    await until(async () => !mcp.capture(chat) && await host(`window.activeChat() === 'a' && !document.querySelector('.canvas-assistant')`), "Closing did not restore the ordinary chat");
+    await denied(call("canvas_get_state", {}, "turn-2"));
+    await host(`document.querySelector('[data-nav="drama"]').click()`);
+    await until(() => guest()?.url.includes('/canvas?entry='), "Reopening did not show the library");
+    await wait(first, "Original board missing on reopen");
+    if (mcp.capture(chat) || rows.size !== 4 || await host(`!!document.querySelector('.composer-input')`)) throw Error("Library reconnected a chat");
   } catch (error) {
+    console.error(await wc.executeJavaScript("document.body.innerText.slice(0, 620)"));
     console.error(guest()?.url, await guest()?.executeJavaScript("document.body.innerText.slice(-480)").catch(() => "No active guest"));
     throw error;
   }

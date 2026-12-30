@@ -13,7 +13,7 @@ The browser build owns an IndexedDB library and does not publish the upstream se
 Bundle the pinned upstream CLI, workbench, instructions, JavaScript dependencies and native directory lock. Start it on demand with Electron's Node runtime, an ephemeral loopback port, a minimal environment and a profile directory scoped by local project identity. Do not use global service discovery. Serialize service replacement and wait for the previous process to exit. The CLI observes parent disconnect; startup failure or unexpected exit permits a user retry, never a fallback to another server.
 
 ```text
-StarAI ChatSurface → ordinary Agent → Rust Host authorization → Main MCP client
+Board ChatSurface → built-in Agent → Rust Host authorization → Main MCP client
     → CLI /mcp → upstream WebSocket bridge → visible editor → CLI storage
 ```
 
@@ -21,11 +21,11 @@ Main supplies the official catalog to the foreground local Agent turn, not to a 
 
 Keep `pi-canvas://workbench` as an isolated gateway, not a static distribution. Only Main holds the child's HTTP bearer. Guest data requests and socket handshakes use a different ephemeral instance key, so delayed writes cannot follow a project switch. Do not forward guest authentication, redirects, general networking, plugin execution, model administration or direct tool calls. Keep channel scripts in the sandbox. StarAI generation uses the existing per-request port, account checks and native paid confirmation. Neither the CLI nor the guest gets the desktop login.
 
-### Conversation entry and readiness
+### Board-owned conversations and readiness
 
-Opening the library first gave the ordinary Agent no editor to operate on. Opening the project's most recent board instead could edit another conversation's work. Keep the shared project library and remember the last verified board ID separately for each local conversation. The upstream workbench waits for hydration, matches the ID against its own library and otherwise creates and flushes a blank canvas. Consume the automatic entry on navigation so that explicit library visits remain possible. Older installations have no bookmarks; their boards remain available through the library.
+A conversation bookmark could neither distinguish a general chat from a board chat nor prevent two conversations from accidentally editing the same board. Start at the library with no chat. Reuse the Agent runtime and transcript storage, not the previous session. The Host records a board ID alongside the session in the existing transactional KV store. This avoids a second transcript store and lets forks and restarts retain ownership. No schema upgrade or heuristic conversion of mixed-purpose chats is necessary. A downgrade cannot recognize the new marker and may list those chats as ordinary tasks.
 
-Distinguish the lifetime of a CLI process, an editor mount and a document socket. Retain the same editor on a simple hide and restore. Only an explicitly materialized home draft can transfer its mount to a newly created session in the same project. A prompt sent during startup can wait for the first matching editor on that entry. This adds a bounded wait, not permission to follow later navigation. Confirm the named frame's route and the current client snapshot, not a DOM element or the existence of a bookmark.
+Only the named editor route with a matching current socket can request a binding. Main verifies the Host's local project, board and direct Agent session before probing MCP discovery. This adds a round trip before enabling the composer, but avoids advertising a connection that only loaded the UI. Keep the document and editor selection while changing chats. Revoke the previous binding immediately and discard stale acknowledgements. The library and ordinary chats have no board target.
 
 ### Canvas-specific Agent workflow
 

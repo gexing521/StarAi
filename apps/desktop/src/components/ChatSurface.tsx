@@ -7,6 +7,7 @@ import {
 } from "../lib/chat-launch-error";
 import { resolveChatErrorPresentation } from "../lib/chat-error-presentation";
 import { Composer } from "./Composer";
+import { CanvasStarter } from "../pages/CanvasAssistant";
 import { HomeMascotLogo } from "./HomeMascotLogo";
 import { HomeProjectSwitcher } from "./HomeProjectSwitcher";
 import { IconX } from "./icons";
@@ -213,7 +214,12 @@ export const ChatSurface = memo(function ChatSurface({
       <div className="group-workbench-body">
         <div className="group-workbench-main" inert={sessionSwitching}>
           <ConversationWidthHandles />
-      {showEmptyState ? (
+      {showEmptyState && activeSession?.canvasId ? (
+        <>
+          <CanvasStarter sessionId={activeSession.id} />
+          <StableComposer variant="docked" dropZoneRef={surfaceRef} />
+        </>
+      ) : showEmptyState ? (
         <div
           className="home-main-content"
           data-testid="home-empty"

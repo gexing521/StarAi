@@ -108,7 +108,17 @@ async function run() {
     resources: Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) =>
       [locale, { translation: flattenCatalog(catalog) }])) });
   Object.assign(window, { piDesktop: { platform: "darwin", invoke: async () => ({ ok: true, data: { plans: [], todos: [], tasks: [], pages: [], models: [], plugins: [], themes: [] } }), on: () => () => {} } });
-  api.workbenchView = view => (window as unknown as { canvasView: typeof api.workbenchView }).canvasView(view);
+  const bridge = (window as unknown as { canvasBridge: { view: typeof api.workbenchView; bind: typeof api.workbenchBind;
+    create: typeof api.createSession; on: typeof window.piDesktop.on } }).canvasBridge;
+  const saved = { createSession: api.createSession, deriveSessionTitle: api.deriveSessionTitle };
+  window.piDesktop.on = bridge.on;
+  api.workbenchView = bridge.view;
+  api.workbenchBind = bridge.bind;
+  api.createSession = bridge.create;
+  api.getSession = async id => ({ session: { ...useAppStore.getState().sessions.find(row => row.id === id)!,
+    messages: id === "a" ? [{ id: "intro", role: "assistant", sessionId: id, content: "选中分镜后，可以直接告诉我想改什么。", createdAt: new Date().toISOString() }] : [] } });
+  api.pendingInteractive = async () => ({ asks: [], permissions: [] });
+  api.deriveSessionTitle = async () => ({ updated: false });
   localStorage.setItem("starai.studio.workspaces.v1", JSON.stringify([{ path: "/a", sessionId: "a" }, { path: "/b", sessionId: "b" }]));
   api.pickProjectFolders = async () => { throw Error("Unexpected native picker"); };
   api.studioVideoModels = async () => ["minimax-h3", "live-video"].map(model => ({ model, min_images: 0, max_images: 9,
@@ -152,45 +162,33 @@ async function run() {
   await until(() => find(nav) && find(".composer-input") && !find(".is-booting"), "no sidebar entry");
   check(find(nav)?.innerText.trim() === "无限画布" && find(nav)?.previousElementSibling?.matches('[data-nav="plugins"]'), "canvas label or order");
   check(!find(".infinite-canvas iframe"), "workbench loaded before first visit");
-  const composer = find(".composer-input");
   await click(nav);
   const guest = ".infinite-canvas iframe";
   await until(() => find(guest) && !find(".canvas-splash"), "workbench did not load");
   const iframe = find(guest) as HTMLIFrameElement;
-  const chat = find(".chat-surface")!;
-  check(iframe.clientWidth > 530 && iframe.clientHeight > 650 && chat.clientWidth >= 320, "workbench clipped");
-  check(iframe.getBoundingClientRect().right <= chat.getBoundingClientRect().left + 1, "canvas overlaps chat");
-  check(!iframe.contentDocument && !find(".studio-picker") && find(".composer-input") === composer, "guest origin or routing");
+  check(iframe.clientWidth > 850 && iframe.clientHeight > 630, "library clipped");
+  check(!iframe.contentDocument && !find(".studio-picker") && !find(".composer-input"), "library leaked a chat or preload");
+  check(find(".canvas-library-guide")?.innerText.includes("新建画布") && !useAppStore.getState().activeSessionId, "no library guide");
   check(reads === 0 && !capture.length && !useAppStore.getState().workPanelOpen, "unrequested studio session");
   await click(nav);
   await until(() => find(".composer-input") && iframe.clientWidth === 0, "did not return to chat");
+  check(useAppStore.getState().activeSessionId === "a", "ordinary session not restored");
   await click(nav);
-  check(find(guest) === iframe, "guest disposed on navigation");
+  await until(() => find(guest) && !find(".canvas-splash"), "library did not reopen");
   const exercise = Promise.withResolvers<void>();
   Object.assign(window, {
     workbenchComplete: exercise.resolve,
-    switchCanvasChat: (id: string) => {
-      if (id === "a" || id === "b") return switchTo(id);
-      const session = { ...sessions[0], id, messageCount: 0 };
-      useAppStore.setState(s => ({ activeSessionId: id || undefined, messages: [], retainedSessionIds: [],
-        workspace: { path: "/a", name: "a" }, activeProjectPath: "/a", isRunning: false,
-        sessions: !id || s.sessions.some(row => row.id === id) ? s.sessions : [...s.sessions, session] }));
-    },
-    sendCanvasDraft: async () => {
-      const saved = { createSession: api.createSession, prompt: api.prompt, deriveSessionTitle: api.deriveSessionTitle };
-      api.createSession = async () => ({ session: { ...sessions[0], id: "materialized", messageCount: 0 } });
-      api.deriveSessionTitle = async () => ({ updated: false });
-      api.prompt = async request => {
-        check(request.sessionId === "materialized" && request.viewingSessionId === request.sessionId, "draft session mismatch");
-      };
-      const { refreshSessions } = useAppStore.getState();
+    activeChat: () => useAppStore.getState().activeSessionId,
+    checkChat: async () => {
+      const state = useAppStore.getState();
+      check(state.activeSessionId === "board-chat-1" && !capture.length, "wrong owner or example sent automatically");
+      check(!find('[data-sidebar-session-row^="board-chat-"]'), "board session appeared in project");
+      const refreshSessions = state.refreshSessions;
       useAppStore.setState({ refreshSessions: async () => {} });
-      try {
-        check(await useAppStore.getState().sendPrompt("Add a note here"), "first message failed");
-      } finally {
-        Object.assign(api, saved);
-        useAppStore.setState({ refreshSessions, isRunning: false, runningSessions: {} });
-      }
+      check(await state.sendPrompt("Add a note here"), "board message rejected");
+      const request = capture.pop();
+      check(request?.sessionId === "board-chat-1" && request.viewingSessionId === request.sessionId, "wrong prompt identity");
+      useAppStore.setState({ refreshSessions, isRunning: false, runningSessions: {} });
     },
     setFixtureTheme: (theme: "light" | "dark" | "system") => {
       const settings = useAppStore.getState().settings;
@@ -204,6 +202,11 @@ async function run() {
     return { files: [{ mimeType: "image/png", bytes: Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), c => c.charCodeAt(0)) }] };
   };
   await exercise.promise;
+  Object.assign(api, saved);
+  await click(".close-canvas");
+  await until(() => useAppStore.getState().activeSessionId === "a", "chat not restored");
+  useAppStore.setState({ sessions });
+  await click(nav);
   await click(".open-episode-studio");
   await click('.studio-picker [type="submit"]');
   await until(() => find(".oh-drama-overview"), "no overview");

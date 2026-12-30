@@ -97,3 +97,58 @@ async fn session_create_rolls_back_snapshot_when_session_insert_fails() {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[tokio::test]
+async fn canvas_session_ownership_survives_reads_and_never_enters_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = AppState::open(dir.path()).unwrap();
+    app.handshook = true;
+    let state = Arc::new(Mutex::new(app));
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let call = |params| handle_request(state.clone(), "session.create", params, tx.clone());
+    for invalid in [
+        json!({"canvasId": ""}),
+        json!({"canvasId": "a/b"}),
+        json!({"canvasId": 1}),
+        json!({"canvasId": "a", "mode": "plan"}),
+        json!({"canvasId": "a", "sessionKind": "employee"}),
+    ] {
+        assert!(call(invalid).await.is_err());
+    }
+    let ordinary = call(json!({"title": "Storyboard"})).await.unwrap();
+    assert!(ordinary["session"].get("canvasId").is_none());
+    let board = call(json!({"title": "Storyboard", "canvasId": "board_1"}))
+        .await
+        .unwrap();
+    assert_eq!(board["session"]["canvasId"], "board_1");
+    let id = board["session"]["id"].as_str().unwrap();
+    drop(state);
+    let reopened = AppState::open(dir.path()).unwrap();
+    let db = &reopened.db;
+    let rows = sessions::list_sessions(db).unwrap();
+    assert_eq!(rows.len(), 2);
+    let row = rows.iter().find(|row| row.id == id).unwrap();
+    assert_eq!(serde_json::to_value(row).unwrap()["canvasId"], "board_1");
+    let detail = sessions::get_session(db, id).unwrap().unwrap();
+    assert_eq!(serde_json::to_value(detail).unwrap()["canvasId"], "board_1");
+    let hits = crate::session_search::search(db, "Storyboard", 0, 20).unwrap();
+    assert_eq!(hits.hits.len(), 1);
+    assert_ne!(hits.hits[0].session.id, id);
+    let sessions::ForkSessionResult::Created(child) =
+        sessions::fork_session_through(db, id, None, None).unwrap()
+    else {
+        panic!("Expected a canvas fork");
+    };
+    assert_eq!(child.summary.canvas_id.as_deref(), Some("board_1"));
+    assert_eq!(
+        sessions::session_summary(db, &child.summary.id)
+            .unwrap()
+            .unwrap()
+            .canvas_id,
+        child.summary.canvas_id
+    );
+    assert!(sessions::configure_session(db, id, "plan", None, None).is_err());
+    assert!(sessions::move_session_project(db, id, None).is_err());
+    assert!(sessions::delete_session(db, id).unwrap());
+    assert!(db.kv_get("canvas.session.v1", id).unwrap().is_none());
+}

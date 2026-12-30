@@ -2,7 +2,9 @@ import { app, BrowserWindow, dialog } from "electron";
 import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import { canvasVideoProfiles, IPC } from "@pi-desktop/shared";
 import { generateWorkbench, type WorkbenchApproval } from "../services/workbench-generation";
-import { setCanvasView } from "../infinite-canvas-protocol";
+import { bindCanvasSession, setCanvasView } from "../infinite-canvas-protocol";
+import type { SessionSummary } from "@pi-desktop/shared";
+import type { HostProcess } from "../host-process";
 import { starAiError } from "../star-ai-session";
 import type { StarAiAccount } from "../star-ai-account";
 import type { IpcRegistrar } from "./types";
@@ -20,7 +22,7 @@ async function confirmGeneration(window: BrowserWindow, request: WorkbenchApprov
   return result.response === 1;
 }
 
-export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccount) {
+export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccount, getHost: () => HostProcess | null) {
   const handle = (channel: string, run: (input: unknown, window: BrowserWindow) => Promise<unknown>) => {
     registrar.handleWithEvent(channel, async (event, input) => {
       registrar.assertMainWindowSender(event);
@@ -36,6 +38,12 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
   handle(IPC.invoke.starAiLogin, account.login);
   handle(IPC.invoke.starAiCatalog, account.catalog);
   handle(IPC.invoke.workbenchView, async (input, window) => setCanvasView(input, window.webContents));
+  handle(IPC.invoke.workbenchBind, async (input, window) => bindCanvasSession(input, window.webContents, async id => {
+    const host = getHost();
+    if (!host) return null;
+    const { session } = await host.call<{ session?: SessionSummary }>("session.get", { id, messageLimit: 1 });
+    return getHost() === host ? session : null;
+  }));
   const pending = new Map<string, AbortController>();
   handle(IPC.invoke.workbenchGenerate, async (input, window) => {
     const { id, payload } = (input ?? {}) as { id?: unknown; payload?: unknown };

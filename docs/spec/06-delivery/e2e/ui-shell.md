@@ -6,31 +6,31 @@
 ## E2E-SIDEBAR-infinite-canvas
 
 - Choose Infinite canvas below Plugin marketplace with a local chat already open.
-  The connected editor opens offline on the first click without a library card,
-  project chooser, new session or work panel. The original chat composer remains
-  visible. No preload or embedded assistant is available in the guest.
-- Send an instruction during startup and verify the first editor receives it.
-  Cancel, time out or replace the view and check that a pending request cannot
-  target a later editor. Materialize a draft by sending its first message and
-  verify that the same board and client stay open.
-- Hide and restore an editor, visit the library manually and reopen. Do not
-  create duplicates. Switch between two chats in one project, manually choose
-  another board, switch projects and return. Check independent last boards and
-  a shared library. Delete one fixture board and verify its chat gets a fresh
-  board rather than the other chat's last editor.
+  The library opens with guidance and no composer, new session or blank board.
+  Verify the previous chat is not bound and the guest has no desktop preload.
+- Create a board. Verify the connected state, an editable example that does
+  not auto-send, and a prompt addressed to a new Agent session. Check that
+  the session is absent from project tasks, search results and tray shortcuts.
+- Start another chat in the assistant and switch back. Check separate drafts,
+  a stable editor client and no change to the canvas. Return to My canvases,
+  create another board and verify that it has its own history. Reject the
+  previous board's session and an ordinary chat. Reopen the first board and
+  check that both conversations remain available without duplicates.
+- Close the view, verify the original chat is restored and old calls are denied.
+  Reopen the library and verify that no board is selected automatically.
 - Start StarAI in light mode over a dark OS and visit the library and asset page.
   A saved dark workbench preference must not override the shell. Follow the system
   and change its scheme, then switch the editor manually through StarAI. Check
   the actual search and canvas surfaces, selection and continued MCP access.
   Verify the independent theme switches are gone but grid and image controls remain.
-- Open a canvas and edit a text node. With a fixture provider, verify the ordinary
+- Open a canvas and edit a text node. With a fixture provider, verify the board
   Agent retains Read and Bash and receives the official MCP catalog. Exercise
   selection, text insertion, a generation flow and status. Reload and check that
   edits survive. Reject stale turns after hiding or changing the editor.
-- Inspect the provider request across editor, library and ordinary chat turns in
-  the same session. Verify the custom persona and unrelated skills remain, while
-  standalone media tools return only after closing the view. Check explicit MCP
-  selection and stale discovery without issuing a real provider request.
+- Inspect the provider request for a connected board, a disconnected board
+  session and an ordinary session. Check that missing access cannot fall back
+  to standalone media generation. Preserve unrelated tools and explicit MCP
+  selections. Accept omitted or null target IDs and reject a different board.
 - Export a generated image, place an edited copy plus audio and video files,
   and reload. Check the source, new node IDs, asset title, image dimensions and
   original bytes. Reject unbound paths, oversized media and stale transfers.

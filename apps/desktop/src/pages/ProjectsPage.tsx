@@ -62,7 +62,8 @@ export function ProjectsPage() {
   const setPage = useAppStore((s) => s.setPage);
   const setSettingsTab = useAppStore((s) => s.setSettingsTab);
   const renameSession = useAppStore((s) => s.renameSession);
-  const sessions = useAppStore((s) => s.sessions);
+  const inventory = useAppStore((s) => s.sessions);
+  const sessions = useMemo(() => inventory.filter(row => !row.canvasId), [inventory]);
   const runningSessions = useAppStore((s) => s.runningSessions);
   const showToast = useAppStore((s) => s.showToast);
   const [recents, setRecents] = useState<RecentProject[]>(() => loadRecentProjects());

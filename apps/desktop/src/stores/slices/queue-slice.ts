@@ -385,8 +385,15 @@ export function createQueueSlice({
     },
 
     sendPrompt: async (content, draft, requestedSessionId, onAccepted, studio) => {
-      let sessionId = requestedSessionId ?? get().activeSessionId;
-      const target = get().sessions.find((session) => session.id === sessionId) ?? (sessionId ? { id: sessionId } : undefined);
+      const current = get();
+      const sessionIdAtSend = requestedSessionId ?? current.activeSessionId;
+      const row = current.sessions.find(session => session.id === sessionIdAtSend);
+      if (current.page === "canvas" || row?.canvasId) {
+        if (!row?.canvasId || current.page !== "canvas" || current.canvasConnectedId !== row.id ||
+          current.activeSessionId !== row.id || current.canvasTarget?.canvasId !== row.canvasId || studio) return false;
+      }
+      let sessionId = sessionIdAtSend;
+      const target = row ?? (sessionId ? { id: sessionId } : undefined);
       if (!sessionAllows(target, "canPrompt")) return false;
       if (studio && (!target || isRemoteSession(target) || !sessionAllows(target, "canConfigureModel")
         || !sessionAllows(target, "canUseLocalTools") || !sessionAllows(target, "canReadWorkspace"))) return false;

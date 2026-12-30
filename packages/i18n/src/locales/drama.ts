@@ -1,4 +1,14 @@
 export const dramaEn = {
+  board: {
+    library: "Create a canvas or open one below. Its assistant connects automatically, and chats stay with that canvas.",
+    assistant: "Canvas assistant", connected: "Connected", connecting: "Connecting…", offline: "Disconnected",
+    exit: "Return to chat", newChat: "New chat", history: "Chats on this canvas",
+    failed: "The assistant couldn’t connect. You can keep editing the canvas and try again.",
+    start: "What would you like to make?", hint: "Describe an idea or select something on the canvas. Pick an example to edit before sending.",
+    ideas: "Start with three ideas", ideasPrompt: "Add three ideas for a summer poster to this canvas, each on its own text card.",
+    arrange: "Organize this canvas", arrangePrompt: "Group the items on this canvas by theme, keeping all the originals.",
+    selection: "Review my selection", selectionPrompt: "Suggest two ways to improve the items I selected. Don’t change them yet.",
+  },
   canvasLoadFailed: "Could not load Infinite Canvas.", selectProject: "Choose a studio project",
   canvasApprove: "Use your StarAI account for this request?", canvasRun: "Generate", canvasBilling: "Billed at your account rate.",
   projectHint: "Episode files are saved in this project. Studio conversations use Agent with full auto permissions.",
@@ -44,6 +54,16 @@ export const dramaEn = {
 };
 
 export const dramaZhCN = {
+  board: {
+    library: "点击「新建画布」或打开已有画布，助手会自动连接。每张画布都有自己的会话记录。",
+    assistant: "画布助手", connected: "已连接", connecting: "正在连接…", offline: "连接已断开",
+    exit: "返回聊天", newChat: "新建会话", history: "这张画布的会话",
+    failed: "助手暂时连不上这张画布。你可以继续编辑画布，稍后重试。",
+    start: "想在画布上做什么？", hint: "说说你的想法，或先选中画布里的内容。点击下面的示例，修改后再发送。",
+    ideas: "写下三个创意", ideasPrompt: "帮我想三个夏日海报创意，在这张画布上分别写成三张文字卡片。",
+    arrange: "整理画布内容", arrangePrompt: "请把画布上的内容按主题分组排列，保留所有原始素材。",
+    selection: "看看我选中的内容", selectionPrompt: "请看看我选中的内容，给出两条改进建议，先不要修改画布。",
+  },
   canvasLoadFailed: "无法加载无限画布。", selectProject: "选择漫剧项目",
   canvasApprove: "使用当前 StarAI 账号生成？", canvasRun: "确认生成", canvasBilling: "按当前账号费率计费。",
   projectHint: "剧集文件保存在所选项目中。漫剧会话使用智能体和全自动模式。",
@@ -88,6 +108,16 @@ export const dramaZhCN = {
 };
 
 export const dramaZhTW = {
+  board: {
+    library: "點選「新增畫布」或開啟現有畫布，助手會自動連線。每張畫布都有自己的對話紀錄。",
+    assistant: "畫布助手", connected: "已連線", connecting: "正在連線…", offline: "連線已中斷",
+    exit: "返回聊天", newChat: "新增對話", history: "這張畫布的對話",
+    failed: "助手暫時無法連上這張畫布。你可以繼續編輯畫布，稍後重試。",
+    start: "想在畫布上做什麼？", hint: "說說你的想法，或先選取畫布裡的內容。點選下面的範例，修改後再送出。",
+    ideas: "寫下三個創意", ideasPrompt: "幫我想三個夏日海報創意，在這張畫布上分別寫成三張文字卡片。",
+    arrange: "整理畫布內容", arrangePrompt: "請把畫布上的內容按主題分組排列，保留所有原始素材。",
+    selection: "看看我選取的內容", selectionPrompt: "請看看我選取的內容，給出兩條改進建議，先不要修改畫布。",
+  },
   canvasLoadFailed: "無法載入無限畫布。", selectProject: "選擇漫劇專案",
   canvasApprove: "使用目前的 StarAI 帳號生成？", canvasRun: "確認生成", canvasBilling: "按目前帳號費率計費。",
   projectHint: "劇集檔案儲存在所選專案中。漫劇工作階段使用智慧體和全自動模式。",

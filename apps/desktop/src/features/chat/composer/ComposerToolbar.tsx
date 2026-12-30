@@ -96,6 +96,7 @@ export function ComposerToolbar({
   workSessionLabel,
 }: ComposerToolbarProps) {
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
+  const inBoard = useAppStore(state => state.page === "canvas");
   const steeringShortcut = keybindingDisplayParts("Alt+Enter", platform).join("+");
   return (
     <div className="composer-toolbar">
@@ -115,7 +116,7 @@ export function ComposerToolbar({
           </TooltipButton>
         </div>
         {localToolsAllowed ? <LiveVoiceControls t={t} workSessionId={workSessionId} /> : null}
-        {!canvas && localToolsAllowed && <ComposerProjectPicker />}
+        {!inBoard && !canvas && localToolsAllowed && <ComposerProjectPicker />}
         {localToolsAllowed ? <ComposerControlSlots side="left" /> : null}
       </div>
 

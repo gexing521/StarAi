@@ -284,7 +284,9 @@ export function AppShell() {
                 </div>
               )}
 
-              <InfiniteCanvasPage visible={page === "canvas"} />
+              <InfiniteCanvasPage visible={page === "canvas"}>
+                <Suspense fallback={<RoutePending />}><ChatSurface visible /></Suspense>
+              </InfiniteCanvasPage>
               <Suspense fallback={<RoutePending />}>
                 {page === "scheduled" ? (
                   <div className="route-surface route-page">
@@ -294,7 +296,7 @@ export function AppShell() {
                   <div className="route-surface route-page">
                     <PluginsPage />
                   </div>
-                ) : page === "chat" || page === "canvas" ? (
+                ) : page === "chat" ? (
                   <ChatSurface visible />
                 ) : null}
               </Suspense>

@@ -208,6 +208,9 @@ export type AppState = {
   notifications: AppNotification[];
   unreadNotificationCount: number;
   page: "chat" | "scheduled" | "plugins" | "canvas";
+  canvasReturn?: { sessionId?: string; draftConfiguration: DraftSessionConfiguration | null };
+  canvasTarget?: { entry: string; canvasId: string; projectPath: string | null };
+  canvasConnectedId?: string;
   /**
    * Settings is a modal dialog over the current page, not a route. The dialog
    * may still wait behind higher-priority startup overlays (guide, notice).

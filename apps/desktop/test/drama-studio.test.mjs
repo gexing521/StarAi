@@ -10,7 +10,7 @@ import { build } from "vite";
 import { exerciseWorkbench } from "./fixtures/infinite-canvas.mjs";
 import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
 
-test("sidebar opens the bundled canvas directly and the separate episode studio still isolates projects", {
+test("sidebar opens the library, board-owned chats connect and the episode studio still isolates projects", {
   skip: process.platform === "linux" && !process.env.DISPLAY && "Electron requires a display",
 }, async () => {
   const root = repositoryRoot();
@@ -34,10 +34,19 @@ test("sidebar opens the bundled canvas directly and the separate episode studio 
       <link rel="stylesheet" href="assets/style.css"><style>*{transition:none!important;animation:none!important}#root{height:100vh}</style>
       <div id="root"></div><script defer src="fixture.js"></script>`);
     await writeFile(join(temp, "preload.cjs"), `const { contextBridge, ipcRenderer } = require("electron");
-if (process.isMainFrame) contextBridge.exposeInMainWorld("canvasView", view => ipcRenderer.invoke("test-view", view));`);
+if (process.isMainFrame) contextBridge.exposeInMainWorld("canvasBridge", {
+  view: view => ipcRenderer.invoke("test-view", view),
+  bind: request => ipcRenderer.invoke("test-bind", request),
+  create: input => ipcRenderer.invoke("test-create", input),
+  on: (channel, listener) => {
+    const onEvent = (_, value) => listener(value);
+    ipcRenderer.on(channel, onEvent);
+    return () => ipcRenderer.removeListener(channel, onEvent);
+  },
+});`);
     await writeFile(join(temp, "main.cjs"), `
 const { app, BrowserWindow, nativeTheme, protocol, session, ipcMain } = require("electron");
-const { CANVAS_SCHEME_PRIVILEGES, installInfiniteCanvasProtocol, setCanvasView, canvasMcp } = require("./canvas.cjs");
+const { CANVAS_SCHEME_PRIVILEGES, installInfiniteCanvasProtocol, setCanvasView, bindCanvasSession, canvasMcp } = require("./canvas.cjs");
 protocol.registerSchemesAsPrivileged([CANVAS_SCHEME_PRIVILEGES]);
 const { join } = require("node:path");
 app.commandLine.appendSwitch("force-prefers-reduced-motion");
@@ -45,17 +54,15 @@ app.setPath("userData", join(__dirname, "profile"));
 app.whenReady().then(async () => {
   nativeTheme.themeSource = "dark"; // StarAI starts light, independently of the OS.
   const canvas = installInfiniteCanvasProtocol(join(__dirname, "data"), ${JSON.stringify(join(desktop, "resources"))});
-  const startup = new Map();
-  ipcMain.handle("test-view", (event, view) => {
-    const launch = setCanvasView(view, event.sender);
-    if (view?.sessionId === "parallel" && !startup.has("parallel")) {
-      if (canvasMcp.capture("a") || canvasMcp.capture("parallel")) throw Error("Retained stale target on switch");
-      const prepare = canvasMcp.preparePrompt("parallel");
-      if (!prepare) throw Error("No pending prompt during startup");
-      startup.set("parallel", prepare("immediate", { projectPath: "/a", sidecarParams: {} }, __dirname, []));
-    }
-    return launch;
+  const rows = new Map([["a", { id: "a", projectPath: "/a", mode: "agent" }]]);
+  ipcMain.handle("test-view", (event, view) => setCanvasView(view, event.sender));
+  ipcMain.handle("test-create", (_, input) => {
+    if (!input.canvasId || input.mode !== "agent") throw Error("Ordinary chat creation from canvas");
+    const row = { ...input, id: "board-chat-" + rows.size, messageCount: 0, updatedAt: new Date().toISOString() };
+    rows.set(row.id, row);
+    return { session: row };
   });
+  ipcMain.handle("test-bind", (event, input) => bindCanvasSession(input, event.sender, async id => rows.get(id)));
   session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*"] }, (_, next) => next({cancel:true}));
   const win = new BrowserWindow({ show: false, width: 1280, height: 800, useContentSize: true,
     webPreferences: { sandbox: true, backgroundThrottling: false, preload: join(__dirname, "preload.cjs") } });
@@ -63,7 +70,7 @@ app.whenReady().then(async () => {
   wc.on('console-message', (e) => { if (e.level === 'error') console.error(e.message.slice(0, 340)); });
   await win.loadFile(join(__dirname, 'index.html'));
   await Promise.all([
-    (${exerciseWorkbench.toString()})(wc, canvasMcp, join(__dirname, "data", "scratch", "a"), startup),
+    (${exerciseWorkbench.toString()})(wc, canvasMcp, join(__dirname, "data", "scratch", "board-chat-1"), rows),
     wc.executeJavaScript('window.studioTest').then(ok => { if (!ok) throw Error('Studio did not run'); }),
   ]);
   win.destroy();

@@ -83,8 +83,9 @@ storage, Target and network-interception methods remain denied.
   data requests and WebSockets, which also require the exact guest origin. No open
   network proxy, server-side model scripts, third-party CLI plugins or guest MCP
   entry point. Rust permission checks apply before Main checks the active turn,
-  session, project, visible frame, client and canvas identity. A bookmark is
-  only a navigation hint. Match the current document's socket client and named
+  session, project, visible frame, client and canvas identity. Main verifies the
+  Host's persisted local board ownership and Agent mode, never a bookmark,
+  draft or a caller's claim. Match the current document's socket client and named
   frame's editor route before admitting a turn. Ignore old documents' presence
   and disconnect events, even in a shared CLI process. A pending entry cannot
   follow a later mount or conversation. The iframe sandbox

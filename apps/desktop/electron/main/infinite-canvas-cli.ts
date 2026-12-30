@@ -8,7 +8,7 @@ import { minimalChildEnv } from "./child-process-env.ts";
 export const CANVAS_ORIGIN = "pi-canvas://workbench";
 export type CanvasTarget = { clientId: string; projectId: string };
 export type CanvasEndpoint = { url: string; token: string; socketKey: string };
-export type CanvasOwner = Pick<WorkbenchView, "sessionId" | "projectPath">;
+export type CanvasOwner = WorkbenchView & { sessionId: string };
 export function isCanvasId(value: unknown): value is string {
   return typeof value === "string" && /^[\w-]{1,160}$/.test(value);
 }

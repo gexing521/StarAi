@@ -634,9 +634,10 @@ export function registerAgentIpc({
         emitAgentEvent({ sessionId: req.sessionId, turnId: durableTurnId, ts: Date.now(), event: { type: "message_end", message: completion } });
         if (getHost() !== host || getSidecar() !== sidecar || !isTurnDispatchable(req.sessionId, durableTurnId)) throw new Error("Background continuation dispatch expired");
       }
-      const canvasTools = captureCanvas && !session.remoteWorkspace && session.capabilities?.canUseLocalTools !== false &&
+      const canvasTools = session.canvasId && captureCanvas && !session.remoteWorkspace && session.capabilities?.canUseLocalTools !== false &&
         !preparedMode?.modeTurn && promptMode === "agent" && !session.employeeId
-        ? await captureCanvas(durableTurnId, launch, dataDir, preparedAttachments, mcpExpansion) : undefined;
+        ? await captureCanvas(durableTurnId, launch, dataDir, preparedAttachments, mcpExpansion, session.canvasId)
+        : session.canvasId ? { canvasWorkflow: "unavailable" as const } : undefined;
       if (captureCanvas && (getHost() !== host || getSidecar() !== sidecar || !isTurnDispatchable(req.sessionId, durableTurnId))) {
         throw new Error("Canvas prompt admission expired");
       }
