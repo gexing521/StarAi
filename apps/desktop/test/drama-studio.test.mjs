@@ -19,6 +19,7 @@ test("sidebar opens the library, board-owned chats connect and the episode studi
   try {
     await bundle({ stdin: { contents: `export * from './infinite-canvas-protocol.ts'; export * from './infinite-canvas-mcp.ts'; export * from './ipc/star-ai-ipc.ts';`,
       resolveDir: join(desktop, "electron/main") },
+      define: { "import.meta.url": JSON.stringify(new URL("../electron/main/builtin-skills.ts", import.meta.url).href) },
       // Bundle the actual path resolver without pulling the ESM-only Agent sidecar into this CJS harness.
       alias: { "@pi-desktop/host-runtime": join(root, "packages/host-runtime/src/workspace-files.ts"),
         "@pi-desktop/agent-runtime": join(root, "packages/agent-runtime/src/image-generation/download.ts") },

@@ -14,10 +14,10 @@ Bundle the pinned upstream CLI, workbench, instructions, JavaScript dependencies
 
 ```text
 Board ChatSurface → built-in Agent → Rust Host authorization → Main MCP client
-    → CLI /mcp → upstream WebSocket bridge → visible editor → CLI storage
+    → CLI /mcp → upstream WebSocket bridge → bound editor → CLI storage
 ```
 
-Main supplies the official catalog to the foreground local Agent turn, not to a second chat. The existing MCP tool dispatcher admits only the embedded server's known tools and the captured turn, session, desktop project, client and canvas. Capture precedes asynchronous prompt admission. Closing the view, changing the target, disconnecting or aborting revokes access. The library alone has no target. Explicit selections of other MCP servers retain their original behavior.
+Main supplies the official catalog to the foreground local Agent turn, not to a second chat. The existing MCP tool dispatcher admits only the embedded server's known tools and the captured turn, session, desktop project, client and canvas. Capture precedes asynchronous prompt admission. Changing the target, disconnecting or aborting revokes access. The library alone has no target. Explicit selections of other MCP servers retain their original behavior.
 
 Keep `pi-canvas://workbench` as an isolated gateway, not a static distribution. Only Main holds the child's HTTP bearer. Guest data requests and socket handshakes use a different ephemeral instance key, so delayed writes cannot follow a project switch. Do not forward guest authentication, redirects, general networking, plugin execution, model administration or direct tool calls. Keep channel scripts in the sandbox. StarAI generation uses the existing per-request port. Main owns the decision to submit each request. Neither the CLI nor the guest gets the desktop login.
 
@@ -27,11 +27,23 @@ A conversation bookmark could neither distinguish a general chat from a board ch
 
 Only the named editor route with a matching current socket can request a binding. Main verifies the Host's local project, board and direct Agent session before probing MCP discovery. This adds a round trip before enabling the composer, but avoids advertising a connection that only loaded the UI. Keep the document and editor selection while changing chats. Revoke the previous binding immediately and discard stale acknowledgements. The library and ordinary chats have no board target.
 
+### Background turns
+
+Hiding the canvas route restores ordinary navigation and closes admission for
+new board prompts. An active turn or a pending media request keeps its original
+iframe and client. The existing turn can still edit its board, submit authorized
+generations and poll for completion. Main checks the turn, session, project,
+client and board on the same paths as in the foreground. A hidden frame cannot
+initiate manual generation. Reopening the same project reuses the mount and
+revalidates the original chat without resetting the turn or its timers.
+An idle exit releases the binding. Returning to the library, loading another
+editor, changing the canvas project or losing the socket still invalidates it.
+
 ### Generation approval and withdrawal
 
-A second native dialog interrupts a generation that the Host has already authorized. Skip that dialog only when Main can tie the generation to the authorized Agent operation in the current chat and visible board. Opening an editor or starting a turn grants no blanket approval. Manual StarAI requests still require native confirmation. Both paths retain account, model, input and pricing checks.
+A second native dialog interrupts a generation that the Host has already authorized. Skip that dialog only when Main can tie the generation to the authorized Agent operation in the original chat and bound board. Opening an editor or starting a turn grants no blanket approval. Manual StarAI requests still require native confirmation. Both paths retain account, model, input and pricing checks.
 
-Users can withdraw Agent image and video requests during a five-second countdown before submission. Never retry a withdrawn request automatically. Once generation starts, cancellation is unavailable. The editor continues to receive the result even if the user stops the Agent turn. This keeps a paid result accessible while the canvas remains open. Recovery after closing the canvas or quitting the app is outside this guarantee.
+Users can withdraw Agent image and video requests during a five-second countdown before submission. Never retry a withdrawn request automatically. Once generation starts, cancellation is unavailable. The editor continues to receive the result even if the user stops the Agent turn. This keeps a paid result accessible while the canvas remains open. Recovery after destroying the editor or quitting the app is outside this guarantee.
 
 ### Canvas-specific Agent workflow
 

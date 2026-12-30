@@ -169,6 +169,10 @@ test("MCP waits before opening the transport, rechecks admission and stops on ca
     await call(status, nodes("clip"));
     const second = call(status, nodes("clip"));
     const duplicate = call(status, nodes("clip"));
+    assert.ok(mcp.background());
+    assert.equal(mcp.capture("chat"), undefined);
+    assert.equal(mcp.preparePrompt("chat"), undefined);
+    assert.equal(mcp.resume("unrelated"), false);
     tick(59_999);
     await pending(second);
     await call(read);
@@ -177,10 +181,14 @@ test("MCP waits before opening the transport, rechecks admission and stops on ca
     assert.deepEqual(await second, await duplicate);
     assert.deepEqual(calls, [status, read, status]);
 
+    assert.ok(mcp.resume("chat"));
     const final = call(status, nodes("clip"));
     await pending(final);
-    if (end === "cancel") mcp.cancel("chat");
-    else mcp.present({ ...binding, projectId: "elsewhere" });
+    assert.ok(mcp.background());
+    if (end === "cancel") {
+      mcp.cancel("chat");
+      assert.ok(mcp.resume("chat"));
+    } else mcp.present({ ...binding, projectId: "elsewhere" });
     await assert.rejects(final, end === "cancel" ? { code: "TOOL_ABORTED" } : { errorCode: "CANVAS_CHANGED" });
     assert.deepEqual(calls, [status, read, status]);
   }

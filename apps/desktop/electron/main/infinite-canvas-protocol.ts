@@ -86,8 +86,9 @@ export function installInfiniteCanvasProtocol(dataDir: string,
   let contents: WebContents | undefined;
   let serial = Promise.resolve();
   let disposed = false;
+  let hidden = false;
 
-  function editorVisible(entry: Mount, projectId: string) {
+  function editorMounted(entry: Mount, projectId: string) {
     return contents && !contents.isDestroyed() && contents.mainFrame.frames.some(frame =>
       frame.name === entry.id && frame.url.split(/[?#]/)[0] === `${CANVAS_ORIGIN}/canvas/${projectId}`);
   }
@@ -99,7 +100,7 @@ export function installInfiniteCanvasProtocol(dataDir: string,
   function refresh() {
     const entry = mount;
     if (!entry || !service || !owner || !contents || contents.isDestroyed()) return;
-    const canvasId = entry.clientId && entry.projectId && editorVisible(entry, entry.projectId) ? entry.projectId : null;
+    const canvasId = entry.clientId && entry.projectId && editorMounted(entry, entry.projectId) ? entry.projectId : null;
     if (entry.target?.canvasId === canvasId && entry.target.disconnected === entry.disconnected) return;
     revoke();
     entry.target = { entry: entry.id, canvasId, disconnected: entry.disconnected };
@@ -109,18 +110,24 @@ export function installInfiniteCanvasProtocol(dataDir: string,
     const entry = mount;
     const { sessionId, canvasId } = request;
     if (!entry || !owner || !service || web !== contents || entry.id !== request.entry ||
-      entry.target?.canvasId !== canvasId || !entry.clientId || !editorVisible(entry, canvasId)) return false;
-    revoke();
-    if (sessionId === null) return true;
+      entry.target?.canvasId !== canvasId || !entry.clientId || !editorMounted(entry, canvasId)) return false;
+    if (sessionId === null) {
+      revoke();
+      return true;
+    }
+    if (hidden) return false;
+    const resuming = canvasMcp.backgroundSession === sessionId;
+    if (!resuming) revoke();
     const revision = bindingRevision;
     const { clientId } = entry;
     const visible = () => revision === bindingRevision && mount === entry && !!owner && entry.clientId === clientId &&
-      entry.projectId === canvasId && !!editorVisible(entry, canvasId);
+      entry.projectId === canvasId && !!editorMounted(entry, canvasId);
     const session = await read(sessionId);
-    if (!visible() || !session || session.id !== sessionId || session.canvasId !== canvasId ||
+    if (hidden || !visible() || !session || session.id !== sessionId || session.canvasId !== canvasId ||
       (session.projectPath ?? null) !== service.projectPath || session.mode !== "agent" || session.remoteWorkspace ||
       session.scheduledRun || session.worktree || (session.source && session.source !== "desktop") ||
       (session.sessionKind && session.sessionKind !== "direct") || session.capabilities?.canUseLocalTools === false) return false;
+    if (resuming) return canvasMcp.resume(sessionId);
     return canvasMcp.connect({ sessionId, projectPath: service.projectPath, clientId, projectId: canvasId, service, visible });
   }
   function hide() {
@@ -151,9 +158,16 @@ export function installInfiniteCanvasProtocol(dataDir: string,
       web.once("did-navigate", detach);
       web.on("did-navigate-in-page", refresh);
     }
+    hidden = !view;
     if (!view || disposed) {
+      // Route changes leave the iframe mounted. Its exact client, board and
+      // Host-authorized turn remain valid, but no new prompt may start here.
+      if (!disposed && canvasMcp.background()) return Promise.resolve(null);
       hide();
       return Promise.resolve(null);
+    }
+    if (mount && owner?.projectPath === view.projectPath && canvasMcp.backgroundSession) {
+      return Promise.resolve(mount.id);
     }
     revoke();
     owner = view;

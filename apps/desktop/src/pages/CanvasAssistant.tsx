@@ -14,7 +14,12 @@ function sessionsFor(board: Board, inventory = useAppStore.getState().sessions) 
 }
 
 /** Never send the first message, adopt a home draft or copy another conversation's history. */
-export function CanvasAssistant({ board, children }: { board: Board; children: ReactNode }) {
+export function CanvasAssistant({ board, resumeId, pendingMedia, children }: {
+  board: Board;
+  resumeId?: string;
+  pendingMedia: ReadonlySet<() => void>;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
   const active = useAppStore(state => state.activeSessionId);
   const connected = useAppStore(state => state.canvasConnectedId);
@@ -57,9 +62,12 @@ export function CanvasAssistant({ board, children }: { board: Board; children: R
   useLayoutEffect(() => {
     // Defer through the StrictMode mount rehearsal, before creating a durable row.
     let live = true;
-    queueMicrotask(() => { if (live) void choose(sessionsFor(board)[0]?.id); });
+    queueMicrotask(() => {
+      if (!live) return;
+      void choose(resumeId ?? sessionsFor(board)[0]?.id);
+    });
     return () => { live = false; sequence.current++; };
-  }, [board, choose]);
+  }, [board, choose, resumeId]);
 
   // Session forks also change the active owner. Bind only after selection has committed.
   const id = selected?.id;
@@ -75,10 +83,13 @@ export function CanvasAssistant({ board, children }: { board: Board; children: R
     }).catch(() => { if (live) setFailed(true); });
     return () => {
       live = false;
-      if (useAppStore.getState().canvasConnectedId === id) useAppStore.setState({ canvasConnectedId: undefined });
+      const state = useAppStore.getState();
+      if (state.canvasConnectedId === id) useAppStore.setState({ canvasConnectedId: undefined });
+      // A submitted job still needs its original editor after the chat stops.
+      if (state.page !== "canvas" && (state.runningSessions[id] || pendingMedia.size)) return;
       void api.workbenchBind({ ...request, sessionId: null }).catch(console.error);
     };
-  }, [board, id, switching, failed]);
+  }, [board, id, switching, failed, pendingMedia]);
 
   async function removeChat(target: string) {
     const current = sequence.current;

@@ -22,7 +22,15 @@
   Delete the active chat and check that the most recent remaining chat connects.
   Delete the last one and verify a fresh empty chat, unchanged nodes and editor
   client, and no changes to other boards or ordinary sessions.
-- Close the view, verify the original chat is restored and old calls are denied.
+- During an Agent image and video countdown, close the canvas route. Verify
+  the ordinary chat returns, a background edit succeeds on the same board,
+  and manual generation and new prompt admission are blocked. Confirm one
+  submission per request. Reopen the canvas and verify the exact editor
+  client, history selection and turn survive. Check a pending video status
+  call keeps its original deadline. After stopping the Agent with submitted
+  media pending, open Plugins and let the results arrive in the background.
+  Reopen the editor and verify both original nodes received the results.
+- Close an idle view, verify the original chat is restored and old calls are denied.
   Reopen the library and verify that no board is selected automatically.
 - Start StarAI in light mode over a dark OS and visit the library and asset page.
   A saved dark workbench preference must not override the shell. Follow the system
@@ -32,7 +40,7 @@
 - Open a canvas and edit a text node. With a fixture provider, verify the board
   Agent retains Read and Bash and receives the official MCP catalog. Exercise
   selection, text insertion, a generation flow and status. Reload and check that
-  edits survive. Reject stale turns after hiding or changing the editor.
+  edits survive. Reject stale turns after disconnecting or changing the editor.
 - Ask for a shot plan without a skill mention. Check the fixture provider's
   first system prompt and subsequent tool round for one copy of the enabled
   `pi-desktop/manju-laoli` creative guidance. Keep the user's message and

@@ -185,6 +185,10 @@ async function run() {
   Object.assign(window, {
     workbenchComplete: exercise.resolve,
     activeChat: () => useAppStore.getState().activeSessionId,
+    setBoardRunning: (id: string, running: boolean) => useAppStore.setState(state => ({
+      runningSessions: { ...state.runningSessions, [id]: running },
+      isRunning: state.activeSessionId === id ? running : state.isRunning,
+    })),
     checkChat: async () => {
       const state = useAppStore.getState();
       check(state.activeSessionId === "board-chat-1" && !capture.length, "wrong owner or example sent automatically");

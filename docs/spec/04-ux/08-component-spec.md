@@ -14,8 +14,10 @@ latest update, and marks the current chat. Show search above six entries.
 Allow renaming and confirmed deletion directly on each row. Keep the active
 draft when managing another row. Deleting the current chat selects the most
 recent remaining chat or starts an empty one. Preserve the board and its nodes.
-**My canvases** returns to the library. Closing the view
-restores the original chat or draft and revokes the editor's tool access.
+**My canvases** returns to the library and releases the editor. Leaving the
+canvas route restores the original chat or draft. While a turn or media request
+is running, keep the editor in the background and restore that board and chat
+on return to the same project. An idle exit still reopens at the library.
 The library, asset browser, editor and other embedded pages use StarAI's resolved
 light or dark scheme at first paint and on changes, including system and plugin
 base themes. Do not restore a separate guest theme or reload the iframe to switch

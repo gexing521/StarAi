@@ -56,7 +56,11 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
     const contents = window.webContents;
     contents.once("destroyed", abort);
     contents.once("render-process-gone", abort);
-    contents.once("did-start-loading", abort);
+    // Another page can load its own child frames while the editor is hidden.
+    const onNavigation = (event: Electron.WebContentsDidStartNavigationEventParams) => {
+      if (event.isMainFrame && !event.isSameDocument) abort();
+    };
+    contents.on("did-start-navigation", onNavigation);
     // A turn or renderer request may withdraw pending work. Once a media
     // submission starts, keep polling for the original editor until teardown.
     let submitted = false;
@@ -79,7 +83,7 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
       pending.delete(id);
       contents.off("destroyed", abort);
       contents.off("render-process-gone", abort);
-      contents.off("did-start-loading", abort);
+      contents.off("did-start-navigation", onNavigation);
     }
   });
   handle(IPC.invoke.workbenchSettled, id => canvasMcp.generationSettled(id));

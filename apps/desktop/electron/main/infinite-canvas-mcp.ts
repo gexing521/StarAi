@@ -124,6 +124,23 @@ export class CanvasMcp {
     this.target = binding;
   }
 
+  /** Stop admitting prompts without closing the original turn's client or pollers. */
+  background() {
+    if (!this.target?.visible()) return false;
+    this.viewSession = null;
+    return true;
+  }
+
+  get backgroundSession() {
+    return this.viewSession === null && this.target?.visible() ? this.target.sessionId : undefined;
+  }
+
+  resume(sessionId: string) {
+    if (this.backgroundSession !== sessionId) return false;
+    this.viewSession = sessionId;
+    return true;
+  }
+
   cancel(sessionId: string) {
     if (this.viewSession === sessionId) this.finishOpening();
     if (this.target?.sessionId === sessionId) this.endTurn();
@@ -176,7 +193,7 @@ export class CanvasMcp {
   /** Capture before prompt admission starts. Never retarget across an await. */
   capture(sessionId: string) {
     const target = this.target;
-    if (!sessionId || target?.sessionId !== sessionId || !target.visible()) return;
+    if (!sessionId || this.viewSession !== sessionId || target?.sessionId !== sessionId || !target.visible()) return;
     return async (turnId: string, projectPath: string | undefined, existing: readonly { name: string }[] = [], roots?: MediaRoots) => {
       if (target !== this.target || !target.visible() || target.projectPath !== (projectPath ?? null)) return;
       this.cancel(sessionId);

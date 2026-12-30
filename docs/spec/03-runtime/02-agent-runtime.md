@@ -6,7 +6,9 @@ runtime binding, never persisted as a user message, persona or global preference
 Only `editor` includes the captured MCP catalog. Both states omit standalone
 image, video and audio generators, the corresponding bundled generation skills
 and the CodeMode image helper. Missing editor access must not authorize a fallback.
-Closing the view restores the ordinary catalog on the next prompt. Preserve user
+Leaving the route prevents new editor admissions. Keep the existing turn and
+its polling deadlines bound to the original live editor until completion,
+cancellation, disconnection or target replacement. Preserve user
 instructions, other skills, file tools, permissions and explicit MCP selections.
 
 Ordinary sessions never receive the board catalog. Only a session with a matching

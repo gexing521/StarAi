@@ -188,9 +188,31 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
       await withdrawal(flow);
       flows.push(flow);
     }
+    // Leave during the withdrawal window. The same Agent must keep its editor
+    // through delayed submission, a background write and foreground reattachment.
+    await host(`window.setBoardRunning('${chat}', true); document.querySelector('.close-canvas').click()`);
+    await until(async () => !mcp.capture(chat) && await host(`window.activeChat() === 'a' && !document.querySelector('.canvas-assistant')`),
+      "Background editor still accepts new prompts");
+    await denied(call("canvas_get_state", {}, "other-turn"));
+    if (mcp.preparePrompt(chat)) throw Error("A hidden editor admitted another prompt");
+    const blocked = await evaluate(`new Promise(resolve => {
+      const {port1, port2} = new MessageChannel();
+      port1.onmessage = ({data}) => { port1.close(); resolve(!!data.error); };
+      parent.postMessage({type:"starai:generate", payload:{kind:"image", prompt:"manual"}}, "*", [port2]);
+    })`);
+    if (!blocked || generation.dialogs) throw Error("Manual background generation was allowed");
+    const background = await call("canvas_create_text_nodes", { items: [{ text: "background-shot" }] });
+    if (!background.createdNodeIds?.length) throw Error("Background edit failed");
     await until(() => generation.submitted.length >= 2, "Image and video did not reach StarAI");
     if (generation.requests.length !== 2 || generation.submitted.slice().sort().join() !== "image,video" ||
         generation.requests.some(({ kind, at }) => at - started[kind] < 4_950)) throw Error("Missing or premature submission");
+    await host(`document.querySelector('[data-nav="drama"]').click()`);
+    await connected(chat);
+    if (await evaluate("window.canvasSocket.clientId") !== firstClient ||
+        !(await call("canvas_get_nodes", { ids: background.createdNodeIds })).nodes.length) {
+      throw Error("Reopening replaced the original editor or turn");
+    }
+    await host(`window.setBoardRunning('${chat}', false)`);
     for (const flow of flows) {
       await showNode(flow);
       const node = `document.querySelector('[data-node-id="${flow.submittedNodeIds[0]}"]')`;
@@ -202,7 +224,14 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     if (generation.aborted.length) throw Error("Late IPC cancellation aborted a submitted job");
     mcp.cancel(chat);
     if (generation.aborted.length) throw Error("Stopping the Agent aborted a submitted job");
+    await host(`document.querySelector('[data-nav="plugins"]').click()`);
+    await until(async () => !mcp.capture(chat) && await host(`!document.querySelector('.canvas-assistant')`),
+      "Plugin navigation left the composer bound");
     generation.results.resolve();
+    await wait(`!document.body.textContent.includes('生成中')`, "Background results did not settle");
+    await host(`document.querySelector('[data-nav="drama"]').click()`);
+    await connected(chat);
+    if (await evaluate("window.canvasSocket.clientId") !== firstClient) throw Error("Lost the submitted media owner");
     const next = await until(() => mcp.capture(chat), "No editor after stopping the Agent");
     activeTurn = "after-submit";
     await next(activeTurn, "/a", [], { dataDir: join(scratch, "../..") });
@@ -314,7 +343,7 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
 
   } catch (error) {
     console.error(await wc.executeJavaScript("document.body.innerText.slice(0, 620)"));
-    console.error(guest()?.url, await guest()?.executeJavaScript("document.body.innerText.slice(-480)").catch(() => "No active guest"));
+    console.error(guest()?.url, await guest()?.executeJavaScript("document.querySelector('#root')?.innerText.slice(-480)").catch(() => "No active guest"));
     throw error;
   }
   await wc.executeJavaScript("window.workbenchComplete()");
