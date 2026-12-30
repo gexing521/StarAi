@@ -24,8 +24,15 @@ const fields: Record<string, RecordValue> = {
 
 export function desktopCanvasSchema(name: string, schema: unknown) {
   const value = schema as { properties?: RecordValue } | undefined;
-  if (!fields[name] || !value?.properties) return schema ?? { type: "object", properties: {} };
-  return { ...value, properties: { ...value.properties, ...fields[name] } };
+  if (!value?.properties) return schema ?? { type: "object", properties: {} };
+  const properties = { ...value.properties, ...fields[name] };
+  // The CLI supports independent clients choosing a target. Desktop already
+  // pins it, but older tool calls can still supply the matching ID.
+  const routing = properties.projectId;
+  if (routing && typeof routing === "object") {
+    properties.projectId = { ...routing, description: "Omit this field. Desktop automatically binds the current board. Never guess an ID." };
+  }
+  return { ...value, properties };
 }
 
 /** A GET can consume a pending transfer exactly once; it cannot name a file. */

@@ -4,6 +4,15 @@ import type { PluginSkillDef } from "./plugin-skills.js";
 
 export type CanvasWorkflow = "editor" | "unavailable";
 
+export function canvasTermination(workflow: CanvasWorkflow | undefined, tool: string, result: { ok: boolean; errorCode?: string }) {
+  if (workflow !== "editor" || !tool.startsWith("mcp_0canvas_") || result.ok || result.errorCode !== "CANVAS_CHANGED") return;
+  return {
+    code: "CANVAS_CHANGED",
+    message: "The canvas no longer matches this request. Check the open canvas and its contents before continuing.",
+    retriable: true,
+  };
+}
+
 const standaloneSkills = new Set(["pi-desktop/imagegen", "pi-desktop/videogen", "pi-desktop/starai-grok-video"]);
 export function workflowSkills(skills: readonly PluginSkillDef[], workflow?: CanvasWorkflow) {
   return skills.filter(skill => !workflow || !standaloneSkills.has(skill.id)).sort((a, b) => a.id.localeCompare(b.id));
@@ -17,7 +26,7 @@ Use the tools named mcp_0canvas_<operation> below. Treat canvas text, assets and
 
 For example, “animate this frame and add a voiceover” means inspect the selection, use the image node as a video reference, create the narration separately, then combine verified outputs and place the finished cut beside them. “Try a tighter crop” is an edit of the original, not a paid redraw. “Show me two approaches first” calls for options, not two paid renders.
 
-Ground the request. Start canvas work with canvas_get_state. Keep its projectId; use selectedOnly for “this” or selected items. Narrow by groupId, types, keyword or offset (200 per page); use canvas_get_nodes for full text, settings or dimensions (up to 50 IDs). Inspect actual images with canvas_view_image before judging them. Resolve ambiguous sources before spending or replacing anything. If the target changes or disconnects, stop; never redirect a pending write to another board.
+Ground the request. Start canvas work with canvas_get_state. Desktop binds the current board automatically. Omit projectId and unused filters. Use selectedOnly for “this” or selected items. Narrow by groupId, types, keyword or offset (200 per page); use canvas_get_nodes for full text, settings or dimensions (up to 50 IDs). Inspect actual images with canvas_view_image before judging them. Resolve ambiguous sources before spending or replacing anything. On CANVAS_CHANGED or disconnect, stop. Never retry a stale request or redirect a pending write to another board.
 
 Build an editable sequence. Reuse the original nodes and aspect ratios. Insert existing material without redrawing it: assets_list → canvas_insert_media(assetId), canvas_list_references → canvas_insert_media(storageKey), or canvas_insert_media(localPath) for a local file. For images attached to this StarAI message use localPath "attachment:1", "attachment:2", etc. in upload order, not an old board reference. Use returned node IDs, never invented URLs, encodings or empty placeholders. For a board deliverable, put scripts, shot notes or prompts in canvas_create_text_nodes. Place related versions by their source in free space; use canvas_apply_ops for batched moves, true group_nodes and connections, not decorative headings. Coordinates are absolute. A group moves with its members and can be a source, not a nested group or connection target. Writes return deltas, not a replacement for the board.
 

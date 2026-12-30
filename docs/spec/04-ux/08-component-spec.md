@@ -8,8 +8,13 @@ Agent chat, or create one if there is none. Show the assistant beside the editor
 or below it in narrow windows. Display connection state and a retry action.
 Only show the composer after the connection check succeeds. Examples fill an
 editable draft without submitting it. **New chat** starts a separate history
-on this board without reloading the editor. Limit the history picker to this
-board and library. **My canvases** returns to the library. Closing the view
+on this board without reloading the editor. Show the current title and a
+**History** button. Its list is scoped to this board and library, ordered by
+latest update, and marks the current chat. Show search above six entries.
+Allow renaming and confirmed deletion directly on each row. Keep the active
+draft when managing another row. Deleting the current chat selects the most
+recent remaining chat or starts an empty one. Preserve the board and its nodes.
+**My canvases** returns to the library. Closing the view
 restores the original chat or draft and revokes the editor's tool access.
 The library, asset browser, editor and other embedded pages use StarAI's resolved
 light or dark scheme at first paint and on changes, including system and plugin

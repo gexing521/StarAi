@@ -1,14 +1,15 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpLeft, LayoutGrid, MessageSquarePlus, Scan, Sparkles, StickyNote } from "lucide-react";
-import { Button, Select } from "../components/ui";
+import { CanvasChatHistory } from "./CanvasChatHistory";
+import { Button } from "../components/ui";
 import { api } from "../lib/api";
 import { persistSessionAndSelect, useAppStore } from "../stores/app-store";
 import { belongsToBoard, type Board } from "../stores/runtime/canvas-navigation";
 import type { ReactNode } from "react";
 
-function sessionsFor(board: Board) {
-  return useAppStore.getState().sessions.filter(row => belongsToBoard(row, board))
+function sessionsFor(board: Board, inventory = useAppStore.getState().sessions) {
+  return inventory.filter(row => belongsToBoard(row, board))
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }
 
@@ -18,11 +19,11 @@ export function CanvasAssistant({ board, children }: { board: Board; children: R
   const active = useAppStore(state => state.activeSessionId);
   const connected = useAppStore(state => state.canvasConnectedId);
   const inventory = useAppStore(state => state.sessions);
-  const running = useAppStore(state => state.isRunning);
+  const running = useAppStore(state => state.isRunning || (!!active && !!state.runningSessions[active]));
   const [failed, setFailed] = useState(false);
   const [switching, setSwitching] = useState(false);
   const sequence = useRef(0);
-  const rows = inventory.filter(row => belongsToBoard(row, board));
+  const rows = sessionsFor(board, inventory);
   const selected = rows.find(row => row.id === active);
   const ready = !!selected && connected === selected.id && !switching;
 
@@ -79,6 +80,20 @@ export function CanvasAssistant({ board, children }: { board: Board; children: R
     };
   }, [board, id, switching, failed]);
 
+  async function removeChat(target: string) {
+    const current = sequence.current;
+    try {
+      await useAppStore.getState().deleteSession(target);
+    } finally {
+      // The Host may have deleted the row even if the subsequent refresh failed.
+      const next = useAppStore.getState();
+      if (current === sequence.current && next.page === "canvas" && next.canvasTarget === board &&
+        target === id && !next.activeSessionId && !next.sessions.some(row => row.id === target)) {
+        await choose(sessionsFor(board)[0]?.id);
+      }
+    }
+  }
+
   return <aside className="canvas-assistant" aria-label={t("drama.board.assistant")}>
     <header className="canvas-agent-header">
       <div className="canvas-agent-row">
@@ -89,12 +104,8 @@ export function CanvasAssistant({ board, children }: { board: Board; children: R
         <Button className="canvas-new-chat" variant="ghost" size="sm" disabled={!ready || running}
           onClick={() => void choose()}><MessageSquarePlus size={15} aria-hidden />{t("drama.board.newChat")}</Button>
       </div>
-      {rows.length > 0 && <Select aria-label={t("drama.board.history")} className="canvas-history" value={id ?? ""}
-        disabled={running || switching} onChange={event => void choose(event.target.value)}>
-        {rows.map((row, index) => <option key={row.id} value={row.id}>
-          {`${rows.length - index} · ${row.title || t("drama.board.newChat")}`}
-        </option>)}
-      </Select>}
+      {rows.length > 0 && <CanvasChatHistory board={board} rows={rows} selected={selected}
+        disabled={running || switching} choose={choose} remove={removeChat} />}
     </header>
     {ready ? children : <div className="canvas-agent-wait" role="status">
       {failed ? <>{t("drama.board.failed")}<Button size="sm" onClick={() => void choose(id ?? sessionsFor(board)[0]?.id)}>

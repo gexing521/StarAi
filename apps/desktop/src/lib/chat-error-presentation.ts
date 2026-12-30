@@ -120,7 +120,9 @@ export function resolveChatErrorPresentation(
     isStreamInterruptedError(input);
 
   let summaryKey = code ? `errors.${code}` : "chat.responseFailed";
-  if (certificateFailure) {
+  if (code === "CANVAS_CHANGED") {
+    summaryKey = "drama.board.changed";
+  } else if (certificateFailure) {
     summaryKey = "errors.providerCertificate";
   } else if (quotaExhausted) {
     summaryKey = "errors.quotaExhausted";

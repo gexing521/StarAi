@@ -2514,7 +2514,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       agent: Agent;
       scopeDelegateTools: (tools: AgentTool[], definition: SubagentDefinition, owner: string) => AgentTool[];
       resetRunRecoveryState: () => void;
-      pendingMutationTermination?: unknown;
+      pendingToolTermination?: unknown;
     };
     const edit = internal.agent.state.tools.find((tool) => tool.name === "Edit")!;
     const definition: SubagentDefinition = {
@@ -2532,7 +2532,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         expect(await delegate.execute(`child-${i}`, args)).not.toHaveProperty("terminate", true);
       }
       expect(await delegate.execute("child-6", args)).toHaveProperty("terminate", true);
-      expect(internal.pendingMutationTermination).toBeUndefined();
+      expect(internal.pendingToolTermination).toBeUndefined();
       expect(await edit.execute("parent-2", args)).not.toHaveProperty("terminate", true);
       expect(await edit.execute("parent-3", args)).not.toHaveProperty("terminate", true);
       for (let i = 4; i <= 6; i++) {

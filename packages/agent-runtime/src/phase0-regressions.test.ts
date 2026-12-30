@@ -157,10 +157,10 @@ describe("Phase 0 bug & cache-bleeding regressions", () => {
     const runtime = makeRuntime();
     const internals = runtime as any;
     const finishTurn = internals.agent.finishTurn as (turn: { message: Partial<AssistantMessage> }) => Promise<{ action: string } | undefined>;
-    internals.pendingMutationTermination = {
-      kind: "edit",
-      target: "src/app.ts",
-      lastErrorCode: "EDIT_TAG_MISMATCH",
+    internals.pendingToolTermination = {
+      code: "MUTATION_RETRY_BUDGET_EXHAUSTED",
+      message: "Edit attempts exhausted.",
+      retriable: true,
     };
     const decision = await finishTurn({ message: { stopReason: "toolUse" } });
     expect(decision).toEqual({ action: "end" });

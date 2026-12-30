@@ -132,15 +132,51 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
   assert.ok(selected.mcpToolNames.includes("mcp_0canvas_canvas_insert_media"));
   const strictCall = args => canvasMcp.call({ sessionId, turnId: "explicit", mode: "agent",
     toolName: "mcp_0canvas_canvas_get_state", args }, projectPath, () => true);
-  await assert.rejects(strictCall({ projectId: "wrong" }), /CANVAS_CHANGED/);
-  const wire = once(socket, "message").then(async ([raw]) => {
-    const { data } = JSON.parse(raw.toString());
-    assert.equal(data.projectId, projectId);
-    await request(service, "/canvas/result?clientId=" + clientId, {
-      requestId: data.requestId, result: { projectId, nodes: [] },
+  for (const wrong of ["wrong", " " + projectId, 0, false]) {
+    await assert.rejects(strictCall({ projectId: wrong }), /CANVAS_CHANGED/);
+  }
+  const placeholders = { projectId: "", ids: [], types: [], groupId: "", keyword: "",
+    includeConnections: false, selectedOnly: false, offset: 0 };
+  const filters = { ids: ["node"], types: ["text"], groupId: "group", keyword: "note", selectedOnly: true };
+  for (const [input, expected] of [
+    [placeholders, { includeConnections: false, selectedOnly: false, offset: 0 }],
+    [{ projectId: null, selectedOnly: null, keyword: null }, {}],
+    [{ projectId: "  " }, {}],
+    [{ projectId, ...filters }, filters],
+  ]) {
+    const wire = once(socket, "message").then(async ([raw]) => {
+      const { data } = JSON.parse(raw.toString());
+      assert.equal(data.projectId, projectId);
+      assert.deepEqual(data.input, expected);
+      await request(service, "/canvas/result?clientId=" + clientId, {
+        requestId: data.requestId, result: { projectId, nodes: [] },
+      });
     });
-  });
-  await Promise.all([strictCall({ projectId: null, selectedOnly: null, keyword: null }), wire]);
+    await Promise.all([strictCall(input), wire]);
+  }
+  for (const code of ["CANVAS_DISCONNECTED", "CANVAS_NOT_OPEN", "CANVAS_CHANGED", "INVALID_ARGUMENTS"]) {
+    const wire = once(socket, "message").then(async ([raw]) => {
+      const { data } = JSON.parse(raw.toString());
+      const response = await request(service, "/canvas/result?clientId=" + clientId, {
+        requestId: data.requestId, error: { code, message: "Fixture editor error" },
+      });
+      assert.ok(response.ok);
+    });
+    const expected = code === "INVALID_ARGUMENTS" ? { code: "TOOL_FAILED" } : { errorCode: "CANVAS_CHANGED" };
+    await Promise.all([assert.rejects(strictCall({}), expected), wire]);
+  }
+  for (const cancel of [true, false]) {
+    const message = once(socket, "message");
+    const pending = strictCall({});
+    const [raw] = await message;
+    const { data } = JSON.parse(raw.toString());
+    if (cancel) canvasMcp.cancel(sessionId);
+    else canvasMcp.present();
+    await assert.rejects(pending, cancel ? { code: "TOOL_ABORTED" } : { errorCode: "CANVAS_CHANGED" });
+    await request(service, "/canvas/result?clientId=" + clientId, { requestId: data.requestId, result: {} });
+    canvasMcp.present(binding);
+    await canvasMcp.preparePrompt(sessionId)("explicit", launch, dataDir, []);
+  }
   const retired = canvasMcp.preparePrompt(sessionId);
   canvasMcp.present();
   assert.deepEqual(await retired("expired", launch, dataDir, []), { canvasWorkflow: "unavailable" });
@@ -153,6 +189,7 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
       if (type !== "tool_call") return;
       assert.equal(data.projectId, projectId);
       assert.equal(data.name, "canvas_get_state");
+      assert.ok(count < 5, "The remaining call must not reach the editor after a target mismatch");
       const response = await request(service, "/canvas/result?clientId=" + clientId, {
         requestId: data.requestId, result: { projectId, title: "CLI round trip", nodes: [] },
       });
@@ -160,6 +197,7 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
     } catch (error) { done.reject(error); }
   });
   let count = 0;
+  const errors = [];
   const server = createServer(async (req, res) => {
     try {
       const chunks = [];
@@ -170,12 +208,14 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
       const system = body.messages.filter(row => ["system", "developer"].includes(row.role)).map(row => row.content).join("\n");
       assert.ok(names.includes("Read") && names.includes("Bash"));
       assert.ok(system.includes("Fixture persona") && system.includes("Fixture appendix") && system.includes("fixture/editing"));
-      if (count < 2) {
+      if (count < 2 || count === 4) {
         assert.ok(system.includes("Infinite Canvas workflow"), "No canvas operating instructions in provider request");
         for (const term of ["selectedOnly", "referenceNodeIds", "autoRun", "submittedNodeIds", "generation_get_status", "localPath", "exportMedia"]) {
           assert.ok(system.includes(term), `Missing workflow rule: ${term}`);
         }
         assert.ok(names.includes(name));
+        const state = body.tools.find(tool => tool.function.name === name);
+        assert.match(state.function.parameters.properties.projectId.description, /automatically/);
         assert.ok(body.tools.find(tool => tool.function.name.endsWith("_canvas_insert_media"))?.function.parameters.properties.localPath);
       } else {
         assert.ok(!system.includes("Infinite Canvas workflow") && !names.includes(name));
@@ -191,13 +231,19 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
         id: "fixture-" + count, object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason }],
       }) + "\n\n");
       if (!count++) {
-        emit({ role: "assistant", tool_calls: [{ index: 0, id: "read-board", type: "function", function: { name, arguments: JSON.stringify({ projectId: null, selectedOnly: null }) } }] });
+        emit({ role: "assistant", tool_calls: [{ index: 0, id: "read-board", type: "function", function: { name, arguments: JSON.stringify(placeholders) } }] });
         emit({}, "tool_calls");
       } else if (count === 2) {
         const result = body.messages.find(row => row.role === "tool" && row.tool_call_id === "read-board");
         assert.match(JSON.stringify(result?.content), /CLI round trip/);
         emit({ role: "assistant", content: "Read the canvas." });
         emit({}, "stop");
+      } else if (count === 5) {
+        // A model may propose another call in the same batch, before seeing the failure.
+        emit({ role: "assistant", tool_calls: ["another-board", projectId].map((id, index) => ({
+          index, id: "changed-" + index, type: "function", function: { name, arguments: JSON.stringify({ projectId: id }) },
+        })) });
+        emit({}, "tool_calls");
       } else {
         emit({ role: "assistant", content: "Understood." });
         emit({}, "stop");
@@ -224,7 +270,10 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
   });
   sidecar.onNotification((method, { event }) => {
     if (method !== "agent.event") return;
-    if (event.type === "error") done.reject(Error(event.error.message));
+    if (event.type === "error") {
+      if (count === 5 && event.error.code === "CANVAS_CHANGED") errors.push(event.error);
+      else done.reject(Error(event.error.message));
+    }
     if (event.type === "agent_end") done.resolve();
   });
   canvasMcp.beginOpening(sessionId);
@@ -245,6 +294,15 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
     await host.call("session.endTurn", { turnId: followUp.turnId, status: "completed", createNotification: false });
   }
   assert.equal(count, 4);
+  activeTurns.clear();
+  canvasMcp.present(binding);
+  done = Promise.withResolvers();
+  const changed = await handlers.get(IPC.invoke.agentPrompt)({ sessionId, viewingSessionId: sessionId, content: "Check this board" });
+  await done.promise;
+  assert.equal(count, 5, "A changed board must stop the turn without another provider request");
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].retriable, true);
+  await host.call("session.endTurn", { turnId: changed.turnId, status: "error", createNotification: false });
   socket.close();
   await once(socket, "close");
   await sidecar.dispose();

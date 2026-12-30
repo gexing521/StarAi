@@ -10,13 +10,12 @@ import { boundExternalToolOutput } from "./tool-output-spill.js";
 import { buildJobTools } from "./background-job-tools.js";
 import {
   mutationFailureKey, isPatchCommand,
-  mutationTerminationAdvice, mutationTerminationMessage,
 } from "./mutation-recovery.js";
-import { MutationGuard, type MutationTermination } from "./mutation-guard.js";
+import { MutationGuard, mutationTerminationError } from "./mutation-guard.js";
 import { ToolResultReminderTracker } from "./tool-result-reminders.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
 import { resolveMcpToolSelection } from "./mcp-tool-selection.js";
-import { canvasInstructions, workflowSkills, type CanvasWorkflow } from "./canvas-workflow.js";
+import { canvasInstructions, canvasTermination, workflowSkills, type CanvasWorkflow } from "./canvas-workflow.js";
 import { concreteResponseModel } from "./response-model.js";
 import { BatchPlanner, withBatchTurn } from "./batch-planner.js";
 import { TOOL_EXECUTION_SPECS, resolveBatchExecutionMode, toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
@@ -2027,9 +2026,9 @@ export class DesktopAgentRuntime {
   private failedHostToolCalls = new Set<string>();
   private readonly mutationGuard = new MutationGuard();
   private readonly toolResultReminders = new ToolResultReminderTracker();
-  private pendingMutationTermination?: MutationTermination;
+  private pendingToolTermination?: ReturnType<typeof classifyAgentError>;
   private terminatingToolCalls = new Set<string>();
-  private delegateMutationTerminations = new Map<string, { code: string; message: string }>();
+  private delegateToolTerminations = new Map<string, { code: string; message: string }>();
   private fullEntries: MessageEntry[];
   private readonly uniqueToolCalls: ReturnType<typeof createToolCallIdentity>;
   private readonly systemJournal = new SystemTranscriptJournal();
@@ -2409,7 +2408,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // without treating an error or abort as a graceful stop.
       finishTurn: async ({ message }) => {
         if (message.stopReason === "error" || message.stopReason === "aborted") return;
-        if (this.pendingMutationTermination) return { action: "end" };
+        if (this.pendingToolTermination) return { action: "end" };
         // A paused run's turn has used its wrap-up requests (ADR mode-definitions).
         if (this.modeState.closeoutExhausted()) return { action: "end" };
         if (!this.gracefulStopRequested) return;
@@ -2612,7 +2611,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     return composed;
   }
   /**
-   * Host failures and mutation-failure termination are recorded per tool-call
+   * Host failures and tool termination are recorded per tool-call
    * id while the call runs; this is where they reach pi's tool-error channel.
    * Subagents reuse it so a delegate's host failure behaves like the parent's.
    */
@@ -2621,8 +2620,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }: AfterToolCallContext): SubagentToolOutcome | undefined {
     const terminate = this.terminatingToolCalls.delete(toolCall.id);
     const failed = this.failedHostToolCalls.delete(toolCall.id);
-    const error = this.delegateMutationTerminations.get(toolCall.id);
-    this.delegateMutationTerminations.delete(toolCall.id);
+    const error = this.delegateToolTerminations.get(toolCall.id);
+    this.delegateToolTerminations.delete(toolCall.id);
     if (!failed) return terminate ? { terminate: true } : undefined;
     return {
       isError: true,
@@ -2735,6 +2734,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private async beforeToolCall(
     context: BeforeToolCallContext,
   ): Promise<BeforeToolCallResult | undefined> {
+    if (this.pendingToolTermination?.code === "CANVAS_CHANGED" && context.toolCall.name.startsWith("mcp_0canvas_")) {
+      return { block: true, terminate: true, reason: this.pendingToolTermination.message };
+    }
     if (this.pendingSteering.size && context.toolCall.name !== SUBAGENT_WAIT_TOOL_NAME) {
       return { block: true, reason: "Skipped because new user input is waiting." };
     }
@@ -3904,17 +3906,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           fileLineRead.blocked = true;
         }
         const recovery = this.mutationGuard.observe(toolName, recordParams, mutationPath, result, delegate?.owner);
-        if (recovery?.termination) {
+        const termination = recovery?.termination
+          ? mutationTerminationError(recovery.termination)
+          : canvasTermination(this.canvasWorkflow, toolName, result);
+        if (termination) {
           this.terminatingToolCalls.add(toolCallId);
-          const { kind, target, lastErrorCode } = recovery.termination;
-          if (!delegate) {
-            this.pendingMutationTermination = recovery.termination;
-          } else {
-            this.delegateMutationTerminations.set(toolCallId, {
-              code: "MUTATION_RETRY_BUDGET_EXHAUSTED",
-              message: mutationTerminationMessage(kind, target, lastErrorCode),
-            });
-          }
+          if (!delegate) this.pendingToolTermination = termination;
+          else this.delegateToolTerminations.set(toolCallId, { code: termination.code, message: termination.message });
         }
         const rawContent = isBash && !delegate && !this.remoteWorkspace && this.mode === "agent" &&
           result.ok && !result.isError && !result.denied && !recordParams?.runInBackground && recordParams?.outputFiles
@@ -4058,7 +4056,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         return {
           content: [{ type: "text", text }, ...imageBlocks],
           details,
-          ...(recovery?.termination ? { terminate: true } : {}),
+          ...(termination ? { terminate: true } : {}),
           isError: result.isError === true || result.ok === false,
         };
       };
@@ -5703,7 +5701,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       // its calls left behind rather than pinning those arguments for the session.
       for (const toolCallId of record.pendingToolCallIds ?? []) {
         this.delegateToolCalls.delete(toolCallId);
-        this.delegateMutationTerminations.delete(toolCallId);
+        this.delegateToolTerminations.delete(toolCallId);
       }
       record.pendingToolCallIds = undefined;
       this.publishDelegationSettlement(record);
@@ -7166,7 +7164,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.providerRetryAbort = undefined;
     this.mutationGuard.clear("parent");
     this.toolResultReminders.startTurn();
-    this.pendingMutationTermination = undefined;
+    this.pendingToolTermination = undefined;
     this.turnHadError = false;
   }
 
@@ -9491,7 +9489,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         this.retainPendingSteering();
         this.autonomousExecution = false;
         this.clearAgentActivity();
-        this.reportMutationTermination();
+        this.reportToolTermination();
         this.emit({
           type: "agent_end",
           messageIds: [],
@@ -9509,31 +9507,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
    * learns the agent stopped on purpose, and the UI keeps its continue
    * affordance (spec 18-line-anchored-edit-contract §9.3).
    */
-  private reportMutationTermination(): void {
-    const termination = this.pendingMutationTermination;
-    if (!termination) return;
-    this.pendingMutationTermination = undefined;
-    const recovery = mutationTerminationAdvice(
-      termination.kind,
-      termination.lastErrorCode,
-    );
-    const message = mutationTerminationMessage(
-      termination.kind,
-      termination.target,
-      termination.lastErrorCode,
-    );
-    const error = {
-      code: "MUTATION_RETRY_BUDGET_EXHAUSTED",
-      message,
-      retriable: true,
-      details: {
-        kind: termination.kind,
-        ...(termination.lastErrorCode
-          ? { lastErrorCode: termination.lastErrorCode }
-          : {}),
-        recovery,
-      },
-    };
+  private reportToolTermination(): void {
+    const error = this.pendingToolTermination;
+    if (!error) return;
+    this.pendingToolTermination = undefined;
     this.terminateParentTurn();
     this.finalizeCurrentAssistant("error", error);
     this.emit({ type: "error", error });
@@ -10283,8 +10260,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.failedHostToolCalls.clear();
     this.mutationGuard.clear();
     this.toolResultReminders.clear();
-    this.delegateMutationTerminations.clear();
-    this.pendingMutationTermination = undefined;
+    this.delegateToolTerminations.clear();
+    this.pendingToolTermination = undefined;
     this.terminatingToolCalls.clear();
     this.delegateToolCalls.clear();
     this.bashYieldCalls.clear();

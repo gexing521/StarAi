@@ -109,12 +109,17 @@ async function run() {
       [locale, { translation: flattenCatalog(catalog) }])) });
   Object.assign(window, { piDesktop: { platform: "darwin", invoke: async () => ({ ok: true, data: { plans: [], todos: [], tasks: [], pages: [], models: [], plugins: [], themes: [] } }), on: () => () => {} } });
   const bridge = (window as unknown as { canvasBridge: { view: typeof api.workbenchView; bind: typeof api.workbenchBind;
-    create: typeof api.createSession; on: typeof window.piDesktop.on } }).canvasBridge;
-  const saved = { createSession: api.createSession, deriveSessionTitle: api.deriveSessionTitle };
+    create: typeof api.createSession; rename: typeof api.renameSession; remove: typeof api.deleteSession;
+    list: typeof api.listSessions; on: typeof window.piDesktop.on } }).canvasBridge;
+  const saved = { createSession: api.createSession, deriveSessionTitle: api.deriveSessionTitle, renameSession: api.renameSession,
+    deleteSession: api.deleteSession, listSessions: api.listSessions };
   window.piDesktop.on = bridge.on;
   api.workbenchView = bridge.view;
   api.workbenchBind = bridge.bind;
   api.createSession = bridge.create;
+  api.renameSession = bridge.rename;
+  api.deleteSession = bridge.remove;
+  api.listSessions = async () => ({ sessions: [...(await bridge.list()).sessions, ...sessions] });
   api.getSession = async id => ({ session: { ...useAppStore.getState().sessions.find(row => row.id === id)!,
     messages: id === "a" ? [{ id: "intro", role: "assistant", sessionId: id, content: "选中分镜后，可以直接告诉我想改什么。", createdAt: new Date().toISOString() }] : [] } });
   api.pendingInteractive = async () => ({ asks: [], permissions: [] });
@@ -183,12 +188,88 @@ async function run() {
       const state = useAppStore.getState();
       check(state.activeSessionId === "board-chat-1" && !capture.length, "wrong owner or example sent automatically");
       check(!find('[data-sidebar-session-row^="board-chat-"]'), "board session appeared in project");
+      check(!find(".canvas-agent-header select"), "native chat selector still mounted");
+      await click(".canvas-history-trigger", "历史会话");
+      check(find('.canvas-rename-chat[aria-label^="重命名会话"]') && find('.canvas-delete-chat[aria-label^="删除会话"]'), "missing board conversation actions");
+      const confirm = '.canvas-chat-dialog [type="submit"]';
+      await click(".canvas-rename-chat");
+      await input(".canvas-chat-dialog input", "   ");
+      check(find(confirm)?.matches(":disabled"), "empty board chat title accepted");
+      await input(".canvas-chat-dialog input", "  夏日海报  ");
+      await click(confirm);
+      await until(() => find(".canvas-chat-title")?.textContent?.endsWith("夏日海报"), "renamed chat not selected");
+      check((await api.listSessions()).sessions.find(row => row.id === "board-chat-1")?.title === "夏日海报", "name not persisted");
+      check(find(".composer-input")?.textContent?.includes("夏日海报"), "rename cleared the draft");
+      await click(".canvas-delete-chat");
+      check(find(".canvas-chat-dialog")?.textContent?.includes("夏日海报"), "delete target not identified");
+      await click('.canvas-chat-dialog [type="button"]');
+      check(useAppStore.getState().canvasConnectedId === "board-chat-1", "cancel disconnected the active chat");
+      useAppStore.setState({ runningSessions: { "board-chat-1": true } });
+      await frame();
+      check(find(".canvas-delete-chat:disabled") && find(".canvas-rename-chat:disabled"), "running chat can be changed");
+      useAppStore.setState({ runningSessions: {} });
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await frame();
+      check(!find(".canvas-history-panel") && document.activeElement === find(".canvas-history-trigger"), "history did not dismiss");
       const refreshSessions = state.refreshSessions;
       useAppStore.setState({ refreshSessions: async () => {} });
       check(await state.sendPrompt("Add a note here"), "board message rejected");
       const request = capture.pop();
       check(request?.sessionId === "board-chat-1" && request.viewingSessionId === request.sessionId, "wrong prompt identity");
       useAppStore.setState({ refreshSessions, isRunning: false, runningSessions: {} });
+    },
+    checkDeleteChat: async () => {
+      const state = useAppStore.getState;
+      const board = state().canvasTarget;
+      const confirm = '.canvas-chat-dialog [type="submit"]';
+      check(board && state().canvasConnectedId === "board-chat-2", "wrong owner before deletion");
+      await click(".canvas-history-trigger");
+      check(find('[aria-current="true"][data-canvas-session="board-chat-2"]'), "active chat missing");
+      await click('.canvas-history-item[data-active="true"] .canvas-delete-chat');
+      api.deleteSession = async () => { throw Error("Host rejected deletion"); };
+      await click(confirm);
+      check(find('.canvas-chat-dialog [role="alert"]') && state().canvasConnectedId === "board-chat-2", "failed deletion lost chat");
+      api.deleteSession = bridge.remove;
+      await click(confirm);
+      await until(() => state().canvasConnectedId === "board-chat-1", "remaining chat not rebound");
+      check(find(".canvas-chat-title")?.textContent?.endsWith("夏日海报"), "rename lost after refresh");
+      await click(".canvas-history-trigger");
+      await click(".canvas-delete-chat");
+      await click(confirm);
+      await until(() => state().canvasConnectedId === "board-chat-4", "empty board chat not replaced");
+      const rows = (await api.listSessions()).sessions;
+      check(state().canvasTarget === board && rows.filter(row => row.canvasId === board?.canvasId).length === 1 &&
+        rows.some(row => row.id === "board-chat-3") && rows.some(row => row.id === "a"), "deletion crossed board or chat boundaries");
+      check(!find(".composer-input")?.textContent?.trim() && !capture.length, "new empty chat reused content");
+
+      await compose("Keep this draft");
+      for (let i = 0; i < 6; i++) {
+        await api.createSession({ projectPath: board!.projectPath ?? undefined, canvasId: board!.canvasId,
+          mode: "agent", title: i ? "Scene " + i : "新建任务" });
+      }
+      await state().refreshSessions();
+      await click(".canvas-history-trigger");
+      const search = ".canvas-history-search input";
+      const titles = Array.from(document.querySelectorAll(".canvas-chat-link strong"), row => row.textContent);
+      check(titles.length === 7 && new Set(titles).size === 7, "indistinguishable empty chats");
+      await input(search, "missing");
+      check(find('.canvas-history-panel [role="status"]') && !find(".canvas-chat-link"), "missing search feedback");
+      await input(search, "scene 3");
+      check(document.querySelectorAll(".canvas-chat-link").length === 1, "chat search did not filter");
+      await click(".canvas-rename-chat");
+      await input(".canvas-chat-dialog input", "Evening shot");
+      await click(confirm);
+      await until(() => !find(".canvas-chat-dialog"), "inactive rename did not finish");
+      await input(search, "evening");
+      check(find(".canvas-chat-link")?.textContent?.includes("Evening shot"), "inactive rename lost");
+      await click(".canvas-delete-chat");
+      await click(confirm);
+      await until(() => !find(".canvas-chat-dialog") && !find(".canvas-chat-link"), "inactive deletion failed");
+      check(state().canvasConnectedId === "board-chat-4" && find(".composer-input")?.textContent?.includes("Keep this draft"),
+        "managing another chat lost the active chat or draft");
+      find(".canvas-chat-title")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      await frame();
+      check(!find(".canvas-history-panel"), "outside click left history open");
     },
     setFixtureTheme: (theme: "light" | "dark" | "system") => {
       const settings = useAppStore.getState().settings;

@@ -71,9 +71,18 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows) {
     await connected("board-chat-2");
     if (mcp.capture(chat) || rows.get(chat).canvasId !== rows.get("board-chat-2").canvasId ||
       await evaluate("window.canvasSocket.clientId") !== firstClient || await host(`document.querySelector('.composer-input')?.textContent.includes('夏日海报')`)) throw Error("New chat lost board or inherited draft");
-    const selectChat = async id => {
-      await host(`(() => { const select = document.querySelector('.canvas-history'); select.value = '${id}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const historyTrigger = "document.querySelector('.canvas-history-trigger')";
+    const history = async () => {
+      await host(`${historyTrigger}.click()`);
+      await until(() => host("!!document.querySelector('[data-canvas-session]')"), "History did not open");
+      return host("Array.from(document.querySelectorAll('[data-canvas-session]'), row => row.dataset.canvasSession)");
+    };
+    const selectChat = async (id) => {
+      const ids = await history();
+      if (ids.length !== 2 || !ids.includes(id)) throw Error("History not restored");
+      await host(`document.querySelector('[data-canvas-session="${id}"]').click()`);
       await connected(id);
+      if (await host("!!document.querySelector('[data-canvas-session]')")) throw Error("History did not close");
     };
     await selectChat(chat);
     await wait(toolbar, "No editor toolbar");
@@ -107,6 +116,11 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows) {
     };
     const state = await call("canvas_get_state", { projectId: null, selectedOnly: null });
     if (!guest().url.endsWith("/" + state.projectId)) throw Error("Wrong MCP target");
+    const providerState = await call("canvas_get_state", {
+      projectId: "", groupId: "", ids: [], types: [], keyword: "", includeConnections: false, selectedOnly: false, offset: 0,
+    });
+    if (providerState.projectId !== state.projectId || !providerState.nodes.length ||
+      providerState.nodes[0]?.id !== state.nodes[0]?.id) throw Error("Empty optional arguments hid the current canvas");
     await denied(call("canvas_get_state", { projectId: "another" }));
     await denied(call("canvas_get_state", {}, "other-turn"));
     const text = "MCP-visible-note";
@@ -183,7 +197,8 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows) {
     await denied(call("canvas_create_text_nodes", { items: [{ text: "wrong-target" }] }));
     if (original === guest().url || await evaluate(`!!document.querySelector('[data-node-id]')`)) throw Error("Projects not isolated");
     await connected("board-chat-3");
-    if (await host(`document.querySelector('.canvas-history').options.length`) !== 1 || mcp.capture(chat)) throw Error("Cross-board history");
+    if ((await history()).join() !== "board-chat-3" || mcp.capture(chat)) throw Error("Cross-board history");
+    await host(`${historyTrigger}.click()`);
     const attempt = id => host(`window.canvasBridge.bind({ entry: document.querySelector('.infinite-canvas iframe').name,
       canvasId: '${rows.get("board-chat-3").canvasId}', sessionId: '${id}' })`);
     if (await attempt("a") || await attempt(chat) || mcp.capture("a") || mcp.capture(chat)) throw Error("Main accepted wrong owner");
@@ -196,7 +211,7 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows) {
     await wait(`document.body.innerText.includes('local-canvas-note')`, "Reload lost the saved node");
     await wait(`document.body.innerText.includes('MCP-visible-note')`, "MCP write lost on reload");
     await connected("board-chat-2");
-    if (rows.size !== 4 || await host(`document.querySelector('.canvas-history').options.length`) !== 2) throw Error("History not restored");
+    if (rows.size !== 4) throw Error("Opening the board duplicated a chat");
     await selectChat(chat);
     const restored = await until(() => mcp.capture(chat), "No MCP target after reload");
     await restored("turn-2", "/a");
@@ -209,6 +224,14 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows) {
     await until(() => guest()?.url.includes('/canvas?entry='), "Reopening did not show the library");
     await wait(first, "Original board missing on reopen");
     if (mcp.capture(chat) || rows.size !== 4 || await host(`!!document.querySelector('.composer-input')`)) throw Error("Library reconnected a chat");
+    await evaluate(`${first}.click()`);
+    await connected("board-chat-2");
+    const originalClient = await evaluate("window.canvasSocket.clientId");
+    await host("window.checkDeleteChat()");
+    await connected("board-chat-4");
+    if (mcp.capture(chat) || mcp.capture("board-chat-2") || originalClient !== await evaluate("window.canvasSocket.clientId") ||
+      !(await evaluate(`document.body.innerText.includes('MCP-visible-note')`))) throw Error("Deleting chats disturbed the editor");
+
   } catch (error) {
     console.error(await wc.executeJavaScript("document.body.innerText.slice(0, 620)"));
     console.error(guest()?.url, await guest()?.executeJavaScript("document.body.innerText.slice(-480)").catch(() => "No active guest"));

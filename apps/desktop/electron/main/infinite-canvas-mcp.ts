@@ -16,6 +16,46 @@ type Binding = CanvasOwner & CanvasTarget & { service: CanvasProcess; visible: (
 type Call = { sessionId?: string; turnId?: string; toolName: string; args: unknown; mode?: string };
 export const isCanvasTool = (name: string) => name.startsWith(prefix);
 
+function canvasChanged() {
+  return Object.assign(new Error("CANVAS_CHANGED: Check the open canvas before continuing."), { errorCode: "CANVAS_CHANGED" });
+}
+
+// The bundled CLI reports editor rejections as a JSON text block. Other
+// failures (including user cancellation) keep their original error codes.
+function editorUnavailable(error: unknown) {
+  if (!(error instanceof Error) || !("code" in error) || error.code !== "TOOL_FAILED") return false;
+  try {
+    const { code } = JSON.parse(error.message);
+    return code === "CANVAS_CHANGED" || code === "CANVAS_DISCONNECTED" || code === "CANVAS_NOT_OPEN";
+  } catch {
+    return false;
+  }
+}
+
+// Strict providers fill optional arguments even on the first read. Only a
+// blank target can stand for the already bound board. The editor treats
+// empty read filters literally, so they would hide every node.
+function canvasArguments(name: string, raw: unknown, projectId: string): Record<string, unknown> {
+  if (raw == null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid canvas arguments");
+  const args: Record<string, unknown> = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== null));
+  const requested = args.projectId;
+  if ("projectId" in args && requested !== projectId && !(typeof requested === "string" && !requested.trim())) {
+    throw canvasChanged();
+  }
+  delete args.projectId;
+  if (name === "canvas_get_state") {
+    for (const field of ["ids", "types"]) {
+      const value = args[field];
+      if (Array.isArray(value) && value.length === 0) delete args[field];
+    }
+    for (const field of ["groupId", "keyword"]) {
+      if (args[field] === "") delete args[field];
+    }
+  }
+  return args;
+}
+
 function clientFor(target: Binding) {
   const url = `${target.service.url}/mcp`;
   return new McpServerClient({
@@ -148,26 +188,30 @@ export class CanvasMcp {
     const turn = this.turn;
     const target = this.target;
     if (!turn || !target || !q.sessionId || q.mode !== "agent" || target.sessionId !== q.sessionId ||
-      target.projectPath !== projectPath || q.turnId !== turn.id || !turn.names.has(q.toolName) || !target.visible() ||
-      !dispatchable(q.sessionId, turn.id)) throw new Error("Canvas is not available for this turn");
-    const raw = q.args ?? {};
-    if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid canvas arguments");
-    // Strict providers may fill unused optional parameters with null. Do not
-    // rewrite nested operations or discard false, zero, or explicit target IDs.
-    const args = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== null));
-    if ("projectId" in args && args.projectId !== target.projectId) throw new Error("CANVAS_CHANGED");
+      target.projectPath !== projectPath || q.turnId !== turn.id || !turn.names.has(q.toolName)) throw canvasChanged();
     const name = q.toolName.slice(prefix.length);
     const sessionId = q.sessionId;
     const current = () => {
-      if (this.turn !== turn || !target.visible() || !dispatchable(sessionId, turn.id)) throw new Error("CANVAS_CHANGED");
+      if (this.target !== target || !target.visible()) throw canvasChanged();
+      if (this.turn !== turn || !dispatchable(sessionId, turn.id)) {
+        throw Object.assign(new Error("Canvas tool call cancelled"), { code: "TOOL_ABORTED" });
+      }
     };
+    current();
+    const args = canvasArguments(name, q.args, target.projectId);
     const signal = turn.controller.signal;
     const result = await callWithCanvasMedia({
-      name, args: { ...args }, service: target.service, projectId: target.projectId, sessionId, roots: turn.roots,
-      signal, current, invoke: input => {
+      name, args, service: target.service, projectId: target.projectId, sessionId, roots: turn.roots,
+      signal, current, invoke: async input => {
         current();
         return turn.client.callTool(name, { ...input, projectId: target.projectId }, signal);
       },
+    }).catch(error => {
+      // Replacing a view also aborts in-flight requests. Distinguish that
+      // from cancelling a turn while its editor is still open.
+      current();
+      if (editorUnavailable(error)) throw canvasChanged();
+      throw error;
     });
     current();
     return result;

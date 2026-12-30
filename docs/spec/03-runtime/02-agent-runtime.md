@@ -13,8 +13,14 @@ Ordinary sessions never receive the board catalog. Only a session with a matchin
 Host `canvasId` can access its current editor. The composer waits for a positive
 binding acknowledgement. A cancelled, expired or replaced target is unavailable
 for that prompt even if another editor becomes visible later. Strict provider
-`null` placeholders are omitted at the top level of canvas arguments. Reject
-any explicit nonmatching `projectId`; preserve nested operation values.
+`null` placeholders are omitted at the top level of canvas arguments. A missing
+or blank `projectId` uses the bound board. Reject any other nonmatching ID.
+For `canvas_get_state` only, omit empty `ids` and `types` arrays and empty
+`groupId` and `keyword` strings. Preserve explicit false, zero, nonempty filters
+and nested operation values. A structured `CANVAS_CHANGED` failure from the
+editor tools, including a disconnected or closed editor, stops the turn and
+blocks subsequent canvas calls in the batch. Show one error and wait for the
+user to verify the board before continuing. Never retry automatically.
 
 The workflow distinguishes analysis, draft graphs and paid runs. Resolve the
 selection and real reference IDs, check model capabilities, verify submitted node

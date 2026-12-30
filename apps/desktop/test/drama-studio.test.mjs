@@ -38,6 +38,9 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld("canvasBridge", {
   view: view => ipcRenderer.invoke("test-view", view),
   bind: request => ipcRenderer.invoke("test-bind", request),
   create: input => ipcRenderer.invoke("test-create", input),
+  rename: (id, title) => ipcRenderer.invoke("test-rename", id, title),
+  remove: id => ipcRenderer.invoke("test-delete", id),
+  list: () => ipcRenderer.invoke("test-list"),
   on: (channel, listener) => {
     const onEvent = (_, value) => listener(value);
     ipcRenderer.on(channel, onEvent);
@@ -56,12 +59,24 @@ app.whenReady().then(async () => {
   const canvas = installInfiniteCanvasProtocol(join(__dirname, "data"), ${JSON.stringify(join(desktop, "resources"))});
   const rows = new Map([["a", { id: "a", projectPath: "/a", mode: "agent" }]]);
   ipcMain.handle("test-view", (event, view) => setCanvasView(view, event.sender));
+  let nextId = 1;
   ipcMain.handle("test-create", (_, input) => {
     if (!input.canvasId || input.mode !== "agent") throw Error("Ordinary chat creation from canvas");
-    const row = { ...input, id: "board-chat-" + rows.size, messageCount: 0, updatedAt: new Date().toISOString() };
+    const row = { ...input, id: "board-chat-" + nextId++, messageCount: 0, updatedAt: new Date().toISOString() };
     rows.set(row.id, row);
     return { session: row };
   });
+  ipcMain.handle("test-rename", (_, id, title) => {
+    const row = rows.get(id);
+    if (!row?.canvasId || !title.trim()) throw Error("Invalid rename");
+    row.title = title;
+    return { ok: true };
+  });
+  ipcMain.handle("test-delete", (_, id) => {
+    if (!rows.get(id)?.canvasId) throw Error("Invalid deletion");
+    return { ok: rows.delete(id) };
+  });
+  ipcMain.handle("test-list", () => ({ sessions: [...rows.values()].filter(row => row.canvasId) }));
   ipcMain.handle("test-bind", (event, input) => bindCanvasSession(input, event.sender, async id => rows.get(id)));
   session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*"] }, (_, next) => next({cancel:true}));
   const win = new BrowserWindow({ show: false, width: 1280, height: 800, useContentSize: true,
@@ -80,6 +95,6 @@ app.whenReady().then(async () => {
     delete env.ELECTRON_RUN_AS_NODE;
     await promisify(execFile)(resolveElectronBinary(root).electronBinary, [join(temp, "main.cjs")], { env, timeout: 75_000 });
   } finally {
-    await rm(temp, { recursive: true, force: true });
+    await rm(temp, { recursive: true, force: true, maxRetries: 5 });
   }
 });

@@ -15,6 +15,13 @@ const t = (key) => {
   return typeof value === "string" ? value : key;
 };
 
+test("a stale canvas stops the turn and asks the user to verify the board", () => {
+  const result = resolveChatErrorPresentation({ code: "CANVAS_CHANGED" }, t);
+  assert.equal(result.summaryKey, "drama.board.changed");
+  assert.match(t(result.summaryKey), /画布.*已停止.*确认/);
+  assert.equal(result.configurationError, false);
+});
+
 test("managed 401 guides sign-in without suggesting API keys, unlike a custom provider", () => {
   const input = { code: "PROVIDER_UNAUTHORIZED", providerStatus: 401 };
   for (const error of [

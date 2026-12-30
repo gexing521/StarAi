@@ -2,7 +2,11 @@
 
 Choose **Infinite canvas** below **Plugin marketplace**. The library opens without starting a chat or creating a blank board. Choose **New canvas** or open an existing one. When the canvas assistant shows **Connected**, type an instruction or pick an example. Examples fill the message box so you can edit them before sending. If the assistant cannot connect, select **Retry**. You can still edit the canvas by hand.
 
-Use **New chat** in the assistant header to start a fresh conversation about the same canvas. The selector lists only this canvas's conversations. Switching chats keeps the editor open. Choose **My canvases** in the editor menu to switch boards, or close Infinite canvas to return to your original chat. Canvas conversations do not appear among project tasks, search results or tray shortcuts. Older chats remain ordinary chats; opening their boards starts a separate history.
+Use **New chat** in the assistant header to start a fresh conversation about the same canvas. Open **History** to see this canvas's chats. A check marks the current chat. Select a chat to switch, use the pencil to rename it or use the trash icon and confirm to delete it. You can search by name when there are more than six chats.
+
+Deleting a chat removes its messages and keeps the canvas and its contents. If you delete the current chat, the assistant opens the most recently updated chat on this canvas or starts an empty one. Switching chats keeps the editor open. If the canvas changes or disconnects during a request, check the open board and any changes already made before continuing.
+
+Choose **My canvases** in the editor menu to switch boards, or close Infinite canvas to return to your original chat. Canvas conversations do not appear among project tasks, search results or tray shortcuts. Older chats remain ordinary chats; opening their boards starts a separate history.
 
 Change the theme in StarAI settings. The library, assets and editor follow StarAI's light or dark mode, including system changes when following the system. Switching colors keeps the canvas open and preserves your selection. Grid style and image information remain in the canvas appearance menu.
 

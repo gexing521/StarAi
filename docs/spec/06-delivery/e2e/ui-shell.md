@@ -16,6 +16,12 @@
   create another board and verify that it has its own history. Reject the
   previous board's session and an ordinary chat. Reopen the first board and
   check that both conversations remain available without duplicates.
+- Open History. Check the current marker, search above six entries, and empty
+  results. Rename an inactive chat and delete it without losing the active draft.
+  Cancel a deletion, retry a failed deletion and check running chat protection.
+  Delete the active chat and check that the most recent remaining chat connects.
+  Delete the last one and verify a fresh empty chat, unchanged nodes and editor
+  client, and no changes to other boards or ordinary sessions.
 - Close the view, verify the original chat is restored and old calls are denied.
   Reopen the library and verify that no board is selected automatically.
 - Start StarAI in light mode over a dark OS and visit the library and asset page.
@@ -30,7 +36,11 @@
 - Inspect the provider request for a connected board, a disconnected board
   session and an ordinary session. Check that missing access cannot fall back
   to standalone media generation. Preserve unrelated tools and explicit MCP
-  selections. Accept omitted or null target IDs and reject a different board.
+  selections. Read existing nodes with omitted, null and blank target IDs and
+  empty filters. Check that explicit filters, false and zero survive. Reject a
+  different board or a disconnected editor. Check for one visible error, no
+  further canvas dispatch in that batch and no automatic provider retry.
+  Distinguish a user cancellation from a board switch during a request.
 - Export a generated image, place an edited copy plus audio and video files,
   and reload. Check the source, new node IDs, asset title, image dimensions and
   original bytes. Reject unbound paths, oversized media and stale transfers.
