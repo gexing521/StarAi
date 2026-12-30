@@ -22,7 +22,10 @@ test("canvas generates via the authorized media transport, never a chat turn", a
   } };
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
   const account = { isSignedIn: async () => true, studioMedia: {
-    submit: async form => { submissions.push(form); return Response.json({ success: true, data: { id: "1", status: "completed", result_urls: ["local"] } }); },
+    submit: async form => {
+      submissions.push(form);
+      return Response.json({ success: true, data: { id: "1", status: "completed", result_urls: ["local"], billed_amount: 0.12 } });
+    },
     download: async () => new Response(png),
   } };
   const frame = {};
@@ -39,10 +42,12 @@ test("canvas generates via the authorized media transport, never a chat turn", a
   await assert.rejects(run());
   assert.equal(submissions.length, 0);
   allow = true;
-  const path = await run();
+  const firstOut = await run();
+  const path = firstOut.path;
+  assert.equal(firstOut.cost, 0.12);
   assert.ok(isCanvasImage(path));
   assert.deepEqual(await readFile(join(temp, path)), png);
-  const next = await run({ reference: path, prompt: "Snow" });
+  const { path: next } = await run({ reference: path, prompt: "Snow" });
   assert.notEqual(path, next);
   assert.equal(gates.at(-1).toolName, "GenerateImages");
   assert.deepEqual(gates.at(-1).args.items[0].images, [path]);

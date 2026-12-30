@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   findStarAiDefaultGptGroup,
+  formatStarAiMediaPrice,
   resolveStarAiGroupService,
   sortStarAiGroupsByRatio,
   sortStarAiModels,
@@ -225,7 +226,7 @@ export function StarAiAccountCard() {
                     id: entry.model, label: entry.model,
                     description: [
                       `${entry.min_seconds}–${entry.max_seconds}s`,
-                      ...entry.resolutions.map((res) => `${res} $${Number(entry.prices[res].toFixed(6))}/${t(entry.billing_mode === "per-second" ? "videoSecond" : "videoRequest")}`),
+                      ...entry.resolutions.map((res) => `${res} ${formatStarAiMediaPrice(entry.prices[res])}/${t(entry.billing_mode === "per-second" ? "videoSecond" : "videoRequest")}`),
                       entry.description,
                     ].filter(Boolean).join(" · "),
                   })),

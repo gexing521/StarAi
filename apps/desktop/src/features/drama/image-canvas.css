@@ -117,23 +117,34 @@
 .image-world article {
   position: absolute;
   display: grid;
-  grid-template-rows: 38px minmax(0, 1fr) 38px;
+  grid-template-rows: 40px minmax(0, 1fr) 40px;
   background: var(--os-bg);
   border-radius: var(--radius-lg);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 5%),
+    0 8px 24px rgb(0 0 0 / 6%);
   border: 1px solid var(--os-border);
   overflow: hidden;
   cursor: default;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .image-world article:hover {
   border-color: var(--ds-border-strong);
+  box-shadow:
+    0 2px 4px rgb(0 0 0 / 6%),
+    0 10px 28px rgb(0 0 0 / 9%);
 }
 
 .image-world article[data-selected],
 .image-world article:focus-visible {
-  outline: 2px solid var(--ds-accent);
-  outline-offset: 2px;
+  border-color: var(--ds-accent);
+  box-shadow:
+    0 0 0 2.5px color-mix(in srgb, var(--ds-accent) 20%, transparent),
+    0 10px 28px rgb(0 0 0 / 10%);
+  outline: none;
 }
 
 .image-world header,
@@ -148,11 +159,11 @@
 }
 
 .image-world header {
-  border-bottom: 1px solid color-mix(in srgb, var(--os-border) 65%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--os-border) 50%, transparent);
 }
 
 .image-world footer {
-  border-top: 1px solid color-mix(in srgb, var(--os-border) 65%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--os-border) 50%, transparent);
 }
 
 .canvas-card-heading {
@@ -185,12 +196,18 @@
   flex: none;
 }
 
+.canvas-card-spec,
 .canvas-card-kind {
   padding: 2px 6px;
   font-size: var(--text-2xs);
   color: var(--ds-text-secondary);
   background: var(--os-l1);
   border-radius: var(--radius-2xs);
+}
+
+.canvas-card-spec {
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-muted);
 }
 
 .canvas-card-quick {
@@ -218,18 +235,29 @@
   color: var(--os-fg);
 }
 
+.canvas-media-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  margin: 6px 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--os-fg) 3.5%, var(--os-bg));
+  border: 1px solid color-mix(in srgb, var(--os-border) 55%, transparent);
+  border-radius: var(--radius-sm);
+}
+
 .image-world img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: var(--os-l1);
 }
 
 .image-world video {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: var(--os-l1);
 }
 
 .image-world audio {
@@ -240,26 +268,71 @@
 }
 
 .image-world .canvas-writing {
-  margin: 0;
-  padding: 12px 14px;
+  margin: 6px 8px;
+  padding: 10px 12px;
   white-space: pre-wrap;
   overflow: auto;
   overflow-wrap: anywhere;
   font-size: var(--text-md);
   line-height: var(--leading-prose);
   color: var(--os-fg);
+  background: color-mix(in srgb, var(--os-fg) 2.2%, var(--os-bg));
+  border: 1px solid color-mix(in srgb, var(--os-border) 45%, transparent);
+  border-radius: var(--radius-sm);
 }
 
 .canvas-card-status,
 .canvas-card-alert {
+  position: relative;
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 12px;
-  padding: 20px;
+  gap: 10px;
+  margin: 6px 8px;
+  padding: 18px;
   text-align: center;
   color: var(--os-fg2);
-  background: var(--os-l1);
+  background: color-mix(in srgb, var(--os-fg) 3%, var(--os-bg));
+  border: 1px solid color-mix(in srgb, var(--os-border) 55%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.canvas-status-copy {
+  display: grid;
+  gap: 3px;
+}
+
+.canvas-status-copy strong {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--os-fg);
+}
+
+.canvas-status-copy small {
+  font-size: var(--text-xs);
+  color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-elapsed {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  padding: 2px 6px;
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-muted);
+  background: var(--os-bg);
+  border: 1px solid color-mix(in srgb, var(--os-border) 70%, transparent);
+  border-radius: var(--radius-2xs);
+}
+
+.canvas-queue-dot {
+  width: 10px;
+  height: 10px;
+  background: color-mix(in srgb, var(--ds-accent) 45%, var(--os-border));
+  border-radius: var(--radius-round);
+  animation: canvas-pulse 1.4s ease-in-out infinite;
 }
 
 .canvas-card-alert p {
@@ -281,8 +354,9 @@
   to { transform: rotate(360deg); }
 }
 
-.image-world footer > span {
+.canvas-card-summary {
   min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -290,23 +364,88 @@
   color: var(--ds-text-secondary);
 }
 
-.image-world footer button {
+.canvas-card-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
+}
+
+.canvas-card-cost,
+.canvas-meta-cost {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text-primary);
+  background: color-mix(in srgb, var(--ds-icon-emerald) 12%, var(--os-l1));
+  border: 1px solid color-mix(in srgb, var(--ds-icon-emerald) 26%, transparent);
+  border-radius: var(--radius-2xs);
 }
 
 .canvas-edges {
   position: absolute;
   overflow: visible;
   pointer-events: none;
-  color: var(--ds-text-muted);
-  stroke: currentColor;
-  stroke-width: 1.75;
+  color: color-mix(in srgb, var(--os-fg) 34%, transparent);
 }
 
-.canvas-edges line[data-active] {
+.canvas-edge-halo {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ds-accent) 18%, transparent);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.canvas-edge-path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  transition: stroke 140ms ease, stroke-width 140ms ease;
+}
+
+.canvas-edge-path[data-active] {
   color: var(--ds-accent);
   stroke: var(--ds-accent);
-  stroke-width: 2.25;
+  stroke-width: 2.15;
+}
+
+.canvas-edge-path[data-flowing] {
+  color: var(--ds-accent);
+  stroke: var(--ds-accent);
+  stroke-dasharray: 6 5;
+  animation: canvas-edge-flow 0.9s linear infinite;
+}
+
+@keyframes canvas-edge-flow {
+  to { stroke-dashoffset: -22; }
+}
+
+.canvas-edge-port {
+  fill: var(--os-bg);
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.canvas-edge-group[data-active] .canvas-edge-port,
+.canvas-edge-group[data-flowing] .canvas-edge-port {
+  stroke: var(--ds-accent);
+}
+
+.canvas-edge-badge circle {
+  fill: var(--os-bg);
+  stroke: var(--ds-accent);
+  stroke-width: 1.4;
+}
+
+.canvas-edge-badge text {
+  fill: var(--os-fg);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
 
 .canvas-selection-bar {

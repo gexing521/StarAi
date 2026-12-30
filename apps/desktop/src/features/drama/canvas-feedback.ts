@@ -1,13 +1,21 @@
-import type { CanvasVideoProfile } from "@pi-desktop/shared";
+import { formatStarAiMediaPrice, type CanvasVideoProfile } from "@pi-desktop/shared";
 import i18n from "i18next";
 import type { Card } from "./canvas-graph";
 
 export function videoSummary(row: CanvasVideoProfile) {
   const range = (a: number, b: number) => a === b ? String(a) : `${a}–${b}`;
+  const defaultRes = row.resolutions[0];
+  const unitPrice = defaultRes && row.prices ? row.prices[defaultRes] : undefined;
+  const priceLabel = typeof unitPrice === "number" && Number.isFinite(unitPrice)
+    ? i18n.t(row.billing_mode === "per-request" ? "drama.perRequest" : "drama.perSecond", {
+        price: formatStarAiMediaPrice(unitPrice),
+      })
+    : undefined;
   return [i18n.t("drama.picker.images", { n: range(row.min_images, row.max_images) }),
     i18n.t("drama.picker.duration", { n: range(row.min_seconds, row.max_seconds) }),
     row.max_videos && i18n.t("drama.picker.clips", { n: range(0, row.max_videos) }),
     row.max_audio && i18n.t("drama.picker.audio", { n: range(0, row.max_audio) }),
+    priceLabel,
   ].filter(Boolean).join(" · ");
 }
 
@@ -55,11 +63,19 @@ export function canvasReason(error: unknown, stage: "plan" | "quote" | "generati
 }
 
 export function canvasOutcome(jobs: Card[], edits: number, repaired: boolean) {
-  const done = jobs.filter(card => card.status === "ready").length;
-  const counts = [repaired && i18n.t("drama.feedback.fixed"), edits && i18n.t("drama.applied", { n: edits }),
-    jobs.length && i18n.t("drama.rendered", { done, total: jobs.length })].filter(Boolean).join(" · ");
+  const readyJobs = jobs.filter(card => card.status === "ready");
+  const done = readyJobs.length;
+  const pricedJobs = readyJobs.filter((card): card is Card & { cost: number } => typeof card.cost === "number" && Number.isFinite(card.cost));
+  const totalCost = pricedJobs.reduce((sum, card) => sum + card.cost, 0);
+  const formattedCost = pricedJobs.length > 0 ? formatStarAiMediaPrice(totalCost) : undefined;
+  const counts = [
+    repaired && (i18n.t("drama.feedback.fixed") || "Fixed"),
+    edits && (i18n.t("drama.applied", { n: edits }) || `Applied ${edits} edits`),
+    jobs.length && (i18n.t("drama.rendered", { done, total: jobs.length }) || `Generated ${done} of ${jobs.length}`),
+    formattedCost && (i18n.t("drama.spentAmount", { cost: formattedCost }) || formattedCost),
+  ].filter(Boolean).join(" · ");
   const failures = jobs.filter(card => card.problem).map(card => {
-    const reason = card.reason ?? i18n.t(card.status === "skipped" ? "drama.feedback.declined" : "drama.problem.reference");
+    const reason = card.reason ?? (i18n.t(card.status === "skipped" ? "drama.status.canceled" : "drama.problem.reference") || card.problem);
     return `${card.title} · ${card.job?.model}: ${reason}`;
   });
   return [counts, ...failures].join("\n");

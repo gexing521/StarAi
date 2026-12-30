@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { formatStarAiMediaPrice } from "@pi-desktop/shared";
 import { Check, Clapperboard, Copy, ExternalLink, FileText, Film, Image, MessageSquarePlus, Mic, Music, Trash2 } from "lucide-react";
 import { Button, Input, SegmentedControl, Textarea } from "../../components/ui";
 import { MediaPreview, ProjectImage } from "./Media";
@@ -201,6 +202,11 @@ export function MediaLightboxDialog({
             </span>
             {node.job?.model && <code className="canvas-meta-code">{node.job.model}</code>}
             {node.job?.ratio && <span className="canvas-meta-tag">{node.job.ratio}</span>}
+            {typeof node.cost === "number" && (
+              <span className="canvas-meta-tag canvas-meta-cost">
+                {t("drama.spentAmount", { cost: formatStarAiMediaPrice(node.cost) })}
+              </span>
+            )}
           </div>
           <Input
             id="canvas-lightbox-title"

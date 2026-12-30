@@ -6,26 +6,204 @@ import {
 } from "@pi-desktop/shared";
 
 export type Card = CanvasNode & {
-  status: "ready" | "queued" | "running" | "review" | "failed" | "skipped";
+  status: "ready" | "queued" | "running" | "failed" | "skipped";
   job?: CanvasGenerate & { model: string };
+  startedAt?: number;
   reason?: string;
   problem?: "reference" | "imageCount" | "quote" | "failed" | "skipped" | "missing";
 };
 export type Graph = { nodes: Card[]; edges: CanvasEdge[]; selection: string[]; hidden: string[] };
 
-export const CANVAS_STEP_X = 440;
-export const CANVAS_STEP_Y = 330;
+export const CANVAS_CARD_W = 400;
+export const CANVAS_CARD_H = 296;
+export const CANVAS_STEP_X = 480;
+export const CANVAS_STEP_Y = 384;
 
-export function vacantAt(nodes: Card[], startX = 0, startY = 0, parent?: Card) {
-  let x = parent ? parent.x : Math.round(startX);
-  let y = parent ? parent.y + CANVAS_STEP_Y : Math.round(startY);
+function collidesAt(nodes: readonly Pick<Card, "x" | "y">[], x: number, y: number): boolean {
+  return nodes.some(n => Math.abs(n.x - x) < CANVAS_CARD_W + 24 && Math.abs(n.y - y) < CANVAS_CARD_H + 24);
+}
+
+export function vacantAt(nodes: Card[], startX = 0, startY = 0, parents?: Card | Card[]) {
+  const sources = Array.isArray(parents) ? parents.filter(Boolean) : parents ? [parents] : [];
+  if (sources.length > 0) {
+    const xs = sources.map(s => s.x);
+    const ys = sources.map(s => s.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const avgX = Math.round(xs.reduce((sum, v) => sum + v, 0) / xs.length);
+    const avgY = Math.round(ys.reduce((sum, v) => sum + v, 0) / ys.length);
+
+    if (sources.length > 1 && maxY - minY > maxX - minX) {
+      const baseX = maxX + CANVAS_STEP_X;
+      const offsets = [0, 1, -1, 2, -2, 3, -3];
+      for (let col = 0; col < 40; col++) {
+        const x = baseX + col * CANVAS_STEP_X;
+        for (const offset of offsets) {
+          const y = avgY + offset * CANVAS_STEP_Y;
+          if (!collidesAt(nodes, x, y)) return { x, y };
+        }
+      }
+    }
+
+    const offsets = [0, 1, -1, 2, -2, 3, -3];
+    for (let tier = 0; tier < 60; tier++) {
+      const y = maxY + CANVAS_STEP_Y * (tier + 1);
+      for (const offset of offsets) {
+        const x = avgX + offset * CANVAS_STEP_X;
+        if (!collidesAt(nodes, x, y)) return { x, y };
+      }
+    }
+  }
+
+  let x = Math.round(startX);
+  let y = Math.round(startY);
   const originX = x;
-  while (nodes.some(n => Math.abs(n.x - x) < 416 && Math.abs(n.y - y) < 306)) {
-    if (parent) y += CANVAS_STEP_Y;
-    else if (x >= originX + CANVAS_STEP_X * 2) { x = originX; y += CANVAS_STEP_Y; }
-    else x += CANVAS_STEP_X;
+  while (collidesAt(nodes, x, y)) {
+    if (x >= originX + CANVAS_STEP_X * 2) {
+      x = originX;
+      y += CANVAS_STEP_Y;
+    } else {
+      x += CANVAS_STEP_X;
+    }
   }
   return { x, y };
+}
+
+/** Arrange connected pipelines into centered topological tiers and pack standalone cards cleanly. */
+export function tidyCanvasLayout(graph: Graph): Graph {
+  if (graph.nodes.length === 0) return graph;
+  const byId = new Map(graph.nodes.map(n => [n.id, n]));
+  const validEdges = graph.edges.filter(e => e.from !== e.to && byId.has(e.from) && byId.has(e.to));
+  const outgoing = new Map<string, string[]>();
+  const incoming = new Map<string, string[]>();
+  const undirected = new Map<string, Set<string>>();
+
+  for (const node of graph.nodes) {
+    outgoing.set(node.id, []);
+    incoming.set(node.id, []);
+    undirected.set(node.id, new Set());
+  }
+  for (const { from, to } of validEdges) {
+    outgoing.get(from)!.push(to);
+    incoming.get(to)!.push(from);
+    undirected.get(from)!.add(to);
+    undirected.get(to)!.add(from);
+  }
+
+  const visited = new Set<string>();
+  const components: Card[][] = [];
+  const standalone: Card[] = [];
+  const visualSort = (a: Card, b: Card) => {
+    const rowDiff = Math.round(a.y / 140) - Math.round(b.y / 140);
+    return rowDiff !== 0 ? rowDiff : a.x - b.x;
+  };
+
+  for (const seed of [...graph.nodes].sort(visualSort)) {
+    if (visited.has(seed.id)) continue;
+    const neighbors = undirected.get(seed.id)!;
+    if (neighbors.size === 0) {
+      visited.add(seed.id);
+      standalone.push(seed);
+      continue;
+    }
+    const queue = [seed.id];
+    visited.add(seed.id);
+    const group: Card[] = [];
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      group.push(byId.get(id)!);
+      for (const next of undirected.get(id)!) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    components.push(group);
+  }
+
+  const nextPos = new Map<string, { x: number; y: number }>();
+  let cursorY = 0;
+
+  for (const group of components) {
+    const memberSet = new Set(group.map(n => n.id));
+    const rank = new Map<string, number>(group.map(n => [n.id, 0]));
+    for (let pass = 0; pass < group.length; pass++) {
+      let changed = false;
+      for (const { from, to } of validEdges) {
+        if (!memberSet.has(from) || !memberSet.has(to)) continue;
+        const candidate = Math.min(group.length - 1, (rank.get(from) ?? 0) + 1);
+        if (candidate > (rank.get(to) ?? 0)) {
+          rank.set(to, candidate);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    const minRank = Math.min(...rank.values());
+    const layers = new Map<number, Card[]>();
+    for (const card of group) {
+      const r = (rank.get(card.id) ?? 0) - minRank;
+      const list = layers.get(r) ?? [];
+      list.push(card);
+      layers.set(r, list);
+    }
+    const sortedRanks = [...layers.keys()].sort((a, b) => a - b);
+    const orderX = new Map<string, number>();
+
+    for (const [layerIdx, r] of sortedRanks.entries()) {
+      const row = layers.get(r)!;
+      if (layerIdx === 0) {
+        row.sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
+      } else {
+        row.sort((a, b) => {
+          const parentsA = (incoming.get(a.id) ?? []).filter(pid => orderX.has(pid));
+          const parentsB = (incoming.get(b.id) ?? []).filter(pid => orderX.has(pid));
+          const baryA = parentsA.length
+            ? parentsA.reduce((s, pid) => s + orderX.get(pid)!, 0) / parentsA.length
+            : a.x;
+          const baryB = parentsB.length
+            ? parentsB.reduce((s, pid) => s + orderX.get(pid)!, 0) / parentsB.length
+            : b.x;
+          return baryA !== baryB ? baryA - baryB : a.x - b.x;
+        });
+      }
+      row.forEach((card, idx) => orderX.set(card.id, idx * CANVAS_STEP_X));
+    }
+
+    const maxCols = Math.max(...sortedRanks.map(r => layers.get(r)!.length));
+    const maxSpan = (maxCols - 1) * CANVAS_STEP_X;
+    for (const [layerIdx, r] of sortedRanks.entries()) {
+      const row = layers.get(r)!;
+      const span = (row.length - 1) * CANVAS_STEP_X;
+      const startX = Math.round((maxSpan - span) / 2);
+      const y = cursorY + layerIdx * CANVAS_STEP_Y;
+      row.forEach((card, colIdx) => {
+        nextPos.set(card.id, { x: startX + colIdx * CANVAS_STEP_X, y });
+      });
+    }
+    cursorY += sortedRanks.length * CANVAS_STEP_Y + 64;
+  }
+
+  if (standalone.length > 0) {
+    const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(standalone.length))));
+    standalone.sort(visualSort).forEach((card, idx) => {
+      nextPos.set(card.id, {
+        x: (idx % cols) * CANVAS_STEP_X,
+        y: cursorY + Math.floor(idx / cols) * CANVAS_STEP_Y,
+      });
+    });
+  }
+
+  return {
+    ...graph,
+    nodes: graph.nodes.map(n => {
+      const pos = nextPos.get(n.id);
+      return pos ? { ...n, ...pos } : n;
+    }),
+  };
 }
 
 function freshSortKey(path: string) {
@@ -62,8 +240,12 @@ export function restoreCanvas(doc: CanvasDocument | undefined, files: string[]):
 
 /** Only writing and completed file bindings survive restart, never a dispatch or approval. */
 export function savedCanvas(graph: Graph): CanvasDocument {
-  const nodes = graph.nodes.filter(n => n.text || n.path).map(({ id, title, kind, x, y, text, path }) =>
-    ({ id, title, kind, x, y, ...(text ? { text } : {}), ...(path ? { path } : {}) }));
+  const nodes = graph.nodes.filter(n => n.text || n.path).map(({ id, title, kind, x, y, text, path, cost }) => ({
+    id, title, kind, x, y,
+    ...(text ? { text } : {}),
+    ...(path ? { path } : {}),
+    ...(path && !text && typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? { cost } : {}),
+  }));
   const ids = new Set(nodes.map(n => n.id));
   return { version: 1, nodes, hidden: graph.hidden, edges: graph.edges.filter(e => ids.has(e.from) && ids.has(e.to)) };
 }
@@ -162,7 +344,7 @@ export function planCanvas(
         const { id, kind, title } = action;
         requireValid(!ids.has(id) && title.trim());
         const sources = action.op === "generate" ? sourceIds(action).map(lookup) : [];
-        const base = { id, kind, title, ...vacantAt([...map.values()], 0, 0, sources[0]) };
+        const base = { id, kind, title, ...vacantAt([...map.values()], 0, 0, sources) };
         if (action.op === "create") {
           requireValid(action.text.trim());
           map.set(id, { ...base, text: action.text, status: "ready" });

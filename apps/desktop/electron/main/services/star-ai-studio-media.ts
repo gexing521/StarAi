@@ -152,7 +152,9 @@ export async function runStarAiStudioGeneration(
   transport: StarAiStudioTransport,
   request: StudioGenerationRequest,
   signal: AbortSignal,
+  options?: { pollIntervalMs?: number },
 ): Promise<StudioGenerationOutcome> {
+  const pollIntervalMs = options?.pollIntervalMs ?? POLL_INTERVAL_MS;
   const model =
     request.model?.trim() ||
     (request.kind === "image" ? STARAI_DEFAULT_IMAGE_MODEL : STARAI_DEFAULT_VIDEO_MODEL);
@@ -209,7 +211,7 @@ export async function runStarAiStudioGeneration(
             : `StarAI ${request.kind} generation ${status}.`;
         throw studioError(status === "failed" ? "MEDIA_GENERATION_FAILED" : "MEDIA_CANCELLED", message);
       }
-      await sleep(POLL_INTERVAL_MS, combined);
+      await sleep(pollIntervalMs, combined);
       const polled = await transport.get(id, combined);
       dto = await parseStudioEnvelope(polled);
     }

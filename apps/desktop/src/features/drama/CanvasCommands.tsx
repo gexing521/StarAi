@@ -3,38 +3,16 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { STARAI_STUDIO_ASPECT_RATIOS } from "@pi-desktop/shared";
+import { formatStarAiMediaPrice, STARAI_STUDIO_ASPECT_RATIOS } from "@pi-desktop/shared";
 import { ArrowUp, AtSign, FileText, Paperclip, Pin, Sparkles, Square, Upload, X } from "lucide-react";
 import { Button, Select, Textarea, TooltipButton } from "../../components/ui";
 import { CardKindIcon } from "./CanvasInspector";
 import { CanvasMentionMenu, useMentionOptions, type MentionOption } from "./CanvasMentionPicker";
 import { extractCanvasTransfer, hasComposerFileDrag, pickCanvasImportToken } from "./canvas-transfer";
 import type { ImageBoard } from "./image-board";
-import type { Review } from "./canvas-queue";
 import { useStudio } from "./studio-layout";
 
 const LARGE_TEXT_PASTE_CHARS = 4000;
-
-function Quote({ review }: { review: Review }) {
-  const { t } = useTranslation();
-  const { card, quote, referenceTitle, decide } = review;
-  const price = (n: number) => `USD ${Number(n.toPrecision(12))}`;
-  const rate = quote.unit === "second" ? t("drama.perSecond", { price: price(quote.price) }) : price(quote.price);
-  return <section className="canvas-quote" aria-label={t("drama.confirm")}>
-    <div className="canvas-quote-head">
-      <strong>{card.title}</strong>
-      <span className="canvas-quote-badge">{t(`drama.card.${card.kind}`)}</span>
-    </div>
-    <small>{[card.job?.model, quote.resolution, quote.seconds && `${quote.seconds}s`, quote.seconds && card.job?.ratio].filter(Boolean).join(" · ")}</small>
-    {referenceTitle && <small className="canvas-quote-refs">{t("drama.references")} · {referenceTitle}</small>}
-    <p>{card.job?.prompt}</p>
-    <strong className="canvas-quote-total">{rate}{quote.unit === "second" && quote.seconds ? ` × ${quote.seconds} = ${price(quote.seconds * quote.price)}` : ""}</strong>
-    <footer>
-      <Button size="sm" variant="ghost" onClick={() => decide(false)}>{t("common.cancel")}</Button>
-      <Button size="sm" variant="primary" onClick={() => decide(true)}>{t("drama.confirmSend")}</Button>
-    </footer>
-  </section>;
-}
 
 function ReplyContent({ text }: { text: string }) {
   return (
@@ -100,7 +78,7 @@ export function CanvasCommands({ board }: { board: ImageBoard }) {
 
   useEffect(() => {
     if (history.current) history.current.scrollTop = history.current.scrollHeight;
-  }, [state.history, state.pending, state.review]);
+  }, [state.history, state.pending]);
 
   useLayoutEffect(() => {
     const el = textareaEl();
@@ -223,7 +201,7 @@ export function CanvasCommands({ board }: { board: ImageBoard }) {
     )}
     <div className="canvas-log" ref={history} role="log">
       <p className="canvas-rail-hint">{t("drama.railHint")}</p>
-      {!state.history.length && !state.pending && !state.review && (
+      {!state.history.length && !state.pending && (
         <div className="canvas-starters">
           <small><Sparkles size={12} aria-hidden />{t("drama.quickTry")}</small>
           <div className="canvas-starter-list">
@@ -258,15 +236,12 @@ export function CanvasCommands({ board }: { board: ImageBoard }) {
             <span className="canvas-pulse-dot" aria-hidden />
             {state.stopping
               ? t("drama.stopping")
-              : state.review
-                ? t("drama.status.awaiting_confirmation")
-                : working
-                  ? `${t("drama.status.running")} · ${working.title}`
-                  : t("drama.feedback.planning")}
+              : working
+                ? `${t("drama.status.running")} · ${working.title}${typeof working.cost === "number" ? ` · ${formatStarAiMediaPrice(working.cost)}` : ""}`
+                : t("drama.feedback.planning")}
           </small>
         </div>
       )}
-      {state.review && <Quote review={state.review} />}
     </div>
     <form ref={form} onSubmit={event => {
       event.preventDefault();

@@ -66,7 +66,11 @@ async function fetchStarAiBalance(options?: {
   if (inflight) return inflight;
   setState({ loading: true });
   inflight = api.starAiBalance().then(
-    (snapshot) => {
+    (raw) => {
+      const snapshot =
+        raw && typeof raw === "object" && raw.account && typeof raw.remainQuota === "number"
+          ? raw
+          : null;
       setState({
         snapshot,
         loading: false,
@@ -132,6 +136,12 @@ async function triggerStarAiTopUp(): Promise<void> {
   } finally {
     setState({ openingTopUp: false });
   }
+}
+
+export function refreshStarAiBalance(): Promise<StarAiBalanceSnapshot | null> {
+  const hasStarAi = useAppStore.getState().providers.some((provider) => isStarAiProviderId(provider.id));
+  if (!hasStarAi) return Promise.resolve(null);
+  return fetchStarAiBalance({ force: true });
 }
 
 export function resetStarAiBalanceStoreForTests() {

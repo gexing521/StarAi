@@ -100,7 +100,7 @@ export function StarAiBalanceControl({
           <span className="star-ai-balance-title">
             {t("balanceTitle")}
           </span>
-          {snapshot?.account.name ? (
+          {snapshot?.account?.name ? (
             <span className="star-ai-balance-account">
               {snapshot.account.name}
             </span>

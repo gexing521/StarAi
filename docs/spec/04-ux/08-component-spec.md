@@ -17,12 +17,13 @@ voiceovers and original music on the board, not as chat attachments. Shift-click
 to extend the selection. Preserve source images when generating variations.
 Validate batches before dispatch, show progress and manual retry (using the
 current compatible model binding) on cards, and
-never submit a dependent job without its source. Video and audio need an explicit
-price review in the rail. Stop cancels planning and remaining work, not media
+never submit a dependent job without its source. Media jobs execute directly
+without a blocking price confirmation dialog and display actual `¥` spend on cards,
+in the inspector and in the turn summary. Stop cancels planning and remaining work, not media
 already submitted. Only the main window can request generation through Host
 authorization. Keep the episode studio behind an explicit switch.
-For one clip of multiple characters, link each reference image to the clip
-and list all titles in input order in one price review. If any image is
+For one clip of multiple characters, link each reference image to the clip with
+curved multi-port connectors and center the child beneath horizontal parents. If any image is
 unavailable or the model rejects the count, report that instead of dropping
 references. Refreshing the same session's transcript must not cancel planning.
 An explicit stop during planning shows cancellation, not an instruction error.

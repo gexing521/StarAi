@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { constants, copyFile, realpath } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import {
-  CANVAS_VIDEO_IMAGE_LIMIT, canvasFileKind, canvasImageDirectory, canvasInputIssue, canvasVideoProfiles, STUDIO_VOICE_MODELS,
-  type CanvasMediaRequest, type CanvasQuote, type CanvasRender,
+  CANVAS_VIDEO_IMAGE_LIMIT, canvasFileKind, canvasImageDirectory, canvasInputIssue, canvasVideoProfiles,
+  STUDIO_VOICE_MODELS, VIDEO_GENERATION_TIMEOUT_MS,
+  type CanvasMediaOutput, type CanvasMediaRequest, type CanvasQuote, type CanvasRender,
 } from "@pi-desktop/shared";
 import type { StarAiAccount } from "../star-ai-account";
 import { starAiError } from "../star-ai-session";
@@ -101,10 +102,10 @@ export function canvasMediaHandlers(getHost: CanvasHost, account: StarAiAccount,
       for (const [id, row] of pending) if (row.expires <= Date.now() || row.request.sessionId === request.sessionId) pending.delete(id);
       if (pending.size >= 32) throw expired();
       const token = randomUUID();
-      pending.set(token, { request, terms: price, expires: Date.now() + 300000, login });
+      pending.set(token, { request, terms: price, expires: Date.now() + VIDEO_GENERATION_TIMEOUT_MS, login });
       return { token, ...price };
     },
-    async render(input: unknown): Promise<string> {
+    async render(input: unknown): Promise<CanvasMediaOutput> {
       const { sessionId, projectPath, token } = (input ?? {}) as CanvasRender;
       const row = pending.get(token);
       if (!row || row.request.sessionId !== sessionId || row.request.projectPath !== projectPath || busy.has(sessionId)) throw expired();
@@ -126,8 +127,12 @@ export function canvasMediaHandlers(getHost: CanvasHost, account: StarAiAccount,
         if (Date.now() >= row.expires) throw expired();
         const options = { getHost, dataDir, studioRoot: () => root, getStarAi: () => account };
         const tool = video ? createVideoGenerationTool(options) : createAudioGenerationTool(options);
-        const result = await tool({ sessionId, toolCallId: token, args, signal: AbortSignal.timeout(60 * 60 * 1000) });
-        const content = result.content as { result?: { path?: string }; files?: { path?: string }[] };
+        const result = await tool({ sessionId, toolCallId: token, args, signal: AbortSignal.timeout(VIDEO_GENERATION_TIMEOUT_MS) });
+        const content = result.content as {
+          billedAmount?: number;
+          result?: { path?: string; billedAmount?: number };
+          files?: { path?: string }[];
+        };
         const source = video ? content?.result?.path : content?.files?.[0]?.path;
         if (!result.ok || !source) {
           const code = result.errorCode && /^(?:MEDIA_[A-Z0-9_]+|STARAI_LOGIN_REQUIRED|AUDIO_FAILED|PERMISSION_DENIED|INVALID_ARGUMENT)$/.test(result.errorCode)
@@ -141,7 +146,16 @@ export function canvasMediaHandlers(getHost: CanvasHost, account: StarAiAccount,
           || dirname(source) !== join(await realpath(dataDir), "scratch", sessionId)) throw invalid();
         await checkCanvasDirectory(dir, true);
         await copyFile(source, join(root, path), constants.COPYFILE_EXCL);
-        return path;
+        const reportedCost = video ? content?.result?.billedAmount : content?.billedAmount;
+        const fallbackCost = row.terms.unit === "request"
+          ? row.terms.price
+          : row.terms.seconds
+            ? Number((row.terms.price * row.terms.seconds).toFixed(6))
+            : undefined;
+        const cost = typeof reportedCost === "number" && Number.isFinite(reportedCost) && reportedCost >= 0
+          ? reportedCost
+          : fallbackCost;
+        return { path, ...(cost !== undefined ? { cost } : {}) };
       } finally { busy.delete(sessionId); }
     },
   };

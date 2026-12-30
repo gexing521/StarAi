@@ -11,11 +11,12 @@ import { useAppStore, type AppState } from "../../stores/app-store";
 import type { CanvasViewport } from "./oh-story/canvas-viewport";
 import type { InfiniteCanvasPatch } from "./oh-story/use-infinite-canvas";
 import {
-  freshCardId, mergeImportedItems, planCanvas, restoreCanvas, savedCanvas, vacantAt,
+  CANVAS_STEP_X, freshCardId, mergeImportedItems, planCanvas, restoreCanvas, savedCanvas, tidyCanvasLayout, vacantAt,
   type Card, type Graph,
 } from "./canvas-graph";
 import { canvasOutcome, canvasReason } from "./canvas-feedback";
-import { runCanvasJobs, type Review } from "./canvas-queue";
+import { runCanvasJobs } from "./canvas-queue";
+import { refreshStarAiBalance } from "../../hooks/use-star-ai-balance";
 
 export type BoardAttachment = CanvasAttachment & { id: string; truncated?: boolean };
 
@@ -31,7 +32,6 @@ export interface Board extends Graph {
   error?: "read" | "save";
   pending?: string;
   stopping?: boolean;
-  review?: Review;
   attachments: BoardAttachment[];
   promptHistory: string[];
   history: CanvasTurn["history"];
@@ -165,6 +165,18 @@ function createBoard(sessionId: string, projectPath: string) {
     }
   }
 
+  function tidyLayout(): boolean {
+    const board = current();
+    if (board.nodes.length < 2 || board.loading || board.error || board.pending) return false;
+    const arranged = tidyCanvasLayout(board);
+    const moved = arranged.nodes.some((n, i) => n.x !== board.nodes[i]?.x || n.y !== board.nodes[i]?.y);
+    if (!moved) return false;
+    pushUndo(board);
+    update({ nodes: arranged.nodes, notice: undefined });
+    void persist();
+    return true;
+  }
+
   function undo(): boolean {
     const board = current();
     if (!undoStack.length || board.loading || board.error || board.pending) return false;
@@ -189,7 +201,7 @@ function createBoard(sessionId: string, projectPath: string) {
       const pinTextToCanvas = options.target === "canvas";
       const anchor = options.anchor ?? (() => {
         const lastSelected = state.nodes.find(n => n.id === state.selection.at(-1));
-        return lastSelected ? { x: lastSelected.x + 440, y: lastSelected.y } : vacantAt(state.nodes);
+        return lastSelected ? { x: lastSelected.x + CANVAS_STEP_X, y: lastSelected.y } : vacantAt(state.nodes);
       })();
       const merged = mergeImportedItems(state, items, { anchor, pinTextToCanvas });
       const nextAttachments = [...state.attachments];
@@ -236,7 +248,6 @@ function createBoard(sessionId: string, projectPath: string) {
   function stop() {
     if (!current().pending || current().stopping) return;
     update({ stopping: true });
-    current().review?.decide(false);
     if (planning) void api.canvasStop({ sessionId, requestId: planning }).catch(() => {});
   }
 
@@ -306,20 +317,10 @@ function createBoard(sessionId: string, projectPath: string) {
         await persist();
       }
       const jobs = current().nodes.filter(n => n.status === "queued");
-      await runCanvasJobs(jobs, {
+      const completed = await runCanvasJobs(jobs, {
         owner, live, patch, persist, find: id => current().nodes.find(n => n.id === id),
-        review: (card, quote, referenceTitle) => new Promise(resolve => {
-          update({
-            review: {
-              card, quote, referenceTitle, decide(accepted) {
-                if (current().review?.quote !== quote) return;
-                update({ review: undefined });
-                resolve(accepted && live());
-              },
-            },
-          });
-        }),
       });
+      if (completed > 0) void refreshStarAiBalance().catch(() => {});
       const ids = new Set(jobs.map(job => job.id));
       reply = canvasOutcome(current().nodes.filter(card => ids.has(card.id)), edits, repaired);
     } catch (error) {
@@ -343,7 +344,6 @@ function createBoard(sessionId: string, projectPath: string) {
       else if (!reply) reply = i18n.t("drama.agentError");
       update(s => ({
         pending: undefined,
-        review: undefined,
         stopping: false,
         history: [...s.history.slice(-49), { user: historyLabel, reply }],
       }));
@@ -351,7 +351,7 @@ function createBoard(sessionId: string, projectPath: string) {
   }
 
   return {
-    ...owner, store, update, restore, ensureLoaded, commit, applyLocal, undo,
+    ...owner, store, update, restore, ensureLoaded, commit, applyLocal, tidyLayout, undo,
     importFiles, pinAttachmentToCanvas, removeAttachment, send, stop,
   };
 }

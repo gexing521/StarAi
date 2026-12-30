@@ -42,7 +42,8 @@ export function validCanvasBatch(value: unknown): value is Type.Static<typeof Ca
 
 const node = { id, kind: Type.Union([writing, media]), title, x: point, y: point };
 const path = Type.String({ maxLength: 128 });
-const savedNode = Type.Object({ ...node, text: Type.Optional(text), path: Type.Optional(path) }, strict);
+const cost = Type.Number({ minimum: 0, maximum: 1000000 });
+const savedNode = Type.Object({ ...node, text: Type.Optional(text), path: Type.Optional(path), cost: Type.Optional(cost) }, strict);
 const documentSchema = Type.Object({ version: Type.Literal(1), nodes: Type.Array(savedNode, { maxItems: 200 }), edges,
   hidden: Type.Array(path, { maxItems: 2000, uniqueItems: true }) }, strict);
 export type CanvasDocument = Type.Static<typeof documentSchema>;
@@ -59,7 +60,8 @@ export function validCanvasDocument(value: unknown): value is CanvasDocument {
   const paths = new Set(value.hidden);
   return seen.size === value.nodes.length && value.hidden.every(p => !!canvasFileKind(p)) && value.nodes.every(n => {
     if (!n.title.trim() || !Number.isFinite(n.x) || !Number.isFinite(n.y)) return false;
-    if (n.kind === "text" || n.kind === "shot") return !!n.text?.trim() && n.path === undefined;
+    if (n.cost !== undefined && (!Number.isFinite(n.cost) || n.cost < 0)) return false;
+    if (n.kind === "text" || n.kind === "shot") return !!n.text?.trim() && n.path === undefined && n.cost === undefined;
     if (n.text !== undefined || !n.path || paths.has(n.path) || canvasFileKind(n.path) !== n.kind) return false;
     paths.add(n.path);
     return true;
@@ -95,6 +97,12 @@ export type CanvasMediaRequest = CanvasOwner & { kind: "video" | "voice" | "musi
   reference?: string; references?: string[]; ratio?: string; seconds?: number; instrumental?: boolean };
 export type CanvasQuote = { token: string; price: number; unit: "request" | "second"; resolution?: string; seconds?: number };
 export type CanvasRender = CanvasOwner & { token: string };
+export type CanvasMediaOutput = string | { path: string; cost?: number };
+export function normalizeCanvasMediaOutput(output: CanvasMediaOutput): { path: string; cost?: number } {
+  if (typeof output === "string") return { path: output };
+  const cost = typeof output.cost === "number" && Number.isFinite(output.cost) && output.cost >= 0 ? output.cost : undefined;
+  return { path: output.path, ...(cost !== undefined ? { cost } : {}) };
+}
 export function canvasModel(kind: CanvasGenerate["kind"], models: Pick<StudioTurnModels, "image" | "video" | "voice">) {
   return kind === "music" ? "starai-music" : models[kind];
 }

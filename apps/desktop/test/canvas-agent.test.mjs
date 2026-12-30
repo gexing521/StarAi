@@ -8,7 +8,7 @@ import { CANVAS_DEFAULT_MODELS, canvasFileKind, validCanvasDocument } from "@pi-
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { canvasDocumentHandler } = await import("../electron/main/services/canvas-project.ts");
 const { canvasMediaHandlers } = await import("../electron/main/services/canvas-media.ts");
-const { planCanvas, savedCanvas, restoreCanvas } = await import("../src/features/drama/canvas-graph.ts");
+const { planCanvas, savedCanvas, restoreCanvas, tidyCanvasLayout } = await import("../src/features/drama/canvas-graph.ts");
 const models = { ...CANVAS_DEFAULT_MODELS, providerId: "fixture" };
 const frame = "Canvas/image-1798534118363-0b1fe9e7-8e91-4daa-9acd-383166b45919.png";
 const secondFrame = frame.replace("8363-", "8364-");
@@ -18,7 +18,7 @@ const plan = (state, actions) => planCanvas(state, actions, models, "16:9");
 
 test("storyboard, layout, batch frames and a dependent clip use stable links without mutating the input", () => {
   const base = plan(start(), [...shots, { op: "layout", ids: ["a", "c", "b"], direction: "row" }]);
-  assert.deepEqual(base.nodes.map(n => n.x), [0, 880, 440]);
+  assert.deepEqual(base.nodes.map(n => n.x), [0, 960, 480]);
   const result = plan(base, [...shots.map(shot => ({ op: "generate", id: "art" + shot.id, kind: "image", source: shot.id, title: "Art", prompt: shot.text })),
     { op: "generate", id: "clip", kind: "video", source: "artb", prompt: "Rain", title: "clip", seconds: 5 }]);
   assert.equal(base.edges.length, 0);
@@ -34,13 +34,22 @@ test("storyboard, layout, batch frames and a dependent clip use stable links wit
   assert.throws(() => plan(base, [{ op: "connect", from: "a", to: "a" }]));
 });
 
-test("a paired clip links both frames in input order and cannot lose either dependency", () => {
+test("a paired clip links both frames in input order, centers below horizontal parents, and cannot lose either dependency", () => {
   const base = restoreCanvas(undefined, [frame, secondFrame]);
   const [a, b] = base.nodes.map(n => n.id);
   const clip = { op: "generate", id: "duel", kind: "video", title: "Duel", prompt: "Sparring", sources: [b, a] };
   const result = plan(base, [clip]);
   assert.deepEqual(result.edges, [{ from: b, to: "duel" }, { from: a, to: "duel" }]);
   assert.deepEqual(result.nodes.at(-1).job.sources, [b, a]);
+  assert.equal(result.nodes.at(-1).x, 240);
+  assert.equal(result.nodes.at(-1).y, 384);
+  const scrambled = {
+    ...result,
+    nodes: result.nodes.map((n, idx) => (idx === 2 ? { ...n, x: 0, y: 330 } : n)),
+  };
+  const tidied = tidyCanvasLayout(scrambled);
+  assert.equal(tidied.nodes[2].x, 240);
+  assert.equal(tidied.nodes[2].y, 384);
   assert.deepEqual(savedCanvas(result).edges, []);
   assert.throws(() => plan(base, [clip, { op: "remove", ids: [a] }]));
   assert.throws(() => plan(base, [shots[0], { ...clip, sources: [b, "a"] }]));
@@ -131,8 +140,9 @@ test("a quoted five-second video is authorized once against the selected frame; 
   assert.equal(submissions.length, 0);
   const { token } = await media.quote(args);
   await assert.rejects(media.render({ ...owner, sessionId: "other", token }));
-  const path = await media.render({ ...owner, token });
+  const { path, cost } = await media.render({ ...owner, token });
   assert.equal(canvasFileKind(path), "video");
+  assert.equal(cost, 0.75);
   assert.equal(gates[0].toolName, "GenerateVideo");
   assert.deepEqual(gates[0].args.images, [frame]);
   assert.equal(submissions[0].get("seconds"), "5");
@@ -158,7 +168,7 @@ test("one approval binds both reviewed images in order through the Host and mult
   const { token } = await media.quote(args);
   assert.equal(gates.length, 0);
   references.reverse();
-  const path = await media.render({ ...owner, token });
+  const { path } = await media.render({ ...owner, token });
   assert.equal(canvasFileKind(path), "video");
   assert.deepEqual(gates[0].args.images, [secondFrame, frame]);
   const images = submissions[0].getAll("image[]");
@@ -223,13 +233,14 @@ test("voice references and original music require separate live quotes and yield
   const quote = await media.quote({ ...args, reference });
   assert.equal(quote.unit, "second");
   assert.equal(forms.length, 0);
-  const voice = await media.render({ ...owner, token: quote.token });
+  const { path: voice } = await media.render({ ...owner, token: quote.token });
   assert.equal(canvasFileKind(voice), "voice");
   assert.equal(forms[0].get("audio[]").size, bytes.length);
   assert.deepEqual(gates[0].args.audio, [reference]);
   const music = await media.quote({ ...owner, kind: "music", prompt: "Original ambient score", model: "starai-music" });
   assert.equal(music.unit, "request");
-  const track = await media.render({ ...owner, token: music.token });
+  const { path: track, cost: musicCost } = await media.render({ ...owner, token: music.token });
+  assert.equal(musicCost, 0.2);
   assert.equal(canvasFileKind(track), "music");
   assert.deepEqual(await readFile(join(root, track)), bytes);
   assert.equal(JSON.parse(forms[1].get("params")).make_instrumental, "instrumental");
@@ -392,12 +403,14 @@ test("canvasImport validates media and text files, blocks path escapes, and supp
     quotedModels.push(req.model);
     return { token: "q1", price: 0.2, unit: "request" };
   });
-  t.mock.method(api, "canvasRender", async () => frame.replace("image-", "video-").replace(".png", ".mp4"));
-  const retryPromise = board.send({ ...models, video: "new-video-h3" }, board.store.getState().nodes[1]);
-  await new Promise(r => setTimeout(r, 10));
-  board.store.getState().review?.decide(true);
-  await retryPromise;
+  t.mock.method(api, "canvasRender", async () => ({
+    path: frame.replace("image-", "video-").replace(".png", ".mp4"),
+    cost: 0.2,
+  }));
+  await board.send({ ...models, video: "new-video-h3" }, board.store.getState().nodes[1]);
   assert.deepEqual(quotedModels, ["new-video-h3"]);
   assert.equal(board.store.getState().nodes[1].status, "ready");
+  assert.equal(board.store.getState().nodes[1].cost, 0.2);
+  assert.match(board.store.getState().history.at(-1).reply, /¥0\.20/);
   assert.equal(board.store.getState().nodes[1].job.model, "new-video-h3");
 });

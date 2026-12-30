@@ -623,13 +623,25 @@ export class StarAiSession {
     check();
     const request = async (path: string, signal: AbortSignal, body?: FormData) => {
       check();
-      const login = await this.session();
-      check();
-      if (!login) throw required();
-      signal.throwIfAborted();
-      const result = await this.request(`/pg/studio/${path}`, {
-        method: body ? "POST" : "GET", body, signal, headers: { Accept: "*/*" },
-      }, login.token);
+      const sendOnce = async () => {
+        const login = await this.session();
+        check();
+        if (!login) throw required();
+        signal.throwIfAborted();
+        return {
+          login,
+          result: await this.request(`/pg/studio/${path}`, {
+            method: body ? "POST" : "GET", body, signal, headers: { Accept: "*/*" },
+          }, login.token),
+        };
+      };
+      let { login, result } = await sendOnce();
+      if (!body && result.status === 401) {
+        await result.body?.cancel().catch(() => {});
+        if (this.current === login) this.current = null;
+        check();
+        ({ login, result } = await sendOnce());
+      }
       try {
         if (result.status === 401) {
           if (this.current === login) this.current = null;
@@ -684,13 +696,18 @@ export class StarAiSession {
   }
 
   async getStudioGeneration(id: string, signal: AbortSignal) {
-    const session = await this.session();
+    const target = `/pg/studio/generations/${encodeURIComponent(id)}`;
+    let session = await this.session();
     if (!session) throw required();
-    const result = await this.request(`/pg/studio/generations/${encodeURIComponent(id)}`, {
-      method: "GET",
-      signal,
-    }, session.token);
-    if (result.status === 401 && this.current === session) this.current = null;
+    let result = await this.request(target, { method: "GET", signal }, session.token);
+    if (result.status === 401) {
+      await result.body?.cancel().catch(() => {});
+      if (this.current === session) this.current = null;
+      session = await this.session();
+      if (!session) throw required();
+      result = await this.request(target, { method: "GET", signal }, session.token);
+      if (result.status === 401 && this.current === session) this.current = null;
+    }
     return result;
   }
 
@@ -698,14 +715,17 @@ export class StarAiSession {
     if (!path.startsWith("/pg/studio/generations/")) {
       throw starAiError("STARAI_INVALID_RESPONSE", "Unexpected StarAI media asset path.");
     }
-    const session = await this.session();
+    let session = await this.session();
     if (!session) throw required();
-    const result = await this.request(path, {
-      method: "GET",
-      headers: { Accept: "*/*" },
-      signal,
-    }, session.token);
-    if (result.status === 401 && this.current === session) this.current = null;
+    let result = await this.request(path, { method: "GET", headers: { Accept: "*/*" }, signal }, session.token);
+    if (result.status === 401) {
+      await result.body?.cancel().catch(() => {});
+      if (this.current === session) this.current = null;
+      session = await this.session();
+      if (!session) throw required();
+      result = await this.request(path, { method: "GET", headers: { Accept: "*/*" }, signal }, session.token);
+      if (result.status === 401 && this.current === session) this.current = null;
+    }
     return result;
   }
 

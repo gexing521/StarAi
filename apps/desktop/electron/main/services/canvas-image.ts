@@ -56,7 +56,12 @@ export function canvasImageHandler(getHost: CanvasHost, account: Pick<StarAiAcco
       if (!isCanvasImage(path)) throw starAiError("MEDIA_INVALID_RESPONSE", "Unsupported image type.");
       await checkCanvasDirectory(dir, true);
       await writeFile(join(root, path), file.bytes, { flag: "wx" });
-      return path;
+      return {
+        path,
+        ...(typeof result.billedAmount === "number" && Number.isFinite(result.billedAmount) && result.billedAmount >= 0
+          ? { cost: result.billedAmount }
+          : {}),
+      };
     } finally {
       busy.delete(sessionId);
     }

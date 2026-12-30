@@ -126,7 +126,7 @@ export function isImageOnlyChatModel(
 }
 export const MAX_GENERATED_IMAGES = 10;
 export const IMAGE_GENERATION_TIMEOUT_MS = 180_000;
-export const IMAGE_BATCH_TIMEOUT_MS = 950_000;
+export const IMAGE_BATCH_TIMEOUT_MS = 60 * 60_000;
 export const STARAI_DEFAULT_IMAGE_RESOLUTION = "2K";
 export type ImageResolution = "1K" | "2K" | "4K";
 
