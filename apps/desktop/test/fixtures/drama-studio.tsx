@@ -109,6 +109,7 @@ async function run() {
       [locale, { translation: flattenCatalog(catalog) }])) });
   Object.assign(window, { piDesktop: { platform: "darwin", invoke: async () => ({ ok: true, data: { plans: [], todos: [], tasks: [], pages: [], models: [], plugins: [], themes: [] } }), on: () => () => {} } });
   const bridge = (window as unknown as { canvasBridge: { view: typeof api.workbenchView; bind: typeof api.workbenchBind;
+    videoModels: typeof api.studioVideoModels;
     generate: typeof api.workbenchGenerate; cancel: typeof api.workbenchCancel; settled: typeof api.workbenchSettled;
     create: typeof api.createSession; rename: typeof api.renameSession; remove: typeof api.deleteSession;
     list: typeof api.listSessions; on: typeof window.piDesktop.on } }).canvasBridge;
@@ -127,8 +128,7 @@ async function run() {
   api.deriveSessionTitle = async () => ({ updated: false });
   localStorage.setItem("starai.studio.workspaces.v1", JSON.stringify([{ path: "/a", sessionId: "a" }, { path: "/b", sessionId: "b" }]));
   api.pickProjectFolders = async () => { throw Error("Unexpected native picker"); };
-  api.studioVideoModels = async () => ["minimax-h3", "live-video"].map(model => ({ model, min_images: 0, max_images: 9,
-    min_seconds: 1, max_seconds: 30, default_seconds: 5, max_audio: 3, max_videos: 0, ratios: ["16:9", "9:16"], resolutions: ["768p"] }));
+  api.studioVideoModels = bridge.videoModels;
   let reads = 0;
   let denied = false;
   let hold: Promise<void> | undefined;
@@ -194,6 +194,7 @@ async function run() {
         "canvas changed ordinary projects");
     },
     activeChat: () => useAppStore.getState().activeSessionId,
+    refreshVideoDirectory: () => useAppStore.setState({ starAiDirectory: { phase: "ready" } }),
     setBoardRunning: (id: string, running: boolean) => useAppStore.setState(state => ({
       runningSessions: { ...state.runningSessions, [id]: running },
       isRunning: state.activeSessionId === id ? running : state.isRunning,

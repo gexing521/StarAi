@@ -36,6 +36,12 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     await wait(create, "The library should be the first destination");
     if (rows.size !== 1 || mcp.capture("a") || await evaluate(`!!document.querySelector('button h2')`)) throw Error("Library adopted an ordinary chat or created a board");
     await checkTheme("light");
+    await wait(`${config}?.videoModel === "starai-desktop::minimax-h3"`, "Missing default video model");
+    if ((await evaluate(config)).quality !== "xhigh") throw Error("Fresh image quality must be Extra High");
+    // Reopen an older profile with the former automatic quality and a custom resolution.
+    await evaluate(`localStorage.setItem("infinite-canvas-v1:ai_config_store", JSON.stringify({
+      version: 3, state: { config: { ...${config}, quality: "auto", imageScale: "4k" } }
+    }))`);
     await evaluate(`localStorage.setItem('infinite-canvas-v1:theme_store', JSON.stringify({version:1, state:{baseTheme:'dark'}})); location.assign('/assets')`);
     await until(() => guest()?.url.endsWith("/assets"), "No asset page");
     await wait(`document.querySelector('.asset-toolbar-search')`, "Asset search missing");
@@ -53,10 +59,33 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     if (await evaluate("Boolean(window.piDesktop || window.require || window.process)")) throw Error("Native APIs exposed to guest");
     await wait(`${config}?.textModel`, "No channel selection");
     const prefs = await evaluate(config);
+    if (prefs.quality !== "xhigh" || prefs.imageScale !== "4k") throw Error("Image preference migration failed");
     for (const [key, expected] of Object.entries({ textModel: "gpt-6.3-astra", imageModel: "gpt-image-2.6-sunburst",
       videoModel: "minimax-h3", audioModel: "starai-doubao-seed-audio-1-5-reference" })) {
       if (prefs[key] !== `starai-desktop::${expected}`) throw Error(`Wrong ${key}: ${prefs[key]}`);
     }
+    await evaluate(`document.querySelector('[aria-label="配置"]').click()`);
+    const preferences = `document.querySelector('[role="tab"][title="偏好设置"]')`;
+    await wait(preferences, "Preferences missing");
+    await evaluate(`${preferences}.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))`);
+    await wait(`${preferences}?.getAttribute("aria-selected") === "true"`, "Preferences did not open");
+    await wait(`document.querySelector('[aria-label="图片质量默认值"]')?.textContent.includes("极高")`, "Wrong quality in Preferences");
+    await evaluate(`document.querySelector('button[id$="-videoModel"]').click()`);
+    const otherVideo = `[...document.querySelectorAll('[aria-label="模型列表"] [role="option"]')].find(el => el.textContent.includes("live-video"))`;
+    await wait(otherVideo, "The account's second video model is missing");
+    if (await evaluate(`document.querySelector('[aria-label="模型列表"]').textContent.includes("minimax_h3_768p")`)) throw Error("Retired model listed");
+    const models = generation.models;
+    generation.models = ["minimax-h3"];
+    await host("window.refreshVideoDirectory()");
+    await wait(`!(${otherVideo})`, "A withdrawn model remained selectable");
+    generation.models = models;
+    await host("window.refreshVideoDirectory()");
+    await wait(otherVideo, "Video choices were not refreshed");
+    await evaluate(`${otherVideo}.click()`);
+    await wait(`${config}.videoModel === "starai-desktop::live-video"`, "Video selection was not saved");
+    await evaluate(`location.reload()`);
+    await until(() => guest()?.executeJavaScript(`Boolean(${create} && !document.querySelector('[role="dialog"]'))`).catch(() => false), "Could not reload preferences");
+    if ((await evaluate(config)).videoModel !== "starai-desktop::live-video") throw Error("Video selection lost on reload");
     await evaluate(`${create}.click()`);
     await connected(chat);
     const firstClient = await evaluate("window.canvasSocket.clientId");
@@ -127,6 +156,8 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     await denied(call("canvas_get_state", { projectId: "another" }));
     await denied(call("canvas_get_state", {}, "other-turn"));
     const text = "MCP-visible-note";
+    const catalogVideos = await call("canvas_list_models", { capability: "video" });
+    if (catalogVideos.models.find(model => model.selected)?.id !== "starai-desktop::live-video") throw Error("Agent did not see the selected model");
     const { createdNodeIds: ids } = await call("canvas_create_text_nodes", { items: [{ text }] });
     await wait(`document.body.innerText.includes('${text}')`, "MCP edit did not render");
     await call("canvas_apply_ops", { ops: [{ type: "select_nodes", ids }] });
@@ -252,6 +283,11 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
       throw Error("Unexpected Agent generation: " + JSON.stringify({ status, aborted: generation.aborted }));
     }
     const [originalNode, videoNode] = nodeIds;
+    const generated = await call("canvas_get_nodes", { ids: nodeIds });
+    if (generated.nodes.find(node => node.id === originalNode)?.metadata.quality !== "xhigh" ||
+      generated.nodes.find(node => node.id === videoNode)?.metadata.model !== "starai-desktop::live-video") {
+      throw Error("Generated nodes did not inherit preferences");
+    }
     await showNode(flows[0]);
     const generate = `document.querySelector('button[aria-label="生成"]:not(:disabled)')`;
     await wait(generate, "Missing manual Generate action");

@@ -133,14 +133,17 @@ export async function generateWorkbench(account: Account, input: unknown, parent
     verify();
     return { files };
   }
-  check(kind === "video" && model === CANVAS_DEFAULT_MODELS.video);
+  check(kind === "video");
   const profile = () => canvasVideoProfiles(account.videoModels()).find(row => row.model === model);
   const limits = profile();
   check(limits && limits.ratios.includes(aspectRatio), "Video model or ratio unavailable.");
   check(images.length >= limits.min_images && images.length <= limits.max_images && audio.length <= limits.max_audio && videos.length <= limits.max_videos);
   const seconds = input.seconds ?? limits.default_seconds;
   check(typeof seconds === "number" && Number.isInteger(seconds) && seconds >= limits.min_seconds && seconds <= limits.max_seconds);
-  const resolution = input.resolution && input.resolution !== "720p" ? input.resolution : limits.resolutions[0];
+  // The workbench ships a generic 720p preset. Only translate it for
+  // models without that resolution, such as the 768p MiniMax profile.
+  const resolution = !input.resolution || (input.resolution === "720p" && !limits.resolutions.includes("720p"))
+    ? limits.resolutions[0] : input.resolution;
   check(typeof resolution === "string" && limits.resolutions.includes(resolution));
   const price = limits.prices?.[resolution];
   check(price !== undefined && Number.isFinite(price) && price >= 0);

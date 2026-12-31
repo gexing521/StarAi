@@ -57,6 +57,25 @@ test("manual text, image, video and audio submit directly with the correct StarA
   assert.equal(calls.length, 4);
 });
 
+test("canvas video selection uses the current account profile and respects a supported 720p option", async () => {
+  const f = fixture();
+  Object.assign(f.video, { model: "catalog-video", resolutions: ["1080p", "720p"], prices: { "720p": 0.5, "1080p": 1 } });
+  const selected = { ...video, model: f.video.model };
+  await f.run(selected);
+  assert.equal(f.calls[0].get("model"), selected.model);
+  assert.equal(f.calls[0].get("resolution"), "720p");
+  await assert.rejects(f.run(video), /unavailable/);
+  await assert.rejects(f.run({ ...selected, seconds: 10 }));
+  await assert.rejects(f.run({ ...selected, ratio: "9:16" }), /unavailable/);
+  await assert.rejects(f.run({ ...selected, desktopRun: {} }, undefined, async () => {
+    f.video.model = "replacement";
+    return true;
+  }), /terms changed/);
+  f.video.model = "minimax_h3_768p";
+  await assert.rejects(f.run({ ...selected, model: f.video.model }), /unavailable/);
+  assert.equal(f.calls.length, 1);
+});
+
 test("Agent runs still require a live claim for every kind of generation", async () => {
   const f = fixture();
   for (const payload of [text, image, video, audio]) {

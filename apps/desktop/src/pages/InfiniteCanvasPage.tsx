@@ -124,10 +124,26 @@ function Workbench({ entry, pending, onFailure }: {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
+  const directory = useAppStore(state => state.starAiDirectory);
+  const [catalogRequest, requestCatalog] = useState(0);
+  useLayoutEffect(() => {
+    if (!catalogRequest) return;
+    let current = true;
+    // The guest only needs identifiers. Main retains the account, limits and prices.
+    const send = (models: string[]) => {
+      if (current) frame.current?.contentWindow?.postMessage({ type: "starai:video-models", models }, origin);
+    };
+    void api.studioVideoModels().then(rows => send(rows.map(row => row.model)), () => send([]));
+    return () => { current = false; };
+  }, [catalogRequest, directory]);
   useLayoutEffect(() => {
     const timeout = window.setTimeout(() => onFailure(true), 20_000);
     function ready(event: MessageEvent) {
       if (!frame.current || event.source !== frame.current.contentWindow || event.origin !== origin) return;
+      if (event.data === "starai:video-models-ready") {
+        requestCatalog(value => value + 1);
+        return;
+      }
       if (event.data === "workbench-ready") {
         window.clearTimeout(timeout);
         setLoaded(true);

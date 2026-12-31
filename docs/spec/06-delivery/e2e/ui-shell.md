@@ -37,6 +37,11 @@
   and change its scheme, then switch the editor manually through StarAI. Check
   the actual search and canvas surfaces, selection and continued MCP access.
   Verify the independent theme switches are gone but grid and image controls remain.
+- Check the Extra High image quality default on a fresh profile and upgrade
+  the former Auto preset with 4K resolution intact. Select another account
+  video model in Preferences. Verify the open picker updates when a model
+  is removed and restored. Reload and verify the Agent catalog, generated
+  node settings and both manual and Agent submissions use the saved choices.
 - Open a canvas and edit a text node. With a fixture provider, verify the board
   Agent retains Read and Bash and receives the official MCP catalog. Exercise
   selection, text insertion, a generation flow and status. Reload and check that

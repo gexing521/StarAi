@@ -14,7 +14,7 @@ The shell forwards manual requests only from the visible, focused workbench with
 
 The editor holds all image or video slots for the same Agent run until the five-second withdrawal window closes. Withdrawing during the countdown prevents generation IPC. Main independently enforces the minimum wait from receipt time. The shell can send `pi-desktop/starai/workbench-cancel` with the request UUID while awaiting authorization. Main returns `{cancelled: true}` for a pre-submission abort. Once generation starts, a late cancellation or stopping the Agent turn must leave the job and result delivery to the open editor intact. Once the editor finishes a run, the shell forwards its run ID via `pi-desktop/starai/workbench-settled`. Main retires the receipt and releases any status wait when the node has no remaining runs.
 
-The separate, main-frame-only `pi-desktop/starai/studio-video-models` request still serves the episode studio. The default response is a list of IDs; `profiles` returns supported counts, durations, ratios, resolutions and available pricing metadata. No credentials are returned.
+The main-frame-only `pi-desktop/starai/studio-video-models` request serves the episode studio and the canvas shell. The default response is a list of IDs. The `profiles` response includes supported counts, durations, ratios, resolutions and available pricing metadata. When the matching frame sends `starai:video-models-ready` or the account directory changes, the shell sends only the supported model IDs to the workbench origin as `starai:video-models`. Main checks the selected model against the current profile again before submitting.
 
 ### Goal-first group creation
 

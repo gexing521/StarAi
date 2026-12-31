@@ -14,6 +14,10 @@ Every project and temporary chat opens the same private canvas library in this d
 
 The **StarAI Desktop** group uses the signed-in account with the four defaults listed below. Review the model and settings before choosing **Generate**. Manual text, image, video and audio requests submit immediately, including reruns. Neither manual nor authorized Agent requests open a billing dialog. Normal charges apply. To use reference voice, connect one image or one to six recordings to the audio node. A separate, manually configured channel needs a browser-compatible provider. The ordinary conversation retains its own selected model and permissions.
 
+In **Settings → Preferences**, choose **Default video model** from the current account's supported models or your own channels. New video nodes and the canvas Agent use this selection unless you specify a model. If your model becomes unavailable, choose a replacement before generating again.
+
+**Image quality** defaults to **Extra High** (`xhigh`). The first upgrade changes the previous Auto preset once, unless Extra High was disabled. Other quality choices and the image resolution are preserved. You can choose Auto again. The StarAI image service uses the resolution for its generation request. Custom channels can use the separate quality setting if supported.
+
 With an editor open, the Agent uses canvas nodes for image, video and voice generation. Select a frame and try “Set up a video shot using this frame, but don't run it yet.” To render, ask it to run the prepared shot. The Agent checks pending images every 20 seconds and videos every 60 seconds. If the editor is unavailable, open the intended canvas before continuing.
 
 The Agent builds from left to right. Notes start in a row. Shots from the same reference stack to its right, leaving room for each shot's video in the next column. Adding work leaves earlier cards in place. To tidy an existing sequence, select it and ask “Arrange these shots and videos from left to right, one shot per row. Keep everything else in place.” Rearranging cards does not run generation.

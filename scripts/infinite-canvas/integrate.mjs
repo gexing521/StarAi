@@ -18,13 +18,22 @@ export async function integrateDesktopModels(root) {
   const models = [
     model(CANVAS_DEFAULT_MODELS.modelId, "text", "openai-chat-text"),
     ...STARAI_STUDIO_IMAGE_MODELS.map(name => model(name, "image", "openai-image")),
-    model(CANVAS_DEFAULT_MODELS.video, "video", "openai-video"),
     ...STUDIO_VOICE_MODELS.map(name => model(name, "audio", "openai-chat-audio")),
   ];
   const channel = { id: "starai-desktop", name: "StarAI", baseUrl: "pi-canvas://workbench/starai",
     groups: [{ id: "starai-desktop", name: "StarAI Desktop", apiKey: "", hasApiKey: true, models }] };
+  await copyFile(join(import.meta.dirname, "desktop-preferences.ts"), join(src, "lib/desktop-preferences.ts"));
   await adapt("stores/use-config-store.ts", [
+    ['import { useMemo }', 'import { desktopChannels, restorePreferences, watchDesktopVideos } from "../lib/desktop-preferences";\nimport { useMemo }'],
     ['channels: [{ id: "default", name: "默认渠道", baseUrl: "", groups: [] }]', `channels: [${JSON.stringify(channel)}]`],
+    ['quality: "auto"', 'quality: "xhigh"'],
+    ['partialize: (state) => ({ config:', 'partialize: (state) => ({ desktopQualityDefault: true, config:'],
+    ['...(persisted as Pick<ConfigStore, "config"> | undefined)?.config', '...restorePreferences(persisted)'],
+    ['void importChannelFromUrl();', `watchDesktopVideos(${JSON.stringify(CANVAS_DEFAULT_MODELS.video)}, () => {
+        useConfigStore.setState(({ config }) => ({ config: withChannels(config, config.channels) }));
+    });
+    void importChannelFromUrl();`],
+    ['const next: AiConfig = {', 'channels = desktopChannels(channels, defaultConfig.channels[0]);\n    const next: AiConfig = {'],
     ['canvasImageCount: "3"', 'canvasImageCount: "1"'],
     ['size: "1:1"', 'size: "16:9", imageScale: "2k"'],
     ['reasoningEffort: "auto"', 'reasoningEffort: "high"'],

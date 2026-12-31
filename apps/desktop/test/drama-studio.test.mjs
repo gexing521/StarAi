@@ -42,6 +42,7 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld("canvasBridge", {
   generate: (id, payload) => ipcRenderer.invoke("pi-desktop/starai/workbench-generate", { id, payload }),
   cancel: id => ipcRenderer.invoke("pi-desktop/starai/workbench-cancel", id),
   settled: id => ipcRenderer.invoke("pi-desktop/starai/workbench-settled", id),
+  videoModels: () => ipcRenderer.invoke("pi-desktop/starai/studio-video-models", "profiles"),
   create: input => ipcRenderer.invoke("test-create", input),
   rename: (id, title) => ipcRenderer.invoke("test-rename", id, title),
   remove: id => ipcRenderer.invoke("test-delete", id),
@@ -87,24 +88,26 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 1280, height: 800, useContentSize: true,
     webPreferences: { sandbox: true, backgroundThrottling: false, preload: join(__dirname, "preload.cjs") } });
   const wc = win.webContents;
-  const generation = { requests: [], submitted: [], aborted: [], dialogs: 0, results: Promise.withResolvers() };
+  const generation = { requests: [], submitted: [], aborted: [], dialogs: 0, results: Promise.withResolvers(),
+    models: ["live-video", "minimax_h3_768p", "minimax-h3"] };
   require("electron").dialog.showMessageBox = async () => { generation.dialogs++; return { response: 0 }; };
   registerStarAiIpc({
     assertMainWindowSender: e => { if (e.sender !== wc) throw Error("Unexpected sender"); },
     handleWithEvent: (name, handle) => {
-      if (/workbench-(generate|cancel|settled)$/.test(name)) ipcMain.handle(name, (event, input) => {
+      if (/workbench-(generate|cancel|settled)$/.test(name) || name.endsWith("/studio-video-models")) ipcMain.handle(name, (event, input) => {
         if (name.endsWith("workbench-generate")) generation.requests.push({ id: input.id, kind: input.payload.kind, at: Date.now() });
         return handle(event, input);
       });
     },
   }, {
     studioAudio: async () => ({ check() {} }),
-    videoModels: () => [{ model: "minimax-h3", min_images: 0, max_images: 2, max_audio: 1, max_videos: 1,
+    videoModels: () => generation.models.map(model => ({ model, min_images: 0, max_images: 9, max_audio: 1, max_videos: 1,
       min_seconds: 2, max_seconds: 15, default_seconds: 6, resolutions: ["768p"], ratios: ["16:9"],
-      prices: { "768p": 0.5 }, billing_mode: "per-second" }],
+      prices: { "768p": 0.5 }, billing_mode: "per-second" })),
     studioMedia: {
       submit: async (form, signal) => {
         const kind = form.get("kind");
+        if (kind === "video" && form.get("model") !== "live-video") throw Error("Wrong video model submitted");
         generation.submitted.push(kind);
         const aborted = () => generation.aborted.push(kind);
         signal.addEventListener("abort", aborted, { once: true });

@@ -24,9 +24,14 @@ The library, asset browser, editor and other embedded pages use StarAI's resolve
 light or dark scheme at first paint and on changes, including system and plugin
 base themes. Do not restore a separate guest theme or reload the iframe to switch
 colors. Keep the grid and image information controls independent of the theme.
-Use the upstream nodes, controls, library and assets. Preserve custom selections
-and the four shared model defaults. Offer a retry if the service cannot start
-or stops unexpectedly.
+Use the upstream nodes, controls, library and assets. Offer a retry if the
+service cannot start or stops unexpectedly. Populate the managed video picker
+from the current account's canvas profiles, preferring `minimax-h3` for a new
+selection when available. Preserve custom channels and explicit selections.
+An unavailable selection must not silently route to a different model.
+The image quality preset defaults to `xhigh`. Migrate the old `auto` default
+once unless `xhigh` was disabled. Retain resolution, existing nodes and
+subsequent user choices including Auto.
 
 For Agent additions without explicit placement, append unlinked material on
 the right and lay out text batches horizontally. Place connected results in
