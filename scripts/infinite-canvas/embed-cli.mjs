@@ -44,7 +44,7 @@ export const socketKey = randomBytes(32).toString("hex");
             client.once("close", () => { if (process.connected) process.send?.({ type: "closed", clientId }); });`],
   ]);
   // Keep user channel scripts inside Chromium, never in the CLI process. The
-  // StarAI adapter uses the desktop confirmation path and server asset store.
+  // StarAI adapter uses the desktop generation path and server asset store.
   // Bind even delayed storage writes to the serving process, not whichever
   // project's window is active when a request reaches the protocol handler.
   await ui("lib/storage-request.ts", [

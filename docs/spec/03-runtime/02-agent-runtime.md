@@ -28,8 +28,9 @@ user to verify the board before continuing. Never retry automatically.
 
 The workflow distinguishes analysis, draft graphs and paid runs. Resolve the
 selection and real reference IDs, check model capabilities, verify submitted node
-status and report partial results. Only an authorized run on the current
-session and board can proceed without another native confirmation. Keep
+status and report partial results. Agent generation requires authorization
+for the current session and board. Neither manual nor authorized Agent
+generation requires another confirmation. Keep
 drafts unsubmitted. Only Agent image and video requests have a five-second
 withdrawal window before submission. A `cancelled` result ends that request.
 Never resubmit it automatically or switch to a different generator. Once

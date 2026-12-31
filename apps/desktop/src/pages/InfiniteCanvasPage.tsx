@@ -139,9 +139,11 @@ function Workbench({ entry, pending, onFailure }: {
       }
       const [port] = event.ports;
       if (!port || event.data?.type !== "starai:generate") return;
-      // Only Agent requests carry a run receipt. Main validates its board,
-      // turn, node and one-use slot before allowing any background submission.
-      if ((useAppStore.getState().page !== "canvas" && !event.data.payload?.desktopRun) || pending.size >= 4) {
+      // Manual requests need user interaction in the visible workbench.
+      // Main independently validates every Agent receipt, including background runs.
+      const manual = useAppStore.getState().page === "canvas" && document.activeElement === frame.current &&
+        navigator.userActivation.isActive;
+      if ((!manual && !event.data.payload?.desktopRun) || pending.size >= 4) {
         port.postMessage({ error: i18n.t("drama.unavailable") });
         port.close();
         return;

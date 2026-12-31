@@ -1,7 +1,6 @@
-import { app, BrowserWindow, dialog } from "electron";
-import { catalogs, resolveLocale } from "@pi-desktop/i18n";
+import { BrowserWindow } from "electron";
 import { canvasVideoProfiles, IPC } from "@pi-desktop/shared";
-import { generateWorkbench, type WorkbenchApproval } from "../services/workbench-generation";
+import { generateWorkbench } from "../services/workbench-generation";
 import { canvasMcp } from "../infinite-canvas-mcp";
 import { bindCanvasSession, setCanvasView } from "../infinite-canvas-protocol";
 import type { SessionSummary } from "@pi-desktop/shared";
@@ -9,19 +8,6 @@ import type { HostProcess } from "../host-process";
 import { starAiError } from "../star-ai-session";
 import type { StarAiAccount } from "../star-ai-account";
 import type { IpcRegistrar } from "./types";
-
-async function confirmGeneration(window: BrowserWindow, request: WorkbenchApproval, signal: AbortSignal) {
-  if (window.isDestroyed() || signal.aborted) return false;
-  const { drama, common } = catalogs[resolveLocale(app.getLocale())];
-  const unit = request.unit === "second" ? drama.perSecond : drama.perRequest;
-  const rate = request.price ? unit.replace("{{price}}", request.price) : drama.canvasBilling;
-  const result = await dialog.showMessageBox(window, {
-    type: "question", message: drama.canvasApprove,
-    detail: `${request.model} · ${rate}\n${request.description.slice(0, 360)}`.trim(),
-    buttons: [common.cancel, drama.canvasRun], defaultId: 0, cancelId: 0, signal,
-  });
-  return result.response === 1;
-}
 
 export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccount, getHost: () => HostProcess | null) {
   const handle = (channel: string, run: (input: unknown, window: BrowserWindow) => Promise<unknown>) => {
@@ -31,7 +17,7 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
         throw starAiError("PERMISSION_DENIED", "StarAI sign-in requires the main application window.");
       }
       const window = BrowserWindow.fromWebContents(event.sender);
-      if (!window) throw starAiError("PERMISSION_DENIED", "Application window unavailable.");
+      if (!window || window.isDestroyed()) throw starAiError("PERMISSION_DENIED", "Application window unavailable.");
       return run(input, window);
     });
   };
@@ -73,8 +59,7 @@ export function registerStarAiIpc(registrar: IpcRegistrar, account: StarAiAccoun
       turn = agent?.signal;
       turn?.throwIfAborted();
       turn?.addEventListener("abort", withdraw, { once: true });
-      return await generateWorkbench(account, payload, agent?.approve ?? (details => confirmGeneration(window, details, signal)),
-        signal, () => { submitted = true; });
+      return await generateWorkbench(account, payload, signal, agent?.approve, () => { submitted = true; });
     } catch (error) {
       if (!submitted && (signal.aborted || (error instanceof Error && error.name === "AbortError"))) return { cancelled: true };
       throw error;

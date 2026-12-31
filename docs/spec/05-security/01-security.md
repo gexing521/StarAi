@@ -92,12 +92,13 @@ storage, Target and network-interception methods remain denied.
   permits scripts, a distinct persistent origin and downloads, not top navigation
   or popups. It has no preload API. Script evaluation for channel adapters is
   confined to this guest. Manually configured channels use browser networking.
-  The reserved StarAI group receives no secrets; the shell accepts requests only
-  from the visible workbench's origin and frame. Main checks the account, model,
-  inputs and applicable pricing for every submission. Only a generation tied to
-  a Host-authorized Agent operation in the current session and visible canvas
-  may skip native confirmation. Manual requests still need confirmation.
-  Require a matching editor receipt and consume each output slot once. Check
+  The reserved StarAI group receives no secrets. The shell checks the exact
+  workbench origin and frame. Manual generation requires the visible canvas
+  route, focus in that frame and transient browser user activation. Main
+  checks the account, model, inputs and applicable pricing for every submission
+  without a native dialog. Agent runs can continue in the background. Require
+  a matching Host-authorized editor receipt and consume each output slot once.
+  Never treat an invalid receipt as a manual action. Check
   that the same turn and board still own the request at submission, after
   any withdrawal window. Stopping the turn revokes access to new operations.
   An already submitted job can still deliver its result to the open editor.

@@ -6,7 +6,6 @@ import { CANVAS_DEFAULT_MODELS as models } from "@pi-desktop/shared";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { generateWorkbench } = await import("../electron/main/services/workbench-generation.ts");
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
-const approved = async () => true;
 const ok = data => Response.json({ success: true, data });
 function fixture() {
   const calls = [];
@@ -31,42 +30,60 @@ function fixture() {
     },
   };
   return { calls, video, transport: account.studioMedia, logout: () => { active = false; },
-    run: (payload, confirm = approved, signal = new AbortController().signal) => generateWorkbench(account, payload, confirm, signal) };
+    run: (payload, signal = new AbortController().signal, approveAgent) => generateWorkbench(account, payload, signal, approveAgent) };
 }
 const text = { kind: "text", model: models.modelId, body: { messages: [{ role: "user", content: "hello" }], reasoning_effort: "high" } };
 const image = { kind: "image", model: models.image, prompt: "a small boat" };
 const audio = { kind: "audio", model: models.voice, prompt: "voice line", images: [{ type: "image/png", bytes: png }] };
 const video = { kind: "video", model: models.video, prompt: "moving boat", seconds: 6, resolution: "720p" };
 
-test("all four desktop defaults use the correct StarAI request and result formats", async () => {
+test("manual text, image, video and audio submit directly with the correct StarAI formats", async () => {
   const { calls, run } = fixture();
   const response = await run({ ...text, body: { ...text.body, group: "not-allowed", url: "file:///ignored", apiKey: "ignored" } });
   assert.equal(JSON.parse(response.body).choices[0].message.content, "ok");
   assert.deepEqual(calls[0], { model: models.modelId, body: { ...text.body, stream: false } });
-  assert.equal((await run(image)).files[0].mimeType, "image/png");
+  assert.equal((await run({ ...image, images: [{ type: "image/png", bytes: png }] })).files[0].mimeType, "image/png");
   assert.equal(calls[1].get("model"), models.image);
+  assert.equal(calls[1].get("image[]").size, png.length);
   assert.equal(calls[1].get("resolution"), "2K");
   assert.equal(calls[1].get("aspect_ratio"), "16:9");
-  assert.equal((await run(video, async terms => terms.price === "¥3.00")).files[0].mimeType, "video/mp4");
+  assert.equal((await run(video)).files[0].mimeType, "video/mp4");
   assert.equal(calls[2].get("model"), "minimax-h3");
   assert.equal(calls[2].get("resolution"), "768p");
-  assert.equal((await run(audio, async terms => terms.price === "¥0.80")).files[0].mimeType, "audio/mpeg");
+  assert.equal((await run(audio)).files[0].mimeType, "audio/mpeg");
   assert.equal(calls[3].get("model"), models.voice);
   assert.equal(calls[3].get("image[]").size, png.length);
   assert.equal(calls[3].get("confirm"), "true");
+  assert.equal(calls.length, 4);
 });
 
-test("invalid references, revoked terms, declines, cancellation and account changes never submit", async () => {
+test("Agent runs still require a live claim for every kind of generation", async () => {
   const f = fixture();
-  for (const payload of [text, image, video, audio]) await assert.rejects(f.run({ ...payload, confirm: true }, async () => false), /cancelled/);
+  for (const payload of [text, image, video, audio]) {
+    const agent = { ...payload, desktopRun: {}, confirm: true };
+    await assert.rejects(f.run(agent), /Invalid/);
+    await assert.rejects(f.run(agent, undefined, async () => false), /cancelled/);
+  }
+  await assert.rejects(f.run({ ...video, desktopRun: {} }, undefined, async () => {
+    f.video.prices["768p"] = 2;
+    return true;
+  }), /terms changed/);
+  await assert.rejects(f.run({ ...text, desktopRun: {} }, undefined, async () => { f.logout(); return true; }), /signed out/);
+  assert.equal(f.calls.length, 0);
+});
+
+test("manual requests still enforce input, pricing, cancellation and account checks", async () => {
+  const f = fixture();
   await assert.rejects(f.run({ ...text, model: "another-provider" }));
   await assert.rejects(f.run({ ...audio, images: [] }), /Reference/);
   await assert.rejects(f.run({ ...audio, images: ["/a/path.jpg"] }));
   await assert.rejects(f.run({ ...image, count: 100 }));
   await assert.rejects(f.run({ ...video, seconds: 16 }));
-  await assert.rejects(f.run(video, async () => { f.video.prices["768p"] = 2; return true; }), /terms changed/);
-  await assert.rejects(f.run(image, approved, AbortSignal.abort()), { name: "AbortError" });
-  await assert.rejects(f.run(text, async () => { f.logout(); return true; }), /signed out/);
+  delete f.video.prices["768p"];
+  await assert.rejects(f.run(video));
+  await assert.rejects(f.run(image, AbortSignal.abort()), { name: "AbortError" });
+  f.logout();
+  await assert.rejects(f.run(text), /signed out/);
   assert.equal(f.calls.length, 0);
 });
 
@@ -79,7 +96,7 @@ test("canvas media polls at 20s/60s and never fetches again after abort", async 
     const pending = () => ok({ id: "fixture", status: "running" });
     transport.submit = pending;
     transport.get = () => { reads++; return pending(); };
-    const result = run(payload, approved, controller.signal);
+    const result = run(payload, controller.signal);
     const tick = async ms => {
       t.mock.timers.tick(ms);
       await new Promise(resolve => setImmediate(resolve));
@@ -107,7 +124,7 @@ test("a late completed response after cancellation cannot download or publish me
     let downloads = 0;
     transport.submit = () => { submitted.resolve(); return late.promise; };
     transport.download = () => { downloads++; throw Error("Unexpected download"); };
-    const result = run(payload, approved, controller.signal);
+    const result = run(payload, controller.signal);
     await submitted.promise;
     controller.abort();
     late.resolve(ok({ id: "fixture", status: "completed", result_urls: ["late"] }));

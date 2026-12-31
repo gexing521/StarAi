@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  CANVAS_DEFAULT_MODELS, canvasVideoProfiles, formatStarAiMediaPrice, GENERATED_MEDIA_MAX_BYTES,
+  CANVAS_DEFAULT_MODELS, canvasVideoProfiles, GENERATED_MEDIA_MAX_BYTES,
   MAX_IMAGE_REFERENCES, parseImageResolution, STARAI_DEFAULT_IMAGE_RESOLUTION, STARAI_STUDIO_ASPECT_RATIOS,
   STARAI_STUDIO_IMAGE_MODELS, STUDIO_VOICE_MODELS, VIDEO_GENERATION_TIMEOUT_MS,
 } from "@pi-desktop/shared";
@@ -11,10 +11,6 @@ import { detectAudioType } from "./studio-audio-files";
 import { readBounded, runStarAiStudioGeneration, type StudioMediaFile } from "./star-ai-studio-media";
 
 type Account = Pick<StarAiAccount, "studioAudio" | "studioMedia" | "videoModels" | "workbenchChat">;
-export type WorkbenchApproval = {
-  model: string; description: string; price?: string; unit?: "second" | "request";
-};
-type Approve = (request: WorkbenchApproval) => Promise<boolean>;
 const MiB = 1024 * 1024;
 const formats = new Map([
   ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"],
@@ -64,23 +60,25 @@ function chatBody(value: unknown) {
 }
 
 /** The guest supplies content, never paths, credentials, provider endpoints, prices or consent. */
-export async function generateWorkbench(account: Account, input: unknown, approve: Approve, parent: AbortSignal,
-  onMediaSubmit?: () => void) {
+export async function generateWorkbench(account: Account, input: unknown, parent: AbortSignal,
+  approveAgent?: () => Promise<boolean>, onMediaSubmit?: () => void) {
   check(record(input) && typeof input.model === "string");
+  check(!("desktopRun" in input) || approveAgent);
   const { kind, model, body, prompt } = input;
   const signal = AbortSignal.any([parent, AbortSignal.timeout(kind === "text" ? 180_000 : VIDEO_GENERATION_TIMEOUT_MS)]);
   signal.throwIfAborted();
   const login = await account.studioAudio(); // Capture the account before awaiting authorization.
   const verify = () => { signal.throwIfAborted(); login.check(); };
-  async function confirm(details: Omit<WorkbenchApproval, "model">) {
+  async function beforeSubmission() {
     verify();
-    if (!await approve({ model, ...details })) throw new DOMException("Generation cancelled.", "AbortError");
+    if (!approveAgent) return;
+    if (!await approveAgent()) throw new DOMException("Generation cancelled.", "AbortError");
     verify();
   }
   if (kind === "text") {
     check(model === CANVAS_DEFAULT_MODELS.modelId);
     const request = chatBody(body);
-    await confirm({ description: "" });
+    await beforeSubmission();
     const response = await account.workbenchChat(model, request, signal);
     if (!response.ok) {
       await response.body?.cancel();
@@ -100,7 +98,7 @@ export async function generateWorkbench(account: Account, input: unknown, approv
     const catalog = await audioEnvelope(await login.models(signal));
     const row = Array.isArray(catalog.models) && catalog.models.find(item => item?.model === model);
     check(row && Number.isFinite(row.price) && row.price >= 0 && ["second", "request"].includes(row.unit), "Audio price unavailable.");
-    await confirm({ description: prompt, price: formatStarAiMediaPrice(row.price), unit: row.unit });
+    await beforeSubmission();
     const form = new FormData();
     const clientId = `audio_${randomBytes(24).toString("hex")}`;
     for (const [key, value] of Object.entries({ kind, model, prompt, params: "{}", confirm: "true", client_request_id: clientId })) form.set(key, value);
@@ -124,7 +122,7 @@ export async function generateWorkbench(account: Account, input: unknown, approv
     check(STARAI_STUDIO_IMAGE_MODELS.some(id => id === model) && !audio.length && !videos.length && images.length <= MAX_IMAGE_REFERENCES);
     check(typeof count === "number" && Number.isInteger(count) && count >= 1 && count <= 10);
     const resolution = parseImageResolution(input.resolution) ?? STARAI_DEFAULT_IMAGE_RESOLUTION;
-    await confirm({ description: `${aspectRatio} · ${resolution} × ${count}\n${prompt}` });
+    await beforeSubmission();
     const files: StudioMediaFile[] = [];
     for (let i = 0; i < count; i++) {
       verify();
@@ -147,8 +145,7 @@ export async function generateWorkbench(account: Account, input: unknown, approv
   const price = limits.prices?.[resolution];
   check(price !== undefined && Number.isFinite(price) && price >= 0);
   const terms = JSON.stringify(limits);
-  await confirm({ description: `${aspectRatio} · ${resolution} · ${seconds}s\n${prompt}`,
-    price: formatStarAiMediaPrice(price * (limits.billing_mode === "per-second" ? seconds : 1)), unit: "request" });
+  await beforeSubmission();
   check(JSON.stringify(profile()) === terms, "Video terms changed; review the new price.");
   verify();
   onMediaSubmit?.();

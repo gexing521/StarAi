@@ -65,9 +65,12 @@
   and an unchanged ordinary project list. Test first-open import from multiple
   scopes, failure and retry, and deletion without reimport after restart.
 - With external networking blocked, use fake transports for the four StarAI
-  defaults. Verify manual generation prompts for confirmation even during an
-  Agent turn. A matching authorized Agent run skips the extra prompt. Reject
-  stale, mismatched and reused output slots. Keep run IDs out of the transcript.
+  defaults. Click Generate on completed image and video nodes during an Agent
+  turn. Verify one submission per click and a successful result without a billing
+  dialog. Check the same direct submission for text and audio. Reject idle guest requests
+  even if they claim consent. Authorized Agent runs also skip the dialog.
+  Reject stale, mismatched and reused output slots without a manual fallback.
+  Keep run IDs out of the transcript.
   Verify account changes, invalid references and changed video pricing block submission.
 - Request an image and a video through the Agent. Withdraw each during its
   five-second countdown. Check for zero submissions, a `cancelled` status

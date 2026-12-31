@@ -197,12 +197,15 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
       "Background editor still accepts new prompts");
     await denied(call("canvas_get_state", {}, "other-turn"));
     if (mcp.preparePrompt(chat)) throw Error("A hidden editor admitted another prompt");
-    const blocked = await evaluate(`new Promise(resolve => {
+    const manualImage = { kind: "image", model: "gpt-image-2.6-sunburst", prompt: "manual" };
+    const request = payload => evaluate(`new Promise(resolve => {
       const {port1, port2} = new MessageChannel();
-      port1.onmessage = ({data}) => { port1.close(); resolve(!!data.error); };
-      parent.postMessage({type:"starai:generate", payload:{kind:"image", prompt:"manual"}}, "*", [port2]);
+      port1.onmessage = ({data}) => { port1.close(); resolve(data); };
+      parent.postMessage({type:"starai:generate", payload:${JSON.stringify(payload)}}, "*", [port2]);
     })`);
-    if (!blocked || generation.dialogs) throw Error("Manual background generation was allowed");
+    if (!(await request(manualImage)).error || generation.requests.length || generation.dialogs) {
+      throw Error("Manual background generation was allowed");
+    }
     await host('window.switchWorkspace("b")');
     const background = await call("canvas_create_text_nodes", { items: [{ text: "background-shot" }] });
     if (!background.createdNodeIds?.length) throw Error("Background edit failed");
@@ -248,15 +251,38 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     if (status.summary.succeeded !== 2 || generation.dialogs || generation.aborted.length) {
       throw Error("Unexpected Agent generation: " + JSON.stringify({ status, aborted: generation.aborted }));
     }
-    await call("canvas_apply_ops", { ops: [{ type: "set_viewport", viewport: state.viewport }] });
-    const manual = await evaluate(`new Promise(resolve => {
-      const {port1, port2} = new MessageChannel();
-      port1.onmessage = ({data}) => { port1.close(); resolve(data.result?.cancelled); };
-      parent.postMessage({type:"starai:generate",payload:{kind:"image",model:"gpt-image-2.6-sunburst",
-        prompt:"manual",agent:true,confirm:true}}, "*", [port2]);
-    })`);
-    if (!manual || generation.dialogs !== 1 || generation.submitted.length !== 2) throw Error("Manual confirmation bypassed");
     const [originalNode, videoNode] = nodeIds;
+    await showNode(flows[0]);
+    const generate = `document.querySelector('button[aria-label="生成"]:not(:disabled)')`;
+    await wait(generate, "Missing manual Generate action");
+    await evaluate(`${generate}.focus()`);
+    if (!(await request({ ...manualImage, agent: true, confirm: true })).error || generation.requests.length !== 2) {
+      throw Error("Guest flags replaced manual input");
+    }
+    const manualRun = async (kind, nodeId) => {
+      const before = generation.submitted.length;
+      await guest().executeJavaScript(`${generate}.focus(); ${generate}.click()`, true);
+      await until(() => generation.dialogs || generation.submitted.length > before, "Manual " + kind + " was not submitted");
+      if (generation.dialogs || generation.submitted[before] !== kind) throw Error("Unexpected manual " + kind + " generation");
+      await until(async () => {
+        const { nodes } = await call("canvas_get_nodes", { ids: [nodeId] });
+        return nodes[0]?.metadata?.status === "success";
+      }, "Manual " + kind + " did not complete");
+    };
+    await manualRun("image", originalNode);
+    await showNode(flows[1]);
+    // Selecting through MCP moves the viewport. Clicking the node opens its prompt bar.
+    const videoElement = `document.querySelector('[data-node-id="${videoNode}"] video')`;
+    await wait(videoElement, "Missing video preview");
+    await evaluate(`${videoElement}.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`);
+    await evaluate(`window.dispatchEvent(new MouseEvent("mouseup"))`);
+    await wait(`${generate} && document.body.innerText.includes("offline video")`, "Missing manual video action");
+    await manualRun("video", videoNode);
+    const stale = await request({ ...manualImage, desktopRun: { id: crypto.randomUUID(), nodeId: originalNode, slot: "" } });
+    if (!stale.result?.cancelled || generation.dialogs || generation.submitted.length !== 4) {
+      throw Error("A stale Agent request fell back to manual generation");
+    }
+    await call("canvas_apply_ops", { ops: [{ type: "set_viewport", viewport: state.viewport }] });
     const exported = await call("canvas_get_nodes", { ids: [originalNode], exportMedia: true });
     const localPath = exported.localPath;
     const fs = require("node:fs/promises");
@@ -269,7 +295,7 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     const undo = await withdrawal(rerun);
     await evaluate(`${undo}.click()`);
     const cancelled = await call("generation_get_status", { scope: "canvas", nodeIds: [originalNode] });
-    if (cancelled.summary.cancelled !== 1 || generation.dialogs !== 1 || generation.submitted.length !== 2 ||
+    if (cancelled.summary.cancelled !== 1 || generation.dialogs || generation.submitted.length !== 4 ||
         generation.aborted.length) throw Error("Image rerun was not withdrawn before submission");
     const kept = await call("canvas_get_nodes", { ids: [originalNode], exportMedia: true });
     if (!(await fs.readFile(kept.localPath)).equals(originalBytes)) throw Error("Cancelling a rerun lost the original image");

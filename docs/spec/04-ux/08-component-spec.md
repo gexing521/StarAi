@@ -28,8 +28,9 @@ Use the upstream nodes, controls, library and assets. Preserve custom selections
 and the four shared model defaults. Offer a retry if the service cannot start
 or stops unexpectedly.
 
-Manual StarAI generation requires native confirmation. Skip the second prompt
-for an authorized Agent generation in this chat and canvas. Show a withdrawal
+Manual StarAI text, image, video and audio generation and reruns submit
+immediately. Omit the billing dialog for both manual and authorized Agent
+requests. Normal charges apply. Show a withdrawal
 control only during the five-second countdown on Agent image and video nodes.
 Move it to the top right when the node is off screen or too small. Withdraw
 without a second prompt. Remove the control when generation starts. Neither

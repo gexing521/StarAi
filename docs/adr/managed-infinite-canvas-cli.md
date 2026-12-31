@@ -41,7 +41,7 @@ editor or losing the socket still invalidates it.
 
 ### Generation approval and withdrawal
 
-A second native dialog interrupts a generation that the Host has already authorized. Skip that dialog only when Main can tie the generation to the authorized Agent operation in the original chat and bound board. Opening an editor or starting a turn grants no blanket approval. Manual StarAI requests still require native confirmation. Both paths retain account, model, input and pricing checks.
+The manual Generate action submits directly. A second desktop dialog used to repeat that action and interrupt work on the board. Because the workbench can run custom channel scripts, the shell checks the visible frame, focus and transient browser user activation for manual requests. For Agent requests, Main requires a live receipt from the authorized operation in the original chat and bound board. A failed receipt never falls back to manual generation. Both paths retain account, model, input and pricing checks. Normal charges apply without an additional billing prompt.
 
 Users can withdraw Agent image and video requests during a five-second countdown before submission. Never retry a withdrawn request automatically. Once generation starts, cancellation is unavailable. The editor continues to receive the result even if the user stops the Agent turn. This keeps a paid result accessible while the canvas remains open. Recovery after destroying the editor or quitting the app is outside this guarantee.
 
