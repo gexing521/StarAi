@@ -97,6 +97,9 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Install Electron binary for canvas CLI tests
+        run: pnpm --filter @pi-desktop/desktop exec install-electron
+
       - name: Unit tests
         run: pnpm -r --if-present test
 
