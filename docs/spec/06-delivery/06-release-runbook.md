@@ -35,6 +35,8 @@ notifications or taskbar groups. The Windows package additionally pins the
 and preserve developer workspace defaults despite the branded executable name.
 The first `pnpm dev` on Electron 43+ downloads the Electron binary on demand
 (the package no longer installs it during `pnpm install`).
+On clean CI and release runners, run `pnpm --filter @pi-desktop/desktop exec install-electron`
+before unit tests. The canvas CLI tests launch Electron in Node mode even without a display.
 Packaged lanes use `build/icon.icns` through electron-builder on macOS and
 `build/icon.ico` for the Windows executable and native window icon. The
 renderer imports the same PNG through `BrandLogo`. The PNG is canonical;
