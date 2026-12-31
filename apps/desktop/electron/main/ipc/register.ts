@@ -168,7 +168,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     enrichProvider,
     listRuntimeProviders,
     enrichProviderList,
-    bindingForModel,
     agentExtensions,
     activeUserSkills,
     activeUserSubagentDocuments,
@@ -364,7 +363,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     enrichProvider,
     listRuntimeProviders,
     enrichProviderList,
-    bindingForModel,
     onProviderInvalidated: (providerId) => liveCallService?.invalidateProvider(providerId),
   });
   registerJevIpc({ registrar, logger });

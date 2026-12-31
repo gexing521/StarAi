@@ -9,7 +9,7 @@
  * the catalog derived — never one the renderer supplied.
  */
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { register } from "node:module";
@@ -62,7 +62,7 @@ function registrar() {
 }
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "modes-bundle-"));
+  const dir = await mkdtemp(join(await realpath(tmpdir()), "modes-bundle-"));
   const modeDir = join(dir, "sisyphus");
   await mkdir(join(modeDir, "prompts"), { recursive: true });
   await mkdir(join(modeDir, "agents"), { recursive: true });
@@ -247,7 +247,7 @@ test("opening a skills folder creates it when it is missing", async () => {
 });
 
 test("a build without a trusted shell reports the open channel as unsupported", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "modes-bundle-"));
+  const dir = await mkdtemp(join(await realpath(tmpdir()), "modes-bundle-"));
   try {
     const modeDir = join(dir, "sisyphus");
     await mkdir(join(modeDir, "prompts"), { recursive: true });

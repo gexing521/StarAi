@@ -15,16 +15,14 @@ export function EmployeeAvatar({
   glyph,
   image,
   employeeId,
-  size = "md",
-  title,
+  size,
   className,
 }: {
   tone: EmployeeAvatarTone;
   glyph: string;
   image?: string;
   employeeId?: string;
-  size?: "xs" | "sm" | "md" | "lg" | "xl";
-  title?: string;
+  size: "xs" | "sm";
   className?: string;
 }) {
   const primary = employeeAvatarUrl(image);
@@ -43,13 +41,12 @@ export function EmployeeAvatar({
         showImage && "emp-avatar--image",
         className,
       )}
-      title={title}
-      aria-hidden={!title}
+      aria-hidden="true"
     >
       {showImage ? (
         <img
           src={src}
-          alt={title ?? ""}
+          alt=""
           className="emp-avatar-img"
           draggable={false}
           onError={() => setFailed({ primary, fallback: src === fallback ? fallback : undefined })}
@@ -61,10 +58,9 @@ export function EmployeeAvatar({
   );
 }
 
-export function GroupAvatar({ title, image, size = "sm" }: {
+function GroupAvatar({ title, image }: {
   title: string;
   image?: string;
-  size?: "xs" | "sm" | "md" | "lg" | "xl";
 }) {
   return (
     <EmployeeAvatar
@@ -72,7 +68,7 @@ export function GroupAvatar({ title, image, size = "sm" }: {
       image={normalizeEmployeeAvatarImage(image)}
       glyph={defaultEmployeeAvatarGlyph(title, "group")}
       tone={defaultEmployeeAvatarTone(title || "group")}
-      size={size}
+      size="xs"
     />
   );
 }
@@ -92,7 +88,7 @@ export function SessionIdentityBadge({ session }: { session: SessionSummary }) {
   if (session.sessionKind === "group" && session.groupConfig?.memberIds?.length) {
     return (
       <span className="sidebar-session-identity" data-session-kind="group">
-        <GroupAvatar title={session.title} image={session.groupConfig.avatarImage} size="xs" />
+        <GroupAvatar title={session.title} image={session.groupConfig.avatarImage} />
       </span>
     );
   }

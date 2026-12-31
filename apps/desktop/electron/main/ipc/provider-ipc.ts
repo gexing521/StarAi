@@ -81,7 +81,6 @@ export type ProviderIpcDependencies = {
   enrichProvider: (provider: RuntimeProvider, selectedModelId?: string) => any;
   listRuntimeProviders: () => Promise<RuntimeProvider[]>;
   enrichProviderList: (result: { providers: RuntimeProvider[] }) => Promise<unknown>;
-  bindingForModel: (provider: Pick<RuntimeProvider, "models">, modelId: string) => ModelBinding | undefined;
   onProviderInvalidated?: (providerId: string) => Promise<void> | void;
 };
 
@@ -95,7 +94,6 @@ export function registerProviderIpc({
   enrichProvider,
   listRuntimeProviders,
   enrichProviderList,
-  bindingForModel,
   onProviderInvalidated,
 }: ProviderIpcDependencies): void {
   let host: HostProcess | null = null;

@@ -79,7 +79,6 @@ async function handlersFor(t, row) {
     logger: { app: () => {} },
     enrichProvider: (provider) => provider,
     listRuntimeProviders: async () => [row],
-    bindingForModel: () => undefined,
   });
 
   return { calls, handlers };

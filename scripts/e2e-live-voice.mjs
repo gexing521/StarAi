@@ -65,7 +65,7 @@ const openSettings = async () => {
   await navVoice();
   await waitFor(() => desktop.evaluate("!!document.querySelector('.live-voice-settings')"), 10_000, "Live Voice settings");
 };
-const backToChat = () => desktop.clickSelector('[data-nav="back-to-app"]');
+const backToChat = () => desktop.clickSelector('[data-nav="close-settings"]');
 const startCall = async () => {
   const previousCallId = (await status()).call?.callId;
   await desktop.clickSelector(".live-voice-control button");
@@ -184,7 +184,10 @@ try {
   fixture.holdNextSession();
   await desktop.clickSelector(".live-voice-control button");
   await desktop.clickSelector(".live-voice-preparation .live-voice-start");
-  await waitFor(async () => (await status()).call?.phase === "connecting", 15_000, "delayed provider startup");
+  // The fixture holds the next socket. Cancel only after it has accepted this
+  // one, or the following reconnect will inherit the simulated delay.
+  await waitFor(async () => fixture.active() === 1 && (await status()).call?.phase === "connecting",
+    15_000, "delayed provider startup");
   // The widget window exists once the call view has been published; the bar is
   // the only place Cancel can be pressed.
   await useWidget();

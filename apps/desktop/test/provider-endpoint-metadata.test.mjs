@@ -70,7 +70,6 @@ async function handlersFor(t, row, body) {
     enrichProvider: (provider) => provider,
     listRuntimeProviders: async () => [row],
     enrichProviderList: (result) => result,
-    bindingForModel: () => undefined,
   });
 
   const listModels = handlers.get(IPC.invoke.providersListModels);

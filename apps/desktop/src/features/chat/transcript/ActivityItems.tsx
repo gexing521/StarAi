@@ -19,7 +19,6 @@ function itemKey(item: AssistantActivityItem) {
 type ActivityItemsProps = {
   items: readonly AssistantActivityItem[];
   isActive: boolean;
-  live: boolean;
   delegateItems: DelegationActivityItem[];
   delegationStatuses: ReadonlyMap<string, SubagentOutcome>;
   delegationTimings: ReadonlyMap<string, SubagentTiming>;
@@ -38,7 +37,7 @@ type ActivityItemBlockProps = Omit<ActivityItemsProps, "items" | "delegateItems"
 };
 
 const ActivityItemBlock = memo(function ActivityItemBlock({
-  block, isActive, live, groupDelegates, topologyItem,
+  block, isActive, groupDelegates, topologyItem,
   delegateItems, delegationStatuses, delegationTimings, onUserInteraction,
   collapseThinking,
 }: ActivityItemBlockProps) {
@@ -106,7 +105,6 @@ export const ActivityItems = memo(function ActivityItems({ items, ...context }: 
       key={block.key}
       block={block}
       isActive={context.isActive}
-      live={context.live}
       groupDelegates={topologyItem !== undefined}
       topologyItem={ownsTopology ? topologyItem : undefined}
       delegateItems={ownsTopology ? context.delegateItems : undefined}

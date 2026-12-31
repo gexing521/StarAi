@@ -123,7 +123,6 @@ import {
 import { Type } from "typebox";
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
-  isStarAiProviderId,
   OAUTH_AUTH_KIND,
   type TrustedExtensionCommand,
   type TrustedExtensionDiagnostic,

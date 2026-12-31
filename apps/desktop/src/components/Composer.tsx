@@ -5,7 +5,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -670,7 +669,6 @@ export function Composer({
             abort={abort}
             submit={submitFromComposer}
             workSessionId={activeSessionId ?? undefined}
-            workSessionLabel={activeSessionSummary?.title}
           />
         </div>
       </div>

@@ -57,7 +57,6 @@ export type ComposerToolbarProps = {
   abort: AppState["abort"];
   submit: () => Promise<void>;
   workSessionId?: string;
-  workSessionLabel?: string;
 };
 
 /** Chat attachments, model selection, plugin actions, and send/stop. */
@@ -93,7 +92,6 @@ export function ComposerToolbar({
   abort,
   submit,
   workSessionId,
-  workSessionLabel,
 }: ComposerToolbarProps) {
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
   const inBoard = useAppStore(state => state.page === "canvas");

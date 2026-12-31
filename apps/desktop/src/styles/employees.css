@@ -1,7 +1,5 @@
 /* Avatars retained for archived messages and sidebar identity. */
 
-/* --- Aurora Employee Avatar & Cluster ------------------------------------- */
-
 .emp-avatar {
   display: inline-flex;
   align-items: center;
@@ -43,24 +41,6 @@
   font-size: var(--text-xs);
 }
 
-.emp-avatar--md {
-  width: 34px;
-  height: 34px;
-  font-size: var(--text-base);
-}
-
-.emp-avatar--lg {
-  width: 44px;
-  height: 44px;
-  font-size: var(--text-lg);
-}
-
-.emp-avatar--xl {
-  width: 54px;
-  height: 54px;
-  font-size: var(--text-xl);
-}
-
 .emp-tone-cyan {
   --emp-fg: var(--ds-emp-cyan-fg);
   --emp-bg: var(--ds-emp-cyan-bg);
@@ -95,31 +75,6 @@
   --emp-fg: var(--ds-emp-teal-fg);
   --emp-bg: var(--ds-emp-teal-bg);
   --emp-border: var(--ds-emp-teal-border);
-}
-
-.emp-avatar-cluster {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.emp-avatar-cluster > .emp-avatar {
-  box-shadow: 0 0 0 1.5px var(--ds-bg-primary);
-}
-
-.emp-avatar-cluster > .emp-avatar + .emp-avatar {
-  margin-left: -6px;
-}
-
-.emp-avatar-cluster--xs > .emp-avatar + .emp-avatar {
-  margin-left: -5px;
-}
-
-.emp-avatar-cluster-more {
-  margin-left: 4px;
-  font-size: var(--text-3xs);
-  color: var(--ds-text-muted);
-  font-weight: var(--font-weight-medium);
 }
 
 .emp-role-pill {

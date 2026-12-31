@@ -10,7 +10,7 @@ import type { AgentHostBridge } from "../agent-host-bridge";
 import { DESKTOP_PRINCIPAL } from "../agent-host-bridge";
 import type { BackendRouter, RemoteBackend } from "../remote/backend-router";
 import type { RemoteHostsBoot } from "../bootstrap/remote-hosts";
-import type { LiveWorkAdmission, LiveWorkPort, WorkSnapshot } from "@pi-desktop/host-runtime";
+import type { LiveWorkPort, WorkSnapshot } from "@pi-desktop/host-runtime";
 import { localNativeProjectPaths } from "../services/session-search";
 
 export type LiveWorkSessionRecord = {
@@ -33,18 +33,15 @@ export type LiveWorkSessionRecord = {
 };
 
 type HostRpc = { call<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T> };
-type SidecarRpc = Pick<AgentSidecar, "call" | "onNotification">;
-type LiveVoiceRemoteHosts = Pick<RemoteHostsBoot, "listSessions" | "subscribeSession">;
+type SidecarRpc = Pick<AgentSidecar, "call">;
+type LiveVoiceRemoteHosts = Pick<RemoteHostsBoot, "listSessions">;
 
 export type LiveWorkBackendPortOptions = {
-  getHost: () => HostRpc | null;
   getSidecar: () => SidecarRpc | null;
   getAgentHostBridge: () => AgentHostBridge | null;
   getBackendRouter: () => BackendRouter | null;
-  getRemoteHosts: () => LiveVoiceRemoteHosts | null;
   requireSelectedSession: (sessionId: string, callId?: string) => Promise<LiveWorkSessionRecord>;
   requireCallScope: (callId: string, sessionId: string) => { workspaceIdentity: string | null };
-  observeTurnTarget: (sessionId: string) => string | null;
 };
 
 export async function listLiveWorkSessions(input: {
@@ -139,14 +136,8 @@ function sessionStatus(status: AgentStatus, record: LiveWorkSessionRecord): Work
 }
 
 export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pick<LiveWorkPort,
-  "snapshot" | "observeTurnTarget" | "lookupAdmission" | "submit" | "steer" | "enqueue" | "stop" | "cancelQueued"
+  "snapshot" | "lookupAdmission" | "submit" | "steer" | "enqueue" | "stop" | "cancelQueued"
 > {
-  const requireHost = (): HostRpc => {
-    const host = input.getHost();
-    if (!host) throw workError("LIVE_WORK_NOT_READY", "Local Host is unavailable.");
-    return host;
-  };
-
   return {
     async snapshot(sessionId) {
       const record = await input.requireSelectedSession(sessionId);
@@ -201,11 +192,6 @@ export function createLiveWorkBackendPort(input: LiveWorkBackendPortOptions): Pi
         source: "remote",
         capabilities: { steer: false, queue: true, cancelQueued: true },
       };
-    },
-
-    observeTurnTarget(sessionId) {
-      const record = input.getAgentHostBridge()?.observeWorkTarget(sessionId);
-      return record ?? input.observeTurnTarget(sessionId);
     },
 
     async lookupAdmission(request) {

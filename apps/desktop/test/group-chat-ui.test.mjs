@@ -152,15 +152,29 @@ test("group history renders the question without its internal handle", async (t)
 
   const speakers = ["director", "editor"].map(id => ({
     id, role: "assistant", senderEmployeeId: id, status: "streaming", turnId: "group-run:1",
-    senderSnapshot: { employeeId: id, displayName: id, avatarGlyph: "A", avatarTone: "cyan" },
+    senderSnapshot: { employeeId: id, displayName: id, avatarGlyph: "A", avatarTone: "cyan", role: "Reviewer" },
     content: "", thinking: `Summary for ${id}`, createdAt: "2026-12-17T00:00:00Z",
   }));
   const parallel = renderToStaticMarkup(createElement(I18nextProvider, { i18n },
     createElement(SlotSessionProvider, { sessionId: "group" },
       createElement(TranscriptHistory, { entries: buildTranscriptEntries(speakers).entries, isRunning: true }))));
   assert.equal(parallel.match(/data-testid="group-message-identity"/g)?.length, 2);
+  assert.equal(parallel.match(/emp-avatar--sm/g)?.length, 2);
+  assert.equal(parallel.match(/>Reviewer</g)?.length, 2);
   assert.equal(parallel.match(/class="turn-process open active"/g)?.length, 2);
   assert.doesNotMatch(parallel, /group-msg-thinking|group-msg-followup/);
+
+  const { SessionIdentityBadge } = await vite.ssrLoadModule("/src/components/employees/EmployeeAvatar.tsx");
+  const badge = (session) => renderToStaticMarkup(createElement(SessionIdentityBadge, { session }));
+  const group = (avatarImage) => badge({
+    sessionKind: "group", title: "design", groupConfig: { memberIds: ["editor"], avatarImage },
+  });
+  assert.match(group("team.png"), /src="pi-media:\/\/employee-avatar\/team\.png"/);
+  assert.match(group("../invalid.png"), /aria-hidden="true">D</);
+  const employee = badge({ sessionKind: "employee", title: "Editor", employeeId: "luzhou-editor" });
+  assert.match(employee, /emp-avatar--xs/);
+  assert.match(employee, /src="pi-media:\/\/employee-avatar\/starai-v1-luzhou-editor\.webp"/);
+  assert.equal(badge({ title: "Ordinary chat" }), "");
 
   const { ChatSurface } = await vite.ssrLoadModule("/src/components/ChatSurface.tsx");
   for (const sessionKind of ["group", "employee"]) {

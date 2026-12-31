@@ -56,7 +56,7 @@ import {
 } from "./work-panel-window";
 import { InflightCheckpointer } from "@pi-desktop/host-runtime";
 import { withGitBranch } from "./workspace-git";
-import { hasSingleInstanceLock, isDevelopmentBuild, isStarAiPreview } from "./installation";
+import { hasSingleInstanceLock, isDevelopmentBuild } from "./installation";
 import { getStorageBootstrap } from "./storage/bootstrap";
 import { createPlanUiProbe } from "./plan-ui-probe";
 import { registerIpcHandlers } from "./ipc/register";
@@ -1089,7 +1089,6 @@ function registerIpc() {
     enrichProvider,
     listRuntimeProviders,
     enrichProviderList,
-    bindingForModel,
     agentExtensions,
     activeUserSkills,
     pluginActiveInProject,

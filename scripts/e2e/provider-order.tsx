@@ -9,6 +9,7 @@ import { ComposerModelPicker } from "../../apps/desktop/src/features/chat/compos
 import { useComposerModelMenu } from "../../apps/desktop/src/features/chat/composer/hooks/useComposerModelMenu";
 import { useAppStore } from "../../apps/desktop/src/stores/app-store";
 import { api } from "../../apps/desktop/src/lib/api";
+import { inheritedSessionModelBinding } from "../../apps/desktop/src/lib/session-model";
 import "../../apps/desktop/src/styles/model-config.css";
 import "../../apps/desktop/src/styles/composer.css";
 
@@ -23,12 +24,18 @@ async function until(condition: () => boolean, message: string | (() => string))
 
 function ModelMenu() {
   const { t } = useTranslation();
-  const provider = useAppStore((state) => state.providers.find((item) => item.enabled));
+  const providers = useAppStore((state) => state.providers);
+  const settings = useAppStore((state) => state.settings);
+  const selected = inheritedSessionModelBinding({ providers, settings });
+  const provider = providers.find((item) => item.id === selected.providerId);
+  const configureActiveSession = useAppStore((state) => state.configureActiveSession);
   const controller = useComposerModelMenu({
-    mode: "agent", activeSessionId: null, provider, modelId: provider?.defaultModelId,
+    mode: "agent", activeSessionId: null, provider, modelId: selected.modelId,
     thinkingProvider: provider, thinkingLevel: "off", controlsBlocked: false,
+    configureActiveSession,
   });
-  return <ComposerModelPicker t={t} controller={controller} modelLabel="Fixture"
+  return <ComposerModelPicker t={t} controller={controller} modelLabel={selected.modelId ?? ""}
+    selectedProviderId={selected.providerId} selectedModelId={selected.modelId}
     thinkingLabel="off" thinkingLevel="off" controlsBlocked={false} onCloseOtherMenus={() => {}} />;
 }
 
@@ -172,11 +179,8 @@ globalThis.providerOrderProbe = async (restart = false) => {
         element!.click();
       });
     };
-    click(host.querySelector(".model-default-row button"));
-    await until(() => !!document.querySelector('[aria-label="A · deepseek-reasoner"]'), "second model missing from default picker");
-    click(document.querySelector('[aria-label="A · deepseek-reasoner"]'));
-    await until(() => useAppStore.getState().settings?.defaultModelId === "deepseek-reasoner",
-      "default picker did not select the second model");
+    assert(useAppStore.getState().settings?.defaultModelId === "deepseek-reasoner",
+      "reordering reset the previously saved default model");
     // The row itself opens its editor (D625).
     const edit = async (name: string) => {
       await until(() => row(name).getAttribute("aria-disabled") !== "true", "provider is still saving");
@@ -193,8 +197,8 @@ globalThis.providerOrderProbe = async (restart = false) => {
     await save();
     assert(useAppStore.getState().settings?.defaultModelId === "deepseek-reasoner",
       "unchanged provider save reset the selected default model");
-    assert(host.querySelector(".model-default-model")?.textContent === "deepseek-reasoner",
-      "saved default model summary changed");
+    assert((await api.getSettings()).defaultModelId === "deepseek-reasoner",
+      "the persisted default model changed");
     await edit("B");
     await save();
     assert(useAppStore.getState().settings?.defaultModelId === "deepseek-reasoner",
@@ -204,15 +208,19 @@ globalThis.providerOrderProbe = async (restart = false) => {
       .find((entry) => entry.querySelector(".provider-chosen-row-id")?.textContent === "deepseek-reasoner")!
       .querySelector(".provider-chosen-remove"));
     await save();
-    assert(useAppStore.getState().settings?.defaultModelId === "deepseek-chat",
-      "removing the selected default must fall back to the first remaining model");
+    const saved = (await api.listProviders()).providers.find((provider) => provider.id === defaultProviderId);
+    assert(saved?.defaultModelId === "deepseek-chat" && saved.models?.length === 1,
+      "removing a model must leave the provider's first remaining binding as its default");
+    // With no recent usage, new chats fall back in the saved provider order.
+    await until(() => host.querySelector(".composer-model-thinking-model")?.textContent === "model-B",
+      "the composer did not fall back to the first available model after removal");
 
     await i18n.changeLanguage("zh-CN");
     await until(() => !!row("B").getAttribute("aria-label")?.includes("拖动"), "card reorder instruction must follow the interface language");
     flushSync(() => host.querySelector<HTMLButtonElement>(".composer-model-thinking-chip")!.click());
-    flushSync(() => document.querySelector<HTMLButtonElement>(".composer-menu-entry")!.click());
-    await until(() => document.querySelectorAll(".composer-model-group").length === 3, "model menu groups missing");
-    const groups = Array.from(document.querySelectorAll(".composer-model-group"), (group) => group.getAttribute("aria-label"));
+    const sources = () => document.querySelectorAll('.composer-model-rail [role="menuitemradio"]');
+    await until(() => sources().length === 3, "model menu providers missing");
+    const groups = Array.from(sources(), (group) => group.getAttribute("aria-label"));
     assert(groups.join(",") === "B,C,A", `composer model menu did not follow provider order: ${groups}`);
     assert(errors.length === 0, `render errors: ${errors.map(String)}`);
     return { ok: true, drag: true, keyboard: true, cancelledDrag: true, failedSave: true, staleRefresh: true, modelMenu: true, defaultModelPreserved: true, removedDefaultFallback: true };
