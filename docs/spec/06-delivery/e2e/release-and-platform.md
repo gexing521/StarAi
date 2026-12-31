@@ -1116,7 +1116,22 @@
   the next background check. 7) Dismiss again and offer a newer version;
   automatic downloading resumes. 8) Launch the ZIP profile and confirm Manual
   is the default; inspect the warning before explicitly selecting Automatic.
-- **Expected**: The preference persists per installation. Manual performs
+  9) With an isolated macOS installation below the required minimum, offer a
+  DMG-only feed, close the progress window during a ZIP transfer, then retry
+  with a valid ZIP. Simulate a lost archive after quitting. Repeat on a
+  non-writable installation and request a storage or permission restart.
+  10) Under a non-root macOS user, make an isolated staged ZIP unreadable
+  before a passive bundle replacement attempt.
+- **Expected**: An unreadable archive reports one updater error and returns
+  failure without starting a helper or relaunching. The macOS progress window
+  shows installed and minimum versions
+  and transfer progress. Failure or cancellation offers Retry, Open download
+  page and Quit without starting business services. The official page never
+  admits an obsolete binary. An unsuccessful explicit handoff reopens the
+  installed app for recovery, not an automatic retry. Both the banner and Info
+  explain administrator approval when needed. Passive quit never requests it;
+  other restart requests do not race the replacement helper.
+  The preference persists per installation. Manual performs
   discovery only and stores the last reminded version so repeated checks and
   app restarts do not repeat the notice; the Info row remains actionable. A
   dismissed release stays ignored by scheduled checks across restarts. In-app

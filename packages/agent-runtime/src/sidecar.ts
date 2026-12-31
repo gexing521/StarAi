@@ -129,6 +129,7 @@ type RuntimeParams = {
   computerUseEnabled?: boolean;
   /** Set by main only for Agent sessions with codemode switched on. */
   codemodeEnabled?: boolean;
+  canvasWorkflow?: import("./canvas-workflow.js").CanvasWorkflow;
   provider: RuntimeProviderConfig;
   commandShell: CommandShellOption;
   pluginTools?: PluginToolDef[];
@@ -261,6 +262,7 @@ async function runtimeFor(
     jevApiKey: params.jevApiKey,
     computerUseEnabled: params.computerUseEnabled === true,
     codemodeEnabled: params.codemodeEnabled === true,
+    canvasWorkflow: mode === "agent" && !params.remoteWorkspace ? params.canvasWorkflow : undefined,
     projectInstructions: params.projectInstructions,
     customSystemPrompt: params.customSystemPrompt,
     projectMemory: params.projectMemory,
@@ -348,6 +350,7 @@ async function runtimeFor(
     jevApiKey: params.jevApiKey,
     computerUseEnabled: config.computerUseEnabled,
     codemodeEnabled: config.codemodeEnabled,
+    canvasWorkflow: config.canvasWorkflow,
     history,
     compaction,
     compactionSettings: params.compactionSettings,

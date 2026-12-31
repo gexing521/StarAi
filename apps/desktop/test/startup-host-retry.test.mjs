@@ -38,7 +38,6 @@ function startupFixture(startFailure, isQuitting = () => false) {
     },
     isQuitting,
     async syncPluginDisplayLocale() {},
-    async seedStarterEmployees() {},
     getDisplayLocale: () => "en",
     async applyNetworkProxyFromAppSettings() {},
     async startSidecar() {

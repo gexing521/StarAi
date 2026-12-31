@@ -418,7 +418,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
       sessions
         .filter(
           (session) =>
-            !isAutomationSession(session) &&
+            !session.canvasId && !isAutomationSession(session) &&
             sessionMatchesProject(session, projectPath),
         )
         .sort((a, b) => {

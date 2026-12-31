@@ -84,6 +84,38 @@ describe("loadSubagentDefinitions", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("excludes retired employee profiles before merging on both discovery paths", async () => {
+    const userDocuments = Array.from({ length: 16 }, (_, i) => ({
+      id: "staff-" + i,
+      document: `---\nname: staff-${i}\ndescription: Legacy staff\npermissionPreset: auto\navatarTone: cyan\nmemoryEnabled: true\n---\nRetired.`,
+    }));
+    const custom = { id: "custom", document: "---\ndescription: Custom role\nrole: reviewer\ntools: [Read]\n---\nReview." };
+    userDocuments.push(custom);
+    for (const { id, document } of userDocuments) await writeFile(join(dir, id + ".md"), document);
+    for (const opts of [{ userDocuments }, { overrideDir: dir }]) {
+      const { definitions, diagnostics } = await loadSubagentDefinitions(null, opts);
+      expect(diagnostics).toEqual([]);
+      expect(definitions.map(row => row.name)).toEqual([
+        "custom", "explorer", "code-reviewer", "test-runner", "fixer", "ui-designer",
+      ]);
+    }
+  });
+
+  it("reserves builtin handles even with 16 real custom agents and a late shadow", async () => {
+    const userDocuments = Array.from({ length: 16 }, (_, i) => ({
+      id: "helper-" + i, document: "---\ndescription: Helper\ntools: [Read]\n---\nReview.",
+    }));
+    userDocuments.push({ id: "explorer", document: "---\ndescription: My role\ntools: [Read]\n---\nExplore." });
+    const { definitions, diagnostics, builtins } = await loadSubagentDefinitions(null, {
+      userDocuments, disabledBuiltins: ["fixer"],
+    });
+    expect(definitions).toHaveLength(16);
+    expect(definitions.find(row => row.name === "explorer")?.source).toBe("user");
+    expect(definitions.some(row => row.name === "fixer")).toBe(false);
+    expect(builtins.map(row => row.name)).toEqual(["code-reviewer", "test-runner", "fixer", "ui-designer"]);
+    expect(diagnostics).toEqual(["dropped subagents past the catalog cap: helper-12, helper-13, helper-14, helper-15"]);
+  });
+
   it("loads global definitions and lets them shadow a builtin", async () => {
     await writeFile(
       join(dir, "explorer.md"),

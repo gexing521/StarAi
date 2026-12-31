@@ -1,7 +1,11 @@
-import { employeesZhCN } from "../employees-catalog.js";
+import { dramaZhCN } from "../drama.js";
+import { dramaBoardsZhCN } from "../drama-boards.js";
+import { historyZhCN } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const zhCN = {
+  drama: dramaZhCN,
+  dramaBoards: dramaBoardsZhCN,
   worktree: {
     menu: { group: "Git" },
     newIsolatedSession: "新建隔离会话",
@@ -211,6 +215,8 @@ export const zhCN = {
     upToDate: "已是最新版本。",
     available: "发现新版本 {{version}}。",
     requiredDetail: "你正在使用 StarAI {{current}}。请升级到 {{minimum}} 或更高版本后再继续使用。",
+    installFailed: "未能完成更新。请重试，或从 StarAI 官网下载安装。",
+    restartWithApproval: "此更新需要管理员授权。请选择“重启以更新”，正常退出不会安装。",
     downloading: "正在下载更新… {{percent}}%",
     downloaded: "新版本 {{version}} 已就绪，可安装。",
     restart: "重启以更新",
@@ -238,7 +244,6 @@ export const zhCN = {
     pluginMarket: "插件市场",
     home: "首页",
     newTask: "新建任务",
-    employees: employeesZhCN.employees.title,
     newProject: "新建项目",
     projects: "项目",
     remoteProjects: "远程",
@@ -378,6 +383,7 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
     emptyTitleInProject: "今天想在 {{project}} 里做点什么？",
     emptyTitleTemporary: "临时聊点什么？",
     emptyTitleTemporaryScoped: "{{scope}}聊点什么？",
+    archivedConversation: "历史会话，仅供查看。",
     temporaryScope: "临时",
     placeholder: "让 StarAI 帮你做任何事",
     placeholderHome: "随便问问",
@@ -1138,7 +1144,7 @@ deleteRunningSessionBlocked: "请先停止运行中的会话，再删除它。",
     sidebarModules: "侧边栏模块",
     sidebarModule: {
       newTask: "新任务",
-      employees: employeesZhCN.employees.title,
+      drama: "无限画布",
       scheduled: "定时任务",
       pluginMarket: "插件市场",
       pinnedSessions: "置顶会话",
@@ -2430,6 +2436,7 @@ sklm: {
     close: "关闭挂件",
   },
   panel: {
+    drama: "漫剧工作台",
     title: "工作面板",
     subagent: "子智能体",
     subagentTask: "任务",
@@ -3509,7 +3516,7 @@ sklm: {
       dismiss: "关闭",
     },
   },
-  ...employeesZhCN,
+  ...historyZhCN,
 } satisfies EnglishCatalog;
 
 export default zhCN;

@@ -1611,7 +1611,7 @@ describe("system transcript reconstruction", () => {
   it.each([
     ["pendingSilentTurnRerun", "rerunSilentTurn", "no_output_recovery"],
     ["pendingProgressTurnRerun", "rerunProgressOnlyTurn", "progress_only_recovery"],
-  ])("preserves structured system state through %s and its cleanup", async (pending, method, marker) => {
+  ])("preserves structured system state and prompt cache prefix through %s and its cleanup", async (pending, method, marker) => {
     const runtime = createRuntime();
     const internals = runtime as any;
     const agent = internals.agent as Agent;
@@ -1623,8 +1623,9 @@ describe("system transcript reconstruction", () => {
     vi.spyOn(internals, "waitForIdleAndSteering").mockResolvedValue(undefined);
     const response = assistantMessage({ content: [{ type: "text", text: "Recovered answer" }] });
     vi.spyOn(agent, "continue").mockImplementation(async () => {
-      expect(agent.state.systemPrompt).toContain(marker);
-      expect(agent.state.systemPrompt.split("SECTION_MARKER")).toHaveLength(2);
+      // Recovery nudges ride at the request tail rather than mutating systemPrompt.
+      expect(agent.state.systemPrompt).toBe(before);
+      expect(internals.activeRecoveryNudge).toContain(marker);
       expect(getCurrentSystemMessage(agent.state.messages)?.sections).toMatchObject({ rules: "SECTION_MARKER" });
       expect(getCurrentTools(agent.state.messages)).toEqual(tools);
       response.timestamp = agent.state.messages[0]!.timestamp + 10;
@@ -1636,9 +1637,9 @@ describe("system transcript reconstruction", () => {
 
     expect(agent.continue).toHaveBeenCalledOnce();
     expect(agent.state.systemPrompt).toBe(before);
+    expect(internals.activeRecoveryNudge).toBeUndefined();
     expect(getCurrentSystemMessage(agent.state.messages)?.sections).toMatchObject({ rules: "SECTION_MARKER" });
     expect(getCurrentTools(agent.state.messages)).toEqual(tools);
-    expect(agent.state.messages.at(-1)?.timestamp).toBeGreaterThan(response.timestamp);
     await runtime.dispose();
   });
 });
@@ -1862,6 +1863,20 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
+  it("requests batches of independent native file calls even without any delegates", async () => {
+    const runtime = createRuntime({ subagents: [] });
+    try {
+      const { state } = (runtime as unknown as { agent: Agent }).agent;
+      expect(state.systemPrompt).toContain("Batch independent Read, Glob and Grep calls in one response");
+      expect(state.systemPrompt).toContain("independent edits to distinct files");
+      expect(state.systemPrompt).not.toContain("## Delegation");
+      expect(runtimeTool(runtime, "Bash").description).toContain("one TaskWait");
+      expect(runtimeTool(runtime, "TaskWait").description).toContain("returns on completion");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("guides mutation tools away from patch repair loops", async () => {
     const runtime = createRuntime();
     const prompt = (runtime as any).agent.state.systemPrompt as string;
@@ -1887,6 +1902,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect.objectContaining({
         tag: expect.any(Object),
         ops: expect.any(Object),
+        replace_all: expect.any(Object),
       }),
     );
 
@@ -2512,7 +2528,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
       agent: Agent;
       scopeDelegateTools: (tools: AgentTool[], definition: SubagentDefinition, owner: string) => AgentTool[];
       resetRunRecoveryState: () => void;
-      pendingMutationTermination?: unknown;
+      pendingToolTermination?: unknown;
     };
     const edit = internal.agent.state.tools.find((tool) => tool.name === "Edit")!;
     const definition: SubagentDefinition = {
@@ -2530,7 +2546,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
         expect(await delegate.execute(`child-${i}`, args)).not.toHaveProperty("terminate", true);
       }
       expect(await delegate.execute("child-6", args)).toHaveProperty("terminate", true);
-      expect(internal.pendingMutationTermination).toBeUndefined();
+      expect(internal.pendingToolTermination).toBeUndefined();
       expect(await edit.execute("parent-2", args)).not.toHaveProperty("terminate", true);
       expect(await edit.execute("parent-3", args)).not.toHaveProperty("terminate", true);
       for (let i = 4; i <= 6; i++) {
@@ -5330,10 +5346,11 @@ describe("DesktopAgentRuntime plan transitions", () => {
           silentMessage,
         ];
       } else {
-        // The silent assistant is popped before the re-run, and the nudge is
-        // on the prompt that re-run actually sends.
+        // The silent assistant is popped before the re-run, and the nudge rides
+        // on the request tail rather than mutating the leading system prompt.
         expect(agent.state.messages.filter((message: any) => message.role !== "system")).toHaveLength(1);
-        expect(agent.state.systemPrompt).toContain("<no_output_recovery>");
+        expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
+        expect((runtime as any).activeRecoveryNudge).toContain("<no_output_recovery>");
       }
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });
@@ -5425,7 +5442,8 @@ describe("DesktopAgentRuntime plan transitions", () => {
         // removed before continue() rebuilds the model context.
         expect(agent.state.messages.filter((message: any) => message.role !== "system")).toHaveLength(1);
         expect(agent.state.messages.filter((message: AgentMessage) => message.role !== "system").at(-1)?.role).toBe("user");
-        expect(agent.state.systemPrompt).toContain("<progress_only_recovery>");
+        expect(agent.state.systemPrompt).not.toContain("<progress_only_recovery>");
+        expect((runtime as any).activeRecoveryNudge).toContain("<progress_only_recovery>");
       }
       await handleAgentEvent({ type: "agent_start" });
       await handleAgentEvent({ type: "turn_start" });
@@ -5514,7 +5532,9 @@ describe("DesktopAgentRuntime plan transitions", () => {
       } else {
         expect(agent.state.messages.filter((message: any) => message.role !== "system")).toHaveLength(1);
         expect(agent.state.messages.filter((message: AgentMessage) => message.role !== "system").at(-1)?.role).toBe("user");
-        expect(agent.state.systemPrompt).toContain(
+        expect(agent.state.systemPrompt).not.toContain("<progress_only_recovery>");
+        expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
+        expect((runtime as any).activeRecoveryNudge).toContain(
           attempts === 2 ? "<progress_only_recovery>" : "<no_output_recovery>",
         );
       }
@@ -7775,7 +7795,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       content: [{ type: "text", text: "provider B, because …" }],
     });
 
-    let promptDuringRerun: string | undefined;
+    let nudgeDuringRerun: string | undefined;
     agent.prompt = vi.fn(async () => {
       agent.state.messages = [
         { role: "user", content: "which provider?", timestamp: 1 },
@@ -7788,7 +7808,8 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     });
     agent.waitForIdle = vi.fn(async () => undefined);
     agent.continue = vi.fn(async () => {
-      promptDuringRerun = agent.state.systemPrompt;
+      nudgeDuringRerun = (runtime as any).activeRecoveryNudge;
+      expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
       // The silent assistant must be gone: agentLoopContinue rejects a
       // transcript that ends with one.
       expect(agent.state.messages.filter((message: any) => message.role !== "system")).toHaveLength(1);
@@ -7810,8 +7831,9 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
 
     const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
     expect(agent.continue).toHaveBeenCalledOnce();
-    expect(promptDuringRerun).toContain("<no_output_recovery>");
+    expect(nudgeDuringRerun).toContain("<no_output_recovery>");
     // One-shot: the nudge does not ride along on later prompts.
+    expect((runtime as any).activeRecoveryNudge).toBeUndefined();
     expect(agent.state.systemPrompt).not.toContain("<no_output_recovery>");
     expect(events.some((event) => event.type === "error")).toBe(false);
     // One bubble, and the user never sees the empty turn it replaced.
@@ -9899,7 +9921,9 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     const host = {
       call: vi.fn(async (method: string) => {
         if (method === "project.instructions.resolve") return { entries: [] };
-        if (method === "tools.execute") return { ok: true, content: "x ".repeat(6_000) };
+        // Exceed the calibrated limit with just the five protected recent
+        // results, even when microcompaction clears every older read.
+        if (method === "tools.execute") return { ok: true, content: "x ".repeat(15_000) };
         return undefined;
       }),
       onNotification: vi.fn(() => () => {}),
@@ -10651,6 +10675,38 @@ describe("DesktopAgentRuntime plugin skills (D174)", () => {
     await runtime.dispose();
   });
 
+  it("refreshes relevant skill descriptions only when the selection changes", async () => {
+    const skills = Array.from({ length: 30 }, (_, i) => ({
+      id: "demo/id-" + i, name: "Helper " + i, description: "Topic " + i + " instructions",
+    }));
+    const runtime = createRuntime({ pluginSkills: skills });
+    const agent = (runtime as any).agent;
+    const handle = (runtime as any).handleAgentEvent.bind(runtime);
+    agent.prompt = vi.fn(async () => {
+      const message = assistantMessage({ content: [{ type: "text", text: "Done." }] });
+      await handle({ type: "agent_start" });
+      await handle({ type: "message_start", message });
+      await handle({ type: "message_end", message });
+      await handle({ type: "turn_end" });
+      await handle({ type: "agent_end", messages: [message] });
+    });
+    const refresh = vi.spyOn(runtime as any, "setAgentSystemPrompt");
+    try {
+      await runtime.prompt("/skill:demo/id-22", "one", "t1");
+      expect(agent.state.systemPrompt).toContain("Topic 22 instructions");
+      expect(agent.state.systemPrompt).not.toContain("Topic 12 instructions");
+      refresh.mockClear();
+      await runtime.prompt("Continue /skill:demo/id-22", "two", "t2");
+      expect(refresh).not.toHaveBeenCalled();
+      await runtime.prompt("/skill:demo/id-12", "three", "t3");
+      expect(agent.state.systemPrompt).toContain("Topic 12 instructions");
+      expect(agent.state.systemPrompt).not.toContain("Topic 22 instructions");
+      expect(agent.state.systemPrompt).toContain("demo/id-22");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("omits the Skill tool and section when no plugin taught a skill", async () => {
     const runtime = createRuntime();
     const agent = (runtime as any).agent;
@@ -10760,6 +10816,11 @@ describe("DesktopAgentRuntime subagents", () => {
       "- explorer (tools: Read, Glob, Grep): Search the workspace and report findings.",
     );
     expect(tool.description).toContain("- reviewer (tools: Read, Bash): Review a diff.");
+    expect(tool.description).toContain("Task-only batch");
+    expect(tool.description).not.toContain("Prefer doing the work yourself");
+    const { state } = (runtime as unknown as { agent: Agent }).agent;
+    expect(state.systemPrompt).toContain("delegate independent work early");
+    expect(state.systemPrompt).not.toContain("Do the work yourself by default");
 
     await runtime.dispose();
   });
@@ -11153,6 +11214,11 @@ describe("DesktopAgentRuntime subagents", () => {
       "\n\n",
     );
     expect(readOnly).toContain("prefer Read, Grep, and Glob");
+    expect(readOnly).toContain("Batch independent Read, Glob and Grep");
+    expect(readOnly).not.toContain("independent edits to distinct files");
+    const writable = (runtime as any).subagentGuidance(["Read", "Write"]).join("\n\n");
+    expect(writable).toContain("independent edits to distinct files");
+    expect((runtime as any).subagentGuidance(["Bash"]).join("\n\n")).not.toContain("Batch independent Read");
     expect(readOnly).toContain(
       "Read accepts only an existing regular text file, never a directory",
     );
@@ -15801,6 +15867,62 @@ describe("parallel policy tool provenance", () => {
 
 
 describe("background Bash job waits in the production runtime", () => {
+  it.each([false, true])("only suggests waiting for jobs without automatic continuation (continuationRequested=%s)", async continuationRequested => {
+    const job = { kind: "bash", id: "detached" };
+    const started = { job, backgroundTaskId: job.id, continuationRequested };
+    const host = { call: vi.fn(async (method: string) => method === "tools.execute" ? { ok: true, content: started } : {}) };
+    const runtime = createRuntime({ host, subagents: [] });
+    const requests: AgentMessage[][] = [];
+    const streamSimple = scriptedStream([
+      [toolCall("test", "Bash", { command: "make test", runInBackground: true })],
+    ], requests);
+    (runtime as unknown as { models: { streamSimple: typeof streamSimple } }).models = { streamSimple };
+    try {
+      await runtime.prompt("Start the tests.", "user", "test-turn");
+      const [block] = JSON.parse(toolResults(requests[1])[0].text);
+      const result = JSON.parse(block.text);
+      expect(result).toMatchObject(started);
+      if (continuationRequested) expect(result).not.toHaveProperty("waitHint");
+      else expect(result.waitHint).toContain("omit timeoutSeconds");
+      expect(started).not.toHaveProperty("waitHint");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("keeps a yielded build in one model wait across multiple Host observations", async () => {
+    const job = { kind: "bash", id: "test-build" };
+    const pending = { job, backgroundTaskId: job.id, state: "running" };
+    const hostWaits: number[] = [];
+    const host = { call: vi.fn(async (method: string, args: { timeoutMs: number }) => {
+      if (method === "tools.execute") return { ok: true, content: pending };
+      if (method === "backgroundJobs.capabilities") return { version: 1, supported: true };
+      if (method === "backgroundJobs.wait") {
+        hostWaits.push(args.timeoutMs);
+        return hostWaits.length < 3 ? pending : { job, state: "exited", exitCode: 0 };
+      }
+      return {};
+    }) };
+    const runtime = createRuntime({ host, subagents: [] });
+    const requests: AgentMessage[][] = [];
+    const streamSimple = scriptedStream([
+      [toolCall("build", "Bash", { command: "make" })],
+      [toolCall("wait", "TaskWait", { job })],
+    ], requests);
+    (runtime as unknown as { models: { streamSimple: typeof streamSimple } }).models = { streamSimple };
+    try {
+      await runtime.prompt("Build and check the result.", "user", "build-turn");
+      expect(requests).toHaveLength(3);
+      expect(toolResults(requests[1])[0].text).toContain("omit timeoutSeconds");
+      expect(hostWaits).toEqual([0, 1000, 1000]);
+      const done = toolResults(requests[2]).find(row => row.id === "wait");
+      expect(done?.text).toContain("completed");
+      expect(done?.text).not.toContain("waitHint");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it.each(["steer", "abort"] as const)("releases a wait on %s without stopping the process", async action => {
     let entered!: () => void;
     const waiting = new Promise<void>(resolve => { entered = resolve; });

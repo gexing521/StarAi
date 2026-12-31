@@ -334,10 +334,18 @@ export async function loadSubagentDefinitions(
       ? await loadGlobalSubagents(dir)
       : { definitions: [], diagnostics: [] };
   const user = loadUserSubagents(options.userDocuments ?? []);
+  const disabled = new Set(options.disabledBuiltins ?? []);
+  // Direct disk discovery and older hosts can still supply staff documents.
+  // Keep ordinary custom roles, including display names and explicit model pins.
+  const custom = [...disk.definitions, ...user.definitions].filter(role =>
+    !role.permissionPreset && !role.avatarTone && !role.avatarGlyph && !role.avatarImage &&
+    role.memoryEnabled === undefined && !role.knowledgeSources?.length,
+  );
+  const names = new Set(custom.map(role => role.name));
+  const builtins = builtin.definitions.filter(role => !names.has(role.name));
   const merged = mergeSubagentDefinitions([
-    ...disk.definitions,
-    ...user.definitions,
-    ...builtin.definitions,
+    ...custom,
+    ...builtin.definitions.filter(role => !disabled.has(role.name) || names.has(role.name)),
   ]);
   const diagnostics = [
     ...disk.diagnostics,
@@ -349,21 +357,7 @@ export async function loadSubagentDefinitions(
       `dropped subagents past the catalog cap: ${merged.dropped.join(", ")}`,
     );
   }
-  // A switched-off builtin is excluded from the delegation catalog and from
-  // nothing else: a user document of the same name still shadows it, and a
-  // handle the user re-enables needs no document of its own to come back.
-  const disabled = new Set(options.disabledBuiltins ?? []);
-  const builtins = merged.definitions.filter(
-    (definition) => definition.source === "builtin",
-  );
-  return {
-    definitions: merged.definitions.filter(
-      (definition) =>
-        !(definition.source === "builtin" && disabled.has(definition.name)),
-    ),
-    builtins,
-    diagnostics,
-  };
+  return { definitions: merged.definitions, builtins, diagnostics };
 }
 
 /** The stored-provider fields a pin can be resolved against. */

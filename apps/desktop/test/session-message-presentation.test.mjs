@@ -93,6 +93,7 @@ function loadComponent(name, extras = {}) {
 
 const origin = loadComponent("SessionMessageOrigin");
 const { MessageRow } = loadComponent("MessageRow", {
+  "../../drama/StudioMessage": { StudioMessage: ({ children }) => children },
   "./SessionMessageOrigin": origin,
   "./extra-attachments": { splitMessageAttachments },
 });

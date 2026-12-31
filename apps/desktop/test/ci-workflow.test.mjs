@@ -283,6 +283,9 @@ test("macOS releases default to manual delivery and enforce signing when selecte
   assert.match(unsignedBlock, /env\.MACOS_SIGN_RELEASE != 'true'/);
   assert.match(unsignedBlock, /CSC_IDENTITY_AUTO_DISCOVERY:\s*'false'/);
   assert.match(unsignedBlock, /codesign --verify --deep --strict/);
+  assert.match(unsignedBlock, /STARAI_MAC_SELF_SIGN_P12_BASE64:\s*\$\{\{\s*secrets\.STARAI_MAC_SELF_SIGN_P12_BASE64\s*\}\}/);
+  assert.match(unsignedBlock, /STARAI_MAC_SELF_SIGN_P12_PASSWORD:\s*\$\{\{\s*secrets\.STARAI_MAC_SELF_SIGN_P12_PASSWORD\s*\}\}/);
+  assert.match(unsignedBlock, /certificate leaf = H"/);
   assert.match(unsignedBlock, /Signature=adhoc/);
   assert.doesNotMatch(unsignedBlock, /CSC_LINK:|CSC_KEY_PASSWORD:|APPLE_/);
   assert.doesNotMatch(unsignedBlock, /forceCodeSigning|notarize/);

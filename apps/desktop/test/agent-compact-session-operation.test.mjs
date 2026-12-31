@@ -86,7 +86,8 @@ function buildHarness({ hostCall, sidecarCall, resolveSessionMessageInput }) {
     },
     "../session-references": { resolveSessionReferences: async () => [] },
     "../agent-mentions": { resolvePromptAgentMentions: async () => [] },
-    "../runtime/user-message-provenance": { isAutomationRequest: () => false },
+    "../runtime/studio-turn": { studioModels: () => undefined, studioLaunch: () => undefined },
+    "../runtime/user-message-provenance": { isAutomationRequest: () => false, parseVoiceOrigin: () => undefined },
     "@pi-desktop/host-runtime": {
       executionFromResponse: () => null,
       resolveSessionMessageInput: admissionTail,

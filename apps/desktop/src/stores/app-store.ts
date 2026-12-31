@@ -44,10 +44,7 @@ import {
   createWorkPanelSlice,
   switchWorkPanelSession,
 } from "./slices/work-panel-slice";
-import {
-  createInitialState,
-  initialSidebarPreferences,
-} from "./slices/initial-state";
+import { createInitialState } from "./slices/initial-state";
 import { createSessionSlice } from "./slices/session-slice";
 import { createQueueSlice } from "./slices/queue-slice";
 import { createTranscriptSlice } from "./slices/transcript-slice";
@@ -67,10 +64,7 @@ import {
   createInteractionRuntime,
   type InteractionRuntime,
 } from "./runtime/interaction-runtime";
-import {
-  isDefaultSessionTitle,
-  untitledTaskTitle,
-} from "../lib/session-title-utils";
+import { untitledTaskTitle } from "../lib/session-title-utils";
 import { createInteractivePromptNotifier } from "./runtime/notification-runtime";
 import { createTranscriptReadingRuntime } from "./runtime/transcript-reading-runtime";
 export type {
@@ -489,6 +483,7 @@ useAppStore.subscribe((state, previous) => {
   sessionRuntime.syncTranscriptProjection(state, previous);
 });
 
+export { persistSessionAndSelect };
 export async function materializeDraftSession(
   intent?: number,
 ): Promise<string | null> {

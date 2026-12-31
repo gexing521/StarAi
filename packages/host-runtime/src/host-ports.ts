@@ -218,6 +218,23 @@ export type HostQueueEntry = {
   createdAt: string;
 };
 
+// The Host stores this field as opaque JSON. Legacy entries remain plain arrays;
+// a versioned envelope keeps the binding and its files atomic across restarts.
+function queuedPayload(record: QueuedTurnRecord): unknown {
+  return record.studio
+    ? { kind: "studio/v1", models: record.studio, files: record.attachments ?? [] }
+    : record.attachments;
+}
+
+function readQueuedPayload(raw: unknown): Pick<QueuedTurnRecord, "attachments" | "studio"> {
+  if (Array.isArray(raw)) return { attachments: raw };
+  if (!raw || typeof raw !== "object" || !("kind" in raw) || raw.kind !== "studio/v1") return {};
+  if (!("files" in raw) || !Array.isArray(raw.files) || !("models" in raw) || !raw.models) {
+    throw new Error("Invalid studio queue payload");
+  }
+  return { attachments: raw.files, studio: raw.models as QueuedTurnRecord["studio"] };
+}
+
 export function fromHostQueueEntry(entry: HostQueueEntry): QueuedTurnRecord {
   const permissionMode: RacpPermissionMode =
     entry.permissionMode === "accept-edits" || entry.permissionMode === "auto"
@@ -234,9 +251,7 @@ export function fromHostQueueEntry(entry: HostQueueEntry): QueuedTurnRecord {
       : {}),
     ...(entry.userMessageId ? { userMessageId: entry.userMessageId } : {}),
     ...(entry.voiceOrigin ? { voiceOrigin: entry.voiceOrigin } : {}),
-    ...(Array.isArray(entry.attachments)
-      ? { attachments: entry.attachments as QueuedTurnRecord["attachments"] }
-      : {}),
+    ...readQueuedPayload(entry.attachments),
     effectivePermissionMode: permissionMode,
     ...(entry.idempotencyKey ? { idempotencyKey: entry.idempotencyKey } : {}),
     inputHash: entry.inputHash,
@@ -277,7 +292,7 @@ export function createHostQueueStore(
           ? { userMessageId: record.userMessageId }
           : {}),
         ...(record.voiceOrigin ? { voiceOrigin: record.voiceOrigin } : {}),
-        ...(record.attachments ? { attachments: record.attachments } : {}),
+        ...(record.studio || record.attachments ? { attachments: queuedPayload(record) } : {}),
         permissionMode: record.effectivePermissionMode,
       });
     },

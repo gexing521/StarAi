@@ -22,9 +22,8 @@ import {
   pinnedSessionModelBinding,
   sessionNeedsModelPin,
 } from "../../lib/session-model";
-import {
-  retainSessionPane,
-} from "../../lib/session-panes";
+import { belongsToBoard, canvasNavigation } from "../runtime/canvas-navigation";
+import { retainSessionPane } from "../../lib/session-panes";
 import {
   projectPathsForNewSessions,
   sessionMatchesProject,
@@ -35,10 +34,10 @@ import {
   type SessionMeta,
 } from "../../lib/sidebar-preferences";
 import { api } from "../../lib/api";
-import { employeesApi } from "../../lib/employees-api";
 import { dropAskDraft } from "../../lib/pending-asks";
 import { isRemoteSession, safeSessionSummary, sessionAllows } from "../../lib/remote-session-safety";
 import { createRefreshCoordinator } from "../../lib/refresh-coordinator";
+import { workspaces as canvasWorkspaces } from "../../features/drama/studio-models";
 import { openRemoteProjectSession, remoteProjectForSession } from "../../lib/remote-project-session";
 import {
   applyOptimisticSessionConfiguration,
@@ -416,30 +415,29 @@ export function createSessionSlice({
 
     selectSession: async (id, opts) => {
       const intent = opts?.navigationIntent ?? runtime.beginNavigationIntent();
-      const selection = runtime.beginSessionSelection(id, intent);
       const stateAtStart = get();
+      const summary = stateAtStart.sessions.find(row => row.id === id);
+      const board = summary?.canvasId ? stateAtStart.canvasTarget : undefined;
+      if (summary?.canvasId && (!board || stateAtStart.page !== "canvas" || !belongsToBoard(summary, board))) {
+        stateAtStart.setPage("canvas");
+        return;
+      }
+      const page = board ? "canvas" as const : "chat" as const;
+      const selection = runtime.beginSessionSelection(id, intent);
       const runningAtSelection = stateAtStart.runningSessions[id] === true;
       if (runningAtSelection) runtime.liveSessionTranscripts.add(id);
-      if (stateAtStart.activeSessionId) {
-        runtime.cacheSessionTranscript(
-          stateAtStart.activeSessionId,
-          stateAtStart.messages,
-          stateAtStart.sessionHistory[stateAtStart.activeSessionId],
-        );
-      }
-      set({ selectingSessionId: id, page: "chat", settingsOpen: false });
+      const previous = stateAtStart.activeSessionId;
+      if (previous) runtime.cacheSessionTranscript(previous, stateAtStart.messages, stateAtStart.sessionHistory[previous]);
+      set({ ...canvasNavigation(stateAtStart, page, runtime), selectingSessionId: id, page, settingsOpen: false });
       const outcomeAcknowledgement = get().acknowledgeSessionOutcome(id);
 
       const commitSelection = (
         messages: UiMessage[],
         revalidating: boolean,
-        historyWindow: SessionHistoryWindow =
-          runtime.sessionHistoryCache.get(id) ?? {
-            messageStart: 0,
-            hasMoreBefore: false,
-          },
+        historyWindow: SessionHistoryWindow = runtime.sessionHistoryCache.get(id) ?? EMPTY_SESSION_WINDOW,
       ) => {
-        const record = opts?.record !== false;
+        if (board && (get().page !== "canvas" || get().canvasTarget !== board)) return;
+        const record = !board && opts?.record !== false;
         const commit = (state: AppState) => ({
           ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
           ...retainSessionPane(state, id, messages),
@@ -447,7 +445,7 @@ export function createSessionSlice({
           selectingSessionId: revalidating ? id : undefined,
           messages,
           sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
-          page: "chat" as const,
+          page,
           isRunning: state.runningSessions[id] ?? false,
         });
         if (!record) {
@@ -468,15 +466,10 @@ export function createSessionSlice({
       };
 
       const alignWorkspace = async (session?: SessionSummary | null) => {
-        if (isRemoteSession(session)) return runtime.navigationIntentIsCurrent(intent);
+        if (board || isRemoteSession(session)) return runtime.navigationIntentIsCurrent(intent);
         const projectPath = session?.projectPath;
         if (projectPath) {
-          if (
-            !sessionMatchesProject(
-              { projectPath: get().activeProjectPath },
-              projectPath,
-            )
-          ) {
+          if (!sessionMatchesProject({ projectPath: get().activeProjectPath }, projectPath)) {
             const workspace = await get().activateProject(projectPath, {
               navigationIntent: intent,
             });
@@ -492,7 +485,6 @@ export function createSessionSlice({
 
       try {
         if (!runtime.navigationIntentIsCurrent(intent)) return;
-        const summary = get().sessions.find((session) => session.id === id);
         const detailPromise = runtime.loadSessionDetail(id, {
           messageLimit: 100,
           contentLimit: 64 * 1024,
@@ -530,13 +522,8 @@ export function createSessionSlice({
         } else {
           detail = await detailPromise;
           if (!runtime.navigationIntentIsCurrent(intent)) return;
-          if (
-            !(await runtime.queueWorkspaceAlignment(() =>
-              alignWorkspace(detail?.session),
-            ))
-          ) {
-            return;
-          }
+          if (detail?.session?.canvasId) { get().setPage("canvas"); return; }
+          if (!(await runtime.queueWorkspaceAlignment(() => alignWorkspace(detail?.session)))) return;
         }
 
         const cachedMessages = runtime.sessionTranscriptCache.get(id);
@@ -764,6 +751,7 @@ export function createSessionSlice({
         );
         if (
           latest &&
+          (!requestedProjectPath || canvasWorkspaces().find(requestedProjectPath)?.sessionId !== latest.id) &&
           sessionIsReusableEmpty(latest, {
             isolated,
             running: get().runningSessions[latest.id] === true,
@@ -814,7 +802,7 @@ export function createSessionSlice({
           if (!runtime.navigationIntentIsCurrent(intent)) return;
           if (!workspace) throw new Error(i18n.t("errors.workspaceActivationFailed"));
         }
-      } else if (state.workspace) {
+      } else if (!source.canvasId && state.workspace) {
         await get().clearProject({ navigationIntent: intent });
         if (!runtime.navigationIntentIsCurrent(intent)) return;
       }
@@ -877,9 +865,10 @@ export function createSessionSlice({
         }));
         return;
       }
-      if (!sessionAllows(get().sessions.find((session) => session.id === sessionId), "canConfigureModel")) return;
+      const active = get().sessions.find(session => session.id === sessionId);
+      if (!sessionAllows(active, "canConfigureModel") || (active?.canvasId && config.mode !== "agent")) return;
       if (get().pendingPlans[sessionId]?.status === "pending") return;
-      if (config.mode !== get().sessions.find((session) => session.id === sessionId)?.mode) {
+      if (config.mode !== active?.mode) {
         runtime.sessionModeSelections.set(sessionId, (runtime.sessionModeSelections.get(sessionId) ?? 0) + 1);
       }
       if (
@@ -937,11 +926,8 @@ export function createSessionSlice({
     abortSession: async (sessionId) => {
       if (!sessionId) return;
       const target = get().sessions.find((session) => session.id === sessionId);
-      if (target?.sessionKind === "group") {
-        await employeesApi.stopGroupRun(sessionId);
-      } else {
-        await api.abort(sessionId);
-      }
+      if (!sessionAllows(target, "canStop")) return;
+      await api.abort(sessionId);
       set((state) => ({
         isRunning:
           state.activeSessionId === sessionId ? false : state.isRunning,

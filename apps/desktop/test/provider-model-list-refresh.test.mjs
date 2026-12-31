@@ -61,7 +61,6 @@ test("refresh hides unlisted chat choices and preserves editable configured bind
     enrichProvider: runtime.enrichProvider,
     listRuntimeProviders: async () => [runtime.enrichProvider(row)],
     enrichProviderList: runtime.enrichProviderList,
-    bindingForModel: () => undefined,
   });
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,

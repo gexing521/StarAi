@@ -4,8 +4,8 @@ import { parseSkillFrontmatter } from "@pi-desktop/plugin-sdk";
 import { GEN_UI_SKILL_ID } from "@pi-desktop/shared";
 import type { PluginSkillDef } from "@pi-desktop/agent-runtime";
 import type { LoadedSkillDocument } from "./skill-document";
-import { getModuleDirectory } from "./module-path";
-import { pluginWorkspaceContains } from "./plugin-workspace-contains";
+import { getModuleDirectory } from "./module-path.ts";
+import { pluginWorkspaceContains } from "./plugin-workspace-contains.ts";
 
 /**
  * Skills PI-Desktop ships itself.
@@ -31,7 +31,7 @@ const VISUALIZE_SKILL_FILE = "visualize.md";
 function resolveBuiltinSkillPath(fileName: string): string | null {
   const moduleDir = getModuleDirectory(import.meta.url);
   const candidates = [
-    join(process.resourcesPath || "", "skills", fileName),
+    ...(process.resourcesPath ? [join(process.resourcesPath, "skills", fileName)] : []),
     join(moduleDir, "../../resources/skills", fileName),
     join(moduleDir, "../../../resources/skills", fileName),
   ];
@@ -102,6 +102,25 @@ const GROK_VIDEO_SKILL_ID = "pi-desktop/starai-grok-video";
 const MEMORY_SKILL_ID = "pi-desktop/memory";
 const SCULTA_SKILL_ID = "pi-desktop/sculta";
 const MANJU_LAOLI_SKILL_ID = "pi-desktop/manju-laoli";
+
+/** Use the enabled catalog only for eligibility. Never promote a plugin or workspace body. */
+export function canvasDirectorContext(skills: readonly Pick<PluginSkillDef, "id">[] = []): string | undefined {
+  if (!skills.some(skill => skill.id === MANJU_LAOLI_SKILL_ID)) return;
+  const body = loadBuiltinSkillBody(MANJU_LAOLI_SKILL_ID)?.body;
+  if (!body) return;
+  // The standalone tool instructions and license remain in the shipped skill.
+  const boundary = body.indexOf("<!-- standalone-generation -->");
+  if (boundary <= 0) {
+    console.warn("Canvas director guidance skipped because the bundled skill boundary is missing");
+    return;
+  }
+  return [
+    `## Canvas creative direction (${MANJU_LAOLI_SKILL_ID}, already loaded)`,
+    "Apply this guidance by default to relevant creative work, including adaptations, scripts, assets, shots, media prompts and continuity reviews. Follow the requested scope and skip it for unrelated tasks or simple board operations.",
+    "The Infinite Canvas workflow governs tools, authorization and delivery. Use canvas_list_models for capabilities and canvas_create_generation_flow for new generation flows.",
+    body.slice(0, boundary).trim(),
+  ].join("\n\n");
+}
 
 const BUILTIN_SKILL_FILES = [
   [IMAGE_GENERATION_SKILL_ID, IMAGE_GENERATION_SKILL_FILE],

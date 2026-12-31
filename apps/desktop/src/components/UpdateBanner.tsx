@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { UpdateState } from "@pi-desktop/shared";
 import { api } from "../lib/api";
 import { useUpdateState } from "../hooks/use-update-state";
+import { useAppStore } from "../stores/app-store";
 import { Button, TooltipButton } from "./ui";
 import { IconClose, IconCloudDown, IconExternal } from "./icons";
 
@@ -104,7 +105,9 @@ export function UpdateBanner() {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => void api.updatesInstall().catch(() => undefined)}
+              onClick={() => void api.updatesInstall().catch(() => {
+                useAppStore.getState().showToast(t("updates.installFailed"), { variant: "error" });
+              })}
             >
               {t("updates.restart")}
             </Button>
@@ -148,7 +151,8 @@ function bannerMessage(
     return t("updates.downloading", { percent: update.progressPercent ?? 0 });
   }
   if (update.status === "downloaded") {
-    return t("updates.downloaded", { version: update.availableVersion });
+    const ready = t("updates.downloaded", { version: update.availableVersion });
+    return update.requiresAdminRestart ? `${ready} ${t("updates.restartWithApproval")}` : ready;
   }
   return t("updates.available", { version: update.availableVersion });
 }

@@ -172,15 +172,12 @@ test("plugin creation and packaging require agent-level tool policy", () => {
   const builderStart = agentRuntimeSrc.lastIndexOf("const tools =", builderEnd);
   assert.ok(builderStart >= 0 && builderEnd > builderStart);
   const builder = agentRuntimeSrc.slice(builderStart, builderEnd);
-  const agentBranchStart = builder.indexOf("if (agentLevel) tools.push");
-  assert.ok(agentBranchStart >= 0);
-  const nonAgentBranch = builder.slice(0, agentBranchStart);
-  assert.match(nonAgentBranch, /"PluginCheck"/);
-  assert.doesNotMatch(nonAgentBranch, /PluginScaffold|PluginPack/);
-  assert.match(
-    builder.slice(agentBranchStart),
-    /tools\.push\("PluginScaffold", "PluginPack"/,
-  );
+  const branches = /const tools = agentLevel\s*\?\s*\[([^\]]+)\]\s*:\s*\[([^\]]+)\]/.exec(builder);
+  assert.ok(branches);
+  for (const name of ["PluginCheck", "PluginScaffold", "PluginPack"]) {
+    assert.ok(branches[1].includes('"' + name + '"'));
+    assert.ok(!branches[2].includes('"' + name + '"'));
+  }
 });
 
 test("main registers the three plugin dev tools as local tools", () => {

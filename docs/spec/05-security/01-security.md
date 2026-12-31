@@ -76,7 +76,43 @@ storage, Target and network-interception methods remain denied.
   links, URL attributes, `foreignObject`, script, embedded media, and external
   image elements are removed before the SVG reaches the DOM. Invalid or
   oversized input fails closed to escaped source text.
-- Inline GenUI admits only `frame-src pi-genui:` in the parent. Its document
+- The parent permits `frame-src pi-genui: pi-canvas://workbench`. The second
+  origin serves the pinned CLI UI and a limited set of CLI storage and editor
+  routes. Main authenticates loopback HTTP using an ephemeral per-process bearer,
+  never exposed to guest scripts or the Agent. A separate instance key binds guest
+  data requests and WebSockets, which also require the exact guest origin. No open
+  network proxy, server-side model scripts, third-party CLI plugins or guest MCP
+  entry point. Rust permission checks apply before Main checks the active turn,
+  session, project, visible frame, client and canvas identity. Main verifies the
+  Host's persisted local board ownership and Agent mode, never a bookmark,
+  draft or a caller's claim. Match the current document's socket client and named
+  frame's editor route before admitting a turn. Ignore old documents' presence
+  and disconnect events, even in a shared CLI process. A pending entry cannot
+  follow a later mount or conversation. The iframe sandbox
+  permits scripts, a distinct persistent origin and downloads, not top navigation
+  or popups. It has no preload API. Script evaluation for channel adapters is
+  confined to this guest. Manually configured channels use browser networking.
+  The reserved StarAI group receives no secrets. The shell checks the exact
+  workbench origin and frame. Manual generation requires the visible canvas
+  route, focus in that frame and transient browser user activation. Main
+  checks the account, model, inputs and applicable pricing for every submission
+  without a native dialog. Agent runs can continue in the background. Require
+  a matching Host-authorized editor receipt and consume each output slot once.
+  Never treat an invalid receipt as a manual action. Check
+  that the same turn and board still own the request at submission, after
+  any withdrawal window. Stopping the turn revokes access to new operations.
+  An already submitted job can still deliver its result to the open editor.
+  Never expose receipts in the Agent transcript or accept guest flags as
+  proof of approval.
+- Canvas media transfers are bound to an admitted tool call, not general file IPC.
+  Only Main resolves paths under the active workspace or session scratch, or
+  exact current attachment references. Validate media bytes and enforce the
+  generated-media size limit. A one-use `pi-canvas://workbench/desktop-media/`
+  reference requires the matching service, instance key and live turn. Revoke
+  on consumption or tool settlement. Only export an original for the requested
+  node on the captured canvas, using the fixed CLI asset route and a new scratch
+  filename. Never forward host paths or authorization to the guest.
+- Inline GenUI remains isolated on `pi-genui:`. Its document
   responses enforce `sandbox allow-scripts` in the CSP header, in addition to
   the caller's opaque-origin iframe sandbox. Documents allow only bundled
   scripts and inline styles; fetches, frames, forms, and remote assets are

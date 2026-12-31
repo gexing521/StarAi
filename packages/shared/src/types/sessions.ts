@@ -76,6 +76,8 @@ export type SessionSummary = {
    * Older hosts omit it, so `undefined` means an ordinary conversation.
    */
   scheduledRun?: boolean;
+  /** Immutable Infinite Canvas owner, scoped to the session's local library. */
+  canvasId?: string;
   /**
    * Present only for an isolated session (ADR 0329): its tools run in its own
    * git worktree. Older hosts and ordinary sessions omit it.

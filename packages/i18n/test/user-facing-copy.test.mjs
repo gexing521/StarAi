@@ -8,20 +8,13 @@ const traditional = flattenCatalog(zhTW);
 const korean = flattenCatalog(ko);
 const turkish = flattenCatalog(tr);
 
-test("the expert directory and command center stay consistent in every locale", () => {
+test("every locale provides an archive notice without active employee features", () => {
   for (const [locale, catalog] of Object.entries(catalogs)) {
-    const [atlas, command] = locale === "zh-CN" ? ["群星 · 专家库", "天枢 · 指挥台"]
-      : locale === "zh-TW" ? ["群星 · 專家庫", "天樞 · 指揮台"] : ["Star Atlas", "Star Command"];
-    assert.equal(catalog.nav.employees, atlas, locale);
-    assert.equal(catalog.settings.sidebarModule.employees, atlas, locale);
-    assert.equal(catalog.employees.title, atlas, locale);
-    assert.equal(catalog.groupChat.create.title, command, locale);
-    if (locale !== "en") {
-      assert.notEqual(catalog.groupChat.goal.preview, en.groupChat.goal.preview, locale);
-      assert.notEqual(catalog.groupChat.goal.reviewTitle, en.groupChat.goal.reviewTitle, locale);
-    }
-    assert.ok(catalog.employees.directory.emptyDesc.includes(command), locale);
-    assert.doesNotMatch(JSON.stringify([catalog.employees, catalog.groupChat]), /Star (Team|Agent)\b/, locale);
+    assert.ok(catalog.chat.archivedConversation, locale);
+    assert.equal(catalog.nav.employees, undefined);
+    assert.equal(catalog.settings.sidebarModule.employees, undefined);
+    assert.equal(catalog.employees, undefined);
+    assert.equal(catalog.groupChat.create, undefined);
   }
 });
 

@@ -213,13 +213,13 @@ test("Studio image resolution survives text, reference edits and batches without
   assert.deepEqual(submitted.shift(), [STARAI_DEFAULT_IMAGE_MODEL, "4K", "16:9", 0]);
   assert.equal(first.content.modelId, STARAI_DEFAULT_IMAGE_MODEL);
   const mixed = await generate(
-    { prompt: "edit", images: [first.content.results[0].path], resolution: "4K", aspectRatio: "9:16" },
+    { prompt: "edit", images: [first.content.results[0].path, first.content.results[0].path], resolution: "4K", aspectRatio: "9:16" },
     { prompt: "standard" },
     { prompt: "variants", model: "gemini-3-pro-image-preview", resolution: "4K", count: 2 },
   );
   assert.equal(mixed.content.results.length, 4);
   assert.deepEqual(submitted.splice(0), [
-    [STARAI_DEFAULT_IMAGE_MODEL, "4K", "9:16", 1], [STARAI_DEFAULT_IMAGE_MODEL, "2K", null, 0],
+    [STARAI_DEFAULT_IMAGE_MODEL, "4K", "9:16", 2], [STARAI_DEFAULT_IMAGE_MODEL, "2K", null, 0],
     ["gemini-3-pro-image-preview", "4K", null, 0], ["gemini-3-pro-image-preview", "4K", null, 0],
   ]);
   assert.equal(first.content.results[0].requestedResolution, "4K");

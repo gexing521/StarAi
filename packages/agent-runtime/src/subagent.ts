@@ -26,7 +26,7 @@ import { composeDelegateInstruction } from "./delegation-brief.js";
 import type { QueuedInstruction } from "./delegation-instructions.js";
 import { toolExecutionMode, withDynamicTaskExecutionMode } from "./tool-execution-policy.js";
 import { DESKTOP_AGENT_IDENTITY } from "./agent-identity.js";
-import { initialSystemTranscript, replaceSystemPrompt } from "./system-transcript.js";
+import { initialSystemTranscript, replaceSystemPrompt, syncSystemSections, systemTranscriptCheckpoint } from "./system-transcript.js";
 import {
   Agent,
   type AfterToolCallContext,
@@ -195,14 +195,11 @@ export type SubagentRunOptions = {
     context: AfterToolCallContext,
   ) => SubagentToolOutcome | undefined;
   signal?: AbortSignal;
-  /**
-   * Prior chain messages that seed this run (ADR 0279). Omitted for a cold
-   * start. The original `task` is still passed to `prompt()` as the new user
-   * turn; these messages are everything that came before it.
-   */
   initialMessages?: AgentMessage[];
-  /** Internal report spillover must also respect the delegate's write scope. */
   writeScope?: readonly string[];
+  /** Static system prefix and exact parent sections for cache-sharing forked subagents. */
+  staticSystemPrefix?: string;
+  initialSystemSections?: Record<string, string>;
 };
 
 /**
@@ -364,15 +361,21 @@ export class SubagentRun {
           ),
         ),
         thinkingLevel: binding.agentThinkingLevel,
-        messages: initialSystemTranscript(opts.systemPrompt, opts.tools, [...initialMessages]),
+        messages: initialSystemTranscript(opts.systemPrompt, opts.tools, [...initialMessages], opts.initialSystemSections),
       },
       toolExecution: "parallel",
+      finishTurn: async ({ message }) => {
+        if (message.stopReason === "error" || message.stopReason === "aborted") return;
+        if (this.mutationTermination) return { action: "end" };
+      },
     });
     this.agent.subscribe((event) => this.handleEvent(event));
   }
 
-  setSystemPrompt(prompt: string): void {
-    this.agent.state.messages = replaceSystemPrompt(this.agent.state.messages, prompt);
+  setSystemPrompt(prompt: string | Record<string, string>): void {
+    this.agent.state.messages = typeof prompt === "string"
+      ? replaceSystemPrompt(this.agent.state.messages, prompt)
+      : syncSystemSections(this.agent.state.messages, prompt);
   }
 
   /** Queue into pi's own boundary handling, never into an in-flight request. */
@@ -543,6 +546,7 @@ export class SubagentRun {
       thinkingLevel,
       sessionId: this.opts.sessionId,
       maxTokens: this.opts.definition.maxTokens,
+      ...(this.opts.staticSystemPrefix ? { staticSystemPrefix: this.opts.staticSystemPrefix } : {}),
       onUsage: usage => this.recordUsage(usage),
       uniqueToolCalls: this.uniqueToolCalls,
     }, this.retryState);
@@ -551,9 +555,7 @@ export class SubagentRun {
   private installContextOutcome(
     outcome: Extract<DelegateTurnUpdate, { kind: "compacted" | "degraded" }>,
   ): void {
-    const systemMessage = this.agent.state.messages.find(
-      (message) => message.role === "system",
-    );
+    const systemMessage = systemTranscriptCheckpoint(this.agent.state.messages);
     this.agent.state.messages = [
       ...(systemMessage ? [systemMessage] : []),
       ...outcome.messages.filter((message) => message.role !== "system"),
@@ -591,7 +593,6 @@ export class SubagentRun {
       thinkingLevel: this.agent.state.thinkingLevel,
       signal: signal ?? this.runSignal(),
     });
-    if (outcome.kind === "unchanged") return undefined;
     if (outcome.kind === "overflow") {
       // The Agent wrapper converts this throw into the normal error/agent_end
       // sequence; `message_end` picks the pending overflow up so the run
@@ -602,16 +603,12 @@ export class SubagentRun {
       );
       throw new Error(this.pendingContextOverflow.message);
     }
-    this.installContextOutcome(outcome);
+    // Path rules can change the child transcript even without compaction.
+    if (outcome.kind !== "unchanged") this.installContextOutcome(outcome);
     return {
       context: {
-        // The loop owns its context array: pi appends every streamed assistant
-        // message and every tool result to the array it was handed, while its
-        // own `message_end` listener appends the same message to
-        // `state.messages`. Handing over the live array stores each message of
-        // the run's later iterations twice, which doubles the estimate at the
-        // next boundary and leaves `useNextModel` a trailing assistant row it
-        // cannot resume from (D620).
+        // pi appends to its own context and to state on message_end. Sharing
+        // the array would duplicate tool pairs and break fallback (D620).
         messages: [...this.agent.state.messages],
         tools: this.agent.state.tools,
       },
@@ -702,10 +699,13 @@ export class SubagentRun {
       }
       return ++this.providerRateLimitRetryAttempt;
     }
-    // Setup and stream failures share one bounded budget, exactly as the main
-    // session does, so a delegate is not abandoned on a single gateway 502.
     // Pre-request network failures surface immediately instead of looping retries.
-    if (error.code === "NETWORK_ERROR" && phase === "request") {
+    if (
+      error.code === "NETWORK_ERROR" &&
+      (phase === "request" ||
+        error.details?.phase === "request" ||
+        this.retryState.failure !== undefined)
+    ) {
       return undefined;
     }
     if (!isTransientProviderRetryCode(error.code)) return undefined;
@@ -719,10 +719,7 @@ export class SubagentRun {
     const retryError = this.pendingProviderRetry;
     if (!retryError) return;
     this.pendingProviderRetry = undefined;
-    // A failed provider stream can leave more than one assistant row after a
-    // tool round. Compaction may already have replaced the failed assistant
-    // with a summary or retained user message, so an assistant tail is
-    // optional. Remove any failed suffix before continuing.
+    // Strip failed assistant suffix before retrying.
     const messages = removeTrailingAssistantMessages(this.agent.state.messages);
     this.agent.state.messages = messages;
     this.providerRetryInProgress = true;
@@ -971,11 +968,7 @@ export class SubagentRun {
         const message = event.message as AssistantMessage;
         const content = assistantContent(message.content);
         const stopReason = message.stopReason as string | undefined;
-        // Read the cancel off the settled message, the same way the session
-        // runtime does: pi-ai wraps an AbortError that fired before the signal
-        // flipped in a local marker whose preserved cause name is the only
-        // trace of the Stop. An abort is not a failure, so it neither retries
-        // nor produces an error row; other local errors stay terminal below.
+        // Same cancel check as session runtime: local AbortError stays aborted.
         const localError = readLocalRequestErrorDetails(message);
         const aborted =
           stopReason === "aborted" || localError?.causeName === "AbortError";

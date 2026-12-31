@@ -8,8 +8,6 @@ import type {
   QueuedTurnSummary,
 } from "@pi-desktop/shared";
 import { api } from "../../lib/api";
-import { employeesApi } from "../../lib/employees-api";
-import { groupActionErrorText } from "../../lib/group-action-error";
 import { useModesStore } from "../../features/modes/modes-store";
 import { isRemoteSession, sessionAllows } from "../../lib/remote-session-safety";
 import {
@@ -160,7 +158,7 @@ export function createQueueSlice({
   }
 
   return {
-    enqueuePrompt: async (content, draft, requestedSessionId) => {
+    enqueuePrompt: async (content, draft, requestedSessionId, studio) => {
       const sessionId = requestedSessionId ?? get().activeSessionId;
       if (!sessionId) return false;
       if (isRemoteSession(get().sessions.find((session) => session.id === sessionId)) || sessionId.startsWith("remote:")) return false;
@@ -186,6 +184,7 @@ export function createQueueSlice({
       const attachments = promptAttachmentsFromDraft(queuedDraft.fileReferences);
       return api
         .queuePrompt({
+          ...(studio ? { studio } : {}),
           sessionId,
           content,
           startGoal,
@@ -383,10 +382,19 @@ export function createQueueSlice({
       }
     },
 
-    sendPrompt: async (content, draft, requestedSessionId, onAccepted) => {
-      let sessionId = requestedSessionId ?? get().activeSessionId;
-      const target = get().sessions.find((session) => session.id === sessionId) ?? (sessionId ? { id: sessionId } : undefined);
+    sendPrompt: async (content, draft, requestedSessionId, onAccepted, studio) => {
+      const current = get();
+      const sessionIdAtSend = requestedSessionId ?? current.activeSessionId;
+      const row = current.sessions.find(session => session.id === sessionIdAtSend);
+      if (current.page === "canvas" || row?.canvasId) {
+        if (!row?.canvasId || current.page !== "canvas" || current.canvasConnectedId !== row.id ||
+          current.activeSessionId !== row.id || current.canvasTarget?.canvasId !== row.canvasId || studio) return false;
+      }
+      let sessionId = sessionIdAtSend;
+      const target = row ?? (sessionId ? { id: sessionId } : undefined);
       if (!sessionAllows(target, "canPrompt")) return false;
+      if (studio && (!target || isRemoteSession(target) || !sessionAllows(target, "canConfigureModel")
+        || !sessionAllows(target, "canUseLocalTools") || !sessionAllows(target, "canReadWorkspace"))) return false;
       if (draft?.fileReferences.length && !sessionAllows(target, "canAttach")) return false;
       if (isRemoteSession(target) && sessionId && get().runningSessions[sessionId]) return false;
       const submissionKey = sessionId ? `session:${sessionId}` : "draft";
@@ -407,36 +415,6 @@ export function createQueueSlice({
           materializedKey = key;
         }
         if (!sessionId) throw new Error(i18n.t("errors.noActiveSession"));
-        const targetSession = get().sessions.find((session) => session.id === sessionId);
-        if (targetSession?.sessionKind === "group") {
-          const groupSessionId = sessionId;
-          set((state) => ({
-            error: null,
-            errorCode: null,
-            errorRetriable: false,
-            runningSessions: { ...state.runningSessions, [groupSessionId]: true },
-            ...(state.activeSessionId === groupSessionId ? { isRunning: true } : {}),
-          }));
-          try {
-            await employeesApi.sendGroupMessage({
-              sessionId: groupSessionId,
-              text: content,
-              attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences, true) : [],
-            });
-            onAccepted?.(groupSessionId);
-            return true;
-          } catch (groupErr) {
-            // A newer send or a Stop replaced this one: nothing failed.
-            const msg = groupActionErrorText(groupErr, "send");
-            if (!msg) return false;
-            set((state) => ({
-              runningSessions: { ...state.runningSessions, [groupSessionId]: false },
-              ...(state.activeSessionId === groupSessionId ? { isRunning: false, error: msg } : {}),
-            }));
-            get().showToast(msg, { variant: "error" });
-            return false;
-          }
-        }
         // Reusing an empty chat can display its inherited model while the
         // host is still saving the binding. A launch reads the durable row.
         while (!get().runningSessions[sessionId]) {
@@ -460,7 +438,7 @@ export function createQueueSlice({
             get().showToast(i18n.t("chat.nativeSessionBusy"), { variant: "info" });
             return false;
           }
-          const accepted = await get().enqueuePrompt(content, draft, sessionId);
+          const accepted = await get().enqueuePrompt(content, draft, sessionId, studio);
           if (accepted) onAccepted?.(sessionId);
           return accepted;
         }
@@ -542,6 +520,7 @@ export function createQueueSlice({
             return false;
           }
           await api.prompt({
+            ...(studio ? { studio } : {}),
             sessionId,
             content,
             ...(startGoal === undefined ? {} : { startGoal }),
@@ -554,7 +533,7 @@ export function createQueueSlice({
             return false;
           }
           if (current?.source !== "pi-native" && current?.source !== "remote") {
-            get().rememberModel(current ?? {});
+            if (!studio) get().rememberModel(current ?? {});
           }
           onAccepted?.(startedIn);
           return true;

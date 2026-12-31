@@ -687,10 +687,15 @@ export function mergeSubagentDefinitions(
     ...definitions.filter((d) => d.source === "user"),
     ...definitions.filter((d) => d.source === "builtin"),
   ];
+  // Reserve the shipped handles, including a user's same-name overrides.
+  // Otherwise a long list silently disables every coding delegate.
+  const reserved = new Set(ordered.filter(d => d.source === "builtin").map(d => d.name));
   const dropped: string[] = [];
   for (const definition of ordered) {
     if (byName.has(definition.name)) continue;
-    if (byName.size >= MAX_SUBAGENT_DEFINITIONS) {
+    const builtinHandle = reserved.delete(definition.name);
+    if (byName.size >= MAX_SUBAGENT_DEFINITIONS ||
+        (!builtinHandle && byName.size + reserved.size >= MAX_SUBAGENT_DEFINITIONS)) {
       dropped.push(definition.name);
       continue;
     }

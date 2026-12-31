@@ -71,8 +71,14 @@ test("only the latest navigation may commit a loaded transcript", () => {
   const selection = sessionSlice.match(
     /selectSession: async[\s\S]*?\n    newSession: async/,
   )?.[0] ?? "";
-  assert.match(selection, /set\(\{ selectingSessionId: id, page: "chat", settingsOpen: false \}\)/);
-  assert.match(selection, /navigationIntentIsCurrent\(intent\)/);
+  assert.match(selection, /const board = summary\?\.canvasId \? stateAtStart\.canvasTarget : undefined/);
+  assert.match(selection, /const page = board \? "canvas" as const : "chat" as const/);
+  assert.match(
+    selection,
+    /set\(\{\s*\.\.\.canvasNavigation\(stateAtStart, page, runtime\),\s*selectingSessionId: id,\s*page,\s*settingsOpen: false\s*\}\)/,
+  );
+  assert.match(selection, /if \(board && \(get\(\)\.page !== "canvas" \|\| get\(\)\.canvasTarget !== board\)\) return;/);
+  assert.match(selection, /detail \?\?= await detailPromise;\s*if \(!runtime\.navigationIntentIsCurrent\(intent\)\) return;/);
   // The final commit carries the loaded detail window — unless a concurrent
   // idle edit superseded the read while it was in flight, in which case the
   // commit keeps the edit writer's cache content and cached window instead.
@@ -81,30 +87,17 @@ test("only the latest navigation may commit a loaded transcript", () => {
     selection,
     /transcriptMovedWhileReading \? undefined : historyWindow/,
   );
-  assert.ok(
-    selection.indexOf("const detailPromise = runtime.loadSessionDetail(id)") <
-      selection.indexOf("await runtime.queueWorkspaceAlignment"),
-  );
+  const alignment = selection.indexOf("await runtime.queueWorkspaceAlignment");
+  assert.ok(alignment >= 0, "selection must await workspace alignment");
+  const beforeAlignment = selection.slice(0, alignment);
+  assert.match(beforeAlignment, /const detailPromise = runtime\.loadSessionDetail\(id, \{/);
   // A warm switch must be revealed before any await, otherwise a session that is
   // already fully painted still waits for workspace alignment to show up.
-  assert.match(
-    selection,
-    /commitSelection\(retainedMessages, true\)/,
-  );
-  assert.ok(
-    selection.indexOf("const retainedMessages") <
-      selection.indexOf("await runtime.queueWorkspaceAlignment"),
-    "the retained pane must be revealed before workspace alignment is awaited",
-  );
+  assert.match(beforeAlignment, /const retainedMessages[\s\S]*?commitSelection\(retainedMessages, true\)/);
   // Reusing an empty New Task slot is also a first-frame reveal: there is no
   // transcript to load, so the previous conversation must not linger.
-  assert.match(selection, /sessionIsReusableEmpty/);
-  assert.match(selection, /commitSelection\(\[\], true, EMPTY_SESSION_WINDOW\)/);
-  assert.ok(
-    selection.indexOf("commitSelection([], true, EMPTY_SESSION_WINDOW)") <
-      selection.indexOf("await runtime.queueWorkspaceAlignment"),
-    "an empty destination must be revealed before workspace alignment is awaited",
-  );
+  assert.match(beforeAlignment, /sessionIsReusableEmpty/);
+  assert.match(beforeAlignment, /commitSelection\(\[\], true, EMPTY_SESSION_WINDOW\)/);
 });
 
 test("sidebar owns feedback and prefetch while store owns workspace alignment", () => {

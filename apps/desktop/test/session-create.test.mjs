@@ -15,6 +15,19 @@ const { createSessionRuntime } = await import("../src/stores/runtime/session-run
 const sessionSlice = await readStoreModule("slices/session-slice.ts");
 const sessionCoordination = await readStoreModule("runtime/session-coordination.ts");
 
+test("board conversations cannot surface as ordinary tasks or be reused by New Task", async () => {
+  const { listableSessions } = await import("../src/lib/session-origin.ts");
+  const { trayVisibleSessions } = await import("../electron/main/tray-sessions.ts");
+  const runtime = createSessionRuntime({ get: () => ({}), set: () => {} });
+  const ordinary = { id: "user", messageCount: 0, updatedAt: "2026-07-01T00:00:00Z" };
+  const board = { ...ordinary, id: "assistant", canvasId: "one", updatedAt: "2026-07-02T00:00:00Z" };
+  const rows = [board, ordinary];
+  assert.deepEqual(listableSessions(rows), [ordinary]);
+  assert.deepEqual(trayVisibleSessions(rows), [ordinary]);
+  assert.equal(runtime.latestSessionInScope(rows, null, {}), ordinary);
+  assert.equal(sessionIsReusableEmpty(board), false);
+});
+
 test("an empty latest session is reusable only when the renderer agrees", () => {
   const empty = { messageCount: 0 };
   assert.equal(sessionIsReusableEmpty(empty), true);

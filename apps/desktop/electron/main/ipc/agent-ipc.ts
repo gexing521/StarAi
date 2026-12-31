@@ -1,7 +1,8 @@
 import { composerReferenceProject } from "../composer-file-references";
 import { backgroundContinuationOrigin, backgroundCompletionMessage } from "../runtime/background-continuations";
 import { expandMcpInvocation } from "../composer-mcp";
-import { IPC, ErrorCodes, compactionRecordId, composeMentionPrompt, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type VoiceOrigin } from "@pi-desktop/shared";
+import { studioModels, studioLaunch } from "../runtime/studio-turn";
+import { IPC, ErrorCodes, compactionRecordId, composeMentionPrompt, findSkillMentions, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AgentStopSubagentsRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PendingInteractiveRequests, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest } from "@pi-desktop/shared";
 import { modePermissionFor } from "@pi-desktop/shared";
 import type { FinishTurn } from "../runtime/plans";
 import { modeContinuationOrigin, type ModeRunCoordinator, type PreparedModeTurn } from "../runtime/mode-runs";
@@ -20,7 +21,7 @@ import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ComposerCommandService } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
-import { isAutomationRequest } from "../runtime/user-message-provenance";
+import { isAutomationRequest, parseVoiceOrigin } from "../runtime/user-message-provenance";
 import type { PluginSessionUserMessagePersisted } from "@pi-desktop/plugin-sdk";
 
 export type AgentIpcDependencies = {
@@ -30,6 +31,7 @@ export type AgentIpcDependencies = {
   getAgentHostBridge: () => AgentHostBridge | null;
   logger: Pick<Logger, "app">;
   agentExtensions: AgentExtensionBridge;
+  canvas?: Pick<import("../infinite-canvas-mcp").CanvasMcp, "preparePrompt">;
   cancelSessionTools: (sessionId: string, reason?: string) => void;
   persistenceOutbox: PersistenceOutbox;
   dataDir: string;
@@ -70,25 +72,6 @@ function rejectNativeAgentOperation(sessionId: string): void {
   }
 }
 
-function parseVoiceOrigin(value: unknown): VoiceOrigin | undefined {
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw Object.assign(new Error("voiceOrigin is invalid"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
-  }
-  const origin = value as Record<string, unknown>;
-  const keys = Object.keys(origin);
-  if (
-    keys.length !== 2 ||
-    !keys.includes("callId") ||
-    !keys.includes("operationId") ||
-    typeof origin.callId !== "string" || !origin.callId.trim() || origin.callId.length > 128 ||
-    typeof origin.operationId !== "string" || !origin.operationId.trim() || origin.operationId.length > 128
-  ) {
-    throw Object.assign(new Error("voiceOrigin is invalid"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
-  }
-  return { callId: origin.callId, operationId: origin.operationId };
-}
-
 /** Register prompt, agent lifecycle, queue, approval and plan channels. */
 export function registerAgentIpc({
   registrar,
@@ -97,6 +80,7 @@ export function registerAgentIpc({
   getAgentHostBridge,
   logger,
   agentExtensions,
+  canvas,
   cancelSessionTools,
   persistenceOutbox,
   dataDir,
@@ -214,8 +198,12 @@ export function registerAgentIpc({
     // Host-started mode run turn; a renderer or plugin request never has it.
     const modeOrigin = modeContinuationOrigin(req);
     const background = backgroundContinuationOrigin(req);
+    const captureCanvas = req.viewingSessionId === req.sessionId && !modeOrigin && !background && !req.studio &&
+      !req.sessionMessageId && !isAutomationRequest(req) && !scheduledRunsBySession?.has(req.sessionId)
+      ? canvas?.preparePrompt(req.sessionId) : undefined;
     const startGoal = goalStartRequested(req);
     if (!sidecar) throw new Error("sidecar unavailable");
+    const studio = studioModels(req.studio, req.sessionId);
     const voiceOrigin = parseVoiceOrigin(req.voiceOrigin);
     if (req.sessionId.startsWith("native-pi:")) {
       if (startGoal) rejectNativeAgentOperation(req.sessionId);
@@ -277,9 +265,8 @@ export function registerAgentIpc({
     if (!session) {
       throw Object.assign(new Error("Session not found"), { errorCode: ErrorCodes.NOT_FOUND });
     }
-    // A direct submission queued behind an upgrade no longer owns this chat.
-    if (session.sessionKind === "group") {
-      throw Object.assign(new Error("Group chats require group dispatch"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    if (session.sessionKind === "employee" || session.sessionKind === "group") {
+      throw Object.assign(new Error("This archived conversation is read-only."), { errorCode: ErrorCodes.INVALID_ARGUMENT });
     }
     if (background && (session.mode !== "agent" || settings.backgroundJobContinuationEnabled !== true || session.remoteWorkspace)) {
       throw Object.assign(new Error("Background continuation is no longer allowed"), { errorCode: "PERMISSION_DENIED" });
@@ -375,11 +362,7 @@ export function registerAgentIpc({
       session = refreshed.session ?? session;
     }
 
-    const launch = await resolveAgentRuntimeLaunch(
-      req.sessionId,
-      session,
-      settings,
-    );
+    const launch = await resolveAgentRuntimeLaunch(req.sessionId, session, settings, studioLaunch(studio, session));
     sidecar.setProjectInstructionRoot(req.sessionId, launch.workspaceRoot ?? launch.projectPath);
 
     // Open a durable turn row, then persist the user message under it.
@@ -394,7 +377,9 @@ export function registerAgentIpc({
       throw new Error("session.beginTurn returned no turn");
     }
     activeTurns.set(req.sessionId, durableTurnId);
-    recordTurnStart(req.sessionId, durableTurnId, turnModel);
+    recordTurnStart(req.sessionId, durableTurnId, studio ? {
+      ...turnModel, studio, studioRoot: launch.workspaceRoot ?? session.projectPath,
+    } : turnModel);
     activeTurnUsages.delete(req.sessionId);
 
     // A staged mode claims its run for this durable turn before anything runs;
@@ -648,6 +633,13 @@ export function registerAgentIpc({
         emitAgentEvent({ sessionId: req.sessionId, turnId: durableTurnId, ts: Date.now(), event: { type: "message_end", message: completion } });
         if (getHost() !== host || getSidecar() !== sidecar || !isTurnDispatchable(req.sessionId, durableTurnId)) throw new Error("Background continuation dispatch expired");
       }
+      const canvasTools = session.canvasId && captureCanvas && !session.remoteWorkspace && session.capabilities?.canUseLocalTools !== false &&
+        !preparedMode?.modeTurn && promptMode === "agent"
+        ? await captureCanvas(durableTurnId, launch, dataDir, preparedAttachments, mcpExpansion, session.canvasId)
+        : session.canvasId ? { canvasWorkflow: "unavailable" as const } : undefined;
+      if (captureCanvas && (getHost() !== host || getSidecar() !== sidecar || !isTurnDispatchable(req.sessionId, durableTurnId))) {
+        throw new Error("Canvas prompt admission expired");
+      }
       result = await sidecar.call<{ accepted: boolean; turnId: string }>(
         "agent.prompt",
         {
@@ -661,6 +653,7 @@ export function registerAgentIpc({
           content: background ? "" : modelContent,
           ...(completion ? { backgroundCompletion: completion } : {}),
           ...(mcpExpansion ? { mcpServerIds: mcpExpansion.mcpServerIds, mcpToolNames: mcpExpansion.mcpToolNames } : {}),
+          ...canvasTools,
           ...(sessionMessage ? { sessionMessage: sessionMessage.origin } : {}),
           attachments: [
             ...runtimePromptAttachments(preparedAttachments),

@@ -1,3 +1,5 @@
+//! Legacy frontmatter codec for cross-version configuration sync. Profile
+//! documents remain on disk but are not available to Agent or settings.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -56,7 +58,7 @@ fn clean_scalar(value: Option<&str>, max_chars: usize) -> Option<String> {
     Some(trimmed.chars().take(max_chars).collect())
 }
 
-pub(super) fn normalize_avatar_tone(value: Option<&str>) -> Option<String> {
+fn normalize_avatar_tone(value: Option<&str>) -> Option<String> {
     let candidate = value?.trim().to_ascii_lowercase();
     AVATAR_TONES
         .iter()
@@ -64,7 +66,7 @@ pub(super) fn normalize_avatar_tone(value: Option<&str>) -> Option<String> {
         .map(|tone| (*tone).to_string())
 }
 
-pub(super) fn normalize_avatar_image(value: Option<&str>) -> Option<String> {
+fn normalize_avatar_image(value: Option<&str>) -> Option<String> {
     let trimmed = value?.trim();
     if trimmed.is_empty() || trimmed.len() > 128 {
         return None;
@@ -91,7 +93,7 @@ pub(super) fn normalize_avatar_image(value: Option<&str>) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-pub(super) fn normalize_permission_preset(value: Option<&str>) -> Option<String> {
+fn normalize_permission_preset(value: Option<&str>) -> Option<String> {
     let candidate = value?.trim().to_ascii_lowercase();
     PERMISSION_PRESETS
         .iter()
@@ -99,7 +101,7 @@ pub(super) fn normalize_permission_preset(value: Option<&str>) -> Option<String>
         .map(|preset| (*preset).to_string())
 }
 
-pub(super) fn normalize_knowledge_sources(
+fn normalize_knowledge_sources(
     sources: &[EmployeeKnowledgeSource],
 ) -> Vec<EmployeeKnowledgeSource> {
     let mut seen = HashSet::new();
@@ -121,7 +123,7 @@ pub(super) fn normalize_knowledge_sources(
     out
 }
 
-pub(super) fn normalize_tokens(values: &[String], max_items: usize) -> Vec<String> {
+fn normalize_tokens(values: &[String], max_items: usize) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for raw in values {
@@ -300,13 +302,68 @@ pub(super) fn append_frontmatter(output: &mut String, meta: &EmployeeMeta) {
     }
 }
 
-pub(super) fn apply_optional_scalar(
-    current: &mut Option<String>,
-    incoming: Option<String>,
-    max_chars: usize,
-) {
+fn apply_optional_scalar(current: &mut Option<String>, incoming: Option<&str>, max_chars: usize) {
     if let Some(value) = incoming {
-        *current = clean_scalar(Some(value.as_str()), max_chars);
+        *current = clean_scalar(Some(value), max_chars);
+    }
+}
+
+impl super::UserSubagentInput {
+    pub(super) fn is_retired_profile(&self) -> bool {
+        self.if_unchanged_starter.is_some()
+            || self.avatar_tone.is_some()
+            || self.avatar_image.is_some()
+            || self.avatar_glyph.is_some()
+            || self.permission_preset.is_some()
+            || self.memory_enabled.is_some()
+            || self
+                .knowledge_sources
+                .as_ref()
+                .is_some_and(|sources| !sources.is_empty())
+    }
+}
+
+impl super::UserSubagentRecord {
+    /// Keep ordinary custom documents with a display name or role available.
+    /// Match the runtime's independent fallback for older hosts and raw files.
+    pub(super) fn is_retired_profile(&self) -> bool {
+        let meta = &self.employee;
+        meta.avatar_tone.is_some()
+            || meta.avatar_image.is_some()
+            || meta.avatar_glyph.is_some()
+            || meta.permission_preset.is_some()
+            || meta.memory_enabled.is_some()
+            || !meta.knowledge_sources.is_empty()
+    }
+}
+
+impl EmployeeMeta {
+    pub(super) fn apply_metadata(&mut self, input: &super::UserSubagentInput) {
+        apply_optional_scalar(&mut self.display_name, input.display_name.as_deref(), 40);
+        apply_optional_scalar(&mut self.role, input.role.as_deref(), 40);
+        apply_optional_scalar(&mut self.category, input.category.as_deref(), 32);
+        apply_optional_scalar(&mut self.avatar_glyph, input.avatar_glyph.as_deref(), 4);
+        if let Some(tone) = input.avatar_tone.as_deref() {
+            self.avatar_tone = normalize_avatar_tone(Some(tone));
+        }
+        if let Some(image) = input.avatar_image.as_deref() {
+            self.avatar_image = normalize_avatar_image(Some(image));
+        }
+        if let Some(preset) = input.permission_preset.as_deref() {
+            self.permission_preset = normalize_permission_preset(Some(preset));
+        }
+        if let Some(sources) = &input.knowledge_sources {
+            self.knowledge_sources = normalize_knowledge_sources(sources);
+        }
+        if let Some(enabled) = input.memory_enabled {
+            self.memory_enabled = Some(enabled);
+        }
+        if let Some(skills) = &input.skills {
+            self.skills = normalize_tokens(skills, MAX_SKILLS);
+        }
+        if let Some(servers) = &input.mcp_servers {
+            self.mcp_servers = normalize_tokens(servers, MAX_MCP_SERVERS);
+        }
     }
 }
 

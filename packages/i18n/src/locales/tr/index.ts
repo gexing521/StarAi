@@ -1,7 +1,9 @@
-import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
+import { historyEn } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const tr = {
+  drama: en.drama,
+  dramaBoards: en.dramaBoards,
   worktree: {
     menu: { group: "Git" },
     newIsolatedSession: "Yeni yalıtılmış oturum",
@@ -218,6 +220,8 @@ export const tr = {
     upToDate: "En son sürümü kullanıyorsunuz.",
     available: "{{version}} sürümü kullanılabilir.",
     requiredDetail: "StarAI {{current}} sürümünü kullanıyorsunuz. Devam etmek için {{minimum}} sürümünü veya daha yeni bir sürümü yükleyin.",
+    installFailed: "Güncelleme tamamlanamadı. Tekrar deneyin veya StarAI'ı resmî web sitesinden indirin.",
+    restartWithApproval: "Yönetici onayı gerekiyor. Güncellemek için yeniden başlatın. Normal çıkışta güncelleme yüklenmez.",
     downloading: "Güncelleme indiriliyor… %{{percent}}",
     downloaded: "{{version}} sürümü kuruluma hazır.",
     restart: "Güncellemek için yeniden başlat",
@@ -245,7 +249,6 @@ export const tr = {
     pluginMarket: "Eklenti pazarı",
     home: "Ana sayfa",
     newTask: "Yeni görev",
-    employees: employeesEn.employees.title,
     newProject: "Yeni proje",
     projects: "Projeler",
     remoteProjects: "Uzak",
@@ -385,6 +388,7 @@ export const tr = {
     emptyTitleInProject: "{{project}} içinde ne oluşturalım?",
     emptyTitleTemporary: "Geçici olarak neyi keşfetmek istersiniz?",
     emptyTitleTemporaryScoped: "{{scope}} neyi keşfetmek istersiniz?",
+    archivedConversation: "Arşivlenen bu konuşma salt okunurdur.",
     temporaryScope: "Geçici olarak",
     placeholder: "StarAI’tan herhangi bir konuda yardım isteyin",
     placeholderHome: "Bir şey sorun",
@@ -1142,7 +1146,7 @@ export const tr = {
     sidebarModules: "Kenar çubuğu modülleri",
     sidebarModule: {
       newTask: "Yeni görev",
-      employees: employeesEn.employees.title,
+      drama: "Sonsuz tuval",
       scheduled: "Zamanlanmış",
       pluginMarket: "Eklenti pazarı",
       pinnedSessions: "Sabitlenmiş oturumlar",
@@ -2445,6 +2449,7 @@ sklm: {
     close: "Widget'ı kapat",
   },
   panel: {
+    drama: "Dizi stüdyosu",
     title: "Çalışma paneli",
     subagent: "Alt ajan",
     subagentTask: "Görev",
@@ -3449,19 +3454,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       dismiss: "Kapat",
     },
   },
-  ...employeesEn,
-  groupChat: {
-    ...employeesLocaleSlice("tr").groupChat,
-    participation: {
-      ...employeesEn.groupChat.participation,
-      reviewIssues: {
-        plan: "Devir duraklatıldı: görev ataması veya bir bağımlılık geçersiz. Devam edildiğinde son teslimat yeniden incelenir.",
-        delivery: "Devir duraklatıldı: nihai sonuç henüz doğrulanmadı. Devam edildiğinde son teslimat yeniden incelenir.",
-        unavailable: "Devir duraklatıldı: teslimat incelemesi geçici olarak kullanılamıyor. Devam edildiğinde son teslimat yeniden incelenir.",
-        decision: "Devir duraklatıldı: inceleme geçersiz bir yanıt döndürdü. Devam edildiğinde son teslimat yeniden incelenir.",
-      },
-    },
-  },
+  ...historyEn,
 } satisfies EnglishCatalog;
 
 export default tr;

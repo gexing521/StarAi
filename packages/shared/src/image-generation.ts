@@ -6,6 +6,8 @@ function sameImageModelId(left: string, right: string): boolean {
   return requested.length > 0 && left.trim().toLowerCase() === requested;
 }
 
+export const MAX_IMAGE_REFERENCES = 4;
+
 /** A single host-owned binding, independent of the default conversation model. */
 export type ImageGenerationBinding = { providerId: string; modelId: string };
 export type ImageGenerationBindings =
@@ -110,7 +112,7 @@ export function isImageOnlyChatModel(
 }
 export const MAX_GENERATED_IMAGES = 10;
 export const IMAGE_GENERATION_TIMEOUT_MS = 180_000;
-export const IMAGE_BATCH_TIMEOUT_MS = 950_000;
+export const IMAGE_BATCH_TIMEOUT_MS = 60 * 60_000;
 export const STARAI_DEFAULT_IMAGE_RESOLUTION = "2K";
 export type ImageResolution = "1K" | "2K" | "4K";
 
@@ -202,7 +204,7 @@ export function imageGenerationItems(value: unknown): ImageGenerationItem[] {
     if (
       images != null &&
       (!Array.isArray(images) ||
-        images.length > 4 ||
+        images.length > MAX_IMAGE_REFERENCES ||
         images.some((path) => typeof path !== "string" || !path.trim() || path.length > 4096))
     )
       invalid("images must contain at most 4 local image paths");

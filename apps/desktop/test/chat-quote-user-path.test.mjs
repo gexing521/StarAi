@@ -19,7 +19,6 @@ import { initReactI18next } from "react-i18next";
 import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
 import { useAppStore } from "./stores/app-store";
 import { api } from "./lib/api";
-import { employeesApi } from "./lib/employees-api";
 import { requestChatQuote } from "./lib/chat-quote";
 import { buildTranscriptEntries } from "./lib/assistant-turns";
 import { optimisticUserMessage } from "./lib/session-transcript";
@@ -47,7 +46,7 @@ const answer = { id: "a", role: "assistant", status: "complete", content: "先�
 const generated = { id: "g", role: "tool", content: "", toolName: "GenerateImages", createdAt: now,
   toolResult: { kind: "generated-images", results: ["out", "second"].map(name => ({ status: "succeeded", path: "/repo/" + name + ".png", mimeType: "image/png" })) } };
 const entry = buildTranscriptEntries([answer]).entries[0];
-const sessions = [{ id: "s", sessionKind: "group", mode: "agent" }, { id: "other", mode: "agent" }, { id: "remote:locked", source: "remote" }];
+const sessions = [{ id: "s", sessionKind: "direct", mode: "agent" }, { id: "other", mode: "agent" }, { id: "remote:locked", source: "remote" }];
 const sent = [], reads = [], notices = [];
 let reject = true;
 const noop = () => {};
@@ -62,7 +61,7 @@ api.fsReadImageDataUrl = async (path, mime, id) => {
   return { kind: "image", dataUrl };
 };
 api.removeQueuedPrompt = async () => {};
-employeesApi.sendGroupMessage = async payload => { sent.push(payload); if (reject) throw new Error("mock rejected"); return { ok: true }; };
+api.prompt = async payload => { sent.push({ ...payload, text: payload.content }); if (reject) throw new Error("mock rejected"); return { ok: true }; };
 useAppStore.setState({ activeSessionId: "s", sessions, page: "chat", workspace: { path: "/repo" }, pluginViews: [],
   showToast: msg => notices.push(msg), refreshSessions: async () => {}, composerPrefill: { sessionId: "s", text: "已有问题",
     fileReferences: [{ kind: "file", path: "notes.md", name: "notes.md" }] } });

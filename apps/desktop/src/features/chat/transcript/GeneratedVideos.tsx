@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import type { UiMessage } from "@pi-desktop/shared";
+import { formatStarAiMediaPrice, type UiMessage } from "@pi-desktop/shared";
 import { toolResultPayload } from "../../../lib/tool-presentation";
 import {
   captureVideoPoster,
@@ -188,6 +188,9 @@ export function GeneratedVideos({ message }: { message: UiMessage }) {
       : typeof record.modelId === "string"
         ? record.modelId
         : undefined;
+  const billed = typeof result.billedAmount === "number" && Number.isFinite(result.billedAmount)
+    ? formatStarAiMediaPrice(result.billedAmount)
+    : undefined;
   const downloadName = videoDownloadName(filePath);
 
   return (
@@ -201,7 +204,7 @@ export function GeneratedVideos({ message }: { message: UiMessage }) {
         ) : null}
         <figcaption className="generated-video-meta">
           <span className="generated-video-label" title={filePath ?? downloadName}>
-            {model ? `${model} · ${downloadName}` : downloadName}
+            {[model, downloadName, billed].filter(Boolean).join(" · ")}
           </span>
           {mediaUrl ? (
             <a

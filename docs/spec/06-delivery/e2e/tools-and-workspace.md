@@ -77,6 +77,12 @@ journeys cover successful reads, saves and directory browsing.
 
 ## E2E-TOOLS-parallel-read-batches: ordered preparation and Host file admission
 
+- Stream two Reads reusing an ID in consecutive replies. Check for two distinct
+  final call IDs, each executed once after admission. Mix a Read with
+  `EnterPlanMode` in one response: the error must reach the model without a
+  Host read. Inspect the initial request for guidance to batch independent
+  Read, Glob and Grep calls.
+
 - Use isolated data/project paths and a local provider; no production profiles.
 - Run scripts/e2e-parallel-read-batches.mjs after building shared, agent-runtime
   and the candidate Host. Set PI_DESKTOP_HOST_BIN when reusing a build cache.
@@ -121,6 +127,17 @@ journeys cover successful reads, saves and directory browsing.
   protocol; ADRs parallel-read-batches and host-file-batch-admission.
 
 ## E2E-WORKTREE-isolated-session-lifecycle
+
+- **Standalone delegation:** In an ordinary local Git project, start a Task
+  with `isolation: "worktree"`. Leave an unstaged child change and edit the
+  parent before settlement. Check that `review` reports the checkout and
+  branch, the project HEAD and files remain unchanged by settlement and the
+  child's change is still unstaged. Resume without isolation, both live and
+  after transcript reload. Confirm the same chain ID and retained files.
+  Stop a scoped write while setup is pending; it must not execute later.
+  Reject an isolation downgrade,
+  a missing Host checkout confirmation, and explicit requests from scratch or
+  remote sessions without starting child work.
 
 - **Preconditions:** Isolated desktop profile and data directory, git 2.29+, a
   git project on a branch with at least one commit, a configured model, and an
@@ -314,10 +331,18 @@ journeys cover successful reads, saves and directory browsing.
 ## E2E-014: Write/Edit/Bash triggers permission card
 
 - **Preconditions**: Agent mode; project open.
-- **Steps**: 1) Ask agent to write a file. 2) Observe permission card.
+- **Steps**: 1) Ask the agent to write a file and inspect the permission card.
+  2) Grant Bash for the session in a temporary workspace. Copy prose containing
+  an apostrophe through a quoted heredoc with the output redirect on either
+  side. Search fixture text for `foo.key` with `grep -n`.
+  3) In classifier tests only, compare literal filters with input files,
+  pattern files, redirects, native relative paths and embedded shell input.
 - **Expected**: Permission card appears inline in the originating transcript
   with tool name, workspace, arguments preview, and allow/deny
   options. It creates no backdrop or modal and does not cover another session.
+  The ordinary shell calls respect the grant without a spurious danger prompt.
+  Sensitive file access still requires the stricter decision, and protected
+  application storage remains blocked regardless of consent.
 - **Specs linked**: `04-ux/03-permission-ux.md`, `03-runtime/03-tools-and-permissions.md`
 - **Acceptance**: E (Write/Edit/Bash trigger confirmation)
 - **Milestone**: M3
@@ -446,6 +471,10 @@ journeys cover successful reads, saves and directory browsing.
 - **Status**: Automated (host-core unit tests)
 
 ## E2E-019c: Permission modes govern high-risk approval (D115/D132)
+
+- **Read-only Bash regression:** In Accept edits with no shell grant, request
+  `pwd`. Expect a permission prompt, not automatic execution. Verify a matching
+  session grant and a denial are still respected.
 
 - **Preconditions**: Agent mode; project open; global default `ask`.
 - **Steps**: 1) With a newly inherited session and global default Ask every time, open the composer menu — expect Ask every time to be selected with no global-default/inherit label — then ask the Agent to write a workspace file and expect a permission card. 2) Switch the session chip to Accept edits; repeat — expect no card for Write/Edit but still a card for Bash. 3) Switch to Auto — expect no card for Bash either. 4) Create another inherited session after setting the global default to Accept edits in Settings — expect the composer chip and menu selection to display Accept edits directly and Write/Edit to be auto-allowed. 5) Switch the session to Plan, then Goal, with Auto set — expect Write/Edit/plugin denied but Bash allowed without confirmation.
@@ -1994,6 +2023,15 @@ journeys cover successful reads, saves and directory browsing.
 
 ## E2E-142: Background delegation converges through TaskWait and honors permission scopes
 
+- **Context isolation:** Start fresh and forked children against a local model.
+  Fail the primary and offer cross-provider and same-provider backups in that
+  order. Only the fork receives settled parent history and must skip the other
+  provider. Reject a fork on a different role binding without sending a request.
+  Resume a fork and verify the child sees its prior report, not the parent
+  prefix, and both agents receive the replay notice. Have each child read files
+  in sibling directories. Verify its next request reflects the new path rules
+  and the parent retains its own rules.
+
 - **Preconditions**: A project-bound Agent session whose permission mode can be
   switched between `ask`, `accept-edits`, and `auto`, with a provider whose
   stream can be driven; the five builtin subagents (`explorer`,
@@ -2233,7 +2271,7 @@ are withdrawn with ADR 0165.
   then switch to a session without the project.
   11) Move a project PDF with spaces and Unicode in its filename to another
   folder. Click an older relative Markdown link, cancel, then select the new
-  path. Click an absolute inline path to an absent file in a group reply.
+  path. Click an absolute inline path to an absent file in an assistant reply.
   Test a fresh search after a move and the optional search draft.
 - **Expected**:
   - Opening the session paints the transcript without throwing.
@@ -2954,6 +2992,10 @@ permission-request UI below has isolated fixture automation.
   `minCompleted: 1`; start a second service, time out with `mode: any` and the
   same defaults, stop with empty `delegationIds`, and confirm it is stopped.
   Both plain and model-generated redundant forms retain independent coverage.
+- Check that an explicit background start, a timed-out running snapshot and
+  a yielded Bash result suggest a single default wait. Read an independent
+  file before calling TaskWait with just the yielded job. Verify the final
+  result omits the hint, preserves both output tails and reports the exit code.
 - Expected: correct exit code and both final tails, per-stream UTF-8 limits,
   cross-session list/read/stop isolation, timeout and default stop preserve Bash,
   explicit stop reaches terminal state, repeated reads and desktop output agree.

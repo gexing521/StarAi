@@ -5,14 +5,10 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  Mode,
-  PermissionMode,
-} from "@pi-desktop/shared";
+import type { Mode } from "@pi-desktop/shared";
 import {
   DEFAULT_BUILTIN_MODE,
   defaultThinkingLevelForProvider,
@@ -45,7 +41,6 @@ import {
   COMPOSER_MIN_HEIGHT_PX,
   PLACEHOLDER_KEYS,
   cssPixels,
-  isPermissionMode,
   isThinkingLevel,
   thinkingLevelForProvider,
   thinkingProviderForModel,
@@ -60,6 +55,8 @@ import { useComposerInputHistory } from "../features/chat/composer/hooks/useComp
 import { usePluginComposerBridge } from "../features/chat/composer/hooks/usePluginComposerBridge";
 import { useComposerSuggestion } from "../features/chat/composer/hooks/useComposerSuggestion";
 import { useComposerSubmit } from "../features/chat/composer/hooks/useComposerSubmit";
+import { ShotChip } from "../features/drama/StudioChrome";
+import { useStudio } from "../features/drama/studio-layout";
 import { useComposerTransforms } from "../features/chat/composer/hooks/useComposerTransforms";
 import { ComposerInput } from "../features/chat/composer/ComposerInput";
 import { ChatQuotes } from "../features/chat/composer/ChatQuotes";
@@ -67,7 +64,6 @@ import { useComposerModelMenu } from "../features/chat/composer/hooks/useCompose
 import { useVoiceInput } from "../features/voice/useVoiceInput";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
 import { ComposerStatus } from "../features/chat/composer/ComposerStatus";
-import { GroupComposerBar } from "../features/chat/group/GroupComposerBar";
 
 const EMPTY_QUEUED_PROMPTS: QueuedPrompt[] = [];
 
@@ -96,9 +92,6 @@ export function Composer({
   const sendQueuedNow = useAppStore((s) => s.sendQueuedNow);
   const abort = useAppStore((s) => s.abort);
   const isRunning = useAppStore((s) => s.isRunning);
-  const planningState = useAppStore((s) =>
-    s.activeSessionId ? s.planningStates[s.activeSessionId] : undefined,
-  );
   const settings = useAppStore((s) => s.settings);
   const plugins = useAppStore((s) => s.plugins);
   const imageGenerationCandidates = useMemo(
@@ -111,8 +104,7 @@ export function Composer({
     (session) => session.id === activeSessionId,
   );
   const capabilitySession = activeSessionSummary ?? (activeSessionId?.startsWith("remote:") ? { id: activeSessionId } : undefined);
-  const groupSession = activeSessionSummary?.sessionKind === "group";
-  const localToolsAllowed = !groupSession && sessionAllows(capabilitySession, "canUseLocalTools");
+  const localToolsAllowed = sessionAllows(capabilitySession, "canUseLocalTools");
   const composerTransforms = useMemo(
     () =>
       (localToolsAllowed ? plugins : [])
@@ -128,7 +120,7 @@ export function Composer({
     nativeSession && activeSessionSummary.capabilities?.canPrompt !== true;
   const nativeInputBlocked = nativeReadOnly || !promptAllowed || ((nativeSession || remoteSession) && isRunning);
   const localWorkspacePath = useAppStore((s) => s.workspace?.path ?? "");
-  const workspacePath = remoteSession ? "" : localWorkspacePath;
+  const workspacePath = remoteSession || activeSessionSummary?.canvasId ? "" : localWorkspacePath;
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
   const liveMessages = useAppStore((s) => s.messages);
@@ -166,8 +158,6 @@ export function Composer({
       : EMPTY_QUEUED_PROMPTS,
   );
 
-  const [modeOpen, setModeOpen] = useState(false);
-  const [permissionOpen, setPermissionOpen] = useState(false);
   const composerTransformInvalidateRef = useRef<() => void>(() => {});
   const composerShellRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
@@ -189,7 +179,7 @@ export function Composer({
     invalidateComposerTransforms,
     inputBlocked: planCheckpoint?.status === "pending" || nativeInputBlocked,
   });
-  useLiteralPaths(draft, localToolsAllowed || (groupSession && !remoteSession), t);
+  useLiteralPaths(draft, localToolsAllowed, t);
   const {
     ref,
     draftKey,
@@ -337,26 +327,6 @@ export function Composer({
   const mode: Mode = activeSession
     ? activeSession.mode
     : (draftConfiguration?.mode ?? settings?.defaultMode ?? DEFAULT_BUILTIN_MODE);
-  // Only the builtin Plan negotiates a proposal; Goal runs as a staged mode.
-  const planningLive =
-    isRunning && planningState === "planning" && mode === "plan";
-  // Permission mode (D115/D132): inherited sessions still resolve through the
-  // global setting, but the composer presents only the effective mode.
-  const globalPermissionMode: PermissionMode =
-    settings?.defaultPermissionMode ?? "auto";
-  const sessionPermissionMode: PermissionMode = activeSession
-    ? isPermissionMode(activeSession.permissionMode)
-      ? activeSession.permissionMode
-      : "inherit"
-    : isPermissionMode(draftConfiguration?.permissionMode)
-      ? draftConfiguration.permissionMode
-      : "inherit";
-  const effectivePermissionMode: Exclude<PermissionMode, "inherit"> =
-    sessionPermissionMode === "inherit"
-      ? (globalPermissionMode as Exclude<PermissionMode, "inherit">)
-      : sessionPermissionMode;
-  const composerPermissionMode: Exclude<PermissionMode, "inherit"> =
-    mode === "goal" ? "auto" : effectivePermissionMode;
   const recentModels = useAppStore((s) => s.recentModels);
   const selectedModel = remoteSession ? { providerId: activeSession?.providerId, modelId: activeSession?.modelId } : inheritedSessionModelBinding({
     draft: activeSession ?? draftConfiguration,
@@ -450,12 +420,6 @@ export function Composer({
   const enterToSend = settings?.enterToSend ?? true;
   const hasDraftContent = Boolean(value.trim() || activeFileReferences.some(item => item.kind !== "quote"));
 
-  useEffect(() => {
-    if (!controlsBlocked) return;
-    setModeOpen(false);
-    setPermissionOpen(false);
-  }, [controlsBlocked]);
-
   const composerTransformController = useComposerTransforms({
     transforms: composerTransforms,
     value,
@@ -470,19 +434,24 @@ export function Composer({
   });
   composerTransformInvalidateRef.current = composerTransformController.invalidate;
 
+  const studio = useStudio();
+  const canvas = studio?.choices;
+  const readyToSend = canvas ? !!canvas.binding : modelReady;
   const submitController = useComposerSubmit({
+    shot: studio?.shot,
     value,
     draftKey,
     activeSessionId,
-    modelReady,
+    modelReady: readyToSend,
     invalidateComposerTransforms,
     sendBlocked,
     localCommandsAllowed: localToolsAllowed,
-    steeringAllowed: !groupSession && sessionAllows(capabilitySession, "canSteer"),
+    steeringAllowed: sessionAllows(capabilitySession, "canSteer"),
     pasting,
     activeFileReferences,
     t,
-    sendPrompt,
+    sendPrompt: canvas ? (content, draft, id, accepted) => canvas.binding && id === activeSessionId
+      ? sendPrompt(content, draft, id, accepted, canvas.binding) : Promise.resolve(false) : sendPrompt,
     steerPrompt,
     sendQueuedNow,
     queuedPrompts,
@@ -523,7 +492,7 @@ export function Composer({
     value,
     cursor,
     composing,
-    enabled: !inputBlocked && (localToolsAllowed || (groupSession && !remoteSession)),
+    enabled: !inputBlocked && localToolsAllowed,
     pluginsEnabled: localToolsAllowed,
     agentsEnabled: mode !== "plan" && mode !== "goal",
     agentMode: mode,
@@ -596,9 +565,6 @@ export function Composer({
             Native Pi session is read-only: {activeSessionSummary?.readOnlyReason ?? "continuation unavailable"}.
           </div>
         ) : null}
-        {activeSessionSummary?.sessionKind === "group" ? (
-          <GroupComposerBar session={activeSessionSummary} />
-        ) : null}
         <ComposerStatus
           t={t}
           queuedPrompts={queuedPrompts}
@@ -632,6 +598,7 @@ export function Composer({
               onAccept={completions.acceptCompletion}
             />
           ) : null}
+          <ShotChip editor={ref} />
           <ChatQuotes draft={draft} blocked={inputBlocked || nativeSession || !attachmentsAllowed}
             onEdit={invalidateComposerTransforms} />
           <ComposerInput
@@ -672,23 +639,15 @@ export function Composer({
           />
           <ComposerToolbar
             t={t}
-            mode={mode}
-            planningLive={planningLive}
             providerId={provider?.id}
             modelId={modelId}
             thinkingLevel={thinkingLevel}
-            composerPermissionMode={composerPermissionMode}
-            modeOpen={modeOpen}
-            setModeOpen={setModeOpen}
-            permissionOpen={permissionOpen}
-            setPermissionOpen={setPermissionOpen}
             controlsBlocked={controlsBlocked}
             localToolsAllowed={localToolsAllowed}
             attachmentsAllowed={attachmentsAllowed}
             stopAllowed={sessionAllows(capabilitySession, "canStop")}
             pasting={pasting}
             pickAndAttach={pickAndAttach}
-            configureActiveSession={configureActiveSession}
             showToast={showToast}
             modelMenu={modelMenu}
             modelLabel={modelLabel}
@@ -697,7 +656,8 @@ export function Composer({
             modelFastMode={sessionFastModeActive(provider, modelId, activeSession ?? draftConfiguration)}
             contextUsage={composerContextUsage ?? null}
             value={value}
-            modelReady={modelReady}
+            modelReady={readyToSend}
+            canvas={canvas}
             sendBlocked={sendBlocked}
             composerTransforms={composerTransforms}
             activeTransformKey={composerTransformController.activeTransformKey}
@@ -709,7 +669,6 @@ export function Composer({
             abort={abort}
             submit={submitFromComposer}
             workSessionId={activeSessionId ?? undefined}
-            workSessionLabel={activeSessionSummary?.title}
           />
         </div>
       </div>

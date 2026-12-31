@@ -30,9 +30,9 @@ const SmoothMessageBubble = memo(function SmoothMessageBubble({ message, streami
   const prefersReducedMotion = typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const enabled = smoothStreaming && !prefersReducedMotion;
-  const sanitizedContent = stripEmployeeMemoryTags(message.content || "", {
-    stripIncompleteTail: streaming,
-  });
+  const sanitizedContent = message.senderEmployeeId
+    ? stripEmployeeMemoryTags(message.content || "", { stripIncompleteTail: streaming })
+    : message.content || "";
   const displayContent = useSmoothText(sanitizedContent, streaming, enabled);
   const showCursor = streaming && enabled && Boolean(displayContent);
   const genUi = useGenUiSplit(displayContent, streaming, inlineVisualizations);

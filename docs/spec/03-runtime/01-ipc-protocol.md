@@ -1,5 +1,21 @@
 # 01. IPC Protocol
 
+### Embedded Infinite canvas
+
+The main frame sends `pi-desktop/starai/workbench-view` with `{projectPath: string | null}` to mount a local library, or `null` to revoke the view. Main returns an opaque mount ID or `null`. The iframe opens `/canvas?entry=<mount>` with its own client ID and no chat. `pi-desktop/starai/event/workbenchStopped` reports the affected mount on unexpected child exit.
+
+`pi-desktop/starai/event/workbenchTarget` sends `{entry, canvasId: string | null, disconnected}`. A non-null ID requires a matching editor route and socket. The shell selects a local board session or uses `session.create` with `canvasId` and Agent mode. `pi-desktop/starai/workbench-bind` takes `{entry, canvasId, sessionId: string | null}`. A null session revokes admission. A positive acknowledgement requires a matching Host session and MCP discovery on this mount. Neither a draft nor a previous chat can claim the editor.
+
+The Agent prompt carries its existing viewing session ID. Main captures the binding before asynchronous admission and checks the Host's board ID again. The Host-authorized `plugins.execute` path routes `mcp_0canvas_*` to the child's Streamable HTTP `/mcp` with fixed `x-canvas-client-id` and `x-canvas-project-id`. No ordinary chat, gallery, remote, scheduled, background, native Pi or standalone renderer tool access.
+
+The guest has no desktop IPC. The internal `pi-desktop/starai/canvas-*` channels for the former board, agent and media jobs are removed, with no compatibility handlers. The shell accepts readiness, `starai:generate` and `starai:settled` only from its matching frame at `pi-canvas://workbench`. Generation transfers a reply port. The main frame assigns a request UUID and invokes `pi-desktop/starai/workbench-generate` with `{id, payload}`. Main limits concurrency and validates content, account, model and applicable pricing. The guest cannot choose a host file, endpoint, credential or billing terms.
+
+The shell forwards manual requests only from the visible, focused workbench with transient user activation. No generation path opens a native billing dialog. For an authorized Agent run, Main extracts private `desktopRuns` receipts from the bound editor's MCP result before forwarding it to the Agent. Each `payload.desktopRun` must match a live run ID, node, media kind and unused output slot. Reject stale or mismatched claims without falling back to manual submission. A request arriving before its MCP result waits for that result.
+
+The editor holds all image or video slots for the same Agent run until the five-second withdrawal window closes. Withdrawing during the countdown prevents generation IPC. Main independently enforces the minimum wait from receipt time. The shell can send `pi-desktop/starai/workbench-cancel` with the request UUID while awaiting authorization. Main returns `{cancelled: true}` for a pre-submission abort. Once generation starts, a late cancellation or stopping the Agent turn must leave the job and result delivery to the open editor intact. Once the editor finishes a run, the shell forwards its run ID via `pi-desktop/starai/workbench-settled`. Main retires the receipt and releases any status wait when the node has no remaining runs.
+
+The main-frame-only `pi-desktop/starai/studio-video-models` request serves the episode studio and the canvas shell. The default response is a list of IDs. The `profiles` response includes supported counts, durations, ratios, resolutions and available pricing metadata. When the matching frame sends `starai:video-models-ready` or the account directory changes, the shell sends only the supported model IDs to the workbench origin as `starai:video-models`. Main checks the selected model against the current profile again before submitting.
+
 ### Goal-first group creation
 
 - `pi-desktop/group/plan-goal` takes `{requestId, goal, projectPath?, inputTypes?}` and

@@ -521,10 +521,6 @@
   padding-top: 24px;
 }
 
-:root[data-platform="darwin"]:not([data-plugin-theme]) .employees-page {
-  padding-top: 20px;
-}
-
 /* Harmonize the Settings modal rail with the frosted gradient palette. */
 :root:not([data-plugin-theme]) .settings-dialog .settings-nav.sidebar-surface {
   background-color: var(--ds-bg-primary);

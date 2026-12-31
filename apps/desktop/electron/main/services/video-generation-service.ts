@@ -98,9 +98,11 @@ export function mediaInputLoader(options: { projectPath?: string; scratchPath: s
 export function createVideoGenerationTool(options: {
   dataDir: string;
   getHost: () => Pick<HostProcess, "call"> | null;
+  studioRoot?: (sessionId: string) => string | undefined;
   getStarAi: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> & Partial<Pick<StarAiAccount, "studioDefaults" | "videoModels">> | undefined;
 }): LocalToolHandler {
   return async ({ sessionId, args, signal }) => {
+    const studio = options.studioRoot?.(sessionId);
     const request = args as { listModels?: unknown; model?: unknown } | null;
     const preflight = request?.listModels === true || request?.model == null ? options.getStarAi() : undefined;
     const catalog = preflight?.videoModels?.();
@@ -209,7 +211,7 @@ export function createVideoGenerationTool(options: {
       const loadImages = imageInputLoader({
         dataDir: options.dataDir,
         scratchPath: realDir,
-        projectPath: session.projectPath,
+        projectPath: studio ?? session.projectPath,
       });
       const images: StudioMediaFile[] = [];
       let imageBytes = 0;
@@ -219,7 +221,7 @@ export function createVideoGenerationTool(options: {
         if (!image || (imageBytes += image.bytes.length) > 64 * 1024 * 1024) return failure("MEDIA_INPUT_INVALID", "Images exceed 64 MiB.");
         images.push(image);
       }
-      const load = mediaInputLoader({ dataDir: options.dataDir, scratchPath: realDir, projectPath: session.projectPath, imageBytes, signal });
+      const load = mediaInputLoader({ dataDir: options.dataDir, scratchPath: realDir, projectPath: studio ?? session.projectPath, imageBytes, signal });
       const audio = input.audio?.length ? await load(input.audio, false) : undefined;
       const videos = input.videos?.length ? await load(input.videos, true) : undefined;
       signal.throwIfAborted();

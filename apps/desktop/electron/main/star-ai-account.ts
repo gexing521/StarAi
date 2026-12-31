@@ -341,6 +341,12 @@ export function createStarAiAccount(
       const balance = await account.balance().catch(() => null);
       return { ok: true, balance };
     },
+    workbenchChat: async (model: string, body: Record<string, unknown>, signal: AbortSignal) => {
+      await (directorySync ?? recovery);
+      const selected = (await saved())?.selection;
+      if (stopped()) throw starAiError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
+      return bindings.workbenchChat(model, body, signal, selected?.providerId);
+    },
     studioDefaults: () => latestStudioDefaults,
     videoModels: () => latestVideoModels,
     studioAudio: () => {

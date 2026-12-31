@@ -7,10 +7,13 @@ export class StubAutoUpdater extends EventEmitter {
   logger = null;
 }
 
-export class NsisUpdater extends StubAutoUpdater {
-  app = { getAppPath: () => process.cwd() };
+export class BaseUpdater extends StubAutoUpdater {
+  app = { getAppPath: () => process.cwd(), quit: () => {}, onQuit: () => {} };
+  autoRunAppAfterInstall = true;
 }
+
+export class NsisUpdater extends BaseUpdater {}
 
 export const autoUpdater = new StubAutoUpdater();
 
-export default { NsisUpdater, autoUpdater };
+export default { BaseUpdater, NsisUpdater, autoUpdater };

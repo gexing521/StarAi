@@ -2,15 +2,13 @@ import { join } from "node:path";
 import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
 import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
-import { groupEmployeeOverrides } from "../runtime/session-employee";
-import { loadGoalProvider } from "../runtime/one-shot-provider.ts";
-import { groupDecisionRoute, groupDecisionRoutes } from "../../../common/employee-routing";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
 import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
 import { assertTaskAdmission } from "../star-ai-task-admission.ts";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { readNpmPath, writeNpmPath } from "../npm-preferences";
+import { canvasMcp } from "../infinite-canvas-mcp";
 import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
@@ -32,17 +30,12 @@ import { registerProviderIpc } from "./provider-ipc";
 import { registerStarAiIpc } from "./star-ai-ipc";
 import type { StarAiAccount } from "../star-ai-account";
 import { registerScheduledIpc } from "./scheduled-ipc";
-import { createGroupRoutineDispatcher } from "../runtime/scheduled-group";
 import { registerSessionIpc } from "./session-ipc";
 import { registerSettingsIpc } from "./settings-ipc";
 import { registerStorageIpc } from "../storage/ipc";
 import { registerConfigSyncIpc } from "./config-sync-ipc";
 import { registerBackgroundTasksIpc } from "./background-tasks-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
-import { registerEmployeesIpc } from "./employees-ipc";
-import { relaxedNetworkPolicyEnabled } from "../endpoint-policy";
-import { completeOneShot, rebuildNodeNetworkTransport, type RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
-import { GroupOrchestrator } from "../services/group-orchestrator";
 import { registerAgentImportIpc } from "./agent-import-ipc";
 import { registerRemoteHostIpc } from "./remote-host-ipc";
 import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
@@ -59,7 +52,6 @@ import type { LiveVoiceWidget } from "../live-voice/widget-window";
 import type { IpcRegistrar } from "./types";
 import type { createTraySessions } from "../tray-sessions";
 import type { createTaskbarUnreadBadge } from "../taskbar-unread-badge";
-import { onConfirmedQuit } from "../bootstrap/confirmed-quit";
 
 export type RegisterIpcDependencies = {
   starAi?: StarAiAccount;
@@ -176,7 +168,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     enrichProvider,
     listRuntimeProviders,
     enrichProviderList,
-    bindingForModel,
     agentExtensions,
     activeUserSkills,
     activeUserSubagentDocuments,
@@ -298,7 +289,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     assertMainWindowSender,
   };
 
-  if (dependencies.starAi) registerStarAiIpc(registrar, dependencies.starAi);
+  if (dependencies.starAi) registerStarAiIpc(registrar, dependencies.starAi, getHost);
 
   registerAppIpc({
     registrar,
@@ -372,7 +363,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     enrichProvider,
     listRuntimeProviders,
     enrichProviderList,
-    bindingForModel,
     onProviderInvalidated: (providerId) => liveCallService?.invalidateProvider(providerId),
   });
   registerJevIpc({ registrar, logger });
@@ -432,11 +422,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar,
     getHost,
     scheduledRunsBySession,
-    dispatchGroup: createGroupRoutineDispatcher(() => groupOrchestrator, (error, sessionId, runId) => {
-      logger.app("runtime", "warn", "Failed to finish scheduled group run", {
-        sessionId, data: { runId, error: describeError(error) },
-      });
-    }),
     isQuitting: dependencies.isQuitting,
     invoke: async (channel, args) => {
       const handler = ipcHandlers.get(channel);
@@ -490,7 +475,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getHost,
     getSidecar,
     getAgentHostBridge,
+    canvas: canvasMcp,
     cancelSessionTools: (sessionId: string, reason?: string) => {
+      canvasMcp.cancel(sessionId);
       plugins.cancelSessionTools(sessionId, reason);
       userMcp.cancelSessionCalls(sessionId);
     },
@@ -563,145 +550,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     sendToRenderer,
     logger,
   });
-
-  const resolveGroupDecisionCandidates = async (
-    sessionProviderId?: string,
-    leaderPin?: { providerId: string; modelId: string },
-  ) => {
-    const { providers, defaults } = await sessionCapabilityContext();
-    return groupDecisionRoutes(providers, sessionProviderId ?? defaults.defaultProviderId, leaderPin);
-  };
-  const resolveGroupLaunch = async (input: {
-    sessionId: string;
-    session: any;
-    employee?: any;
-    overridePin?: { providerId: string; modelId: string } | null;
-    overrideThinking?: any;
-  }) => {
-    const host = getHost();
-    if (!host) throw new Error("Host process is unavailable");
-    const settings = await host.call<any>("settings.get");
-    const launch = await resolveAgentRuntimeLaunch(input.sessionId, input.session, settings, groupEmployeeOverrides(input));
-    const provider = {
-      ...launch.sidecarParams.provider,
-      ...(launch.sidecarParams.provider.authKind === "oauth"
-        ? { resolveAuth: () => vendorOAuth.resolveAuth(launch.providerId) }
-        : {}),
-    } as RuntimeProviderConfig;
-    return {
-      provider,
-      providerId: launch.providerId,
-      modelId: launch.modelId,
-      thinkingLevel: launch.sidecarParams.thinkingLevel ?? "off",
-      commandShell: launch.sidecarParams.commandShell,
-      pluginTools: launch.sidecarParams.pluginTools,
-      pluginSkills: launch.sidecarParams.pluginSkills,
-      computerUseEnabled: launch.sidecarParams.computerUseEnabled,
-    };
-  };
-
-  const groupOrchestrator = new GroupOrchestrator({
-    getHost,
-    dataDir,
-    // Group runs are owned by GroupOrchestrator (turnId = group-run:*), not by
-    // sidecar's activeTurns map; forward directly so agent_end is never dropped
-    // by sidecar's isStaleTerminalEvent guard.
-    emitAgentEvent: (envelope) => {
-      const { event, sessionId, turnId, agentName, ts } = envelope;
-      if (event.type === "tool_start") {
-        dependencies.activeToolCalls.set(dependencies.activeToolCallKey(sessionId, event.toolCallId), {
-          toolName: event.toolName, args: event.args, createdAt: new Date(ts).toISOString(), turnId, agentName,
-        });
-      } else if (event.type === "tool_end") {
-        dependencies.activeToolCalls.delete(dependencies.activeToolCallKey(sessionId, event.toolCallId));
-      }
-      sendToRenderer(IPC.event.agentMessage, envelope);
-    },
-    emitGroupState: (state) => sendToRenderer(IPC.event.groupStateChanged, state),
-    emitSessionsChanged: (payload) => sendToRenderer(IPC.event.sessionsChanged, payload),
-    recordDecision: (sessionId, data) => logger.app("session", "info", "Group handoff supervision", {
-      event: "group.handoff.decision", sessionId, data,
-    }),
-    completeTurn: completeOneShot,
-    registerGroupToolTurn: dependencies.registerGroupToolTurn,
-    executeTool: async (params, signal) => {
-      const sidecar = getSidecar();
-      if (!sidecar) throw new Error("Group tools unavailable");
-      return sidecar.executeGroupTool(params, signal);
-    },
-    resolveDecisionPin: async (sessionProviderId) => {
-      const { providers, defaults } = await sessionCapabilityContext();
-      return groupDecisionRoute(providers, sessionProviderId ?? defaults.defaultProviderId);
-    },
-    resolveDecisionCandidates: resolveGroupDecisionCandidates,
-    onTransportRebuild: () => {
-      const result = rebuildNodeNetworkTransport();
-      if (result.rebuilt) {
-        logger.app("provider", "info", "Rebuilt HTTP transport after consecutive group failures", {
-          data: { route: result.route },
-        });
-      }
-    },
-    resolveEmployeeLaunch: resolveGroupLaunch,
-  });
-
-  // `before-quit` also fires for a quit the user then cancels; stop group runs
-  // only once the quit is committed (issue #2048).
-  onConfirmedQuit(() => groupOrchestrator.stopAll());
-  registerEmployeesIpc({
-    registrar,
-    getHost,
-    getMainWindow,
-    sendToRenderer,
-    groupOrchestrator,
-    acquireSessionOperation,
-    isSessionBusy: dependencies.isSessionBusy,
-    completeGroupLearning: completeOneShot,
-    onQuit: onConfirmedQuit,
-    goalPlanner: {
-      completeTurn: completeOneShot,
-      onFailure: data => logger.app("provider", "warn", "Group goal planning failed", { data }),
-      resolveProvider: async () => {
-        const host = getHost();
-        if (!host) throw new Error("Host process is unavailable");
-        return loadGoalProvider({
-          host, logger, catalog: modelsDevCatalog, vendorOAuth,
-          getPendingStarAiSync: () => dependencies.starAi?.pendingDirectorySync(),
-          recoverStarAiDirectory: () => dependencies.starAi?.recoverDirectory(),
-        });
-      },
-    },
-    resolveGroupDecisionCandidates,
-    resolveGroupLaunch,
-    starAi: dependencies.starAi,
-    resolveAuth: (providerId) => vendorOAuth.resolveAuth(providerId),
-    resolveImageModel: async (provider, modelId) => {
-      await modelsDevCatalog.ensureLoaded();
-      return modelsDevCatalog.findModelOfType("image", {
-        providerId: provider.id,
-        vendorKey: provider.vendorKey,
-        baseUrl: provider.baseUrl,
-        modelId,
-      });
-    },
-    allowFakeIp: () => relaxedNetworkPolicyEnabled(),
-    listAvailableModels: async () => {
-      const { providers } = await sessionCapabilityContext();
-      const out: Array<{ providerId: string; modelId: string }> = [];
-      for (const provider of providers ?? []) {
-        const models = Array.isArray((provider as { models?: unknown[] }).models)
-          ? ((provider as { models?: Array<{ id?: string }> }).models ?? [])
-          : [];
-        for (const model of models) {
-          if (typeof model?.id === "string" && model.id.trim()) {
-            out.push({ providerId: String(provider.id), modelId: model.id.trim() });
-          }
-        }
-      }
-      return out;
-    },
-  });
-
 
   registerAgentImportIpc({
     registrar,

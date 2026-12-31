@@ -1,5 +1,9 @@
-import { employeesEn } from "../employees-catalog.js";
+import { dramaEn } from "../drama.js";
+import { dramaBoardsEn } from "../drama-boards.js";
+import { historyEn } from "../archived-conversations.js";
 export const en = {
+  drama: dramaEn,
+  dramaBoards: dramaBoardsEn,
   worktree: {
     menu: { group: "Git" },
     newIsolatedSession: "New isolated session",
@@ -216,6 +220,8 @@ export const en = {
     upToDate: "You're on the latest version.",
     available: "Version {{version}} is available.",
     requiredDetail: "You're using StarAI {{current}}. Install version {{minimum}} or later to continue.",
+    installFailed: "The update couldn't finish. Try again or download StarAI from the official website.",
+    restartWithApproval: "Administrator approval is required. Choose Restart to update. Quitting normally won't install this update.",
     downloading: "Downloading update… {{percent}}%",
     downloaded: "Version {{version}} is ready to install.",
     restart: "Restart to update",
@@ -243,7 +249,6 @@ export const en = {
     pluginMarket: "Plugin marketplace",
     home: "Home",
     newTask: "New task",
-    employees: employeesEn.employees.title,
     newProject: "New project",
     projects: "Projects",
     remoteProjects: "Remote",
@@ -383,6 +388,7 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     emptyTitleInProject: "What can we build in {{project}}?",
     emptyTitleTemporary: "What would you like to explore temporarily?",
     emptyTitleTemporaryScoped: "What would you like to explore {{scope}}?",
+    archivedConversation: "This archived conversation is read-only.",
     temporaryScope: "temporarily",
     placeholder: "Ask StarAI to help with anything",
     placeholderHome: "Ask anything",
@@ -1145,7 +1151,7 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     sidebarModules: "Sidebar modules",
     sidebarModule: {
       newTask: "New task",
-      employees: employeesEn.employees.title,
+      drama: "Infinite canvas",
       scheduled: "Scheduled",
       pluginMarket: "Plugin marketplace",
       pinnedSessions: "Pinned sessions",
@@ -2455,6 +2461,7 @@ sklm: {
     close: "Close widget",
   },
   panel: {
+    drama: "Drama studio",
     title: "Work panel",
     subagent: "Subagent",
     subagentTask: "Task",
@@ -3578,7 +3585,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       dismiss: "Dismiss",
     },
   },
-  ...employeesEn,
+  ...historyEn,
 } as const;
 
 type DeepStringify<T> = {

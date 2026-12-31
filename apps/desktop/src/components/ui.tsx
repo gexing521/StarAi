@@ -532,11 +532,14 @@ export function Button({
   ref,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: "primary" | "secondary" | "ghost" | "unstyled";
   size?: "sm" | "md";
   /* React 19 passes ref as a plain prop; an anchored menu needs the element. */
   ref?: Ref<HTMLButtonElement>;
 }) {
+  if (variant === "unstyled") {
+    return <button ref={ref} className={className} {...props} />;
+  }
   return (
     <button
       ref={ref}

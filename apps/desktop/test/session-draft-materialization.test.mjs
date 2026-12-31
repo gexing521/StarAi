@@ -28,11 +28,11 @@ function fixture(t) {
   const set = update => { state = { ...state, ...(typeof update === "function" ? update(state) : update) }; };
   const runtime = createSessionRuntime({ get, set });
   const withoutRecordKey = (record, key) => { const result = { ...record }; delete result[key]; return result; };
-  t.mock.method(api, "createSession", async () => {
+  t.mock.method(api, "createSession", async input => {
     const id = `created-${++created}`;
     await gate.promise;
-    return { session: { id, title: "New task", mode: "agent", messageCount: 0,
-      projectPath: "/synthetic/project", updatedAt: "2026-11-02T00:00:00Z" } };
+    return { session: { id, title: "New task", mode: "agent", messageCount: 0, ...(input.canvasId && { canvasId: input.canvasId }),
+      projectPath: input.projectPath, updatedAt: "2026-11-02T00:00:00Z" } };
   });
   t.mock.method(api, "prompt", async () => ({}));
   t.mock.method(api, "deriveSessionTitle", async () => ({ updated: false }));
@@ -52,12 +52,34 @@ function fixture(t) {
     promptAttachmentsFromDraft: () => [], withoutRecordKey,
     sessionTranscriptCache: runtime.sessionTranscriptCache,
     submittedComposerDrafts: runtime.submittedComposerDrafts,
-    viewingSessionIdForPrompt: () => null,
+    viewingSessionIdForPrompt,
     messageErrorFromUnknown: error => ({ code: "FAILED", message: error.message }),
     assistantErrorMessage: error => ({ id: "error", role: "assistant", content: "", error }),
   }));
   return { get, set, runtime, coordination, gate, created: () => created };
 }
+
+const { viewingSessionIdForPrompt } = await import("../src/stores/helpers/store-helpers.ts");
+
+test("library cannot submit or materialize a draft; the verified board owns the first prompt", async t => {
+  const f = fixture(t);
+  f.set({ page: "canvas" });
+  assert.equal(await f.get().sendPrompt("Not in a board"), false);
+  assert.equal(f.created(), 0);
+  const canvasTarget = { canvasId: "board-1", entry: "first" };
+  f.set({ canvasTarget });
+  f.gate.resolve();
+  const id = await f.coordination.persistSessionAndSelect({ canvasTarget, draftConfiguration: { mode: "agent" } });
+  assert.equal(api.createSession.mock.calls[0].arguments[0].projectPath, undefined);
+  assert.equal(f.get().workspace.path, "/synthetic/project");
+  assert.equal(await f.get().sendPrompt("Not connected yet"), false);
+  f.set({ canvasConnectedId: id });
+  assert.equal(await f.get().sendPrompt("Add a note on this board"), true);
+  assert.equal(f.created(), 1);
+  assert.equal(f.get().page, "canvas");
+  assert.equal(api.prompt.mock.calls[0].arguments[0].viewingSessionId, "created-1");
+  assert.equal(viewingSessionIdForPrompt(f.get(), "other"), null);
+});
 
 test("first prompt during New Task creation uses the same durable row", async t => {
   const f = fixture(t);

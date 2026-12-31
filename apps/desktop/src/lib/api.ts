@@ -4,6 +4,7 @@ type ClipboardDirectoryPaste = {
   token: string | null;
 };
 import { projectPlanHistory } from "./plan-history";
+import { workbenchApi } from "./workbench-api";
 import { guardRemoteInvocation } from "./remote-ipc-safety";
 import { isRemoteSession, safeSessionSummary } from "./remote-session-safety";
 import type {
@@ -995,8 +996,8 @@ export const api = {
   listProviders: () => invoke<{ providers: ProviderPublic[] }>(IPC.invoke.providersList),
   starAiLogin: () => invoke<StarAiCatalog>(IPC.invoke.starAiLogin),
   starAiCatalog: () => invoke<StarAiCatalog>(IPC.invoke.starAiCatalog),
-  starAiSetVideoModel: (accountId: number, model: string) =>
-    invoke<StarAiCatalog>(IPC.invoke.starAiSetVideoModel, { accountId, model }),
+  ...workbenchApi(invoke),
+  starAiSetVideoModel: (accountId: number, model: string) => invoke<StarAiCatalog>(IPC.invoke.starAiSetVideoModel, { accountId, model }),
   starAiActivate: (input: { group: string; model: string }) =>
     invoke<{ providerId: string; model: string; catalog: StarAiCatalog }>(IPC.invoke.starAiActivate, input),
   starAiLogout: () => invoke<{ ok: boolean }>(IPC.invoke.starAiLogout),
@@ -1153,8 +1154,8 @@ export const api = {
     invoke<{ workspace: ProjectWorkspace | null; canceled?: boolean }>(
       IPC.invoke.projectOpen,
     ),
-  pickProjectFolders: () =>
-    invoke<{ folders: string[]; canceled?: boolean }>(IPC.invoke.projectPickFolders),
+  pickProjectFolders: (mode?: "single") =>
+    invoke<{ folders: string[]; canceled?: boolean }>(IPC.invoke.projectPickFolders, ...(mode ? [mode] : [])),
   getProjectMemory: (projectPath: string) =>
     invoke<{ memory: ProjectMemory }>(IPC.invoke.projectMemoryGet, { projectPath }),
   saveProjectMemory: (projectPath: string, entries: ProjectMemoryEntry[]) =>

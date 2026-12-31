@@ -31,6 +31,7 @@ import type {
 } from "@pi-desktop/shared";
 import { IPC, isGlobalPermissionMode } from "@pi-desktop/shared";
 import { backgroundContinuationRequest } from "./runtime/background-continuations";
+import { studioModels } from "./runtime/studio-turn";
 import { modeContinuationRequest } from "./runtime/mode-runs";
 
 type IpcInvoke = (channel: string, args: readonly unknown[]) => Promise<unknown>;
@@ -146,6 +147,7 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
         const promptRequest = {
           sessionId: request.sessionId,
           content: request.content,
+          ...(request.studio ? { studio: request.studio } : {}),
           ...(request.startGoal === undefined ? {} : { startGoal: request.startGoal }),
           ...(request.sessionMessageId ? { sessionMessageId: request.sessionMessageId } : {}),
           ...(request.userMessageId ? { messageId: request.userMessageId } : {}),
@@ -296,6 +298,7 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
         input: {
           text: request.content,
           startGoal: request.startGoal === true,
+          studio: studioModels(request.studio, request.sessionId),
           ...(request.sessionMessageId ? { sessionMessageId: request.sessionMessageId } : {}),
           ...(request.userMessageId ? { userMessageId: request.userMessageId } : {}),
           ...(request.voiceOrigin ? { voiceOrigin: request.voiceOrigin } : {}),

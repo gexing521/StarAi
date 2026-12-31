@@ -33,6 +33,9 @@ import { LiveVoiceStatusHost } from "../voice/live/LiveVoiceStatusHost";
 import { AppOverlayHost } from "../startup/AppOverlayHost";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
 import { useAppShellRuntime } from "./useAppShellRuntime";
+import { useStudioLayout, StudioLayout } from "../drama/studio-layout";
+import { StudioDivider } from "../drama/StudioChrome";
+import { InfiniteCanvasPage, OpenEpisodeStudio } from "../../pages/InfiniteCanvasPage";
 
 const ScheduledPage = lazy(() =>
   import("../../pages/ScheduledPage").then((module) => ({
@@ -44,12 +47,8 @@ const PluginsPage = lazy(() =>
     default: module.PluginsPage,
   })),
 );
-const EmployeesPage = lazy(() =>
-  import("../../pages/EmployeesPage").then((module) => ({
-    default: module.EmployeesPage,
-  })),
-);
 const loadChatSurface = () => import("../../components/ChatSurface");
+
 const ChatSurface = lazy(() =>
   loadChatSurface().then((module) => ({
     default: module.ChatSurface,
@@ -104,6 +103,8 @@ export function AppShell() {
     workPanelToggleTooltip,
     requestedWorkPanelWidth,
   } = useAppShellRuntime();
+  const studio = useStudioLayout(presentedWorkPanelOpen && !workPanelExiting, shellWidth - (sidebarCollapsed ? 0 : sidebarWidth));
+  const maximized = workPanelMaximized && !studio.active;
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
   useCopyTex();
   useEffect(() => installMaximizedWindowChrome(
@@ -149,6 +150,7 @@ export function AppShell() {
   if (ready) {
     shell = (
       <>
+        <StudioLayout.Provider value={studio.active ? studio : null}>
         <div className="app-chat-shell">
           {!sidebarCollapsed || sidebarExiting ? (
             <Sidebar
@@ -165,7 +167,7 @@ export function AppShell() {
             />
           ) : null}
 
-          {workPanelMaximized && (
+          {(maximized || (studio.active && sidebarCollapsed)) && (
             /* MainChat is absent; the panel header owns dragging while this
                pass-through row keeps the shell controls available. */
             <div
@@ -197,11 +199,11 @@ export function AppShell() {
             </div>
           )}
 
-          {!workPanelMaximized && (
-            <section ref={setToastAnchor} className="main-pane">
+          {!maximized && (
+            <section ref={setToastAnchor} className={cx("main-pane", page === "canvas" && "canvas-split")}>
               {page === "chat" ? (
                 <ConversationTopbar
-                  sidebarCollapsed={sidebarCollapsed}
+                  sidebarCollapsed={sidebarCollapsed && !studio.active}
                   onToggleSidebar={toggleSidebar}
                   onNewTask={() => void runMenuCommand("newTask")}
                   onOpenSearch={() => setSearchOpen(true)}
@@ -222,6 +224,7 @@ export function AppShell() {
                       />
                     </div>
                   )}
+                  {page === "canvas" && <OpenEpisodeStudio />}
                 </div>
               )}
               <UpdateBanner />
@@ -281,6 +284,9 @@ export function AppShell() {
                 </div>
               )}
 
+              <InfiniteCanvasPage visible={page === "canvas"}>
+                <Suspense fallback={<RoutePending />}><ChatSurface visible /></Suspense>
+              </InfiniteCanvasPage>
               <Suspense fallback={<RoutePending />}>
                 {page === "scheduled" ? (
                   <div className="route-surface route-page">
@@ -290,14 +296,11 @@ export function AppShell() {
                   <div className="route-surface route-page">
                     <PluginsPage />
                   </div>
-                ) : page === "employees" ? (
-                  <div className="route-surface route-page">
-                    <EmployeesPage />
-                  </div>
-                ) : (
-                  <ChatSurface visible={page === "chat"} />
-                )}
+                ) : page === "chat" ? (
+                  <ChatSurface visible />
+                ) : null}
               </Suspense>
+              {studio.active && <StudioDivider />}
             </section>
           )}
 
@@ -329,13 +332,13 @@ export function AppShell() {
                 sidebarCollapsed={sidebarCollapsed}
                 sidebarExiting={sidebarExiting}
                 onAutoCollapseSidebar={autoCollapseSidebar}
-                maximized={workPanelMaximized}
+                maximized={maximized}
                 onToggleMaximize={toggleWorkPanelMaximize}
               />
             </Suspense>
           )}
 
-          <TooltipButton
+          {page !== "canvas" && <TooltipButton
             type="button"
             className="app-work-panel-toggle no-drag"
             tooltip={workPanelToggleTooltip}
@@ -348,11 +351,12 @@ export function AppShell() {
               <IconPanel size={15} />
               <IconPanelOpen size={15} />
             </span>
-          </TooltipButton>
+          </TooltipButton>}
         </div>
+        </StudioLayout.Provider>
         <AppOverlayHost active={!showSplash} />
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
-        <ToastHost anchorElement={toastAnchor} />
+        <ToastHost anchorElement={studio.active && !studio.open ? null : toastAnchor} />
         <LiveVoiceStatusHost />
         <PluginRendererHost />
         <ExtensionPromptHost />
@@ -366,11 +370,14 @@ export function AppShell() {
       className={cx(
         "app-shell",
         !ready && "app-shell-boot",
+        studio.active && "studio-layout",
+        studio.active && !studio.open && "studio-closed",
+        studio.active && studio.narrow && "studio-narrow",
         sidebarCollapsed && "sidebar-collapsed",
-        workPanelMaximized && "work-panel-maximized",
+        maximized && "work-panel-maximized",
         showSplash && "is-booting",
       )}
-      style={{ "--ds-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
+      style={{ "--ds-sidebar-width": `${sidebarWidth}px`, "--studio-chat-width": `${studio.width}px` } as CSSProperties}
     >
       <div className="app-scenic-backdrop" aria-hidden />
       {shell}

@@ -15,18 +15,12 @@ const unavailable = async () => ({
 
 export const TOOLBAR_PROPS = {
   t: (key) => key,
-  mode: "agent",
-  planningLive: false,
   providerId: "provider-1",
   modelId: "model-1",
   thinkingLevel: "off",
-  composerPermissionMode: "ask",
-  permissionOpen: false,
-  setPermissionOpen: noop,
   controlsBlocked: false,
   pasting: false,
   pickAndAttach: idle,
-  configureActiveSession: idle,
   showToast: noop,
   modelMenu: {
     open: false,

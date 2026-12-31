@@ -1,6 +1,8 @@
 import { isRemoteSession } from "../../lib/remote-session-safety";
 import { RemoteWorkspace } from "../remote/RemoteWorkspace";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -11,6 +13,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import { Clapperboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useBlockingOverlayActive } from "../../lib/blocking-overlay";
 import {
@@ -40,26 +43,21 @@ import {
 import { TooltipButton } from "../ui";
 import type { IconProps } from "../icons";
 import {
-  IconAudio,
   IconBot,
   IconChat,
   IconClose,
-  IconCode,
   IconCopy,
   IconDiff,
   IconDownload,
-  IconFileText,
   IconFolderOpen,
-  IconGlobe,
-  IconImage,
   IconPanelMaximize,
   IconPanelRestore,
   IconPlug,
   IconPlus,
-  IconSheet,
-  IconVideo,
 } from "../icons";
-import { classifyFileView, isCodeExtension } from "./file-viewer-helpers";
+import { fileTabIcon } from "./file-tab-icon";
+import { StudioToggle } from "../../features/drama/StudioChrome";
+import { useStudio } from "../../features/drama/studio-layout";
 import {
   useAddChatFileRef,
   useCopyChatFileRef,
@@ -84,22 +82,12 @@ import {
 const TAB_ICONS = {
   new: IconPlus,
   review: IconDiff,
-  file: IconFileText,
+  drama: Clapperboard,
   plugin: IconPlug,
   subagent: IconBot,
 } as const;
 
-function fileTabIcon(resource?: string): ComponentType<IconProps> {
-  if (!resource) return IconFileText;
-  const category = classifyFileView(resource);
-  if (category === "csv" || category === "tsv" || category === "workbook") return IconSheet;
-  if (category === "image" || category === "svg") return IconImage;
-  if (category === "video") return IconVideo;
-  if (category === "audio") return IconAudio;
-  if (category === "html") return IconGlobe;
-  if (category === "json" || isCodeExtension(resource)) return IconCode;
-  return IconFileText;
-}
+const DramaWorkbench = lazy(() => import("../../features/drama/DramaWorkbench"));
 
 type WorkPanelResizeState = {
   pointerId: number;
@@ -152,6 +140,7 @@ function tabLabel(
     return view?.title ?? tab.resource ?? t("panel.tabs.plugin");
   }
   if (tab.kind === "new") return t("panel.new.title");
+  if (tab.kind === "drama") return t("panel.drama");
   if (tab.kind === "subagent") return tab.label ?? t("panel.tabs.subagent");
   if (tab.kind !== "file") return t(`panel.tabs.${tab.kind}`);
   const path = tab.resource ?? "";
@@ -269,6 +258,7 @@ function LocalWorkPanel({
   const replaceWorkPanelTab = useAppStore((s) => s.replaceWorkPanelTab);
   const setWidth = useAppStore((s) => s.setWorkPanelWidth);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+  const studio = useStudio();
   const tools = workPanelTools(t, pluginViews);
   const tabSignature = JSON.stringify(
     tabs.map(({ id, kind, resource, location }) => [id, kind, resource, location]),
@@ -330,7 +320,7 @@ function LocalWorkPanel({
     sidebarWidth,
     sidebarCollapsed: !sidebarOccupiesBudget,
     requestedPanelWidth,
-    maximized,
+    maximized: maximized || !!studio,
   });
   const renderPanelWidth = layout.panelWidth;
   const panelMinimum = workPanelGestureMinimum(renderPanelWidth);
@@ -1137,7 +1127,7 @@ function LocalWorkPanel({
               >
                 <IconPlus size={16} />
               </TooltipButton>
-            <TooltipButton
+            {studio ? <StudioToggle /> : <TooltipButton
               type="button"
               className="work-panel-maximize"
               tooltip={t(maximized ? "panel.restore" : "panel.maximize")}
@@ -1145,15 +1135,23 @@ function LocalWorkPanel({
               aria-pressed={maximized}
               onClick={() => onToggleMaximize?.()}
             >
-              {maximized ? (
-                <IconPanelRestore size={15} />
-              ) : (
-                <IconPanelMaximize size={15} />
-              )}
-            </TooltipButton>
+              {maximized ? <IconPanelRestore size={15} /> : <IconPanelMaximize size={15} />}
+            </TooltipButton>}
           </div>
         </header>
         <div className="work-panel-body">
+          {activeTab?.kind === "drama" && activeSessionId && (
+            <div
+              id={`work-panel-surface-${activeTab.id}`}
+              className="work-panel-tabpane"
+              role="tabpanel"
+              aria-labelledby={`work-panel-tab-${activeTab.id}`}
+            >
+              <Suspense key={activeSessionId} fallback={<span role="status">{t("common.loading")}</span>}>
+                <DramaWorkbench sessionId={activeSessionId} />
+              </Suspense>
+            </div>
+          )}
           {activeTab?.kind === "subagent" && (
             <div
               key={activeTab.id}

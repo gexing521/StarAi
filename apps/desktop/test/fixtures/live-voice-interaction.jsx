@@ -281,7 +281,7 @@ function SimulatedShell() {
       {route === "chat" ? (
         <PortalVisibilityProvider visible={!hidden}>
           <div data-fixture-composer hidden={hidden} style={{ position: "absolute", bottom: 72, left: 64 }}>
-            <LiveVoiceControls t={i18n.t.bind(i18n)} workSessionId={activeSessionId} workSessionLabel="Fixture project / Alpha" />
+            <LiveVoiceControls t={i18n.t.bind(i18n)} workSessionId={activeSessionId} />
           </div>
         </PortalVisibilityProvider>
       ) : <p data-fixture-settings>Settings route: composer unmounted</p>}

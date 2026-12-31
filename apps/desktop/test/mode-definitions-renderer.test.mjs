@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import test from "node:test";
-import ts from "typescript";
 import { register } from "node:module";
 import * as shared from "@pi-desktop/shared";
 
@@ -19,7 +18,7 @@ const store = await import("../src/features/modes/modes-store.ts");
 const modesApi = await import("../src/features/modes/modes-api.ts");
 const settingsModel = await import("../src/features/modes/modes-settings-model.ts");
 const planning = await import("../src/stores/helpers/planning-projection.ts");
-const safety = await import("../src/lib/remote-session-safety.ts");
+const { api, normalizeSettings } = await import("../src/lib/api.ts");
 
 const t = (key) => `t:${key}`;
 
@@ -327,39 +326,20 @@ test("Settings → Modes starts documents with valid ids and an exact name", () 
   );
 });
 
-function loadApi(bridge) {
-  const source = fs.readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  });
-  const imports = {
-    "@pi-desktop/shared": shared,
-    "./plan-history": { projectPlanHistory: (messages) => messages },
-    "./remote-session-safety": safety,
-    "./remote-ipc-safety": { guardRemoteInvocation() {} },
-  };
-  const module = { exports: {} };
-  new Function("require", "exports", "module", "window", outputText)(
-    (id) => {
-      assert.ok(Object.hasOwn(imports, id), `unexpected dependency: ${id}`);
-      return imports[id];
-    },
-    module.exports,
-    module,
-    { piDesktop: bridge },
-  );
-  return module.exports;
-}
-
-test("a custom mode id survives the session list and detail reads; the default mode stays builtin", async () => {
+test("a custom mode id survives the session list and detail reads; the default mode stays builtin", async (t) => {
   const session = { id: "s1", title: "Review", mode: "review-flow", source: "desktop" };
-  const { api, normalizeSettings } = loadApi({
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  t.after(() => {
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else delete globalThis.window;
+  });
+  globalThis.window = { piDesktop: {
     invoke: async (channel) => {
       if (channel === shared.IPC.invoke.sessionList) return { ok: true, data: { sessions: [session, { ...session, id: "s2", mode: "Not A Mode" }] } };
       if (channel === shared.IPC.invoke.sessionGet) return { ok: true, data: { session: { ...session, messages: [] } } };
       throw new Error(`unexpected channel ${channel}`);
     },
-  });
+  } };
   const listed = await api.listSessions();
   assert.deepEqual(listed.sessions.map((item) => item.mode), ["review-flow", "agent"]);
   const detail = await api.getSession("s1");

@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.0.31",
+    highlights: [
+      "Auf der neuen unendlichen Leinwand kann der Agent die Schritte zur Bild- und Videoerstellung von links nach rechts anordnen. Aufgaben laufen weiter, wenn du die Leinwand verlässt.",
+      "Alle Projekte nutzen jetzt dieselbe Medienbibliothek. So kannst du Medien projektübergreifend wiederverwenden.",
+      "Wähle beim Erstellen von Videos eines der Modelle aus, die für dein Konto verfügbar sind.",
+      "Die Funktion „Digitale Mitarbeiter“ wurde entfernt. Du kannst Programmieraufgaben wieder delegieren.",
+      "Die Wiederherstellung nach fehlgeschlagenen Updates unter macOS wurde verbessert. Für den Wechsel von 0.0.30 auf 0.0.31 musst du das Installationsprogramm von der offiziellen Downloadseite herunterladen und das Update einmalig manuell installieren.",
+    ],
+  },
+  {
     version: "0.0.30",
     highlights: [
       "Beschreibe ein Ziel und füge Dateien hinzu. Prüfe den Teamplan, bevor die Arbeit im ausgewählten Projekt beginnt.",

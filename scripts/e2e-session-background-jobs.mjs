@@ -66,6 +66,7 @@ const server = createServer(async (req, res) => {
       case 1:
         failedJob = parseResult(body, "call-1").job;
         assert.equal(failedJob.kind, "bash");
+        assert.match(parseResult(body, "call-1").waitHint, /omit timeoutSeconds/);
         name = "TaskList"; args = {};
         break;
       case 2:
@@ -106,6 +107,7 @@ const server = createServer(async (req, res) => {
       case 5:
         assert.equal(parseResult(body, "call-5").status, "timeout");
         assert.equal(parseResult(body, "call-5").state, "running");
+        assert.match(parseResult(body, "call-5").waitHint, /omit timeoutSeconds/);
         name = "TaskStop"; args = {};
         break;
       case 6:
@@ -160,6 +162,7 @@ const server = createServer(async (req, res) => {
         assert.equal(running.exitCode, undefined);
         assert.match(running.stdout, /before-yield/);
         assert.equal(running.job.kind, "bash");
+        assert.match(running.waitHint, /omit timeoutSeconds/);
         assert.equal(running.backgroundTaskId, running.job.id);
         yieldedJob = running.job;
         name = "Read"; args = { path: "independent.txt" };
@@ -169,11 +172,12 @@ const server = createServer(async (req, res) => {
         assert.match(toolResult(body, "call-16"), /work while Bash runs/);
         assert.equal((await host.call("backgroundJobs.wait", { sessionId: owner.id, id: yieldedJob.id })).state, "running");
         await writeFile(join(workspace, "release.txt"), "");
-        name = "TaskWait"; args = { job: yieldedJob, timeoutSeconds: 10 };
+        name = "TaskWait"; args = { job: yieldedJob };
         break;
       case 17: {
         const finished = parseResult(body, "call-17");
         assert.equal(finished.state, "failed");
+        assert.equal(finished.waitHint, undefined);
         assert.equal(finished.exitCode, 7);
         assert.equal(finished.stdout.replaceAll("\r", ""), "before-yield\nafter-yield\n");
         assert.equal(await readFile(join(workspace, "starts.txt"), "utf8"), "start\n");

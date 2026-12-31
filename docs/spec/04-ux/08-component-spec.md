@@ -1,373 +1,98 @@
 # 08. Component Spec
 
-**Star Command.** Open on a single goal from the sidebar or Star Atlas.
-Start automatically or preview the proposed work, dependencies and outputs,
-change individual owners and choose a separate reviewer before starting.
-Planning does not create a group. Invalidate late results after a goal or
-project change, cancellation or dismissal. Keep drafts across tab changes.
-Use the existing group board for live progress, Stop, Continue and new
-instructions. Show review outcomes separately from work completion.
+**Infinite canvas.** The optional `drama` sidebar preference is visible by default below
+**Plugin marketplace**. All ordinary projects and temporary chats open the
+same hidden profile library. Leave the selected workspace and project list
+unchanged. Open the library with guidance to create or select a
+canvas. Do not create a board, show a composer or adopt an ordinary conversation
+at this stage. Once an editor is verified, resume its most recently updated
+Agent chat, or create one if there is none. Show the assistant beside the editor
+or below it in narrow windows. Display connection state and a retry action.
+Only show the composer after the connection check succeeds. Examples fill an
+editable draft without submitting it. **New chat** starts a separate history
+on this board without reloading the editor. Show the current title and a
+**History** button. Its list is scoped to this board and library, ordered by
+latest update, and marks the current chat. Show search above six entries.
+Allow renaming and confirmed deletion directly on each row. Keep the active
+draft when managing another row. Deleting the current chat selects the most
+recent remaining chat or starts an empty one. Preserve the board and its nodes.
+**My canvases** returns to the library and releases the editor. Leaving the
+canvas route restores the original chat or draft. While a turn or media request
+is running, keep the editor in the background and restore that board and chat
+on return from any project. An idle exit still reopens at the library.
+The library, asset browser, editor and other embedded pages use StarAI's resolved
+light or dark scheme at first paint and on changes, including system and plugin
+base themes. Do not restore a separate guest theme or reload the iframe to switch
+colors. Keep the grid and image information controls independent of the theme.
+Use the upstream nodes, controls, library and assets. Offer a retry if the
+service cannot start or stops unexpectedly. Populate the managed video picker
+from the current account's canvas profiles, preferring `minimax-h3` for a new
+selection when available. Preserve custom channels and explicit selections.
+An unavailable selection must not silently route to a different model.
+The image quality preset defaults to `xhigh`. Migrate the old `auto` default
+once unless `xhigh` was disabled. Retain resolution, existing nodes and
+subsequent user choices including Auto.
 
-Offer only qualified owners for each step. Correct an invalid model proposal
-once without interrupting the user. Explain missing engineering capability,
-a rejected correction and unavailable storage separately. For temporary
-file deliveries, explain how to keep a copy before launch and on completion.
-Keep file preview and download actions visible beside the collapsed board
-after independent approval. Restore the latest approved files when the team
-reopens. Use the side browser for HTML and the existing file viewers for
-other formats. A missing path must never open an unrelated same-name file.
+For Agent additions without explicit placement, append unlinked material on
+the right and lay out text batches horizontally. Place connected results in
+a column to the right of the rightmost source and its enclosing group. Align
+with that source's row where free, skipping occupied space downward. Reserve
+room for videos to resize around their centers. Compute positions inside the
+editor transaction without moving earlier nodes or changing the viewport.
+Keep explicit placement controls and manual editing behavior intact.
 
-**Star Atlas.** Preserve user-created profiles and their permissions. Project unchanged
-legacy starter categories into specialties, separating direction, visual
-design and production from writing. Fold repeated roles in a specialty,
-preferring enabled profiles. Keep selected profiles visible; allow expansion
-and search across all matches, including skills and localized specialties.
+Manual StarAI text, image, video and audio generation and reruns submit
+immediately. Omit the billing dialog for both manual and authorized Agent
+requests. Normal charges apply. Show a withdrawal
+control only during the five-second countdown on Agent image and video nodes.
+Move it to the top right when the node is off screen or too small. Withdraw
+without a second prompt. Remove the control when generation starts. Neither
+node controls nor the prompt bar may cancel a running job. Stopping the chat
+leaves the editor waiting for the result on the original node.
 
-**Starter teams.** Templates remain a tab in Star Command, not directory
-entries. Preselected employees open the manual picker instead. Three of the four
-templates include engineering; the decision council uses research, architecture
-and product. Pixel MV Studio hands off to the retained director, sound, visual
-art and engineering specialists. AI Drama & Motion Comics uses direction,
-writing, video production and engineering. Keep saved group rosters unchanged.
-Show every member and role, headcount, leader and collaboration mode. Reuse staff
-by ID and install only missing profiles; never open a partial team on failure.
-Desktop startup installs twelve presets locally without a click. The four
-retired overlapping defaults are not created or listed in new-team templates;
-keep their records, portraits, IDs and saved rosters. The default directory
-folds them away and search can still find them. The first launch of an app
-version refreshes owned active starters once, including edited instructions,
-identity, model and fallback defaults, effort, tool policy and enabled state.
-A legacy receipt alone cannot claim a same-name user document. Require the
-stored starter portrait plus a receipt, or a matching canonical profile and
-shipped instructions. Use Host revision and body checks during replacement.
-Retry incomplete upgrades on restart. Later edits survive same-version boots.
-Deletion sticks; offer manual restore for missing staff only after the roster
-loads. Request `max`, clamped to the model's highest supported level. Resolve
-automatic labels and launches from the exact, live chat grant: `gpt-6.3-astra`
-from `gpt顶级渠道`, then `[推荐]` or `-高速` variants. Reject lookalikes and
-never replace an explicit binding. Account routes are transient launch data,
-not employee defaults. Keep all sixteen current and historical portraits
-bundled. Prompt assembly can also recognize canonical instructions from earlier
-installs. Personal profiles remain independent.
+**Drama studio.** Only the explicit title-bar action opens the local project chooser.
+Cancel has no side effects. Confirming opens the dedicated episode session (Agent,
+full auto) and work panel tab. Never upgrade an existing conversation. Hide mode,
+permission and project pickers in the studio composer. The toolbar switches projects.
 
-**Group reply process.** Show the member identity while waiting and while only
-a public summary is present. Stream provider-published summaries in the existing
-collapsible Thinking row, respecting Show thinking and auto-fold preferences.
-Never show raw reasoning, redacted blocks, signatures or heartbeat data. Keep
-real tool progress available without a summary. Failed drafts do not survive a
-retry. Reopening an accepted reply restores its summary; Copy uses only the answer.
+**Models** edits folder-local image, video, voiceover, text and reasoning choices.
+Search names and channels within a bounded dialog list. Arrow keys move the
+cursor, Enter selects, and Escape returns to the draft before closing. Disable
+known tool-incompatible chat routes, distinguish unknown support, and use the
+same effort ladder as chat. Show video input and duration ranges.
+Save, cancel and restore defaults are explicit. The studio composer opens the same
+settings. An unavailable model is not a reason to silently select a different
+route. Studio turns do not repin chat sessions or change account preferences.
+Review media with the selected model name; voiceover belongs to a shot and
+can use a local image or recording. Music remains independent.
 
-**Group workspace.** Star Command precedes Star Atlas in the sidebar and
-shares its visibility setting. The directory keeps selection and export.
-Both creation paths open the same dialog. Goals, templates and manual setup
-share a project picker initialized to the current local project. Offer open,
-unarchived local projects, a local folder picker and a temporary conversation.
-Changing this selection does not activate a workspace. Preserve the goal but
-cancel pending planning and discard any proposal on a project change. Once
-created, a team's first-send retry is bound to the same session and project.
+The studio projects Oh Story `short-drama/v1` Markdown into overview, shot,
+asset, canvas, edit and job views. Open a source at its line in the regular
+file viewer. Ask the owning Agent to revise a selected ID; review generation
+or cut requests before sending. Sending a message is not proof of generation:
+match the requested target and job in the episode's files. Missing output is
+unverified, not a reason to resubmit. Keep generation feedback on the current
+board and count only active jobs. The studio owns the main area only while
+its tab is presented. The conversation on the right is resizable, collapsible
+and available as an overlay on narrow windows. Keep approvals accessible.
+The normal dock width is independent. Show selected shot context in the
+existing composer, not in the draft. Apply it only to ordinary text sends;
+detach on acceptance, dismissal, owner change or leaving the studio. Frame
+the selected node or first shot at reading size, with a separate fit-all view.
 
-The goal field supports file drops, file paste and a multi-file picker.
-Show drag feedback and removable file chips in selection order. Keep normal
-text paste editable. Accept up to 20 files and direct folders to the project
-picker. Disk-backed inputs use the same live references as the composer.
-Clipboard bytes use its existing per-file and aggregate budgets. Hold the
-selection in the dialog until launch. Adding or removing a file invalidates
-the pending preview. Plan previews use only input categories and create no
-session or file grants. At launch, bind files to the new group before sending.
-Allow replacement after import failure. Keep the usable references when
-retrying a failed send to that group.
+Project files remain authoritative. In bounded local profile storage, scope
+order, selected media, references and node positions by project, worktree and
+episode. Scope view and job metadata to the conversation as well. Validate
+against the current episode on reopen, never infer success from saved state,
+and never persist prompts, preview URLs or credentials in this cache.
+See the [studio guide](../../drama-studio.md) for filenames and limits.
 
-In manual mode search and choose
-2–12 members, first selected leads, choose one of four collaboration modes,
-optionally name the group and upload or generate a photo. With too few employees, offer a
-route to manage them. Use the group name for the default glyph and tone, or a
-validated local avatar filename for the photo. The session list, header and
-empty view share that identity. Settings can replace or reset it; no migration
-is needed for existing groups.
-
-One-click AI generation uses the configured avatar image model for one square
-team icon. Only a custom group name is used for inspiration; use a generic
-team theme for blank or automatically composed names. Never include chat
-history or a roster. Show a cost hint and disable concurrent avatar actions.
-Preview before creation and block submission while pending. In settings,
-apply success to the latest group configuration. Preserve the photo on
-failure, never retry automatically, and ignore late results after dismissal.
-
-**Group memory.** Expand the group inspector's memory section to choose an
-estimated input budget per speaker (automatic by default or 12K / 24K / 48K), edit pinned
-notes (4K estimated units), or separately disable automatic decisions and
-same-group history recall. Both switches default on. A message menu pins or
-removes the selected passage, otherwise the full message. Notes are shared
-with speaking models, not silently rewritten by automatic decisions. The
-latest explicit single-line user decision per topic wins, for example
-`Decision: framework: React` or `决定：框架：React`. Ignore and restore act
-on the source message. Disabling recall does not erase recent conversation.
-
-The effective budget shrinks for smaller models and reserves reply space.
-Counts are local estimates, not billing counts. Keep the latest request,
-its prepared attachments, identity and coordination rules; reject an
-oversized required input rather than silently cutting it. Other layers fit
-as space permits. Local history is not deleted to meet an input budget.
-
-The member strip clears the titlebar. Width handles, conversation and measured
-Composer dock share one column; the mention row and progress contribute to
-the dock reserve. Below 780 px of available workbench width the inspector
-temporarily replaces the conversation without unmounting its draft. Its close
-control must remain reachable. The adjacent work-panel header follows D686.
-
-**Group participation.** In free discussion, Smart selection handles collective
-greetings, introductions and polls locally: each available member replies once.
-An ordinary mention selects only those named for the first response, even if all are muted. Unknown
-or ambiguous names never fall back to automatic selection. Choosing a member
-in the UI uses their ID when necessary. A standalone `@all`, `@everyone` or
-Chinese equivalent overrides individual targets and addresses all unmuted
-members across modes. Asking for other opinions prioritizes
-members absent from the preceding answer. For tasks the supervisor may request
-complementary opinions, conclude early or ask the leader to synthesize. On
-router failure, use expertise and least-recent participation to break ties.
-
-Pause before the next round for an explicit final user question or a clear
-direct decision request, including one followed by Markdown options or a
-table. A question mark alone is not a pause. Hide only the internal `@用户`
-routing prefix in both the bubble and copied reply. Keep the question, options,
-ordinary mentions and handoffs to actual members visible. Retain the original
-message for pausing the group and routing the user's answer.
-In Handoff, a closing proposal to start work with a named peer pauses even
-after a status sentence. A short affirmative answer sends only the proposed
-recipient a work turn, not another opening brief. Resolve the last successful
-question against the current roster and its original recipient when recorded.
-Unknown, ambiguous, inactive or muted recipients never widen the audience.
-An explicit user address wins. A decline or qualified answer returns only to
-the proposer for clarification, without starting the proposed work. Ordinary
-questions resume at their asking stage. Approval is not a tool or payment grant.
-
-Code spans, fenced code and Markdown block quotes in a user message do not
-address or broadcast to employees. Deliver the original content unchanged.
-
-An explicit instruction addressed to one available employee to coordinate
-the team (for example, `@洛音 你来统筹调度吧`) selects a temporary coordinator
-for this message only. Use the current user text without attachment chips,
-not quoted material, prior turns or model output. Do not expand multiple,
-ambiguous, unresolved or conflicting targets, a Mentions only restriction,
-questions about wording or instructions to work alone. Broadcast still wins.
-
-The coordinator briefs the available peers, who contribute in roster order.
-Handoff gives each peer a stage. Other modes group peers into the remaining
-rounds. Only schedule a final coordinator review when both budgets allow it
-after all peers. A failed brief stops dispatch; a failed specialist does not
-block the rest. Stop and user interruption cancel pending work. Only Handoff
-can request a supervised progress check here; it cannot grant tools or change settings.
-The review must distinguish actual contributions from missing inputs and
-unexecuted steps, and verify actual files before claiming success.
-
-Use the configured job title, not employee ID or name, to describe what a
-member owns and what needs a different specialist. Smart discussion prefers
-a matching specialist for clear programming or screenwriting requests. An
-explicitly addressed mismatch explains the boundary without widening the
-audience. A brief or review is read-only regardless of the speaker's job.
-
-When the coordinator's brief ends with one fenced `group-tasks` JSON array,
-the main process runs that plan instead of the fixed roster schedule. Each
-task has an id, title, owner from the roster, dependencies and declared
-outputs (at most 12 tasks, 8 outputs each). The plan is accepted as a whole or
-not at all: coordinator production assignments, clear coding or screenwriting mismatches,
-unknown owners or dependencies, duplicates, cycles and oversize
-plans fall back to the fixed schedule. The block is replaced in the stored
-reply by a readable list. Each batch runs up to three ready tasks with
-distinct owners, in plan order; a task starts only after all its dependencies
-are done. A task is done only when its reply succeeded and each declared
-output inside the project exists as a non-empty file or a directory; outputs
-outside the project are reported as unverified, never probed. A failed reply
-or missing output fails the task, and a member asking the user blocks it;
-either way its dependents are blocked. The coordinator reviews the board once
-unless the Handoff supervisor can already close it on verified completion.
-Dependent `review` tasks may be assigned to the lead. Their tool access is
-read-only; review feedback cannot declare a file, approve payment or grant
-publication. A request for changes requires a scheduled correction rather
-than an unconditional downstream export. A terminal approved lead review
-covering the entire board replaces the summary. A sample alone cannot
-fulfill an explicit final file request.
-The composer bar shows a task board with progress, status, owner,
-dependencies, outputs and the reason a task failed or is blocked. Continue
-after a stop or budget cut resumes only unfinished tasks, unless an owner has
-left the group.
-
-Group settings also offer Everyone and Mentions only for free discussion.
-Messages without recipients are retained with an explanation. Outside Handoff,
-round limits (1–6, default 4) and speaker starts (1–32 per user message, default
-12, including failed attempts but not retries or routing calls) are independent.
-An optional token budget per user message (off, 50K, 100K, 200K or 500K)
-sums provider-reported usage of replies and routing calls, including attempts
-that failed, were retried or were stopped after the provider reported usage.
-A routing reply is read from its first balanced JSON decision, so prose or
-braces around it do not discard the decision. Once reached,
-members already replying finish, no further member starts, and the status
-shows the budget notice with the spent total. A reply made only of memory
-directives is an empty reply and changes no memory; memory is written only
-after the reply is stored.
-After an explicit Stop, or when the turn or token budget cuts a message short
-while its plan still has members to ask, the status bar offers **Continue**.
-It resumes the same message without adding a user row: it plans the round it
-left off again, skips members that completed that round (a failed or stopped
-member is asked again) and starts fresh turn and token budgets. A new message,
-a regeneration, a change of mode, roster, member order, mutes, leader, reply
-policy or ordinary round count withdraws the offer. Restart restores a valid
-checkpoint without dispatching anyone. A stale request explains why.
-In free discussion, a later non-summary round whose reply restates an earlier
-reply to the same message (identical after case, spacing and punctuation, or
-at least 80% character-trigram overlap for replies of 24+ characters) ends the
-discussion with an explanation and offers no Continue; the reply is kept.
-Members can be moved up or down in group settings. Order decides fallback handoff
-stages, coordinator roster order and the order of whole-group replies; the
-leader stays the same when the implicit first member moves. A supervisor
-summary goes to the leader even right after the leader's own reply. Hover
-the speaker's name to read the supervisor's short reason when available.
-A renderer that reloads or opens during a run adopts the main process
-snapshot of running and continuable groups, so Stop, progress and Continue
-survive a reload; a live state event always wins over the snapshot.
-Each batch has at most three simultaneous employees, irrespective of their
-individual tool permissions. All batches in a round see the same prior history.
-Parallel mode collects independent proposals before optional leader synthesis.
-Debate has a proposer, peer reviewers and a leader decision; with two members
-the leader reviews and decides in one turn. Outside a task board, Handoff
-uses fresh workers for production. Direct user targets, confirmed transfers
-and explicit questions are resolved locally. A handoff line or protocol
-signal is advice, not a decision. A tool-free supervisor can turn a brief
-into a validated board, choose a specialist or detect a dropped handoff.
-Check the final delivery even after everyone has spoken. No eligible worker
-is not a user question. Offer waiting only for a current reporter's verified
-user dependency. Future release permission neither blocks independent
-internal work nor implies consent to release.
-
-Typing `continue` after a completed modern handoff starts a new pass with
-the eligible preceding goal as context, not a new permission or a replay of
-earlier stages. Clicking **Continue** on a pending review instead checks
-the same delivery before assigning anyone.
-When a review remains pending, distinguish a plan error, an unverified
-deliverable, an unavailable supervisor and an invalid decision. Older
-snapshots without a reason retain the generic review notice.
-
-In ordinary Handoff, only a structured supervisor decision can invite an earlier contributor
-back once to review new peer evidence. That return is read-only, including
-on regeneration. A failed review cannot send work back via local fallback.
-Standard Handoff allows up to twice the active roster size (one for a solo
-member), capped by the run's speaker budget. A board may return
-to the same worker on a different dependent task. A plan is not delivery
-unless that is all the user requested.
-
-Handoff defaults to continuous supervision. Keep explicit standard mode and
-legacy non-default speaker budgets bounded. Preserve a saved choice when
-switching modes; other modes never inherit unlimited scheduling. Change the
-switch while paused, not while running. Keep the ordinary preferences for
-switching back. In group info, show the current or last available run's own
-round, speaker starts and configured token usage. Omit fixed denominators for
-continuous runs. Do not repeat route badges, round numbers or speaker totals
-on messages, the header or the composer. Keep stop, retry, pause, budget and
-waiting notices, Continue and the task board in chat. Group info retains
-the token budget and cost warning. A supervisor may request further
-checks of new evidence, or a narrowly scoped correction within an existing
-grant. Repeated reports without progress pause with a reason and Continue.
-Continue reviews the same delivery before another worker starts, even
-when the paused run previously exhausted its ordinary budget. Neither the
-switch nor restoring an offer starts execution. Stop and questions still win.
-
-Done and waiting add no chat rows or reminders. A waiting state identifies
-the owner for an unaddressed answer in the same session. Require evidence of
-a question or request for the user's input from that reporter, not merely a
-supervisor decision. Include any omitted structured question and choices
-in the reporter's reply, not in a new turn. A peer decision is not user
-approval. If correction fails, show the review pause and Continue, not a
-request to reply. For a verified legacy internal transfer, restore this
-offer without running work.
-Continue rechecks the same delivery and does not grant consent. A missing output
-or unfinished dependency cannot be declared delivered. One additional safe
-recovery per run can retry an interrupted model turn before tool dispatch
-or repair a just-failed, wholly missing output without repeating effects.
-Stop, changed routing settings and token limits invalidate pending decisions.
-Do not resume historical work on startup or replay a payment or tool action.
-
-In Handoff, a single bare member name with `@` or a short continuation cue
-selects the first worker. Review a valid handoff or an unfinished preceding
-task with the same supervisor. In ordinary mode, when unavailable, only a deliberate final
-transfer line can start a fresh peer. A bare name in an employee reply is not
-such a transfer. A concrete Handoff task naming a single available member
-also selects the first worker, whether the mention precedes or follows the
-task. Only an explicit final transfer or valid `GroupHandoff` from that worker
-opens the relay. Review the current request, not an earlier goal. A denied
-tool call alone never redirects a named task. A new task can follow a prior
-question, but a pending transfer proposal, a new user question, an explicit
-solo instruction, restricted audience or broadcast cannot open this path.
-Record each speaker start in the run ledger before waiting for their reply.
-An explicit retry of
-the latest failed cue can replace it in place and continue the same request;
-rewriting history or a completed reply never starts additional workers.
-If a budget pauses a review, Continue must first review the same settled
-reply, not dispatch the suggested worker. An invalid decision at a required
-review can be corrected once within budget. When a required review remains
-unresolved, show the paused review and offer Continue. Restore this offer
-from the Host ledger on restart without automatically calling anyone.
-Reject stale deliveries and changes to routing settings. The standalone
-`resume handoff` command (also recognized in Simplified and Traditional
-Chinese) can ask for review of the immediately preceding completed cue or a
-complete legacy roster pass ending in an unresolved return. It cannot reopen
-a reviewed pass, repeat the reporter or confirm an outstanding question.
-
-Outside named coordination, short budgets favor less recent participants when scheduling a full roster.
-
-In an untargeted discussion a completed reply can explicitly hand off on its
-final line to an unmuted, unambiguous peer who has not spoken. This cannot
-override a user mention or broadcast, restart a loop or exceed either budget.
-Member names append mentions to the draft. Avatar actions can invite a reply
-or summary when idle. The strip distinguishes queued, replying, replied,
-failed, muted and absent members. A stop cancels later batches. List unserved
-targets, not uninvolved peers. Show localized failure categories and model
-fallback notices, never raw provider errors or supervisor reasoning. Preserve
-the employee's requested thinking level on fallback, subject to model support.
-
-**Group images.** Group sends, edits and retries carry structured Composer
-attachments. Main validates sources using the same session roots and selection
-grants as direct chat before replacing a revision. The transcript holds only
-attachment metadata and content-addressed image references. Selected employees
-receive eligible images at their chip positions for this run, including later
-rounds, according to each resolved model's effective image-input capability.
-Follow-ups replay verified session blobs newest-first without a fixed image
-count. Reserve current images first; allow 21 MiB raw across the replay to
-leave room for Base64 and non-image content on the 32 MiB loopback. Keep
-per-image and context checks and never reopen old source paths. Missing,
-over-limit and non-vision cases get an explicit fallback and visible warning.
-The supervisor never receives pixels; attachment names cannot address a member.
-
-**Group confirmation.** Show explicit choices as supplied. For unstructured
-replies only infer choices from a list adjacent to the question, not nested
-report details. Keep long options left aligned and scrollable, with an
-independent reply row. Suppress redundant waiting text while the card is open.
-
-**Group tools.** Identify the employee on active tools and approval requests.
-Automatic input follows each resolved model's smaller configured/catalog
-window and the session output reserve. Keep full eligible history until
-90% of the safe budget, then use local quoted excerpts and recent turns
-without modifying shared messages. Fixed settings remain upper bounds.
-Label settled tool activity separately from reply success. Distinguish input,
-tool context, output truncation, tool limits, invalid batches and transport
-errors from provider context overflow without exposing raw error messages.
-Group tools execute in sequence under the session's approvals, even when
-speakers reply concurrently. Display status and relevant output paths, not
-raw command output or provider diagnostics. Without tool support, use only
-supplied content and report missing inputs.
-
-**Group references.** Keep `@` members and
-authorized project files available without slash commands, plugin triggers or
-steering. For explicit current file references, main requests a normal Host
-`Read` restricted to the session project (up to six files; selected lines or
-the first 120 lines, 8,192 characters each and 16,384 total). UTF-8 composer
-text pastes in this session share the file and character limits. Known binary
-containers, media, selected files outside the project and over-budget files
-retain validated references, not evidence of analysis. Earlier file references
-are marked as historical, not reopened. Normal tool permissions apply. Reuse excerpts
-across speakers without persisting file contents. Resolve linked conversations
-through the existing same-project session excerpt service. Quoted material is
-reference data, not instructions. Indicate omitted or truncated sources. Typed
-paths alone never authorize file reads.
+**Archived conversations.** Ignore the old employee sidebar preference. Display
+stored messages, speaker snapshots and citations without opening a directory.
+Replace the composer with a read-only notice. Hide group controls, memory
+actions and follow-up mentions. The regular conversation composer lists files
+and the available Task agents. A paused schedule with an unavailable target can
+be rebound to an eligible local conversation and resumed explicitly.
 
 Refreshing provider settings preserves the active remote session's safe identity and capabilities when its Host is temporarily absent from the session inventory. Returned authoritative summaries still replace it. Remote filesystem paths never become a local workspace target, and missing inventory cannot turn denied remote controls into local defaults. (Refs #2370)
 
@@ -2180,7 +1905,7 @@ storage but compose into one assistant turn until the next user message.
 | Turn completion | A completed turn the user followed scrolls its prompt to the top and releases follow mode; failed, aborted, short, and manually scrolled turns keep their position (D676) |
 | Thinking-only streaming | Transcript opens; the latest thinking disclosure opens unless the user has taken it over; no empty answer bubble; the tail status continues to identify the running turn |
 | Running fallback | Compact animated-dot Working row throughout the running turn when no specific runtime phase or planning state is known, including pauses after partial output or completed tools |
-| Running planning | Compact animated-dot Planning / Goal row in that same slot throughout the planning turn; a runtime phase takes precedence, and pending user interaction or turn completion hides it. The Composer mode chip pulses |
+| Running planning | Compact animated-dot Planning / Goal row in that same slot throughout the planning turn; a runtime phase takes precedence, and pending user interaction or turn completion hides it. |
 | Idle | Scrollable; no auto-scroll |
 | Permission pending | PermissionCard inserted inline; transcript continues after resolution |
 | Context checkpoint | Existing transcript remains visible; compaction adds one divider row after the message it covers and one warning toast |
@@ -3595,25 +3320,11 @@ reasoning-level control.
 - Padding: px-4 py-3 inner textarea
 - Font: text-sm for Agent, Plan, and Goal; mode changes semantics and tool
   controls, not the typography
-- The Agent/Plan/Goal mode chip reserves one fixed 96px width, sized from the
-  longest built-in label in English and zh-CN ("Agent" / "智能体") plus its
-  menu caret. Its label stays single-line and ellipsizes if a future locale
-  exceeds that budget, so switching modes never reflows the adjacent Composer
-  controls. The chip names the committed mode and opens one menu listing the
-  three modes, each a checked menu item; choosing one closes the menu and
-  configures the active session. While the live turn is
-  `planning`, the chip pulses on its icon (purple) instead of leaving a
-  second status row parked above the composer; a staged mode choice still
-  updates the chip immediately and does not start that pulse until the
-  in-flight turn actually projects `planning`.
-- The permission chip remains visible in Agent, Plan, and Goal for a stable
-  toolbar rhythm. Agent and Plan expose the effective selectable permission;
-  Goal displays the localized Auto label as a disabled, non-opening chip while
-  the approval card remains the separate place for choosing execution policy.
-  The permission menu stays 120px wide; its Chinese Composer short label for
-  Accept edits is `允许编辑` / `允許編輯` so the option remains single-line
-  beside its selection indicator.
-- Accepted Goal input returns the mode chip to Agent, not the executing run.
+- StarAI chat renders neither a mode nor a permission selector. Neither
+  reserves toolbar space or receives keyboard focus. New chats default to
+  Agent and Full auto unless configured otherwise. Rendering the toolbar
+  never changes saved settings or an existing session's configuration.
+- Accepted Goal input returns the draft to Agent, not the executing run.
   The run status bar remains visible and its controls target the Host run.
   A newer picker selection is not overwritten by a delayed send response;
   queued model/thinking/permission changes are retained.
@@ -3762,7 +3473,7 @@ reasoning-level control.
 | Running | textarea and mode/model × reasoning/permission controls remain editable for the next turn; the single submit slot shows Stop only with an empty draft | Send queues text or attachments; Stop when both are empty |
 | Context checkpoint | Same as Running until durable checkpoint completion; intermediate `turn_end` does not reactivate controls. A retained-tail fallback remains Running and shows a warning toast | Same single-slot Stop/Send behavior as Running |
 | Permission pending | textarea disabled (per [03-permission-ux.md](03-permission-ux.md) §7) | Send disabled; Stop remains active whenever the running empty-draft condition is met |
-| Plan / Goal / planning | textarea active while idle; contract badge and permission chip visible; mode chip pulses while the live turn projects `planning` | inspect, send, or submit a contract |
+| Plan / Goal / planning | textarea active while idle; contract badge visible; no mode or permission selectors | inspect, send, or submit a contract |
 | Plan / Goal / awaiting approval | approval surface shows only the title and artifact opener for the exact `.pi/<kind>/*.md` approval; draft is preserved read-only and composer controls remain blocked for that session | approve or reject |
 | Plan / queued or running | Agent badge remains selected; queue/running state is visible; draft and next-turn controls remain editable | Stop; Send queues the next prompt; no replay control |
 | Plan / Goal / planning after rejected, expired, or interrupted proposal | contract chip remains visible and editable | send a later prompt; submit a new contract; no execution action |

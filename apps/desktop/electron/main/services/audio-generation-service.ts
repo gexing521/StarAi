@@ -153,7 +153,7 @@ function parse(raw: unknown) {
   return { kind: "generate", ...generationInput(value) } as const;
 }
 
-async function envelope(response: Response): Promise<Args> {
+export async function audioEnvelope(response: Response): Promise<Args> {
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     const message = response.status === 403 ? "Audio generation is unavailable for this account."
@@ -169,9 +169,11 @@ async function envelope(response: Response): Promise<Args> {
 export function createAudioGenerationTool(options: {
   dataDir: string;
   getHost: () => Pick<HostProcess, "call"> | null;
+  studioRoot?: (sessionId: string) => string | undefined;
   getStarAi: () => Pick<StarAiAccount, "studioAudio"> | undefined;
 }): LocalToolHandler {
   return async ({ sessionId, toolCallId, args, signal: parent }) => {
+    const studio = options.studioRoot?.(sessionId);
     let taskId: string | undefined;
     const signal = AbortSignal.any([parent, AbortSignal.timeout(VIDEO_GENERATION_TIMEOUT_MS)]);
     try {
@@ -180,7 +182,7 @@ export function createAudioGenerationTool(options: {
       const api = await options.getStarAi()?.studioAudio();
       if (!api) throw new AudioError("STARAI_LOGIN_REQUIRED", "Sign in to StarAI.");
       if (input.kind === "models" || input.kind === "voices") {
-        const data = await envelope(await (input.kind === "models" ? api.models(signal) : api.voices(input.query, input.offset, input.limit, signal)));
+        const data = await audioEnvelope(await (input.kind === "models" ? api.models(signal) : api.voices(input.query, input.offset, input.limit, signal)));
         api.check();
         return { ok: true, content: input.kind === "models" ? { kind: "audio-models", models: data.models }
           : { kind: "audio-voices", voices: data.voices, total: data.total, offset: data.offset } };
@@ -197,7 +199,7 @@ export function createAudioGenerationTool(options: {
       if (input.kind === "generate") {
         const { session } = await host.call<{ session?: { projectPath?: string } }>("session.get", { id: sessionId, messageLimit: 1 });
         if (!session) throw new AudioError("SESSION_NOT_FOUND", "Session unavailable.");
-        const roots = { dataDir: options.dataDir, scratchPath: dir.path, projectPath: session.projectPath };
+        const roots = { dataDir: options.dataDir, scratchPath: dir.path, projectPath: studio ?? session.projectPath };
         const form = new FormData();
         const images = input.image ? await imageInputLoader(roots)([input.image]) : [];
         const load = mediaInputLoader({ ...roots, imageBytes: images[0]?.bytes.length ?? 0, signal });
@@ -215,31 +217,15 @@ export function createAudioGenerationTool(options: {
         // Stable across duplicate delivery, even when the submission response is lost.
         taskId = `audio_${createHash("sha256").update(JSON.stringify([sessionId, toolCallId])).digest("hex").slice(0, 48)}`;
         form.set("client_request_id", taskId);
-        dto = await envelope(await api.submit(form, signal));
+        dto = await audioEnvelope(await api.submit(form, signal));
       } else {
         taskId = input.id;
-        dto = await envelope(await api.get(taskId, signal));
+        dto = await audioEnvelope(await api.get(taskId, signal));
       }
-      for (;;) {
-        signal.throwIfAborted();
-        api.check();
-        if (dto.kind !== "audio" || typeof dto.id !== "string" || !generationPattern.test(dto.id) ||
-            typeof dto.model !== "string" || !models.includes(dto.model) ||
-            (generationPattern.test(taskId) ? taskId !== dto.id : dto.client_request_id !== taskId)) {
-          throw new AudioError("INVALID_RESPONSE", "Unexpected audio task.");
-        }
-        const id = dto.id;
-        taskId = id;
-        if (dto.status === "completed" || dto.status === "succeeded") {
-          const count = Array.isArray(dto.result_urls) ? dto.result_urls.length : 0;
-          const files = await saveAudioFiles(dir, count, index => api.download(id, index, signal), api.check, signal);
-          return { ok: true, content: { kind: "generated-audio", model: dto.model, taskId, files,
-            ...(typeof dto.billed_amount === "number" ? { billedAmount: dto.billed_amount } : {}) } };
-        }
-        if (["failed", "cancelled", "canceled"].includes(String(dto.status))) throw new AudioError("AUDIO_FAILED", "Audio generation failed or was cancelled.");
-        await delay(5000, undefined, { signal });
-        dto = await envelope(await api.get(id, signal));
-      }
+      const result = await waitForAudio(api, taskId, dto, signal, id => { taskId = id; });
+      const files = await saveAudioFiles(dir, result.count, index => api.download(result.id, index, signal), api.check, signal);
+      return { ok: true, content: { kind: "generated-audio", model: result.model, taskId, files,
+        ...(typeof result.billedAmount === "number" ? { billedAmount: result.billedAmount } : {}) } };
     } catch (error) {
       const login = record(error) && error.errorCode === "STARAI_LOGIN_REQUIRED";
       const errorCode = login ? "STARAI_LOGIN_REQUIRED" : parent.aborted ? "MEDIA_CANCELLED" : signal.aborted ? "MEDIA_TIMEOUT"
@@ -249,4 +235,26 @@ export function createAudioGenerationTool(options: {
       return { ok: false, isError: true, errorCode, content: { kind: "audio-generation-error", message, errorCode, ...(taskId ? { taskId } : {}) } };
     }
   };
+}
+
+export async function waitForAudio(api: Awaited<ReturnType<StarAiAccount["studioAudio"]>>, taskId: string,
+  dto: Args, signal: AbortSignal, onId?: (id: string) => void) {
+  for (;;) {
+    signal.throwIfAborted();
+    api.check();
+    if (dto.kind !== "audio" || typeof dto.id !== "string" || !generationPattern.test(dto.id) ||
+        typeof dto.model !== "string" || !models.includes(dto.model) ||
+        (generationPattern.test(taskId) ? taskId !== dto.id : dto.client_request_id !== taskId)) {
+      throw new AudioError("INVALID_RESPONSE", "Unexpected audio task.");
+    }
+    taskId = dto.id;
+    onId?.(taskId);
+    if (dto.status === "completed" || dto.status === "succeeded") {
+      const count = Array.isArray(dto.result_urls) ? dto.result_urls.length : 0;
+      return { id: taskId, count, model: dto.model, billedAmount: dto.billed_amount };
+    }
+    if (["failed", "cancelled", "canceled"].includes(String(dto.status))) throw new AudioError("AUDIO_FAILED", "Audio generation failed or was cancelled.");
+    await delay(5000, undefined, { signal });
+    dto = await audioEnvelope(await api.get(taskId, signal));
+  }
 }

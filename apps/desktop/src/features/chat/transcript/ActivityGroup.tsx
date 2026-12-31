@@ -25,21 +25,12 @@ import {
   PROVIDER_RETRY_MAX_RETRIES,
   resolveSubagentStyle,
 } from "@pi-desktop/shared";
-import type {
-  AssistantActivityItem,
-} from "../../../lib/assistant-turns";
+import { subagentRunsEqual, type AssistantActivityItem } from "../../../lib/assistant-turns";
 import {
-  messageThinking as thinkingText,
-  subagentRunsEqual,
-} from "../../../lib/assistant-turns";
-import {
-  delegationRoster,
-  delegationRosterSummary,
   collectDelegationStatuses,
   collectDelegationTimings,
   delegationTimingBounds,
   isDelegationActivityItem,
-  lifecycleKindOf,
   summarizeSubagentActivity,
   type SubagentOutcome,
   type SubagentTiming,
@@ -47,7 +38,6 @@ import {
 import {
   formatToolDuration,
   getToolAction,
-  getToolSummary,
 } from "../../../lib/tool-display";
 import { IconChevronRight, IconCircleAlert, IconSparkles, IconWorkflow } from "../../../components/icons";
 import {
@@ -362,7 +352,6 @@ export const ActivityGroup = memo(function ActivityGroup({
   const renderedItems = <ActivityItems
     items={items}
     isActive={isActive}
-    live={live}
     delegateItems={delegateItems}
     delegationStatuses={delegationStatuses}
     delegationTimings={delegationTimings}

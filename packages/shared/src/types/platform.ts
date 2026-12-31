@@ -61,6 +61,8 @@ export type UpdateState = {
   preference: UpdatePreference;
   defaultPreference: UpdatePreference;
   automaticSupported: boolean;
+  /** A macOS administrator must approve an explicit restart, not a passive quit. */
+  requiresAdminRestart?: boolean;
   /** Manual-mode banner is shown once for each discovered version. */
   manualReminder?: boolean;
   status: UpdateStatus;

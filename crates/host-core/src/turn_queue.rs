@@ -134,14 +134,7 @@ pub fn push(db: &Database, input: QueuedTurnInput) -> Result<QueuedTurn> {
         }
     }
     let conn = db.conn();
-    let session_exists: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
-        params![input.session_id],
-        |row| row.get(0),
-    )?;
-    if !session_exists {
-        return Err(anyhow!("session not found: {}", input.session_id));
-    }
+    crate::sessions::require_direct_session(db, &input.session_id)?;
     if let Some(key) = input.idempotency_key.as_deref() {
         let existing = conn
             .prepare_cached(&format!(
@@ -230,13 +223,19 @@ pub fn push(db: &Database, input: QueuedTurnInput) -> Result<QueuedTurn> {
 /// entries first in click order, then the rest by `position`.
 pub fn list(db: &Database, session_id: Option<&str>) -> Result<Vec<QueuedTurn>> {
     let conn = db.conn();
+    // Keep legacy queue rows on disk, but never feed them back to Agent Host.
+    let executable = format!(
+        "{SELECT} WHERE EXISTS (
+        SELECT 1 FROM sessions s WHERE s.id = turn_queue.session_id AND s.session_kind = 'direct'
+    )"
+    );
     let entries = match session_id {
         Some(session_id) => conn
-            .prepare_cached(&format!("{SELECT} WHERE session_id = ?1 {ORDER_BY}"))?
+            .prepare_cached(&format!("{executable} AND session_id = ?1 {ORDER_BY}"))?
             .query_map(params![session_id], row_to_entry)?
             .collect::<rusqlite::Result<Vec<_>>>()?,
         None => conn
-            .prepare_cached(&format!("{SELECT} ORDER BY session_id ASC, (priority IS NULL) ASC, priority ASC, position ASC"))?
+            .prepare_cached(&format!("{executable} ORDER BY session_id ASC, (priority IS NULL) ASC, priority ASC, position ASC"))?
             .query_map([], row_to_entry)?
             .collect::<rusqlite::Result<Vec<_>>>()?,
     };
@@ -395,6 +394,30 @@ mod tests {
             permission_mode: "ask".into(),
             start_goal: false,
         }
+    }
+
+    #[test]
+    fn retired_chats_preserve_queued_entries_without_restoring_them() {
+        let (_dir, db, id) = open_with_session();
+        push(&db, input(&id, "pending", None)).unwrap();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET session_kind='employee' WHERE id=?1",
+                [&id],
+            )
+            .unwrap();
+        assert!(push(&db, input(&id, "another", None)).is_err());
+        assert!(list(&db, None).unwrap().is_empty());
+        assert!(list(&db, Some(&id)).unwrap().is_empty());
+        let content: String = db
+            .conn()
+            .query_row(
+                "SELECT content FROM turn_queue WHERE session_id=?1",
+                [&id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(content, "pending");
     }
 
     #[test]

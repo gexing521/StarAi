@@ -2,6 +2,19 @@ export * from "./studio-video-models.js";
 /** Shared contracts for StarAI default media generation (images & videos). */
 
 export const STARAI_DEFAULT_IMAGE_MODEL = "gpt-image-2.6-sunburst" as const;
+
+export const STUDIO_VOICE_MODELS = ["starai-doubao-seed-audio-1-5-reference", "starai-doubao-seed-audio-1-5"] as const;
+export const CANVAS_DEFAULT_MODELS = {
+  image: STARAI_DEFAULT_IMAGE_MODEL,
+  video: "minimax-h3",
+  voice: STUDIO_VOICE_MODELS[0],
+  modelId: "gpt-6.3-astra",
+} as const;
+
+export function canvasVideoModels(ids: readonly string[]) {
+  return ids.filter(id => id !== "minimax_h3_768p");
+}
+
 export const STARAI_DEFAULT_VIDEO_MODEL = "minimax_h3_768p" as const;
 
 export const STARAI_STUDIO_IMAGE_MODELS = [

@@ -436,15 +436,15 @@ test("a deleted target blocks run and resume but leaves the task editable for re
     const detail = await render(server, "/src/features/scheduled/ScheduledTaskDetail.tsx", "ScheduledTaskDetail", {
       task, runs: [], selectedRunId: null, running: false, busy: false, now: NOW, locale: "en",
     });
-    assert.match(detail, /target conversation was deleted/);
+    assert.match(detail, /target conversation is unavailable/);
     assert.match(detail, /<button[^>]*disabled[^>]*>Run now<\/button>/i);
     assert.match(detail, /<button[^>]*disabled[^>]*>Resume<\/button>/i);
     assert.match(detail, /<button(?![^>]*disabled)[^>]*>Edit task<\/button>/i);
     const editor = await render(server, "/src/features/scheduled/ScheduledEditor.tsx", "ScheduledEditor", {
       task, projects: [], currentWorkspacePath: "", busy: false,
     });
-    assert.match(editor, /Target group/);
-    assert.match(editor, /Create a team in Star Command first/);
+    assert.match(editor, /Target conversation/);
+    assert.match(editor, /No local conversations available/);
     assert.match(editor, /<button[^>]*disabled[^>]*>Save task<\/button>/i);
   });
 });

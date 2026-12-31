@@ -49,6 +49,7 @@ export type TurnStartRequest = {
   sessionId: string;
   content: string;
   startGoal?: boolean;
+  studio?: import("@pi-desktop/shared").StudioTurnModels;
   sessionMessageId?: string;
   /** Client-chosen id for the durable user row (D288); the runtime mints one otherwise. */
   userMessageId?: string;
@@ -96,6 +97,7 @@ export type QueuedTurnRecord = {
   principalSubject: string;
   content: string;
   startGoal?: boolean;
+  studio?: import("@pi-desktop/shared").StudioTurnModels;
   sessionMessageId?: string;
   /** Client-chosen id for the durable user row (D288). */
   userMessageId?: string;

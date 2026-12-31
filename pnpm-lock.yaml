@@ -216,6 +216,9 @@ importers:
       '@biomejs/biome':
         specifier: ^2.5.13
         version: 2.5.13
+      '@electron/asar':
+        specifier: 3.4.1
+        version: 3.4.1
       '@pi-desktop/plugin-devkit':
         specifier: workspace:*
         version: link:packages/plugin-devkit

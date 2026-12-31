@@ -24,6 +24,7 @@ export type ShutdownState = {
   shutdownComplete: boolean;
   shutdownPromise: Promise<void> | null;
   relaunchOnExit?: boolean;
+  relaunchArgs?: string[];
   quitting: boolean;
   quitConfirmed: boolean;
   closeBehavior: CloseBehavior;
@@ -50,7 +51,7 @@ export type ShutdownDependencies = {
   pluginViews: Pick<PluginViewHost, "dispose">;
   /** Composer suggestions still waiting for an answer at quit (ADR 0333). */
   composerSuggestion?: Pick<ComposerSuggestionRelay, "dispose">;
-  updater: Pick<AppUpdaterController, "dispose" | "isInstallingUpdate">;
+  updater: Pick<AppUpdaterController, "dispose" | "isInstallingUpdate" | "deferMacInstallForRelaunch">;
   logger: Pick<Logger, "app">;
   confirmQuitDialog: () => Promise<boolean>;
   isSystemPermissionRelaunch?: () => boolean;
@@ -247,8 +248,12 @@ export function registerShutdownHandlers({
     })();
 
     const releaseQuit = () => {
-      if (state.relaunchOnExit && typeof app.relaunch === "function") {
-        app.relaunch();
+      // Decide at the end of teardown: a second launch may arrive while
+      // sessions are draining. An explicit installer already owns relaunch.
+      if ((state.relaunchOnExit || state.relaunchArgs) && !updater.isInstallingUpdate() && typeof app.relaunch === "function") {
+        updater.deferMacInstallForRelaunch();
+        if (state.relaunchArgs) app.relaunch({ args: state.relaunchArgs });
+        else app.relaunch();
       }
       if (typeof app.releaseSingleInstanceLock === "function") {
         app.releaseSingleInstanceLock();

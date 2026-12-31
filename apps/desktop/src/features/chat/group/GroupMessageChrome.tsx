@@ -4,12 +4,9 @@ import { useTranslation } from "react-i18next";
 import { EmployeeAvatar } from "../../../components/employees/EmployeeAvatar";
 import { cx } from "../../../components/ui";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
-import { useAppStore } from "../../../stores/app-store";
-import { insertGroupMention } from "./GroupChatHeader";
 
 export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) {
   const { t } = useTranslation();
-  const activeSessionId = useAppStore((s) => s.activeSessionId);
   const snap = message.senderSnapshot;
   if (!snap) return null;
 
@@ -57,16 +54,6 @@ export function GroupMessageIdentityHeader({ message }: { message: UiMessage }) 
           </span>
         ) : null}
       </div>
-
-      {activeSessionId ? (
-        <button
-          type="button"
-          className="group-msg-followup"
-          onClick={() => insertGroupMention(activeSessionId, snap.displayName, snap.employeeId)}
-        >
-          {t("groupChat.message.mentionFollowUp")}
-        </button>
-      ) : null}
     </div>
   );
 }

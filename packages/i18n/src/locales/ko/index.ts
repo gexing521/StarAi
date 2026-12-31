@@ -1,7 +1,9 @@
-import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
+import { historyEn } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const ko = {
+  drama: en.drama,
+  dramaBoards: en.dramaBoards,
   worktree: {
     menu: { group: "Git" },
     newIsolatedSession: "새 격리 세션",
@@ -218,6 +220,8 @@ export const ko = {
     upToDate: "최신 버전을 사용 중입니다.",
     available: "버전 {{version}}을(를) 사용할 수 있습니다.",
     requiredDetail: "현재 StarAI {{current}} 버전을 사용하고 있습니다. 계속 사용하려면 {{minimum}} 이상의 버전을 설치하세요.",
+    installFailed: "업데이트를 완료하지 못했습니다. 다시 시도하거나 공식 웹사이트에서 StarAI를 다운로드하세요.",
+    restartWithApproval: "관리자 승인이 필요합니다. 업데이트하려면 다시 시작하세요. 일반 종료 시에는 설치되지 않습니다.",
     downloading: "업데이트 다운로드 중… {{percent}}%",
     downloaded: "버전 {{version}}을(를) 설치할 준비가 되었습니다.",
     restart: "다시 시작하여 업데이트",
@@ -245,7 +249,6 @@ export const ko = {
     pluginMarket: "플러그인 마켓",
     home: "홈",
     newTask: "새 작업",
-    employees: employeesEn.employees.title,
     newProject: "새 프로젝트",
     projects: "프로젝트",
     remoteProjects: "원격",
@@ -385,6 +388,7 @@ export const ko = {
     emptyTitleInProject: "{{project}}에서 무엇을 만들어 볼까요?",
     emptyTitleTemporary: "무엇을 임시로 탐색해 볼까요?",
     emptyTitleTemporaryScoped: "무엇을 {{scope}} 탐색해 볼까요?",
+    archivedConversation: "보관된 대화는 읽기 전용입니다.",
     temporaryScope: "임시로",
     placeholder: "StarAI에 무엇이든 도움을 요청하세요",
     placeholderHome: "무엇이든 물어보세요",
@@ -1142,7 +1146,7 @@ export const ko = {
     sidebarModules: "사이드바 모듈",
     sidebarModule: {
       newTask: "새 작업",
-      employees: employeesEn.employees.title,
+      drama: "무한 캔버스",
       scheduled: "예약됨",
       pluginMarket: "플러그인 마켓",
       pinnedSessions: "고정된 세션",
@@ -2451,6 +2455,7 @@ sklm: {
     close: "위젯 닫기",
   },
   panel: {
+    drama: "드라마 스튜디오",
     title: "작업 패널",
     subagent: "서브에이전트",
     subagentTask: "작업",
@@ -3456,19 +3461,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       dismiss: "닫기",
     },
   },
-  ...employeesEn,
-  groupChat: {
-    ...employeesLocaleSlice("ko").groupChat,
-    participation: {
-      ...employeesEn.groupChat.participation,
-      reviewIssues: {
-        plan: "인계 일시 중지: 작업 배정 또는 의존성이 올바르지 않습니다. 계속하면 마지막 결과물을 다시 검토합니다.",
-        delivery: "인계 일시 중지: 최종 결과가 아직 확인되지 않았습니다. 계속하면 마지막 결과물을 다시 검토합니다.",
-        unavailable: "인계 일시 중지: 결과물 검토를 일시적으로 사용할 수 없습니다. 계속하면 마지막 결과물을 다시 검토합니다.",
-        decision: "인계 일시 중지: 검토에서 올바르지 않은 응답이 반환되었습니다. 계속하면 마지막 결과물을 다시 검토합니다.",
-      },
-    },
-  },
+  ...historyEn,
 } satisfies EnglishCatalog;
 
 export default ko;

@@ -2,7 +2,12 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 16 as const;
 export const APP_ID = "com.starailink.desktop";
 export const APP_NAME = "StarAI";
-export const APP_VERSION = "0.0.30";
+export const APP_VERSION = "0.0.31";
+
+/** The profile library never inherits an ordinary project. */
+export type WorkbenchView = { projectPath: null };
+export type WorkbenchTarget = { entry: string; canvasId: string | null; disconnected: boolean };
+export type WorkbenchBinding = { entry: string; canvasId: string; sessionId: string | null };
 
 export const APP_MENU_COMMANDS = [
   "newTask",
@@ -316,6 +321,12 @@ export const IPC = {
     remoteHostSyncProviders: "pi-desktop/remoteHost/syncProviders",
     starAiLogin: "pi-desktop/starai/login",
     starAiCatalog: "pi-desktop/starai/catalog",
+    workbenchView: "pi-desktop/starai/workbench-view",
+    workbenchBind: "pi-desktop/starai/workbench-bind",
+    workbenchGenerate: "pi-desktop/starai/workbench-generate",
+    workbenchSettled: "pi-desktop/starai/workbench-settled",
+    workbenchCancel: "pi-desktop/starai/workbench-cancel",
+    studioVideoModels: "pi-desktop/starai/studio-video-models",
     starAiActivate: "pi-desktop/starai/activate",
     starAiSetVideoModel: "pi-desktop/starai/set-video-model",
     starAiLogout: "pi-desktop/starai/logout",
@@ -459,28 +470,6 @@ export const IPC = {
     subagentSetScope: "pi-desktop/subagent/setScope",
     subagentSetBuiltinEnabled: "pi-desktop/subagent/setBuiltinEnabled",
     subagentReveal: "pi-desktop/subagent/reveal",
-    employeesPickKnowledgePaths: "pi-desktop/employees/pickKnowledgePaths",
-    employeesKnowledgeIndex: "pi-desktop/employees/knowledge/index",
-    employeesKnowledgeSearch: "pi-desktop/employees/knowledge/search",
-    employeesKnowledgeRead: "pi-desktop/employees/knowledge/read",
-    employeesMemoryGet: "pi-desktop/employees/memory/get",
-    employeesMemorySave: "pi-desktop/employees/memory/save",
-    employeesGenerateAvatar: "pi-desktop/employees/avatar/generate",
-    employeesPickAvatarFile: "pi-desktop/employees/avatar/pick",
-    employeesExportBundle: "pi-desktop/employees/bundle/export",
-    employeesPreviewImportBundle: "pi-desktop/employees/bundle/previewImport",
-    employeesConfirmImportBundle: "pi-desktop/employees/bundle/confirmImport",
-    groupDecisions: "pi-desktop/group/decisions",
-    groupActivity: "pi-desktop/group/activity",
-    groupProposeLearning: "pi-desktop/group/learning/propose",
-    groupApplyLearning: "pi-desktop/group/learning/apply",
-    groupPlanGoal: "pi-desktop/group/plan-goal",
-    groupCancelGoal: "pi-desktop/group/cancel-goal",
-    groupSend: "pi-desktop/group/send",
-    groupStop: "pi-desktop/group/stop",
-    groupRegenerate: "pi-desktop/group/regenerate",
-    groupContinue: "pi-desktop/group/continue",
-    groupStates: "pi-desktop/group/states",
     marketRefresh: "pi-desktop/market/refresh",
     marketSearch: "pi-desktop/market/search",
     marketBrowse: "pi-desktop/market/browse",
@@ -550,6 +539,8 @@ export const IPC = {
   event: {
     /** Main completed a foreground StarAI setup check; the shell owns the model picker. */
     starAiSetupRequired: "pi-desktop/starai/event/setupRequired",
+    workbenchTarget: "pi-desktop/starai/event/workbenchTarget",
+    workbenchStopped: "pi-desktop/starai/event/workbenchStopped",
     starAiDirectoryStatus: "pi-desktop/starai/event/directoryStatus",
     pluginChanged: "pi-desktop/event/pluginChanged",
     /** Progress of an install or update, while it is still running. */
@@ -566,7 +557,6 @@ export const IPC = {
     pluginLauncherShown: "pi-desktop/pluginLauncher/event/shown",
     agentMessage: "pi-desktop/agent/event/message",
     agentQueueChanged: "pi-desktop/agent/event/queueChanged",
-    groupStateChanged: "pi-desktop/group/event/stateChanged",
     hostStatus: "pi-desktop/app/event/hostStatus",
     toast: "pi-desktop/app/event/toast",
     /**

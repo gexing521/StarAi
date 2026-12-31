@@ -275,10 +275,10 @@ fn capture_subagents(
 ) -> Result<(Vec<PortableEntity>, ResourceMap)> {
     let mut result = Vec::new();
     let mut resources = BTreeMap::new();
-    for record in st.user_subagents.list()? {
+    for record in st.user_subagents.list_for_sync()? {
         let bytes = st
             .user_subagents
-            .read(&record.id)?
+            .read_for_sync(&record.id)?
             .map(|(_, body)| body.into_bytes())
             .ok_or_else(|| anyhow::anyhow!("subagent disappeared while capturing"))?;
         let resource_id = object_id(key, &bytes);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import {
   defaultEmployeeAvatarGlyph,
   defaultEmployeeAvatarTone,
@@ -6,35 +6,23 @@ import {
   normalizeEmployeeAvatarImage,
   starterPortrait,
   type EmployeeAvatarTone,
-  type EmployeeProfile,
   type SessionSummary,
 } from "@pi-desktop/shared";
-import { useEmployeesStore } from "../../stores/employees-store";
 import { cx } from "../ui";
-
-export type AvatarMemberLike = {
-  id: string;
-  displayName: string;
-  avatarTone?: EmployeeAvatarTone;
-  avatarGlyph?: string;
-  avatarImage?: string;
-};
 
 export function EmployeeAvatar({
   tone,
   glyph,
   image,
   employeeId,
-  size = "md",
-  title,
+  size,
   className,
 }: {
   tone: EmployeeAvatarTone;
   glyph: string;
   image?: string;
   employeeId?: string;
-  size?: "xs" | "sm" | "md" | "lg" | "xl";
-  title?: string;
+  size: "xs" | "sm";
   className?: string;
 }) {
   const primary = employeeAvatarUrl(image);
@@ -53,13 +41,12 @@ export function EmployeeAvatar({
         showImage && "emp-avatar--image",
         className,
       )}
-      title={title}
-      aria-hidden={!title}
+      aria-hidden="true"
     >
       {showImage ? (
         <img
           src={src}
-          alt={title ?? ""}
+          alt=""
           className="emp-avatar-img"
           draggable={false}
           onError={() => setFailed({ primary, fallback: src === fallback ? fallback : undefined })}
@@ -71,48 +58,9 @@ export function EmployeeAvatar({
   );
 }
 
-export function EmployeeAvatarCluster({
-  members,
-  size = "sm",
-  max = 3,
-  className,
-}: {
-  members: readonly AvatarMemberLike[];
-  size?: "xs" | "sm" | "md";
-  max?: number;
-  className?: string;
-}) {
-  const visible = members.slice(0, max);
-  const extra = Math.max(0, members.length - visible.length);
-
-  return (
-    <span
-      className={cx(
-        "emp-avatar-cluster",
-        size === "xs" && "emp-avatar-cluster--xs",
-        className,
-      )}
-    >
-      {visible.map((m) => (
-        <EmployeeAvatar
-          key={m.id}
-          tone={m.avatarTone ?? defaultEmployeeAvatarTone(m.id)}
-          glyph={m.avatarGlyph ?? defaultEmployeeAvatarGlyph(m.displayName, m.id)}
-          image={m.avatarImage}
-          employeeId={m.id}
-          size={size}
-          title={m.displayName}
-        />
-      ))}
-      {extra > 0 ? <span className="emp-avatar-cluster-more">+{extra}</span> : null}
-    </span>
-  );
-}
-
-export function GroupAvatar({ title, image, size = "sm" }: {
+function GroupAvatar({ title, image }: {
   title: string;
   image?: string;
-  size?: "xs" | "sm" | "md" | "lg" | "xl";
 }) {
   return (
     <EmployeeAvatar
@@ -120,36 +68,19 @@ export function GroupAvatar({ title, image, size = "sm" }: {
       image={normalizeEmployeeAvatarImage(image)}
       glyph={defaultEmployeeAvatarGlyph(title, "group")}
       tone={defaultEmployeeAvatarTone(title || "group")}
-      size={size}
+      size="xs"
     />
   );
 }
 
 export function SessionIdentityBadge({ session }: { session: SessionSummary }) {
-  const isSpecial = session.sessionKind === "employee";
-  const employees = useEmployeesStore((s) => s.employees);
-  const loaded = useEmployeesStore((s) => s.loaded);
-
-  useEffect(() => {
-    if (isSpecial && !loaded) {
-      void useEmployeesStore.getState().ensureLoaded();
-    }
-  }, [isSpecial, loaded]);
-
-  const byId = useMemo(() => {
-    const map = new Map<string, EmployeeProfile>();
-    for (const emp of employees) map.set(emp.id, emp);
-    return map;
-  }, [employees]);
-
   if (session.sessionKind === "employee" && session.employeeId) {
-    const emp = byId.get(session.employeeId);
-    const tone = emp?.avatarTone ?? defaultEmployeeAvatarTone(session.employeeId);
+    const tone = defaultEmployeeAvatarTone(session.employeeId);
     const glyph =
-      emp?.avatarGlyph ?? defaultEmployeeAvatarGlyph(session.title, session.employeeId);
+      defaultEmployeeAvatarGlyph(session.title, session.employeeId);
     return (
       <span className="sidebar-session-identity" data-session-kind="employee">
-        <EmployeeAvatar employeeId={session.employeeId} tone={tone} glyph={glyph} image={emp?.avatarImage} size="xs" />
+        <EmployeeAvatar employeeId={session.employeeId} tone={tone} glyph={glyph} size="xs" />
       </span>
     );
   }
@@ -157,7 +88,7 @@ export function SessionIdentityBadge({ session }: { session: SessionSummary }) {
   if (session.sessionKind === "group" && session.groupConfig?.memberIds?.length) {
     return (
       <span className="sidebar-session-identity" data-session-kind="group">
-        <GroupAvatar title={session.title} image={session.groupConfig.avatarImage} size="xs" />
+        <GroupAvatar title={session.title} image={session.groupConfig.avatarImage} />
       </span>
     );
   }

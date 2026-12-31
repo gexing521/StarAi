@@ -128,8 +128,6 @@ it.each([true, false])("gates audio, including free previews, before local execu
   const result = await sidecar.call<{ ok: boolean }>("probe", { method: "tools.execute", params });
   expect(result.ok).toBe(allowed);
   expect(calls).toEqual(allowed ? ["tools.execute", "audio"] : ["tools.execute"]);
-  await expect(sidecar.executeGroupTool({ ...params, mode: "plan" }, new AbortController().signal)).rejects.toThrow("unavailable");
-  expect((await sidecar.executeGroupTool(params, new AbortController().signal)).ok).toBe(allowed);
 });
 
 it("aborts an authorized audio download without another execution", async () => {

@@ -105,7 +105,6 @@ function harness(realCatalog) {
     enrichProvider: (provider) => provider,
     listRuntimeProviders: async () => [],
     enrichProviderList: async (result) => result,
-    bindingForModel: () => undefined,
   });
   const handler = handlers.get(IPC.invoke.providersLookupModel);
   assert.equal(typeof handler, "function", "lookup handler is not registered");

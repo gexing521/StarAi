@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { register } from "node:module";
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -319,7 +319,7 @@ test("continuation authority survives only on the registered object", () => {
 });
 
 test("the catalog reads, validates, writes and deletes user modes in its own directory", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "pi-modes-"));
+  const dir = await mkdtemp(join(await realpath(tmpdir()), "pi-modes-"));
   try {
     const changes = [];
     const catalog = createModeCatalogService({ dir, onChanged: (next) => changes.push(next) });
@@ -434,7 +434,7 @@ test("remove releases the active turn to a YAML return mode without discarding t
 });
 
 test("a user mode whose name differs from its directory is read, saved and deleted in place (#2202)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "pi-modes-"));
+  const dir = await mkdtemp(join(await realpath(tmpdir()), "pi-modes-"));
   try {
     const source = "---\nname: review\nlabel: Review\npermission: contract\n---\nReview only.\n";
     await mkdir(join(dir, "my-review", "templates"), { recursive: true });
@@ -467,7 +467,7 @@ test("a user mode whose name differs from its directory is read, saved and delet
 });
 
 test("a new mode id never overwrites another mode that lives in that directory (#2202)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "pi-modes-"));
+  const dir = await mkdtemp(join(await realpath(tmpdir()), "pi-modes-"));
   try {
     const other = "---\nname: other\npermission: contract\n---\nOther.\n";
     await mkdir(join(dir, "review"), { recursive: true });
@@ -484,7 +484,7 @@ test("a new mode id never overwrites another mode that lives in that directory (
 });
 
 test("the catalog channel rescans the directory and announces the change (#2203)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "pi-modes-"));
+  const dir = await mkdtemp(join(await realpath(tmpdir()), "pi-modes-"));
   try {
     const changes = [];
     const catalog = createModeCatalogService({ dir, onChanged: (next) => changes.push(next) });

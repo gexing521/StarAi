@@ -56,7 +56,7 @@ import {
 } from "./work-panel-window";
 import { InflightCheckpointer } from "@pi-desktop/host-runtime";
 import { withGitBranch } from "./workspace-git";
-import { hasSingleInstanceLock, isDevelopmentBuild, isStarAiPreview } from "./installation";
+import { hasSingleInstanceLock, isDevelopmentBuild } from "./installation";
 import { getStorageBootstrap } from "./storage/bootstrap";
 import { createPlanUiProbe } from "./plan-ui-probe";
 import { registerIpcHandlers } from "./ipc/register";
@@ -393,7 +393,6 @@ const {
   listRuntimeProviders,
 } = providerCatalogRuntime;
 
-const employeeMemorySessions = new Map<string, string>();
 const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   getPendingStarAiSync: () => starAi?.pendingDirectorySync(),
   recoverStarAiDirectory: () => starAi?.recoverDirectory(),
@@ -404,7 +403,6 @@ const createdSessionLaunchRuntime = createSessionLaunchRuntime({
   userMcp,
   plugins,
   sessionProjects,
-  employeeMemorySessions,
   dataDir,
   vendorOAuth,
   modelsDevCatalog,
@@ -883,7 +881,6 @@ const sidecarRuntime = createSidecarRuntime({
   pluginActiveInProject,
   currentNetworkProxy,
   getStarAi: () => starAi,
-  employeeMemorySessions,
   computerCursorOverlay,
   publishComputerGrant,
   requestComputerConsent: computerConsentBroker.request,
@@ -1027,7 +1024,7 @@ function registerIpc() {
     activeToolCalls, activeToolCallKey,
     restartForStorage: () => {
       shutdownState.quitConfirmed = true;
-      app.relaunch({ args: [...process.argv.slice(1).filter((arg) => arg !== "--pi-managed-storage"), "--pi-managed-storage"] });
+      shutdownState.relaunchArgs = [...process.argv.slice(1).filter((arg) => arg !== "--pi-managed-storage"), "--pi-managed-storage"];
       app.quit();
     },
     traySessions: applicationLifecycle!.traySessions,
@@ -1075,7 +1072,6 @@ function registerIpc() {
     beginTranscriptRewrite: eventPersistence.beginTranscriptRewrite,
     forgetTranscriptRewriteHistory: sessionCoordination.forgetTranscriptRewriteHistory,
     recordTurnStart: sessionCoordination.recordTurnStart,
-    registerGroupToolTurn: sessionCoordination.registerGroupToolTurn,
     observePersistedUserMessage,
     stripWinLongPrefix,
     normalizeSettings,
@@ -1093,7 +1089,6 @@ function registerIpc() {
     enrichProvider,
     listRuntimeProviders,
     enrichProviderList,
-    bindingForModel,
     agentExtensions,
     activeUserSkills,
     pluginActiveInProject,

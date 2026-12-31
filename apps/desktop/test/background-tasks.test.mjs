@@ -50,7 +50,10 @@ const i18nEn = await readFile(
 
 test("the Bash schema advertises runInBackground and the tool description explains when to use it", () => {
   assert.match(runtime, /runInBackground: Type\.Optional\(\s*Type\.Boolean/);
-  assert.match(runtime, /runInBackground: true for long-lived processes/);
+  assert.match(
+    runtime,
+    /Set runInBackground: true only when the process should survive turn aborts and timeouts\. It returns backgroundTaskId immediately\./,
+  );
 });
 
 test("the runtime forwards runInBackground on a Bash tools.execute call", () => {

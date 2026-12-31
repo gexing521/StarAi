@@ -1,6 +1,6 @@
 import {
   BASH_PATCH_FAILURE_KEY, isPatchCommand, MAX_MUTATION_RECOVERY_FAILURES,
-  mutationTerminationAdvice, RECOVERABLE_MUTATION_ERROR_CODES,
+  mutationTerminationAdvice, mutationTerminationMessage, RECOVERABLE_MUTATION_ERROR_CODES,
 } from "./mutation-recovery.js";
 
 type FailureHistory = { attempts: number; graces: Set<string> };
@@ -10,6 +10,19 @@ export type MutationTermination = {
   target: string;
   lastErrorCode?: string;
 };
+
+export function mutationTerminationError({ kind, target, lastErrorCode }: MutationTermination) {
+  return {
+    code: "MUTATION_RETRY_BUDGET_EXHAUSTED",
+    message: mutationTerminationMessage(kind, target, lastErrorCode),
+    retriable: true,
+    details: {
+      kind,
+      ...(lastErrorCode ? { lastErrorCode } : {}),
+      recovery: mutationTerminationAdvice(kind, lastErrorCode),
+    },
+  };
+}
 
 type Recovery = { hint: string; termination?: never } | { termination: MutationTermination; hint?: never };
 const NO_RETRY = new Set(["PERMISSION_DENIED", "TOOL_DENIED", "TOOL_ABORTED", "TURN_ABORTED"]);

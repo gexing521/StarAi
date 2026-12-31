@@ -21,7 +21,7 @@ text. Do not add a second draft owner, fork, annotation or side chat.
 Use the existing attachment envelope with `kind: "quote"`, an empty path/ref
 and literal `text`. Main checks the shape and a combined limit of 65,536
 UTF-16 code units before attachment resolution. The immutable excerpt is not
-a file or session reference. The runtime and group employee projector add
+a file or session reference. The runtime adds
 escaped context blocks after parsing the question and locating inline images.
 Do not use the excerpt for routing, permission grants or local lookups.
 This separation protects application dispatch, not against every possible

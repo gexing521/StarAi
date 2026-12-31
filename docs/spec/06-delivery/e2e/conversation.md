@@ -1,420 +1,31 @@
 # E2E Scenarios: Conversation and Sessions
 
-## E2E-EMPLOYEES-creative-crews
+## E2E-ARCHIVE-retired-employees
 
-Boot a fresh isolated profile offline without visiting Star Atlas. Verify
-twelve current staff are available with no install action. Keep all four retired
-records and sixteen portrait paths available for history, without creating the
-retired profiles on first run. Upgrade a partial roster and refresh edited, pinned and disabled owned
-profiles once. Verify that unrecognized same-name files survive even with
-an old receipt. Race an update and verify that a restart retries it. Remove a current starter and verify
-restart does not recreate it. Using a simulated authorized account, verify all
-twelve current roles and all four retired IDs route only to the live GPT top
-grant in direct sessions, group speakers and delegates. Check exact, `[推荐]`
-and `-高速` groups; reject VIP/lookalike, disabled and unbound groups. Preserve
-explicit choices, employee pins and fallback lists. Verify new-employee `max`,
-lower-effort editing, and launch at each model's highest supported level. Simulate
-creation failures and verify no partial group; retry without overwriting staff.
-Verify current portraits decode. Create the four templates and check their
-rosters in order (4, 4, 3, 3), leaders and modes; decision needs no developer,
-and both production handoffs end in engineering. Check narrow and wide layouts.
-Verify missing custom portraits fall back correctly; preserve user-created employees
-and same-version edits. Test a renamed starter import image.
+Start with sixteen employee documents and an ordinary custom role. Verify
+that startup leaves the documents intact and the active registry lists only
+the custom role. Launch a direct chat with an explicit provider and reasoning
+level. Verify both settings and all five enabled coding roles survive. Disable
+one built-in and verify its slot becomes available to a custom role.
+
+Open archived employee and group conversations and read the stored replies.
+Verify the sender identity and citations remain visible. Check that prompt,
+regenerate, mentions, queue admission and scheduled dispatch cannot reactivate
+the old roles. Rebind a paused task to a direct chat and resume explicitly.
+
+Coverage includes employee-session-launch.test.mjs, employees-ui.test.mjs,
+group-chat-ui.test.mjs, group-routines.test.mjs and the Host registry,
+session, queue and scheduling tests.
 
 ## E2E-COMPOSER-literal-paths
 
-In a local chat and a group, paste a Chinese directory ending in `/`, a quoted
+In a local chat, paste a Chinese directory ending in `/`, a quoted
 filename with spaces and a long name. In both themes check the icon, ellipsis,
 full-path tooltip and remove control. Accept a directory and keep typing to find
 a child. Click a label to edit, delete it, undo and send. Check the raw draft,
 caret and sent text including surrounding spaces; literal text alone creates
 no attachment. Check IME, ordinary mentions, URLs and remote sessions.
 Coverage: `composer-literal-paths.test.mjs` and `composer-deep-file-search-user-path.test.mjs`.
-
-## E2E-GROUP-public-summary
-
-Directly mention an employee. Simulate a public summary before any answer,
-a tool round, an interrupted draft and an accepted reply. Verify the member
-header remains, the process opens while active, and a retry does not append
-to the failed draft. Fold and expand, disable Show thinking, then reopen with
-it enabled. Check the saved summary, answer-only Copy, separate peer history,
-Stop and failed regeneration. Repeat with no summary and with opaque or raw
-reasoning only: no invented text, replay signature or empty disclosure.
-Coverage: `group-orchestrator.test.mjs`, `group-chat-ui.test.mjs`,
-`group-employee.test.ts`, `one-shot-complete.test.ts`.
-
-## E2E-GROUP-employee-tools
-
-Check all starters and the New employee editor default to `auto`. Lower a
-permission, restart, and verify the choice survives; verify original defaults
-refresh on the next version without restoring deleted employees or changing custom profiles.
-With an isolated Host, scripted provider and local workspace, have the lead
-read the input, a technical peer write, edit and run a command, and the lead
-read back the actual file. Check the same profile as an executor, an opening
-brief, a retry and a reviewer. A director cannot run commands and a writer can
-save a scene but not a script executable. Explicitly ask an engineer to author
-dialogue: expect a scope explanation without silent reassignment. Probe a
-synthetic MP3 with a technical worker, mux an MP4 beside it and verify audio
-and video streams when FFmpeg is available. Deny and allow individual actions;
-interrupt a pending approval, a running command and a simulated media job.
-Check cancellation, duplicate suppression, privacy and failed-response replay.
-No live generation. Coverage: `group-tools.test.mjs`, `group-employee.test.ts`,
-`employee-session-launch.test.mjs`, `creative-crew-user-path.test.mjs`.
-
-## E2E-GROUP-turn-ownership
-
-Try upgrading a direct chat mid-turn: the action is disabled, stale requests
-are rejected and Stop still controls the original turn. Upgrade after it
-settles. Ask a member for a choice, reload and restart; only the current
-unanswered question is restored. Answer it and check that even an old ledger
-record cannot revive the question. In the learning panel, use a disabled
-project skill shadowing a global skill. Verify the approval updates only the
-reviewed scope, preserves activation and rejects an intervening edit or a
-same-name creation. Coverage: `group-image-ipc.test.mjs`,
-`group-orchestrator.test.mjs`, `group-learning.test.mjs` and Host tests.
-
-## E2E-GROUP-goal-delivery
-
-In an isolated profile, enter a goal from Star Command. Simulate a tool-free
-planner. Check that planning alone creates no session; cancel, edit the goal
-and change projects while it is pending. Reject late responses. Preview the
-steps, dependencies and file outputs, reassign two steps to the same specialist
-and choose another reviewer. Block self-review. Retry a failed send without
-creating another group. Also launch directly from a goal without previewing.
-
-Select another open project and a new folder without changing the active
-workspace. Check that the selected project is used for preview and creation,
-and a temporary selection never inherits it. Test a drawing with a single
-fenced JSON response from a chat endpoint that rejects forced JSON mode
-and unsupported effort. Use the bundled GPT-6.3 Astra entry and verify
-that the temporary team's tool-free planning request uses low.
-Ask for a self-contained HTML page with inline SVG in a temporary team
-while another project is visible. First return an invalid owner or a missing
-output. Verify one automatic correction on the same provider, no session or
-scratch creation at preview, qualified worker options, and an independent
-reviewer. Check that no engineer, a second invalid response, timeout,
-rate limit and model errors show distinct localized guidance.
-
-Use native Write and Read for HTML and a separate SVG. Verify files land
-only in the owning scratch directory and the visible project is untouched.
-Stop during review and continue without another write. Reject redirected
-roots, old files, empty files, directories, and files removed or replaced
-during review. Open the approved HTML in the side browser, download a
-byte-identical copy, and check the file actions after reloading the team.
-A missing file must not open a similarly named file in another directory.
-
-Drop a video, paste a screenshot and pick a spreadsheet. Check drag feedback,
-order, duplicate and limit handling, removal, ordinary text paste and
-cancellation of a stale plan. Only bounded categories reach preview. Verify
-native file grants belong to the new team, an inaccessible input blocks the
-send, and retry reuses the team and already imported files. With a simulated
-image service, check the assigned artist can use a verified reference for
-one requested 4K edit and the independent reviewer stays read-only.
-
-Run a scripted group. Verify the original goal, visible running tasks, no
-second planning pass and a single independent read-only synthesis. Reject
-unavailable assignments and duplicate starts. Stop and continue without
-repeating finished work. Do not approve a missing or unchanged output or
-silently turn a rejection into delivery. Existing manual groups still work.
-Coverage: `group-workspace.test.mjs`, `group-goal.test.mjs`,
-`group-image-ipc.test.mjs`, `group-task-board.test.mjs`, `group-tools.test.mjs`,
-`group-chat-ui.test.mjs` and `group-activity.test.mjs`.
-
-## E2E-GROUP-workspace
-
-Open Star Command next to Star Atlas. Choose manual setup. Check the member guidance, minimum
-selection, first-member leadership, default title and optional avatar. Create
-the group and verify one identity across the session badge, header and empty
-view. Change the photo and restore the default in settings. Also check the
-employee-page entry retains selected members and its existing export action.
-
-With a simulated image provider, generate a group icon before creation. Check
-the cost hint, pending lock, single request, draft and saved filename. Blank
-names must not send member names. In settings verify a title-only request,
-preservation of an intervening topic edit, failure without replacement or
-automatic retry, manual replacement and reset, and dismissal before completion.
-Check the controls in English, Simplified Chinese and Traditional Chinese.
-
-With twelve members, open `@`, select a project file and check the inline
-chip. No slash commands should appear. Resize the chat beside the work panel.
-Verify the last message, member menu, mention row, editor and drawer controls
-are reachable. On narrow layouts close the full-width inspector and resume the
-draft. Compare the titlebar on both sides of the panel in light and dark mode.
-Check localized fallback, missing-vision, failure and unserved-member notices.
-Coverage: `group-workspace.test.mjs`, `group-chat-ui.test.mjs`, `sidebar-height.test.mjs`.
-
-## E2E-GROUP-memory
-
-With a scripted provider, cut a tool call after one successful write. Confirm
-one recovery from the receipt, one write, and no partial tool dispatch. Cut
-twice and check the output-limit notice, distinct tool activity label and
-missing-peer handoff without private details. Repeat with an oversized batch.
-
-Send a history longer than 20 messages and 96K estimated tokens to two
-employees with different windows. Only the one crossing the shared 90%
-trigger should compact. Verify the latest request, pins and recent work
-survive, and the source messages stay intact. Run over 16 tool rounds and
-a batch over 32 calls with scripted responses. Check tool availability,
-paired receipts, cancellation and replay protection after compaction.
-
-Open group settings, expand memory, switch from automatic to 12K and back,
-save a note, reject an oversized draft, ignore and restore a decision, then
-disable each automatic source. Right-click a selection and a multi-paragraph
-message to pin and remove each. Confirm existing participation settings and
-avatar actions still work. With simulated speakers check the final projected
-input against the smaller model window, including images. A required request
-that does not fit fails before speaker completion. Oversized supervisor input
-falls back to local routing. Verify one shared lookup per enabled source per
-run, newer decisions winning, and pinned notes surviving unavailable search.
-Reopen the host database and check isolation, truncation and soft deletion.
-Coverage: `group-workspace.test.mjs`, `group-participation-user-path.test.mjs`,
-`group-orchestrator.test.mjs`, `group-chat.test.ts`, `session_search`.
-
-## E2E-GROUP-participation
-
-In a three-member free discussion send a collective greeting. Expect three
-distinct first-round cards and no supervisor call. Mention two members, then
-ask for other opinions: only the third should answer. Mute that member and
-mention them alone; check that the message remains visible with an explanation
-and nobody else replies. In Mentions only mode, send unaddressed text and
-then use the collective mention. Verify the token preserves the existing draft.
-
-Use a member avatar to request a reply or summary. Check that invitations are
-disabled during a run, statuses settle independently and the draft is preserved.
-Set one round with more than three members, including employees with write
-permissions in individual chats. No more than three run at once; remaining
-members still run unless stopped or capped. Limit two explicit targets to a
-single speaker; only the other target should be named as skipped.
-Switch back to Smart selection. With a simulated supervisor verify the second
-speaker sees the first reply and the host can end early or request a summary.
-
-In Handoff, send a new concrete task ending in a single member mention after
-a prior format question. Have that member pass to a second by final line and
-the second to a third via `GroupHandoff`. Verify review of the current goal,
-one start per assigned worker and the live ledger's round and active speaker
-before each reply. Repeat with a leading mention, an explicit solo request,
-a pending transfer approval, an invalid recipient and a quoted baton. Never
-expand restricted audiences or redirect a denied tool call. With continuous
-supervision unavailable, verify the pause reason and Continue without replay.
-
-In Handoff, select one worker with just a mention, interrupt the response,
-and retry the failed tail. Check one in-place replacement and one supervisor
-review of the new result with the preceding goal and relevant peer evidence.
-Let the simulated supervisor select another worker, recover a missing handoff,
-wait or finish. Verify one run end, no duplicate prompt, no replay on Stop or
-historical edits and no new grants. Without a supervisor, a real final baton
-can continue through the normal budget controls; a quoted example cannot.
-Exhaust either budget before review. Continue must review the settled tail
-before dispatch, or withdraw the offer if the tail changed. Verify with a
-real isolated Host that the failed row keeps its ID and the next worker
-sees the replacement, without automatically replaying a prior write.
-Simulate a worker reporting missing peer inputs with no handoff line.
-Return an ineligible recipient, then one valid decision. Check one correction,
-no worker replay, and the original goal and delivery in both reviews. When
-review still fails, show the localized pause and Continue. Verify Continue
-can close without another employee call. After a restart, explicitly ask to
-resume the last cue and verify the supervisor runs before any fresh worker.
-Check stale tails, questions, limits, ambiguous recipients and Stop.
-Renderer coverage: `group-participation-user-path.test.mjs`.
-Coverage: `group-orchestrator.test.mjs` and `group-tools.test.mjs`.
-
-In a four-member Handoff, send a plain continuation after a production goal.
-Have the lead brief, a peer report, an engineer deliver, and the fourth
-member return a decision to the lead. Verify a fourth supervisor review
-sees the goal and new evidence. A structured return starts a read-only
-fifth turn, followed by another review. Test redirection, explicit wait,
-Stop and closure without another worker. Exhaust the return slots and check
-that a final decision is possible with no candidates. A failed decision or
-budget cut must not treat a proposed return as permission to dispatch.
-
-With an isolated Host, write once and signal a return via `GroupHandoff`.
-Fail review, check `groupRuns.get` for a paused row and reload the v36
-ledger in a fresh orchestrator. No worker starts until Continue reviews
-the exact delivery. Verify the new turn cannot repeat the write and the
-final row is completed. Reopen an old complete roster pass with an explicit
-unresolved return using `resume handoff`; verify review precedes any worker
-and stale, directed, incomplete or already reviewed passes stay closed.
-Coverage: `group-orchestrator.test.mjs`, `group-tools.test.mjs` and the
-terminal ledger assertion in `scripts/e2e-group-chat.mjs`.
-
-Use a four-member group with the historical 12-start default and no saved
-switch. Confirm Handoff goes beyond eight rounds and twelve starts under
-supervision. Check new and historic replies, title and composer for absence
-of round and speaker counters. Confirm model, follow-up, Stop, retry and
-waiting actions remain. Check actual counts and token usage in group info.
-Choose Standard, switch modes and reload. Confirm a saved false and legacy
-custom limits stay bounded, and other modes keep their turn limits.
-
-In Standard mode pause on the eighth delivery, enable continuous Handoff
-in group info and click Continue. Verify review precedes round nine, the
-same message IDs survive, and a scripted goal can close after more than
-twelve additional starts. Check inspector counts without denominators,
-token budget visibility, the running switch lock and ordinary preferences
-after switching back. Repeat with a stalled cycle, Stop, unavailable
-supervision, an explicit question and a stale tail. Complete a task board
-and resume its final review without replaying the plan.
-
-Request a CSV export in continuous Handoff. Have one worker analyze the
-inputs and the lead review them. Reject a second read-only bounce; accept
-a remaining-work board assigning the export to that same worker. Confirm
-one real export, no replay of analysis and no production by the lead.
-Repeat with an unchanged pre-existing file or absent output: do not report
-success or unlock downstream work. Block the free relay and verify that
-Continue rechecks the checkpoint without repeating a speaker.
-
-Using an isolated Host and simulated decisions, exceed sixty deliveries,
-hydrate a fresh orchestrator and verify the original goal and last delivery
-are available before the next worker starts. Check that only a concrete
-correction permits an exact Edit after Read on the assigned project file.
-Reject an unrelated path, an unread change, replay, commands and media.
-Regeneration is read-only. Coverage: `group-participation-user-path.test.mjs`,
-`group-orchestrator.test.mjs` and `group-tools.test.mjs`.
-
-Verify a final explicit handoff can invite a fresh peer but cannot override
-an exclusive audience or loop. In Handoff, have A pass to B and B to D. Verify D
-answers once without C starting. Repeat with a two-turn budget and confirm
-Continue starts only D. Run six members through each structured mode, repeat
-with a short budget and verify rotation. Check a two-person debate ends with
-one review. Simulate a failed model pin, an empty response and a rate limit;
-preserve requested thinking and keep raw provider errors out of the transcript.
-
-Send just a Composer pasted TXT brief, a project LRC and a local MP3 in
-handoff mode. Each speaker receives the brief, lyrics and audio path with no
-missing-file warning or text read of audio. Retry after deleting the audio:
-only the missing reference should degrade. Repeat with LRC and MP3 before
-`@洛音 你来统筹调度吧`
-in an existing seven-member MV crew. With eight or more speaker starts expect the
-director, six specialists in roster order, then the director's review. In
-five-round discussion verify widths 1/2/2/2/1. Check the brief and earlier
-contributions reach later rounds, the lyrics and audio reference remain visible,
-and no routing request or unverified export is implied. With two
-starts verify only the director and first peer run. Fail the director, fail
-one peer, stop mid-batch and send a new targeted question during a run.
-Verify no queued or stale work leaks into the new response. Repeat with
-ordinary, quoted, ambiguous, muted, unknown and Mentions only requests:
-none may widen the recipients. Test stable IDs and a non-leader coordinator.
-
-Run a three-stage handoff with one speaker start. After the first stage the
-status offers Continue; it adds no user row, runs the second stage only and
-offers Continue again until the last stage, after which it disappears. In
-parallel mode stop while one proposal is still streaming: Continue asks only
-that member, then the leader summary. Reload the renderer mid-run and while
-Continue is offered: Stop, progress and Continue return. Change the mode or
-send a new message and confirm the old request can no longer continue.
-While Continue is offered, move a member down in group settings: the offer
-disappears at once, before anyone presses it. With a simulated supervisor,
-make the second speaker echo the first reply with different punctuation: the
-leader closes with a summary under the repetition notice and no Continue; with
-no round left the discussion simply ends. Ask for a summary right after the
-leader replied: the leader still summarizes. Hover the speaker's name on a
-routed reply to read the supervisor's reason.
-
-Have a member end its reply with `@用户 <question>`. The bubble and copied
-reply show the question without the routing prefix, including after reload.
-Mentions of actual group members remain visible. Nobody else starts, the
-status names who is waiting and no Continue or skipped notice appears. Answer
-without a mention: only the asker replies, with no routing request. In a
-handoff pipeline the answer resumes at the asking stage and earlier stages are
-neither repeated nor reported as skipped. A mention still reaches the named
-member while someone waits.
-Repeat at the first handoff stage with a bold direct question followed by
-four bullet choices and no handle. The next speaker must not start before
-the answer. Verify the first member receives the answer as a continuation.
-Repeat with a numbered list or table, a quoted example and a peer handoff.
-
-With a product, design and engineering group, end the design stage with a
-status sentence and a question proposing the engineer. Verify the group
-waits and a short approval starts only that engineer, who can write exactly
-once. Repeat with a refusal, a changed target, a muted or ambiguous recipient,
-an ordinary retry question and a baton across Continue. Attempt a source
-write as a designer: no denied content, troubleshooting or replay; the
-permitted specialist acts independently. Without a specialist, stop.
-
-With multiple authorized services, verify all current starters prefer the
-live GPT top group and `gpt-6.3-astra` for direct, group and delegate
-launches. Check explicit pins and fallbacks after setup, authorization
-revocation, account changes and the independent Flash supervisor.
-Coverage: `employee-routing.test.mjs`, `employee-session-launch.test.mjs`
-and `creative-crew-user-path.test.mjs`.
-
-Use a scripted high-concurrency Flash grant. Verify a ten-second request
-timeout for tool-free decisions in Smart discussion and Handoff,
-untouched worker models, no decision for a confirmed transfer, no routing of
-custom-provider sessions to Flash, and local fallback on invalid selection,
-missing grant or failure. Stop and budget exhaustion prevent the next start.
-Give the lead a prose plan ending in a peer baton. Have Flash return a
-dependency board: run sound and art together, measure after sound, then send
-verification back to sound. Stop and Continue without recreating done tasks.
-Reject cycles, unknown owners, missing outputs marked done, and a second repair.
-Simulate an implicit wait and answer without a mention; only the owner reacts.
-After a modern handoff, type `continue`. Verify the original untargeted
-production goal is available from the first brief and that the brief
-alone cannot complete it. Include future release permission in earlier
-reports and an internal decision in the fourth. Check round labels, no
-wait example or allowed wait, and unchanged reviewer limits in standard
-and continuous mode. A prior edit request cannot grant a new revision.
-Check decision diagnostics for counts and flags, not text or identities.
-Return wait on an internal peer decision. Verify one tool-free correction
-within budget, then a review pause if still unsupported, even with a fresh
-baton. Stop, direct requests for cost approval and GroupAskUser take priority.
-Restart with a v36 supervisor wait on an intact internal transfer. Verify
-no startup writes or calls. Continue must check the same goal and delivery
-before assignment, preserve tool receipts, and reject a changed owner,
-roster, request, ledger or delivery. Never synthesize a user answer.
-Force a pre-tool transport error, recover once inside the same turn, and
-verify no error bubble on success. A stalled directed turn can transfer to a
-fresh eligible peer. Done and wait never add supervisor messages. Verify no
-automatic replay of writes, commands or media after a lost reply.
-Coverage: `employee-routing.test.mjs`, `group-orchestrator.test.mjs`,
-`group-tools.test.mjs`, `group-employee.test.ts`, `group-chat.test.ts`.
-
-Present a preview-only plan and a plan with an intermediate director review
-that incorrectly declares an output. Verify distinct, non-sensitive correction
-codes, preserve the intermediate dependency, deny writes on the review and
-require a verified final export. Pause supervision after the review and
-hydrate a new orchestrator on the same Host. Continue must reuse the settled
-review and upstream receipts exactly once. Reject cyclic tasks, unauthorized
-owners and ambiguous outcomes. A bounded choice retry accepts one listed id
-only, never an arbitrary target, and must respect Stop and budget limits.
-Verify localized review reasons and the legacy generic notice. Coverage:
-`group-decision-contract.test.mjs`, `group-orchestrator.test.mjs`,
-`group-tools.test.mjs`, `group-chat-ui.test.mjs`.
-
-Mix video, office, archive and PDF references with pasted Markdown, CSV,
-JSON, subtitles, SVG and code. Only text consumes excerpt slots. Verify a
-seventh text retains its path and a limit warning; a follow-up must not reopen
-files or report past attachments as missing.
-
-With a scripted coordinator plan in a project, verify independent tasks run
-together, a dependent task waits for its inputs, a missing declared output
-fails its task and blocks dependents, and the board in the composer bar shows
-progress, owners, dependencies and the missing path. Stop mid-board and
-Continue: only unfinished tasks run. An invalid plan keeps the fixed schedule.
-
-Coverage: `group-orchestrator.test.mjs`, `group-task-board.test.mjs`,
-`group-participation-user-path.test.mjs`.
-
-## E2E-GROUP-image-input
-
-Attach a temporary PNG in a group, mention only the designer and ask for a
-review. Check that only the targeted vision-capable model receives the PNG
-with its original bytes, MIME type and position. No base64 should appear in
-persisted messages or UI events. Move the source, retry, edit the caption,
-then remove the attachment: replay must use the saved blob until removal.
-An invalid attachment must not discard the original turn.
-
-Send an image-only message to a mixed group. Confirm text-only and unknown
-models get file references and the supervisor never receives pixels. Check
-that repeated image chips, quoting a path in prior history, another round,
-transient provider retry and oversize fallback preserve position and scope.
-Follow up without reattaching, including after an image-only turn. Verify
-replay uses the saved copy and missing or over-budget images are reported.
-Attach a project file and a line selection; check only permitted Host Read
-excerpts reach the employees, once per source, never in the stored messages.
-Test an ordinary typed path, a denied read, a same-project conversation link
-and a cross-project link. Do not use real user conversations or providers.
-Coverage: `group-participation-user-path.test.mjs`, `group-image-ipc.test.mjs`,
-`group-orchestrator.test.mjs`, `prompt-inline-attachments.test.mjs`.
 
 ## E2E-SUBAGENT-composer-presence
 
@@ -1843,18 +1454,15 @@ folder/mixed-selection behavior. No system clipboard contents are changed.
   (`apps/desktop/test/plugins-page-style.test.mjs`,
   `apps/desktop/test/route-scroll.test.mjs`); full UI scenario Draft
 
-## E2E-088: Composer Agent/Plan/Goal chip updates the session
+## E2E-088: StarAI chat uses defaults without inline mode or permission selectors
 
-- **Preconditions**: Chat route active; a session selected.
-- **Steps**: 1) Click the left-of-input Composer mode chip to enter Plan. 2)
-  Send a prompt that would normally require Write/Edit and observe behavior. 3)
-  Click the same Composer chip to return to Agent. 4) Begin a turn and try to
-  toggle mode mid-run or while a pending Plan approval is visible.
-- **Expected**: The Composer chip updates the active session `mode` (Plan and
-  Goal hard-deny Write/Edit and plugin tools while Bash follows the selected
-  permission mode; Agent allows its normal tools per permission settings). The
-  chip is disabled while a turn or active pending approval exists and re-enables
-  after the session returns idle/planning. No top-bar mode control is rendered.
+- **Preconditions**: A fresh profile and a local test provider.
+- **Steps**: Start a chat, inspect the toolbar before and during a turn, then
+  reopen an existing session configured to ask for permission.
+- **Expected**: The fresh chat uses Agent and effective Full auto. Neither
+  selector appears in the toolbar or its tab order. Attachments, model selection
+  and send/stop remain available as appropriate. Reopening the other session
+  preserves its explicit permission policy.
 - **Specs linked**: `04-ux/08-component-spec.md` (§2, §11),
   `03-runtime/03-tools-and-permissions.md` (§10),
   `03-runtime/04-data-storage.md` (§8)
@@ -2888,10 +2496,6 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 ## E2E-060d: Assistant meta chips, compact context summary, and retry action
 
-- **Group variant**: Open a group where one employee reply totals 512,633
-  tokens over five calls, ending at 119,602 on a 1M model. While the next
-  reply streams without usage, verify the capsule still shows 512.6K and
-  the composer shows 12% used, including after reopening the group.
 - **Preconditions**: A completed visual turn includes modelId and token usage
   across more than one assistant message; another completed assistant message
   has content but no usage. The selected model has a published 1m-class context
@@ -4154,6 +3758,20 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 
 ## E2E-164: Context compaction preserves the active task boundary
 
+- **Request pruning regression:** With a 65,536-token window, return eight
+  bulky Reads together under soft pressure but below the summary threshold.
+  Verify all eight original results reach the next provider request. Restore
+  history with a later successful reply and a stale high usage count. Check
+  that pruning reduces the estimate before the first request, survives another
+  tool turn and does not rewrite stored output or usage. While warm, a small
+  old result must not trigger pruning; a batch must reclaim at least 15% of
+  the safe budget at 82% pressure and then wait three responses. Verify that
+  recovery instructions disappear after the first successful response.
+  Compact during a long CJK plan and check the estimated request includes the
+  summary and bounded supplement. No persistent checkpoint may include the
+  generated supplement. Complete or interrupt the plan, then compact an
+  unrelated task. Neither its request nor its checkpoint may restore that plan.
+
 - **Preconditions**: A provider fixture can complete multiple sequential tasks,
   trigger inline automatic compaction at 90% of `hardLimit` (before the hard
   boundary), exercise an active-turn checkpoint during a tool loop, and restart
@@ -4163,7 +3781,7 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
 - **Steps**:
   1. Complete task A and task B in one session with distinct instructions and
      visible completion replies.
-  2. Advance the context estimate to 91% of `hardLimit`, send task C, and capture
+  2. Keep the post-pruning estimate at 91% of `hardLimit`, send task C, and capture
      the first provider request; assert that compaction is installed first.
   3. Trigger compaction during task D after tool results cross the 90% trigger
      while remaining below the hard limit; capture the follow-up provider
@@ -4178,7 +3796,16 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
   7. In the isolated overflow fixture, pause compaction after the first provider
      response exceeds the context window. Inspect the rendered assistant turn,
      then let the retry complete.
-- **Expected**: Automatic session compaction starts at
+  8. Read a temporary local file, request `new_context`, then edit a restored
+     line using the four-hex tag from the refreshed file heading. Capture the
+     Host calls and the saved summary. Repeat with a CJK approved plan whose
+     optional copy alone would take the new context from below 90% to between
+     90% and 100% of `hardLimit`.
+- **Expected**: With room for restoration, the heading includes the live tag
+   and line count. The Host refreshes the excerpt and the model can edit it
+   without requesting another Read. Under pressure, omit the supplement and
+   continue with one checkpoint below the automatic trigger. Neither case
+   saves the transient block in `summary`. Automatic session compaction starts at
    `floor(hardLimit * 0.9)` for prompt, approved-plan, and in-run turn
    preflights; the estimate includes serialized messages, the active system
    prompt, and tool schemas. A request is never issued at or above `hardLimit`.

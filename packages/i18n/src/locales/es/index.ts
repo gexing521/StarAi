@@ -1,7 +1,9 @@
-import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
+import { historyEn } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const es = {
+  drama: en.drama,
+  dramaBoards: en.dramaBoards,
   "worktree": {
     "menu": { "group": "Git" },
     "newIsolatedSession": "Nueva sesión aislada",
@@ -209,6 +211,8 @@ export const es = {
     "upToDate": "Estás en la última versión.",
     "available": "La versión {{version}} está disponible.",
     "requiredDetail": "Estás usando StarAI {{current}}. Instala la versión {{minimum}} o una posterior para continuar.",
+    "installFailed": "No se pudo completar la actualización. Inténtalo de nuevo o descarga StarAI desde el sitio oficial.",
+    "restartWithApproval": "Se requiere autorización de administrador. Reinicia para actualizar. La actualización no se instalará al salir normalmente.",
     "downloading": "Descargando actualización... {{percent}}%",
     "downloaded": "La versión {{version}} está lista para instalarse.",
     "restart": "Reiniciar para actualizar",
@@ -236,7 +240,6 @@ export const es = {
     "pluginMarket": "Mercado de plugins",
     "home": "Inicio",
     "newTask": "Nueva tarea",
-    employees: employeesEn.employees.title,
     "newProject": "Nuevo proyecto",
     "projects": "Proyectos",
     "remoteProjects": "Remoto",
@@ -377,6 +380,7 @@ export const es = {
     "emptyTitleInProject": "¿Qué podemos construir en {{project}}?",
     "emptyTitleTemporary": "¿Qué te gustaría explorar temporalmente?",
     "emptyTitleTemporaryScoped": "¿Qué te gustaría explorar {{scope}}?",
+    "archivedConversation": "Esta conversación archivada es de solo lectura.",
     "temporaryScope": "temporalmente",
     "placeholder": "Pídale ayuda a StarAI con cualquier cosa",
     "placeholderHome": "Pregunte cualquier cosa",
@@ -1135,7 +1139,7 @@ export const es = {
     sidebarModules: "Módulos de la barra lateral",
     sidebarModule: {
       newTask: "Nueva tarea",
-      employees: employeesEn.employees.title,
+      drama: "Lienzo infinito",
       scheduled: "Programadas",
       pluginMarket: "Mercado de plugins",
       pinnedSessions: "Sesiones fijadas",
@@ -2435,6 +2439,7 @@ sklm: {
     "close": "Cerrar el widget"
   },
   "panel": {
+    "drama": "Estudio de series",
     "title": "Panel de trabajo",
     "subagent": "Subagente",
     "subagentTask": "Tarea",
@@ -3414,19 +3419,7 @@ sklm: {
       "dismiss": "Descartar"
     }
   },
-  ...employeesEn,
-  groupChat: {
-    ...employeesLocaleSlice("es").groupChat,
-    participation: {
-      ...employeesEn.groupChat.participation,
-      reviewIssues: {
-        plan: "Relevo pausado: la asignación de tareas o una dependencia no es válida. Al continuar, se vuelve a revisar la última entrega.",
-        delivery: "Relevo pausado: el resultado final aún no está verificado. Al continuar, se vuelve a revisar la última entrega.",
-        unavailable: "Relevo pausado: la revisión de la entrega no está disponible temporalmente. Al continuar, se vuelve a revisar la última entrega.",
-        decision: "Relevo pausado: la revisión devolvió una respuesta no válida. Al continuar, se vuelve a revisar la última entrega.",
-      },
-    },
-  },
+  ...historyEn,
 } satisfies EnglishCatalog;
 
 export default es;

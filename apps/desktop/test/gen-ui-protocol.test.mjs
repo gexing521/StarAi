@@ -292,21 +292,21 @@ test("scheme privileges: standard + secure only, registered in the single privil
   const schemes = await readMainModule("plugin-schemes.ts");
   assert.match(
     schemes,
-    /registerSchemesAsPrivileged\(\[\s*PLUGIN_ASSET_SCHEME_PRIVILEGES,\s*PLUGIN_RENDERER_SCHEME_PRIVILEGES,\s*GEN_UI_SCHEME_PRIVILEGES,\s*STARTUP_ANIMATION_SCHEME_PRIVILEGES,\s*GENERATED_MEDIA_SCHEME_PRIVILEGES,\s*\]\)/,
+    /registerSchemesAsPrivileged\(\[\s*PLUGIN_ASSET_SCHEME_PRIVILEGES,\s*PLUGIN_RENDERER_SCHEME_PRIVILEGES,\s*GEN_UI_SCHEME_PRIVILEGES,\s*STARTUP_ANIMATION_SCHEME_PRIVILEGES,\s*GENERATED_MEDIA_SCHEME_PRIVILEGES,\s*CANVAS_SCHEME_PRIVILEGES,\s*\]\)/,
   );
   const startup = await readMainModule("bootstrap/startup.ts");
   const install = startup.indexOf("installGenUiProtocol({ getHost });");
   assert.ok(install > startup.indexOf("app.whenReady()"), "protocol handler installs after ready");
 });
 
-test("main window CSP adds exactly frame-src pi-genui:", () => {
+test("only GenUI and the local canvas origin are allowed as frames", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const csp = /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(html)?.[1];
   assert.ok(csp);
   const directives = csp.split(";").map((part) => part.trim()).filter(Boolean);
   assert.deepEqual(
-    directives.filter((directive) => directive.includes("pi-genui")),
-    ["frame-src pi-genui:"],
+    directives.filter((directive) => /pi-genui|pi-canvas|^frame-src/.test(directive)),
+    ["frame-src pi-genui: pi-canvas://workbench"],
   );
   assert.ok(!directives.some((directive) => directive.startsWith("child-src")));
 });

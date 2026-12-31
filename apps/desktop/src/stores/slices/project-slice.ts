@@ -37,6 +37,7 @@ import {
   sessionMatchesProject,
 } from "../../lib/sidebar-session-groups";
 import type { AppState } from "../app-state";
+import { canvasNavigation } from "../runtime/canvas-navigation";
 import type { SessionRuntime } from "../runtime/session-runtime";
 import type { StoreAccess } from "./types";
 
@@ -304,6 +305,7 @@ export function createProjectSlice({
           activeProjectPath: workspace.path,
           openProjectPaths,
           openProjects,
+          ...canvasNavigation(state, "chat", runtime),
           page: "chat" as const,
           ...(switchesVisibleProject && !preserveConversation
             ? {
@@ -798,12 +800,8 @@ export function createProjectSlice({
     getVisibleSessions: (options) => {
       const state = get();
       const includeArchived = options?.includeArchived ?? state.sessionView.archived;
-      const scoped =
-        options && "projectPath" in options
-          ? state.sessions.filter((session) =>
-              sessionMatchesProject(session, options.projectPath),
-            )
-          : state.sessions;
+      const scoped = state.sessions.filter(session => !session.canvasId &&
+        (!options || !("projectPath" in options) || sessionMatchesProject(session, options.projectPath)));
       return sortSessions(
         scoped,
         state.sessionMeta,

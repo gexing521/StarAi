@@ -238,10 +238,17 @@ jobs:
       - name: Package ad-hoc macOS installer
         if: matrix.platform == 'macos' && env.MACOS_SIGN_RELEASE != 'true'
         env:
-          # The afterPack hook seals this build for manual installation.
+          # The afterPack hook seals this build with the persistent self-signed
+          # TCC certificate when configured, falling back to ad-hoc signing.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          STARAI_MAC_SELF_SIGN_P12_BASE64: ${{ secrets.STARAI_MAC_SELF_SIGN_P12_BASE64 }}
+          STARAI_MAC_SELF_SIGN_P12_PASSWORD: ${{ secrets.STARAI_MAC_SELF_SIGN_P12_PASSWORD }}
         run: |
           set -euo pipefail
+          if [[ -n "${STARAI_MAC_SELF_SIGN_P12_BASE64:-}" && -z "${STARAI_MAC_SELF_SIGN_P12_PASSWORD:-}" ]]; then
+            echo "::error::STARAI_MAC_SELF_SIGN_P12_PASSWORD is required when STARAI_MAC_SELF_SIGN_P12_BASE64 is configured."
+            exit 1
+          fi
           # Artifact names are defined in apps/desktop/package.json: the mac
           # pattern labels ZIPs, and the dmg target pattern labels DMGs.
           pnpm --filter @pi-desktop/desktop run dist:mac -- --${{ matrix.arch }}
@@ -250,7 +257,13 @@ jobs:
           [[ ${#apps[@]} -eq 1 ]]
           codesign --verify --deep --strict "${apps[0]}"
           signature="$(codesign -dv --verbose=4 "${apps[0]}" 2>&1)"
-          grep -Fxq "Signature=adhoc" <<< "$signature"
+          if [[ -n "${STARAI_MAC_SELF_SIGN_P12_BASE64:-}" ]]; then
+            designated="$(codesign -dr - "${apps[0]}" 2>&1)"
+            grep -Fq "Authority=StarAI" <<< "$signature"
+            grep -Fq 'certificate leaf = H"' <<< "$designated"
+          else
+            grep -Fxq "Signature=adhoc" <<< "$signature"
+          fi
 
       - name: Diagnose macOS signing environment
         # Records the runner baseline (system, codesign, identities, keychain,

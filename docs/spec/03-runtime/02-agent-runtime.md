@@ -1,26 +1,75 @@
 # 02. Agent Runtime
 
-**Group employee execution.** One-shot completions, including the group router,
-never advertise tools. A local Agent group speaker with a tool-capable model
-can instead run a bounded provider loop with per-employee affinity. Responses
-must pass the offered tool schema before dispatch. Allow at most eight tool
-rounds and sixteen calls per speaker start, then one text-only response;
-cap each output at 4096 tokens. Include declarations, handoffs, assistant calls
-and tool results in the existing group/model input limit. Drop older complete
-exchanges first, then shorten results, never silently truncate the user request.
-Accumulate request usage. Do not replay a speaker turn after dispatch.
+**Infinite Canvas.** On a foreground local built-in Agent turn, Main can specify
+`canvasWorkflow: editor | unavailable` from the visible desktop view. This is a
+runtime binding, never persisted as a user message, persona or global preference.
+Only `editor` includes the captured MCP catalog. Both states omit standalone
+image, video and audio generators, the corresponding bundled generation skills
+and the CodeMode image helper. Missing editor access must not authorize a fallback.
+Leaving the route prevents new editor admissions. Keep the existing turn and
+its polling deadlines bound to the original live editor until completion,
+cancellation, disconnection or target replacement. Preserve user
+instructions, other skills, file tools, permissions and explicit MCP selections.
 
-Only the calling speaker receives bounded, credential-filtered tool results.
-Other speakers can see a transient summary of recent statuses and successful
-output paths, not raw payloads. The coordinator must verify artifacts with
-available tools and report blockers. Model affinity IDs never authorize tools.
+Board chats run with session scratch and no ordinary project. Changing the
+sidebar project cannot replace their library, file scope or running editor.
+Ordinary sessions never receive the board catalog. Only a session with a matching
+Host `canvasId` can access its current editor. The composer waits for a positive
+binding acknowledgement. A cancelled, expired or replaced target is unavailable
+for that prompt even if another editor becomes visible later. Strict provider
+`null` placeholders are omitted at the top level of canvas arguments. A missing
+or blank `projectId` uses the bound board. Reject any other nonmatching ID.
+For `canvas_get_state` only, omit empty `ids` and `types` arrays and empty
+`groupId` and `keyword` strings. Preserve explicit false, zero, nonempty filters
+and nested operation values. A structured `CANVAS_CHANGED` failure from the
+editor tools, including a disconnected or closed editor, stops the turn and
+blocks subsequent canvas calls in the batch. Show one error and wait for the
+user to verify the board before continuing. Never retry automatically.
 
-An ordinary Handoff worker attempting an out-of-role source or screenplay
-write can receive a terminal local policy reply. End the tool batch, account
-for usage and do not ask the provider to diagnose it. Only the discipline and
-tool kind inform owner selection. Never dispatch or replay the denied arguments.
-The next worker uses its own grants and Host approvals. A Host denial, invalid
-tool call, paid operation or explicit user target cannot trigger this redirect.
+The workflow distinguishes analysis, draft graphs and paid runs. Resolve the
+selection and real reference IDs, check model capabilities, verify submitted node
+status and report partial results. Agent generation requires authorization
+for the current session and board. Neither manual nor authorized Agent
+generation requires another confirmation. Keep
+drafts unsubmitted. Only Agent image and video requests have a five-second
+withdrawal window before submission. A `cancelled` result ends that request.
+Never resubmit it automatically or switch to a different generator. Once
+generation starts, users cannot cancel it.
+
+Guide the editor Agent to build from left to right in story order. Omit
+coordinates and text layout overrides by default. Add sources before targets
+and include their connections in the same operation batch. Keep previous work
+in place on append. For an explicit layout request, inspect geometry and
+connections, then move only the requested nodes or groups in one absolute
+`move_nodes` batch. Verify placement without submitting generation.
+
+Main spaces `generation_get_status` calls for known pending jobs within each
+turn. Wait 20 seconds for images and 60 seconds for videos after submission or
+a queued or running result. Group jobs of the same kind. Mixed queries wait
+for the latest matching deadline. Completion can release the wait early.
+Stopping the turn interrupts the Agent's status wait. The StarAI canvas
+adapter continues polling submitted image and video jobs at the same
+intervals and delivers results to the current editor while it remains open.
+
+Preserve sources. For local post-production,
+`canvas_get_nodes` accepts `exportMedia: true` for one stored media node and
+returns its scratch `localPath`. `canvas_insert_media` accepts `localPath` instead
+of `assetId` or `storageKey`, including `attachment:1` for the first current image.
+It returns the asset and node IDs. Confirm placement before reporting delivery;
+never reinsert a successful generation that already appears on the board.
+
+**Agent catalog and historical conversations.** The main process loads ordinary
+custom subagents from the Host and reserves space in the 16-entry catalog for
+each enabled built-in handle. A same-name custom role keeps its override.
+Exclude retired employee profiles before merging. The composer and Task use
+the same catalog. Historical employee and team conversations retain their
+stored messages, sender snapshots and citations. They cannot start turns.
+
+**Skill descriptions.** For catalogs with more than 20 skills, expose every
+enabled ID and name, plus at most six descriptions relevant to the request.
+Match explicit skill IDs first. Reuse the selected IDs across equivalent turns.
+Keep the skill bodies behind the existing permission-checked Skill tool.
+Selection does not grant access or alter session reasoning preferences.
 
 Trusted-extension `setThinkingLevel` updates both the runtime's public value and
 the Pi Agent state used by subsequent provider requests. Capability clamping
@@ -286,7 +335,7 @@ server or calculated value is capped at 30 seconds. The runtime captures the
 failed response status and headers from fetch because pi-ai's ordinary response
 callback only covers an established response.
 
-The turn and one-shot (including employee) idle watchdog measures each active provider attempt separately;
+The turn and one-shot idle watchdog measures each active provider attempt separately;
 retry backoff is outside that clock. Its default is 180 seconds with no provider
 events or SSE bytes. A nonempty chunk on a successful event stream counts even
 when the SDK discards a comment or provider ping. Count activity before parsing,
@@ -567,12 +616,40 @@ the follow-up model request. A new user prompt is checked before its first
 provider request through `automaticCompactionNeeded` in `prompt()`, including
 the pending user message.
 
+**Request-only pruning.** With automatic compaction enabled, check for bulky
+historical tool output before the first request and at subsequent turn
+boundaries. After cache expiry, replace eligible old text with a short
+placeholder. While the cache is warm, require at least 82% of `hardLimit` in
+use and estimated net relief of at least 15% of `hardLimit` in one batch.
+Wait three successful non-silent responses before another pressure batch.
+For Anthropic Messages through StarAI, select one-hour retention only when
+`compat.supportsLongCacheRetention` explicitly opts in. Use the same cache
+policy for a fork sharing the parent's prefix. Preserve the five newest results and every
+result not yet followed by a successful assistant response, even if the batch
+is larger than five. Errors, images, edits, skills and Task reports stay intact.
+Keep call/result pairs and discard usage estimates measured against a replaced
+prefix. Recalculate the budget before deciding whether to summarize or stop.
+The projection survives live context rebuilds; a restart derives it anew from
+the original transcript. Neither billed usage nor stored results are rewritten.
+
+**Working state.** Restore the running approved plan or goal, recently loaded
+skills and fresh local file excerpts in memory only. Include a valid four-hex
+Host `Read` tag and total line count when available in each file heading.
+`Edit` still enforces the current tag and the range actually read. Charge
+headers and markup against the same CJK-aware estimate as the request, up to
+20% of `hardLimit` and 28,000 characters. If adding the supplement brings the
+rebuilt context to or above the automatic trigger, omit it and recalculate
+before applying the hard limit to the summary and retained messages.
+Never copy it to another checkpoint. Completion, failure and Stop remove the
+plan snapshot before a later task. A recovery nudge lasts through retries of
+one request, not through the tool loop after a successful response.
+
 For every pi loop turn:
 
 1. pi emits and awaits `turn_end` after the assistant message and all tool
    results for that turn are complete
 2. PI-Desktop rebuilds the context from the full transcript plus the newest
-   valid checkpoint and estimates the next request budget
+   valid checkpoint, applies request-only pruning and estimates the next request budget
 3. below 90% of `hardLimit`, and with no pending model request, the next turn
    proceeds unchanged (a budget reminder may be added to that request)
 4. at or above the 90% trigger, or when the model called `new_context`,
@@ -1105,12 +1182,21 @@ intentional override.
 job controls belong to the core set, not the on-demand catalog of §7.1.
 Execution requires an agent-level mode or stage:
 
-- `Task(agent, task, description?, model?, resume?, userRequest?, scope?)` — validates its arguments (an
+- `Task(agent, task, description?, model?, resume?, userRequest?, scope?, contextMode?, isolation?)` — validates its arguments (an
   unknown `agent`, an empty `task`, an unresolvable model pin and a definition
   whose tools are all unavailable each return a tool error explaining the
   failure rather than throwing), starts the delegate **in the background**, and
   returns immediately with a `delegationId`. Starting fails with a tool error
   when the session already runs `MAX_SUBAGENT_CONCURRENCY` (10) delegates.
+
+  `contextMode` defaults to `fresh`. A new `fork` with the same provider and
+  model can reuse the settled parent prefix, never an unfinished tool batch.
+  Parent tool declarations do not grant permission: the child's role and scope
+  still govern execution. A run carrying this prefix may fall back only within
+  that provider. Reject mismatched bindings before starting work; never silently
+  switch to `fresh`. Persist the fork policy across resumes. Both agents are
+  told that a resume replays only the delegate transcript and may need to
+  re-read missing context; it never imports a later parent prefix.
 
   The `Task` tool accepts an optional `model` parameter
   (`"provider/modelId"`) that overrides the delegate's model for that run.
@@ -1447,8 +1533,18 @@ changes, and the outcome (merged, no changes, conflict with files, not merged
 with reason, or kept) is appended to the report so the parent knows whether to
 resume the delegate. Host-core briefly holds the session's own tools while it
 commits and merges in the session worktree, waiting at most a few seconds for
-tools already running. Read-only and Bash-only delegates, and every delegate
-of a non-isolated session, are unchanged.
+tools already running. This is the default `isolation: "inherit"` behavior.
+
+An explicit `isolation: "worktree"` also applies to ordinary local Git projects
+and read-only or Bash-only delegates. Require a Host-confirmed active or
+conflicted checkout before launch. Never silently substitute a shared root in
+a temporary or remote session or on setup failure. Record explicit isolation in
+the existing Task policy; recover older requests from the chain's Task arguments.
+A resume cannot change isolation. In an ordinary project, a completed child
+with changes returns `review` with its checkout path and branch. The Host
+neither stages nor commits those changes and does not merge them into the
+project. Empty checkouts are removed. Reuse the chain ID to continue in a
+retained checkout, including for conflict resolution in an isolated session.
 
 ### 5f.1 Delegate permission scope (ADR 0089)
 
@@ -1894,7 +1990,7 @@ boundary blocks it.
 
 ### 7.2b Subagent prompt composition (D201, ADR 0062)
 
-A delegate's system prompt is composed in the sidecar from three parts, in this
+A fresh delegate's system prompt is composed in the sidecar from three parts, in this
 order: the delegation framing, the definition's Markdown body, and the tool
 guidance its resolved tools earn. The body sits ahead of the workspace guidance
 so a project's own instructions still have the last word.
@@ -1914,7 +2010,10 @@ Read/Grep/Glob, edit discipline for Edit/Write, the command shell contract for
 Bash, the `# Skills` catalog when `Skill` is present, and the scratch-directory
 rule when the session has a scratch directory and the delegate can write. The
 project instruction chain (§7.3) is appended last, so a delegate follows the
-same project rules as its session.
+same project rules as its session. Fresh and forked delegates apply resolved
+path instructions to their own next request, replacing the previous directory's
+chain without changing the parent. A child checkpoint folds the current system
+sections rather than restoring its original launch instructions.
 
 ### 7.3 Project instruction chain
 
@@ -2219,3 +2318,22 @@ leaving Agent mode, explicit cancellation and disabling the setting withdraw pen
 continuation. Withdrawal does not kill the process. Started turns are not interrupted
 by disabling the setting. Failed/ambiguous dispatch is not automatically retried;
 the original result remains available via TaskWait. Intent lives only with the Host.
+
+
+### Append-only tool-result `<system-reminder>` notes
+
+Local parent workspace tools (`Read`, `Edit`, `Write`, `Glob`, `Grep`, `Bash`) may
+append a single bounded `<system-reminder>...</system-reminder>` block (`<= 480`
+characters) to the newly produced `toolResult` model text while leaving
+`toolResult.details` untouched so renderer cards stay clean and prior message
+prefixes are never mutated:
+
+- **Out-of-band disk change notice**: tracks an LRU watermark (up to 24
+  workspace files, verified by normalized SHA-256 / Hashline tag so `mtime`-only
+  touches emit zero tokens) across `Read`/`Write`/`Edit`. External edits or
+  `Bash` formatters that change a tracked file's normalized content are reported
+  at most once with the invalidated tag before the watermark advances.
+- **Long-chain checklist anchor**: in `agent` mode when an active `TodoWrite`
+  checklist still has incomplete items, emits a compact progress summary after
+  10 non-`TodoWrite` workspace tool calls (at most twice per turn, zero tokens
+  when no incomplete checklist exists).

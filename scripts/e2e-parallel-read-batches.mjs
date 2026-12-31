@@ -80,6 +80,11 @@ function holdUntilAllEnter(ids) {
   return () => clearTimeout(timer);
 }
 const toolMessages = request => request.messages.filter(message => message.role === "tool");
+// Alias writes can trigger the runtime's trailing disk-change reminder.
+// Decode the JSON receipt independently while retaining strict result checks.
+const fileResult = message => JSON.parse(
+  message.content.replace(/\n\n<system-reminder>\n[^]*?\n<\/system-reminder>$/, ""),
+);
 async function runTurn(session, prompt) {
   turnId = await beginTurn(host, session.id);
   const before = requests.length;
@@ -128,6 +133,7 @@ try {
   });
   await runtime.prompt("Read and search the fixture files.", "fixture-user", turnId);
   assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[0].messages), /Batch independent Read, Glob and Grep/);
   assert.deepEqual(returnedReads.slice().sort(), ["read-a", "read-b"]);
   const results = toolMessages(requests[1]);
   assert.deepEqual(results.map(message => message.tool_call_id), readCalls.map(call => call.id));
@@ -187,7 +193,7 @@ try {
   const mixedResults = toolMessages(mixedRequests.at(-1)).filter(message => message.tool_call_id.startsWith("mixed-"));
   assert.deepEqual(mixedResults.map(message => message.tool_call_id), mixed.map(call => call.id));
   assert.match(JSON.stringify(mixedResults[0].content), /alpha-marker/);
-  const writeReceipt = JSON.parse(mixedResults[1].content);
+  const writeReceipt = fileResult(mixedResults[1]);
   assert.equal(writeReceipt.path, "b.txt");
   assert.equal(writeReceipt.review, undefined);
   assert.doesNotMatch(mixedResults[1].content, /written-marker/);
@@ -216,7 +222,7 @@ try {
   dispatch.length = 0;
   const editRequests = await runTurn(session, "Read a, then edit it.");
   const editReceipt = toolMessages(editRequests.at(-1)).find(message => message.tool_call_id === "order-edit");
-  assert.equal(JSON.parse(editReceipt.content).review, undefined);
+  assert.equal(fileResult(editReceipt).review, undefined);
   assert.ok(dispatch.includes("order-read:end") && dispatch.includes("order-edit:end"));
   assert.equal(hostResults.get("order-edit")?.ok, true, `Edit failed: ${JSON.stringify(hostResults.get("order-edit"))}`);
   assert.match(await readFile(join(workspace, "a.txt"), "utf8"), /alpha-marker\n[\s\S]*edited-marker/);
@@ -245,7 +251,7 @@ try {
     const round = await runTurn(session,"Run the alias file batch in source order.");
     assert.equal(hostResults.get(writeId)?.ok,true,JSON.stringify(hostResults.get(writeId)));
     const readResult = toolMessages(round.at(-1)).find(m=>m.tool_call_id===readId);
-    const readText = JSON.parse(readResult.content).content;
+    const readText = fileResult(readResult).content;
     for (const line of (writeFirst ? after : before).trim().split(/\r?\n/)) {
       assert.ok(readText.includes(line),JSON.stringify(readResult));
     }
@@ -274,7 +280,7 @@ try {
     assert.equal((await writerRun.run()).status,"completed");
     await runtime.batchPlanner.drain();
     const childRead = toolMessages(requests.slice(childStart).at(-1)).find(m=>m.tool_call_id===readId);
-    assert.ok(JSON.parse(childRead.content).content.includes((writeFirst ? childAfter : after).trim()),JSON.stringify(childRead));
+    assert.ok(fileResult(childRead).content.includes((writeFirst ? childAfter : after).trim()),JSON.stringify(childRead));
     assert.equal(await readFile(join(workspace,alias),"utf8"),childAfter);
   }
 

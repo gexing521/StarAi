@@ -3,22 +3,6 @@ use tokio::sync::Mutex;
 
 use super::{rpc_err, AppState, JsonRpcError};
 
-pub(super) async fn group(state: &Mutex<AppState>, params: &Value) -> Result<Value, JsonRpcError> {
-    let id = params["sessionId"].as_str().unwrap_or_default();
-    let terms = params["terms"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .take(10)
-        .filter_map(|v| v.as_str().map(str::to_owned))
-        .collect::<Vec<_>>();
-    let decisions = params["decisions"].as_bool().unwrap_or(false);
-    let st = state.lock().await;
-    crate::session_search::group_matches(&st.db, id, &terms, decisions)
-        .map(|hits| json!({ "hits": hits }))
-        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))
-}
-
 pub(super) async fn sessions(
     state: &Mutex<AppState>,
     params: &Value,

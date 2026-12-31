@@ -23,7 +23,7 @@ const formats = new Map([
 
 // The server may intentionally return octet-stream when the CDN omits MIME.
 // Inspect the container before exposing it to the local media protocol.
-function detect(bytes: Buffer, mime: string) {
+export function detectAudioType(bytes: Buffer, mime: string) {
   const header = bytes.toString("latin1", 0, 12);
   if (header.startsWith("ID3") || (bytes[0] === 255 && (bytes[1] & 0xe0) === 0xe0)) return "audio/mpeg";
   if (header.startsWith("RIFF") && header.endsWith("WAVE")) return "audio/wav";
@@ -67,7 +67,7 @@ export async function saveAudioFiles(
           if (!file) {
             prefix = Buffer.concat([prefix, value]);
             if (prefix.length < 12) continue;
-            const mimeType = detect(prefix, mime);
+            const mimeType = detectAudioType(prefix, mime);
             const ext = formats.get(mimeType);
             if (!ext || (mime !== "application/octet-stream" && ext !== formats.get(mime)) || (preview && ext !== "mp3" && ext !== "wav")) {
               throw new Error("Unexpected audio type");

@@ -55,6 +55,13 @@ test("visualization frames get no permission from the default-session handlers",
   assert.equal(isGenUiPermissionRequester("PI-GENUI://session/x/y.html"), true);
   assert.equal(isGenUiPermissionRequester(undefined, "http://localhost:5173/"), false);
 
+  const canvasUrl = "pi-canvas://workbench/canvas";
+  for (const permission of ["clipboard-read", "notifications", "fullscreen", "media", "geolocation"]) {
+    assert.equal(request(permission, { requestingUrl: canvasUrl, isMainFrame: false }), false);
+    assert.equal(handlers.check(contents, permission, "pi-canvas://workbench", {}), false);
+  }
+  assert.equal(request("clipboard-sanitized-write", { requestingUrl: canvasUrl, isMainFrame: false }), true);
+
   // Existing behavior for the app itself is unchanged.
   assert.equal(request("clipboard-sanitized-write", { requestingUrl: trustedUrl, isMainFrame: true }), true);
   assert.equal(handlers.check(contents, "clipboard-sanitized-write", "http://localhost:5173", {}), true);

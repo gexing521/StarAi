@@ -1,4 +1,24 @@
-# 04. Data Storage (Schema v34)
+# 04. Data Storage (Schema v37)
+
+### Infinite canvas library
+
+The managed CLI owns one locked library at `<dataDir>/infinite-canvas/.shared`.
+Only Main chooses this path. It never registers a sidebar project. On first
+open, copy public board data, assets and their indexes from the former
+SHA-256 project directories and `unassigned` into a sibling staging directory.
+Merge catalog entries by ID and preserve media keys. Leave all originals in
+place. Refuse conflicting content under one ID and retry on the next open
+after a failed import. Publish by rename. An existing shared directory skips
+import, including after the last board is deleted. Browser preferences stay
+in the profile's `pi-canvas://workbench` origin. IndexedDB and older StarAI
+board files remain outside this migration.
+
+Schema v37 backs up v36 and atomically clears `project_id` for direct Agent
+sessions marked in `canvas.session.v1`. Session IDs, histories, scratch and
+timestamps stay intact. Older hosts require the pre-upgrade database backup.
+New board sessions cannot specify an ordinary project.
+
+Rust Host stores the immutable board ID in the existing `kv` namespace `canvas.session.v1`, keyed by session ID. Write it in the same transaction as creation, copy it on fork, and remove it on session deletion. Summaries and details expose optional `canvasId`; select by board ID within the project-free scope. Ordinary task lists, recents, search and tray exclude board sessions. Neither board deletion nor a missing editor reassigns a transcript to another board. Historical session bookmarks are ignored, not deleted. Existing ordinary chats remain ordinary. The episode studio file format is unchanged.
 
 ### Project path aliases (#2148)
 
@@ -1020,7 +1040,12 @@ CREATE UNIQUE INDEX idx_turn_queue_idempotency
   restart. They are metadata only: queue recovery still does not replay work.
   `IDEMPOTENCY_CONFLICT`. A session holds at most eight entries.
 - `attachments_json` keeps the prompt's attachment references; bytes stay in
-  the session scratch or project root like any other prompt attachment.
+  the session scratch or project root like any other prompt attachment. Ordinary
+  records keep their array shape. For a desktop canvas turn the Host adapter
+  stores `{ kind: "studio/v1", files, models }` in that opaque JSON field, with
+  only route and model IDs alongside the file references. It decodes the
+  envelope before dispatch. No project roots, credentials or model configuration
+  are persisted in this field.
 - After a restart the module lists every entry, holds each session's queue
   until a controller attaches, and drains one entry after the active turn's
   terminal event. Deleting the session cascades to its entries.

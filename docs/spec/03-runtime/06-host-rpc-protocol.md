@@ -518,7 +518,11 @@ to later refresh and inference; the vendor picker does not collect them.
   an already promoted entry with `CONFLICT`; `queueReorder` swaps one
   non-promoted entry with its adjacent non-promoted neighbour and reports
   `{ moved }`. Listing and delivery order is `priority ASC` for promoted entries
-  followed by `position ASC` for the rest
+  followed by `position ASC` for the rest. A desktop canvas prompt carries its
+  model selection and file references together in the versioned `studio/v1`
+  queue payload (see §4.6b of the data storage spec). Such an entry waits for
+  its own turn even when promoted: steering cannot change the running model.
+  The desktop validates the route again on dispatch. No RACP input fields change.
 - `session.endTurn` — atomically moves a running turn to its terminal state and
   conditionally returns the newly created notification for `completed`/`error`;
   returns no notification when `createNotification=false`, for `aborted`, or
@@ -749,8 +753,12 @@ Additive `worktree.*` methods; no protocol version bump. Failures use code
   project is `NOT_FOUND`). The command runs once in each new worktree.
 - `worktree.delegate.create({ sessionId, delegationId })` → `{ worktree }` and
   `worktree.delegate.settle({ sessionId, delegationId, merge })` →
-  `{ settlement }` — agent-runtime only, for `Write`/`Edit` delegates of an
-  isolated session (03-tools-and-permissions §10.2). Both use a 10-minute
+  `{ settlement }` — agent-runtime only, for isolated-session writers and
+  explicit local Git worktrees (03-tools-and-permissions §10.2). In an
+  ordinary project `merge: true` means successful completion, not permission
+  to update the project branch. A changed checkout returns
+  `{ result: "review", path, branch }` for the parent report; an unchanged
+  checkout is removed. Isolated-session merges are unchanged. Both use a 10-minute
   transport deadline (`WORKTREE_DELEGATE_RPC_TIMEOUT_MS`) because they may
   wait for the session's tools before committing and merging.
 
@@ -897,12 +905,10 @@ against a live host, and replaying one after the final row would be wrong.
   `agents.update` / `agents.remove` / `agents.setEnabled` /
   `agents.setScope` — user subagent documents (`SUBAGENT_INVALID`)
   Creation never replaces a same-name file, including unreadable drafts.
-  Desktop startup may pass `subagent.ifUnchangedStarter` (the `updatedAt`
-  returned by `agents.read`) to `agents.update` for a default effort or
-  employee tool preset migration, passing the matching `tools` alongside
-  `permissionPreset`. Neither update changes session approval modes.
-  A changed revision, non-canonical document or symlink skips the update.
-  Ordinary editor updates do not pass this optional guard.
+  Legacy employee records stay on disk and remain outside the active registry.
+  Ignore them for discovery and reject creation, updates and interactive access
+  to them. Session creation accepts direct chats only. Archived team and
+  employee conversations cannot receive prompts, queued work or scheduled runs.
 - `mcp.list` / `mcp.active` / `mcp.upsert` / `mcp.remove` /
   `mcp.setEnabled` / `mcp.setScope` / `mcp.transfer` — user MCP server
   definitions (`MCP_INVALID`)

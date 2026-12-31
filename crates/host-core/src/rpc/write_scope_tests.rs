@@ -409,3 +409,96 @@ async fn write_scope_requires_the_verified_delegate_worktree_and_stays_inside_it
     assert_eq!(error.data.unwrap()["errorCode"], "WRITE_SCOPE_UNAVAILABLE");
     assert!(!delegate_root.join("unverified.txt").exists());
 }
+
+#[tokio::test]
+async fn write_scope_waits_for_active_delegate_worktree_setup() {
+    let f = Fixture::new(true).await;
+    {
+        let st = f.state.lock().await;
+        let setup_cmd = if cfg!(windows) {
+            "ping -n 2 127.0.0.1 >nul"
+        } else {
+            "sleep 0.15"
+        };
+        crate::session_worktrees::lifecycle::set_setup_command(
+            &st.db,
+            f.root.to_string_lossy().as_ref(),
+            Some(setup_cmd),
+        )
+        .unwrap();
+    }
+    let delegation = "setup-race-chain";
+    let created = f
+        .rpc(
+            "worktree.delegate.create",
+            json!({"sessionId":f.session_id,"delegationId":delegation}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created["worktree"]["setupStatus"], "running");
+
+    // Immediately issue a scoped Write while setup is still running.
+    let mut call = f.tool_params(
+        "Write",
+        json!({"path":"after-setup.txt","content":"settled\n"}),
+        Some(json!(["."])),
+    );
+    call["delegationId"] = json!(delegation);
+    let result = f.rpc("tools.execute", call).await.unwrap();
+    assert_eq!(result["ok"], true, "{result}");
+    let delegate_root = {
+        let st = f.state.lock().await;
+        crate::session_worktrees::delegate::tool_root(&st.db, &f.session_id, Some(delegation))
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(
+        fs::read_to_string(delegate_root.join("after-setup.txt")).unwrap(),
+        "settled\n"
+    );
+}
+
+#[tokio::test]
+async fn abort_while_scoped_write_waits_for_delegate_setup() {
+    use crate::session_worktrees::{registry, test_support};
+    let f = Fixture::new(true).await;
+    let delegation = "cancel-before-setup";
+    f.rpc(
+        "worktree.delegate.create",
+        json!({"sessionId":f.session_id,"delegationId":delegation}),
+    )
+    .await
+    .unwrap();
+    let row = {
+        let st = f.state.lock().await;
+        let row = registry::for_owner(&st.db, &f.session_id, Some(delegation))
+            .unwrap()
+            .unwrap();
+        registry::set_setup_status(&st.db, &row.id, registry::SetupStatus::Running, None).unwrap();
+        row
+    };
+    let _guard = test_support::hold_setup(&row.id);
+    let mut call = f.tool_params(
+        "Write",
+        json!({"path":"cancelled.txt","content":"never"}),
+        Some(json!(["."])),
+    );
+    call["delegationId"] = json!(delegation);
+    let abort =
+        json!({"sessionId":f.session_id,"toolCallId":call["toolCallId"],"toolName":"Write"});
+    let pending = f.rpc("tools.execute", call);
+    tokio::pin!(pending);
+    tokio::select! {
+        biased;
+        result = &mut pending => panic!("setup did not block: {result:?}"),
+        _ = tokio::task::yield_now() => {}
+    }
+    assert_eq!(f.rpc("tools.abort", abort).await.unwrap()["found"], true);
+    let result = tokio::time::timeout(std::time::Duration::from_secs(2), pending)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(result["errorCode"], "TOOL_ABORTED");
+    assert!(f.state.lock().await.active_tool_cancellations.is_empty());
+    assert!(!row.workspace_root().join("cancelled.txt").exists());
+}

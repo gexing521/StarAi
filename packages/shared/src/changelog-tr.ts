@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.0.31",
+    highlights: [
+      "Ajan, yeni sonsuz tuvalde görsel ve video oluşturma adımlarını soldan sağa sıralayabilir. Tuval sayfasından ayrılsanız da görevler çalışmaya devam eder.",
+      "Projeler artık aynı içerik kitaplığını paylaşıyor. Böylece içerikleri farklı projelerde yeniden kullanabilirsiniz.",
+      "Video oluştururken hesabınızda kullanabileceğiniz modeller arasından seçim yapabilirsiniz.",
+      "Dijital Çalışanlar özelliği kaldırıldı. Kodlama görevlerini yeniden devredebilirsiniz.",
+      "macOS’ta başarısız güncellemelerden sonra kurtarma işlemi iyileştirildi. 0.0.30’dan 0.0.31’e geçmek için yükleyiciyi resmî indirme sayfasından indirip kurulumu bir defaya mahsus elle yapmanız gerekir.",
+    ],
+  },
+  {
     version: "0.0.30",
     highlights: [
       "Hedefinizi açıklayın ve dosya ekleyin. Seçtiğiniz projede çalışma başlamadan önce ekibin planını gözden geçirin.",

@@ -207,7 +207,10 @@ export type AppState = {
   };
   notifications: AppNotification[];
   unreadNotificationCount: number;
-  page: "chat" | "scheduled" | "plugins" | "employees";
+  page: "chat" | "scheduled" | "plugins" | "canvas";
+  canvasReturn?: { sessionId?: string; draftConfiguration: DraftSessionConfiguration | null };
+  canvasTarget?: { entry: string; canvasId: string };
+  canvasConnectedId?: string;
   /**
    * Settings is a modal dialog over the current page, not a route. The dialog
    * may still wait behind higher-priority startup overlays (guide, notice).
@@ -259,12 +262,14 @@ export type AppState = {
     draft?: ComposerDraftSnapshot,
     targetSessionId?: string,
     onAccepted?: (sessionId: string) => void,
+    studio?: import("@pi-desktop/shared").StudioTurnModels,
   ) => Promise<boolean>;
   steerPrompt: (content: string, draft?: ComposerDraftSnapshot) => Promise<boolean>;
   enqueuePrompt: (
     content: string,
     draft?: ComposerDraftSnapshot,
     sessionId?: string,
+    studio?: import("@pi-desktop/shared").StudioTurnModels,
   ) => Promise<boolean>;
   removeQueuedPrompt: (promptId: string) => void;
   /** Move one waiting row past its neighbour; promoted rows stay locked. */

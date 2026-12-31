@@ -1,7 +1,9 @@
-import { employeesEn, employeesLocaleSlice } from "../employees-catalog.js";
+import { historyEn } from "../archived-conversations.js";
 import { en, type EnglishCatalog } from "../en/index.js";
 
 export const de = {
+  drama: en.drama,
+  dramaBoards: en.dramaBoards,
   "worktree": {
     "menu": { "group": "Git" },
     "newIsolatedSession": "Neue isolierte Sitzung",
@@ -209,6 +211,8 @@ export const de = {
     "upToDate": "Sie sind auf der neuesten Version.",
     "available": "Version {{version}} ist verfügbar.",
     "requiredDetail": "Sie verwenden StarAI {{current}}. Installieren Sie Version {{minimum}} oder neuer, um fortzufahren.",
+    "installFailed": "Das Update konnte nicht abgeschlossen werden. Versuchen Sie es erneut oder laden Sie StarAI von der offiziellen Website herunter.",
+    "restartWithApproval": "Eine Administratorfreigabe ist erforderlich. Starten Sie die App für das Update neu. Beim normalen Beenden wird es nicht installiert.",
     "downloading": "Update wird heruntergeladen… {{percent}}%",
     "downloaded": "Version {{version}} ist zur Installation bereit.",
     "restart": "Zum Aktualisieren neu starten",
@@ -236,7 +240,6 @@ export const de = {
     "pluginMarket": "Plugin-Marktplatz",
     "home": "Startseite",
     "newTask": "Neue Aufgabe",
-    employees: employeesEn.employees.title,
     "newProject": "Neues Projekt",
     "projects": "Projekte",
     "remoteProjects": "Remote",
@@ -377,6 +380,7 @@ export const de = {
     "emptyTitleInProject": "Was können wir in {{project}} bauen?",
     "emptyTitleTemporary": "Was würden Sie gerne vorübergehend erkunden?",
     "emptyTitleTemporaryScoped": "Was würden Sie gerne {{scope}} erkunden?",
+    "archivedConversation": "Diese archivierte Unterhaltung ist schreibgeschützt.",
     "temporaryScope": "vorübergehend",
     "placeholder": "Bitten Sie StarAI um Hilfe bei allem",
     "placeholderHome": "Fragen Sie alles",
@@ -1135,7 +1139,7 @@ export const de = {
     sidebarModules: "Seitenleistenmodule",
     sidebarModule: {
       newTask: "Neue Aufgabe",
-      employees: employeesEn.employees.title,
+      drama: "Unendliche Leinwand",
       scheduled: "Geplant",
       pluginMarket: "Plugin-Marktplatz",
       pinnedSessions: "Angeheftete Sitzungen",
@@ -2435,6 +2439,7 @@ sklm: {
     "close": "Widget schließen"
   },
   "panel": {
+    "drama": "Serienstudio",
     "title": "Arbeitsfenster",
     "subagent": "Unteragent",
     "subagentTask": "Aufgabe",
@@ -3416,19 +3421,7 @@ sklm: {
       "dismiss": "Verwerfen"
     }
   },
-  ...employeesEn,
-  groupChat: {
-    ...employeesLocaleSlice("de").groupChat,
-    participation: {
-      ...employeesEn.groupChat.participation,
-      reviewIssues: {
-        plan: "Übergabe pausiert: Die Aufgabenzuweisung oder eine Abhängigkeit ist ungültig. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
-        delivery: "Übergabe pausiert: Das Endergebnis ist noch nicht bestätigt. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
-        unavailable: "Übergabe pausiert: Die Lieferprüfung ist vorübergehend nicht verfügbar. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
-        decision: "Übergabe pausiert: Die Prüfung hat eine ungültige Antwort geliefert. Beim Fortsetzen wird die letzte Lieferung erneut geprüft.",
-      },
-    },
-  },
+  ...historyEn,
 } satisfies EnglishCatalog;
 
 export default de;

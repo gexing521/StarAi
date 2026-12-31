@@ -85,7 +85,7 @@ export function viewingSessionIdForPrompt(
   state: Pick<AppState, "page" | "activeSessionId">,
   sessionId: string,
 ): string | null {
-  return state.page === "chat" && state.activeSessionId === sessionId
+  return (state.page === "chat" || state.page === "canvas") && state.activeSessionId === sessionId
     ? sessionId
     : null;
 }

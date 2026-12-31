@@ -17,7 +17,7 @@ registerHooks({
           app.relaunchCalls = 0;
           app.releaseLockCalls = 0;
           app.quitCalls = 0;
-          app.relaunch = () => { app.relaunchCalls += 1; };
+          app.relaunch = (options) => { app.relaunchCalls += 1; app.relaunchOptions = options; };
           app.releaseSingleInstanceLock = () => { app.releaseLockCalls += 1; };
           app.quit = () => {
             app.quitCalls += 1;
@@ -38,7 +38,7 @@ const { registerApplicationActivation } = await import("../electron/main/bootstr
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function setupShutdown({ confirmAnswers = [], isSystemPermissionRelaunch } = {}) {
+function setupShutdown({ confirmAnswers = [], isSystemPermissionRelaunch, installing = false, defer = () => {} } = {}) {
   app.relaunchCalls = 0;
   app.releaseLockCalls = 0;
   app.quitCalls = 0;
@@ -70,7 +70,7 @@ function setupShutdown({ confirmAnswers = [], isSystemPermissionRelaunch } = {})
     userMcp: { disposeAll: dispose },
     browserHost: { dispose },
     pluginViews: { dispose: async () => {} },
-    updater: { dispose, isInstallingUpdate: () => false },
+    updater: { dispose, isInstallingUpdate: () => installing, deferMacInstallForRelaunch: defer },
     logger: { app: () => undefined },
     confirmQuitDialog: async () => {
       confirmCalls += 1;
@@ -80,6 +80,27 @@ function setupShutdown({ confirmAnswers = [], isSystemPermissionRelaunch } = {})
     disposePowerSaveBlockers: dispose,
   });
   return { state, getConfirmCalls: () => confirmCalls };
+}
+
+for (const reason of ["permission", "second-instance", "storage", "installer"]) {
+  test(`only one restart owner when a staged update competes with ${reason}`, async (t) => {
+    resetConfirmedQuitForTests();
+    t.after(() => { app.removeAllListeners(); resetConfirmedQuitForTests(); });
+    let deferrals = 0;
+    const { state } = setupShutdown({
+      isSystemPermissionRelaunch: () => reason === "permission",
+      installing: reason === "installer", defer: () => { deferrals++; },
+    });
+    state.quitConfirmed = true;
+    if (reason === "storage") state.relaunchArgs = ["--pi-managed-storage"];
+    app.quit();
+    if (reason === "second-instance" || reason === "installer") state.relaunchOnExit = true;
+    await state.shutdownPromise;
+    await settle();
+    assert.equal(app.relaunchCalls, reason === "installer" ? 0 : 1);
+    assert.equal(deferrals, reason === "installer" ? 0 : 1);
+    if (reason === "storage") assert.deepEqual(app.relaunchOptions.args, state.relaunchArgs);
+  });
 }
 
 test("system-permission relaunch skips quit confirmation, schedules relaunch, and releases single-instance lock", async (t) => {

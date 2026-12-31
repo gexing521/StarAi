@@ -46,10 +46,14 @@ test("chat code loads inside the existing route boundary and stays mounted under
   assert.doesNotMatch(appShell, /import \{ ChatSurface \} from/);
   assert.match(
     appShell,
-    /<Suspense fallback=\{<RoutePending \/>\}>[\s\S]*?<ChatSurface visible=\{page === "chat"\} \/>[\s\S]*?<\/Suspense>/,
+    /<Suspense fallback=\{<RoutePending \/>\}>[\s\S]*?page === "chat" \? \(\s*<ChatSurface visible \/>[\s\S]*?<\/Suspense>/,
   );
   assert.match(
     appShell,
-    /className="app-chat-shell"[\s\S]*?<ChatSurface visible=\{page === "chat"\} \/>/,
+    /<InfiniteCanvasPage visible=\{page === "canvas"\}>\s*<Suspense fallback=\{<RoutePending \/>\}><ChatSurface visible \/><\/Suspense>\s*<\/InfiniteCanvasPage>/,
+  );
+  assert.match(
+    appShell,
+    /className="app-chat-shell"[\s\S]*?<ChatSurface visible \/>/,
   );
 });

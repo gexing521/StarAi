@@ -157,7 +157,6 @@ test("live work backend port keeps prompt, stop, queue, and capability calls on 
     },
   };
   const sidecar = {
-    onNotification: () => () => undefined,
     call: async (method, request) => {
       calls.push({ kind: "native", method, request });
       if (method === "agent.prompt") return { accepted: true, turnId: "native-turn" };
@@ -182,14 +181,11 @@ test("live work backend port keeps prompt, stop, queue, and capability calls on 
     }) : null,
   };
   const port = createLiveWorkBackendPort({
-    getHost: () => ({ call: async () => ({}) }),
     getSidecar: () => sidecar,
     getAgentHostBridge: () => bridge,
     getBackendRouter: () => router,
-    getRemoteHosts: () => ({ listSessions: async () => [], subscribeSession: () => null }),
     requireSelectedSession: async (sessionId) => records.get(sessionId),
     requireCallScope: (callId, sessionId) => ({ workspaceIdentity: `${callId}:${sessionId}` }),
-    observeTurnTarget: () => null,
   });
   const voiceOrigin = { callId: "call-a", operationId: "operation-a" };
   const submit = (sessionId) => port.submit({ sessionId, text: "fixture request", userMessageId: "message-a", voiceOrigin, idempotencyKey: `${sessionId}:key` });

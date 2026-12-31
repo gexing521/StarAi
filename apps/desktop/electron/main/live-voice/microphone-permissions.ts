@@ -33,13 +33,18 @@ export function isGenUiPermissionRequester(...urls: ReadonlyArray<string | undef
   return urls.some((url) => typeof url === "string" && url.toLowerCase().startsWith(GEN_UI_PREFIX));
 }
 
+// The workbench can copy content, but cannot inherit native permissions from the shell.
+function denyCanvasPermission(permission: string, ...urls: (string | undefined)[]) {
+  return permission !== "clipboard-sanitized-write" && urls.some(url => url?.toLowerCase().startsWith("pi-canvas:"));
+}
+
 export function installLiveMicrophonePermissionHandlers(input: {
   targetSession: Session;
   getMainWindow: () => BrowserWindow | null;
   hasReservation: (owner: LiveOwner) => boolean;
 }): void {
   input.targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    if (isGenUiPermissionRequester(details.requestingUrl)) {
+    if (isGenUiPermissionRequester(details.requestingUrl) || denyCanvasPermission(permission, details.requestingUrl)) {
       callback(false);
       return;
     }
@@ -64,7 +69,8 @@ export function installLiveMicrophonePermissionHandlers(input: {
   });
 
   input.targetSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
-    if (isGenUiPermissionRequester(requestingOrigin, details.requestingUrl)) return false;
+    if (isGenUiPermissionRequester(requestingOrigin, details.requestingUrl)
+      || denyCanvasPermission(permission, requestingOrigin, details.requestingUrl)) return false;
     // Same scope rule as the request handler above.
     if (permission !== "media") return true;
     const owner = contents ? checkOwner(input.getMainWindow(), contents, requestingOrigin) : null;

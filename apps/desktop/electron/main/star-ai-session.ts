@@ -1,5 +1,6 @@
 import type { StarAiRequestObserver } from "./star-ai-request-capture.ts";
-import { readRelayFailure, type StarAiChatRoute } from "./star-ai-transport.ts";
+import { readRelayFailure, relayRequestId, type StarAiChatRoute } from "./star-ai-transport.ts";
+import { encodeStarAiChat, type StarAiChatTiming } from "./star-ai-chat-body.ts";
 import {
   DEFAULT_STARAI_CURRENCY_CONFIG,
   parseStudioVideoModels,
@@ -571,22 +572,58 @@ export class StarAiSession {
     };
   }
 
-  async submitChat(route: StarAiChatRoute, body: RecordValue, signal: AbortSignal, expectedSid?: string) {
+  async submitChat(
+    route: StarAiChatRoute, body: RecordValue, signal: AbortSignal, expectedSid?: string,
+    timing?: (metrics: StarAiChatTiming) => void,
+  ) {
+    const started = performance.now();
     const epoch = this.revision;
-    const session = await this.session();
+    let session = await this.session();
     if (!session || session.account.id !== route.accountId || (expectedSid !== undefined && expectedSid !== session.sid)) {
       throw required();
     }
+    signal.throwIfAborted();
+    const authenticated = performance.now();
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (body.stream === true) headers.Accept = "text/event-stream";
     const requestBody = { ...body, model: route.model, group: route.group };
     const serializedBody = JSON.stringify(requestBody);
-    const send = (login: AccountSession) => {
+    const serialized = performance.now();
+    const payload = await encodeStarAiChat(serializedBody, signal);
+    const prepared = performance.now();
+    // A parallel chat may have renewed the same login while gzip ran.
+    // Never start another refresh or dispatch against a replacement login.
+    if (session !== this.current) {
+      signal.throwIfAborted();
+      if (epoch !== this.revision) throw required();
+      const updated = this.current ?? await this.pending;
+      if (!updated || updated.sid !== session.sid || updated.account.id !== route.accountId) throw required();
+      session = updated;
+    }
+    if (payload.encoding === "gzip") headers["Content-Encoding"] = "gzip";
+    const send = async (login: AccountSession, renewalStarted?: number) => {
       signal.throwIfAborted();
       if (epoch !== this.revision || this.current !== login) throw required();
-      return this.request("/pg/chat/completions", {
-        method: "POST", headers, signal, body: serializedBody,
+      const dispatchedAt = Date.now();
+      const submitted = performance.now();
+      const response = await this.request("/pg/chat/completions", {
+        method: "POST", headers, signal, body: payload.body,
       }, login.token);
+      const replay = renewalStarted !== undefined;
+      try {
+        timing?.({
+          requestBytes: payload.requestBytes, wireBytes: payload.wireBytes, encoding: payload.encoding,
+          ...("compressionFailed" in payload && { compressionFailed: true }),
+          authMs: Math.round(replay ? submitted - renewalStarted : authenticated - started + submitted - prepared),
+          serializeMs: replay ? 0 : Math.round(serialized - authenticated),
+          compressMs: replay ? 0 : Math.round(prepared - serialized),
+          dispatchedAt, headersMs: Math.round(performance.now() - submitted),
+          status: response.status, replay, requestId: relayRequestId(response),
+        });
+      } catch {
+        // A diagnostic sink cannot convert an accepted POST into a retryable failure.
+      }
+      return response;
     };
     let result = await send(session);
     if (result.status === 401) {
@@ -597,9 +634,10 @@ export class StarAiSession {
         signal.throwIfAborted();
         if (epoch !== this.revision) throw required();
         // Join any in-flight refresh or reuse a newer session after a late 401.
+        const renewalStarted = performance.now();
         const renewed = await this.session();
         if (!renewed || renewed.account.id !== route.accountId || renewed.sid !== session.sid) throw required();
-        result = await send(renewed);
+        result = await send(renewed, renewalStarted);
         if (result.status === 401 && this.current === renewed) this.current = null;
       }
     }
@@ -623,13 +661,25 @@ export class StarAiSession {
     check();
     const request = async (path: string, signal: AbortSignal, body?: FormData) => {
       check();
-      const login = await this.session();
-      check();
-      if (!login) throw required();
-      signal.throwIfAborted();
-      const result = await this.request(`/pg/studio/${path}`, {
-        method: body ? "POST" : "GET", body, signal, headers: { Accept: "*/*" },
-      }, login.token);
+      const sendOnce = async () => {
+        const login = await this.session();
+        check();
+        if (!login) throw required();
+        signal.throwIfAborted();
+        return {
+          login,
+          result: await this.request(`/pg/studio/${path}`, {
+            method: body ? "POST" : "GET", body, signal, headers: { Accept: "*/*" },
+          }, login.token),
+        };
+      };
+      let { login, result } = await sendOnce();
+      if (!body && result.status === 401) {
+        await result.body?.cancel().catch(() => {});
+        if (this.current === login) this.current = null;
+        check();
+        ({ login, result } = await sendOnce());
+      }
       try {
         if (result.status === 401) {
           if (this.current === login) this.current = null;
@@ -684,13 +734,18 @@ export class StarAiSession {
   }
 
   async getStudioGeneration(id: string, signal: AbortSignal) {
-    const session = await this.session();
+    const target = `/pg/studio/generations/${encodeURIComponent(id)}`;
+    let session = await this.session();
     if (!session) throw required();
-    const result = await this.request(`/pg/studio/generations/${encodeURIComponent(id)}`, {
-      method: "GET",
-      signal,
-    }, session.token);
-    if (result.status === 401 && this.current === session) this.current = null;
+    let result = await this.request(target, { method: "GET", signal }, session.token);
+    if (result.status === 401) {
+      await result.body?.cancel().catch(() => {});
+      if (this.current === session) this.current = null;
+      session = await this.session();
+      if (!session) throw required();
+      result = await this.request(target, { method: "GET", signal }, session.token);
+      if (result.status === 401 && this.current === session) this.current = null;
+    }
     return result;
   }
 
@@ -698,14 +753,17 @@ export class StarAiSession {
     if (!path.startsWith("/pg/studio/generations/")) {
       throw starAiError("STARAI_INVALID_RESPONSE", "Unexpected StarAI media asset path.");
     }
-    const session = await this.session();
+    let session = await this.session();
     if (!session) throw required();
-    const result = await this.request(path, {
-      method: "GET",
-      headers: { Accept: "*/*" },
-      signal,
-    }, session.token);
-    if (result.status === 401 && this.current === session) this.current = null;
+    let result = await this.request(path, { method: "GET", headers: { Accept: "*/*" }, signal }, session.token);
+    if (result.status === 401) {
+      await result.body?.cancel().catch(() => {});
+      if (this.current === session) this.current = null;
+      session = await this.session();
+      if (!session) throw required();
+      result = await this.request(path, { method: "GET", headers: { Accept: "*/*" }, signal }, session.token);
+      if (result.status === 401 && this.current === session) this.current = null;
+    }
     return result;
   }
 

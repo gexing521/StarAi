@@ -159,6 +159,9 @@ export class AgentSidecar {
   // work panel's WebContentsView) — host-core never sees these.
   private localToolControllers = new Map<string, AbortController>();
   private localTools = new Map<string, LocalToolHandler>();
+  /** Resolve turn-specific model arguments before the Host reviews this exact call. */
+  prepareMedia?: (sessionId: string, tool: string, args: unknown) =>
+    { args: unknown; current: () => boolean } | { error: LocalToolResult } | undefined;
   private localToolTimers = new Set<ReturnType<typeof setTimeout>>();
   private projectInstructionResolver: ProjectInstructionResolver | null = null;
   // The sidecar may request a path, but it never chooses the project root.
@@ -308,6 +311,12 @@ export class AgentSidecar {
       return await Promise.race([
         (async () => {
           if (hostAuthorised) {
+            const prepared = !computerUse && this.prepareMedia?.(input.sessionId, String(params.toolName), input.args);
+            if (prepared && "error" in prepared) return prepared.error;
+            if (prepared) {
+              input = { ...input, args: prepared.args };
+              params = { ...params, args: prepared.args };
+            }
             if (imageGeneration) imageGenerationPrompts(input.args);
             // Catalog discovery has no prompt. It still uses the same Host gate.
             if (videoGeneration && (input.args as { listModels?: unknown } | null)?.listModels !== true) {
@@ -317,6 +326,7 @@ export class AgentSidecar {
             const gate = await this.host.call<LocalToolResult>("tools.execute", params);
             if (!gate.ok) return gate;
             controller.signal.throwIfAborted();
+            if (prepared && !prepared.current()) throw new Error("Media generation turn expired");
           }
           return handler({ ...input, signal: controller.signal });
         })(),
@@ -332,45 +342,6 @@ export class AgentSidecar {
       controller.abort();
       this.localToolControllers.delete(key);
       if (timer) { clearTimeout(timer); this.localToolTimers.delete(timer); }
-    }
-  }
-
-  /** Main-owned group turns do not have a child-side RPC caller. Bind cancellation
-   * to this exact Host and route local media through the same authorization gate. */
-  async executeGroupTool(params: {
-    sessionId: string; turnId: string; toolCallId: string; toolName: string; mode: string;
-    args: Record<string, unknown>; timeoutMs?: number;
-    declaredRisk?: string; planSafeActions?: string[];
-    expectedCommandShellId?: string; expectedCommandShellDialect?: string;
-  }, signal: AbortSignal): Promise<LocalToolResult> {
-    const host = this.host;
-    if (!host || this.closed) throw new Error("host unavailable");
-    const { sessionId, toolCallId, toolName, args } = params;
-    const local = ["BrowserPreview", "GenerateImages", "GenerateVideo", "GenerateAudio", "Computer", "Skill"].includes(toolName);
-    const hostCore = ["Read", "Glob", "Grep", "Write", "Edit", "Bash"].includes(toolName)
-      || toolName.startsWith("mcp_")
-      || toolName.startsWith("plugin_");
-    if (params.mode !== "agent" || (!local && !hostCore)) {
-      throw new Error("group tool unavailable");
-    }
-    const handler = local ? this.localTools.get(toolName) : undefined;
-    if (local && !handler) throw new Error("group handler unavailable");
-    signal.throwIfAborted();
-    const abort = () => {
-      this.localToolControllers.get(`${sessionId}:${toolCallId}`)?.abort();
-      void host.call("tools.abort", { sessionId, toolCallId, toolName }).catch(() => undefined);
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    const unsubscribe = this.onExit(abort);
-    try {
-      const result = handler
-        ? await this.runLocalTool(handler, { sessionId, toolCallId, args }, params)
-        : await host.call<LocalToolResult>("tools.execute", params);
-      signal.throwIfAborted();
-      return result;
-    } finally {
-      unsubscribe();
-      signal.removeEventListener("abort", abort);
     }
   }
 

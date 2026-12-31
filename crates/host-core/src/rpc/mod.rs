@@ -2,10 +2,8 @@ mod background_continuations;
 mod background_jobs;
 mod computer_rpc;
 mod config_sync_rpc;
-mod employee_rpc;
 mod file_batches;
 mod gen_ui;
-mod group_runs_rpc;
 mod market_browse_rpc;
 mod modes_rpc;
 mod plugin_reviews_rpc;
@@ -15,6 +13,7 @@ mod scheduled_rpc;
 mod scheduled_settings;
 mod scheduled_tools;
 mod search_rpc;
+mod session_create;
 mod session_display;
 mod todos;
 mod window_corner_rpc;
@@ -2917,45 +2916,13 @@ async fn handle_request(
             } else {
                 None
             };
-            let session = sessions::create_session_with_mode_snapshot(
+            let session = session_create::create(
                 &st.db,
-                sessions::SessionCreateOptions {
-                    title: params
-                        .get("title")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    mode: params
-                        .get("mode")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    provider_id: params
-                        .get("providerId")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    model_id: params
-                        .get("modelId")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    project_path: params
-                        .get("projectPath")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string),
-                    thinking_level,
-                    permission_mode,
-                    fast_mode,
-                },
-                params.get("modeSnapshot"),
-            )
-            .map_err(modes_rpc::error)?;
-            let session = if let Some(kind) = params.get("sessionKind").and_then(|v| v.as_str()) {
-                let employee_id = params.get("employeeId").and_then(|v| v.as_str());
-                let group_config = params.get("groupConfig");
-                sessions::set_session_identity(&st.db, &session.id, kind, employee_id, group_config)
-                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?
-                    .unwrap_or(session)
-            } else {
-                session
-            };
+                &params,
+                thinking_level,
+                permission_mode,
+                fast_mode,
+            )?;
             let Some(project) = isolated_project else {
                 let session = remote_tools::decorate_session(
                     &st.db,
@@ -2972,47 +2939,6 @@ async fn handle_request(
                 .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?;
             let session = remote_tools::session_value(&st.db, session)?;
             Ok(json!({ "session": session, "worktree": created }))
-        }
-        "session.updateGroupConfig" => {
-            let session_id = params
-                .get("sessionId")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
-            let group_config = params
-                .get("groupConfig")
-                .filter(|v| v.is_object())
-                .ok_or_else(|| rpc_err(1002, "groupConfig object required", "INVALID_PARAMS"))?;
-            let title = params.get("title").and_then(|v| v.as_str());
-            let st = state.lock().await;
-            let session =
-                sessions::update_session_group_config(&st.db, session_id, group_config, title)
-                    .map_err(session_collaboration_rpc_err)?
-                    .ok_or_else(|| rpc_err(1007, "session not found", "NOT_FOUND"))?;
-            let session = remote_tools::decorate_session(
-                &st.db,
-                serde_json::to_value(session)
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?,
-            )?;
-            Ok(json!({ "session": session }))
-        }
-        "employee.knowledgeIndex" => employee_rpc::knowledge_index(&params),
-        "employee.knowledgeSearch" => employee_rpc::knowledge_search(&params),
-        "employee.knowledgeRead" => employee_rpc::knowledge_read(&params),
-        "groupRuns.get" => {
-            let st = state.lock().await;
-            group_runs_rpc::get(&st.db, &params)
-        }
-        "groupRuns.list" => {
-            let st = state.lock().await;
-            group_runs_rpc::list(&st.db)
-        }
-        "groupRuns.upsert" => {
-            let st = state.lock().await;
-            group_runs_rpc::upsert(&st.db, &params)
-        }
-        "groupRuns.delete" => {
-            let st = state.lock().await;
-            group_runs_rpc::delete(&st.db, &params)
         }
         "session.fork" => {
             let session_id = params
@@ -3275,30 +3201,6 @@ async fn handle_request(
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": true, "insertedUserMessageId": inserted_user_message_id }))
-        }
-        "session.replaceAssistantMessage" => {
-            let session_id = params
-                .get("sessionId")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
-            let message: UiMessage = serde_json::from_value(
-                params
-                    .get("message")
-                    .cloned()
-                    .ok_or_else(|| rpc_err(1002, "message required", "INVALID_PARAMS"))?,
-            )
-            .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
-            let st = state.lock().await;
-            let replaced = sessions::replace_assistant_message(&st.db, session_id, &message)
-                .map_err(|e| {
-                    let text = e.to_string();
-                    if text.starts_with("INVALID_PARAMS") {
-                        rpc_err(1002, text, "INVALID_PARAMS")
-                    } else {
-                        rpc_err(1000, text, "INTERNAL")
-                    }
-                })?;
-            Ok(json!({ "ok": true, "replaced": replaced }))
         }
         "session.saveInflightMessage" => {
             let session_id = params
@@ -3806,6 +3708,8 @@ async fn handle_request(
                     rpc_err(1008, message, "IDEMPOTENCY_CONFLICT")
                 } else if message.starts_with("session not found") {
                     rpc_err(1007, message, "SESSION_NOT_FOUND")
+                } else if message.starts_with("PERMISSION_DENIED:") {
+                    rpc_err(1003, message, "PERMISSION_DENIED")
                 } else {
                     rpc_err(1000, message, "INTERNAL")
                 }
@@ -3913,7 +3817,6 @@ async fn handle_request(
             Ok(json!({ "ok": true }))
         }
 
-        "search.group" => search_rpc::group(&state, &params).await,
         "search.sessions" => search_rpc::sessions(&state, &params).await,
         "search.context" => {
             let session_id = params
@@ -4524,16 +4427,11 @@ async fn handle_request(
                 authorization
             };
             let durable_mode = authorization.mode.clone();
-            // The current relay does not negotiate scoped-write enforcement with
-            // the remote Host. Never forward the mutation without its boundary.
+            // Never forward scoped-write enforcement to remote Host without its boundary.
             if p.write_scope.is_some() && remote_workspace.is_some() {
                 return Err(remote_tools::unsupported_write_scope());
             }
-
-            // Register before permission evaluation so tools.abort can cancel
-            // an approval wait even when the tool does not own a process.
-            // Bash and media generation retain their existing process registry;
-            // all other calls use a typed registry to avoid cross-tool ID reuse.
+            // Register before setup and permission evaluation so both waits can be stopped.
             let cancellation_receiver = if matches!(
                 p.tool_name.as_str(),
                 "Bash" | "GenerateImages" | "GenerateVideo" | "GenerateAudio"
@@ -4570,6 +4468,10 @@ async fn handle_request(
             };
 
             let outcome: Result<Value, JsonRpcError> = async {
+                if !worktree_rpc::wait_for_scoped_setup(&state, &p, &cancellation_receiver).await? {
+                    return serde_json::to_value(tool_aborted_result(&p, call_started))
+                        .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"));
+                }
                 let (
                     auto_decision,
                     workspace_path,
@@ -4660,12 +4562,7 @@ async fn handle_request(
                                 plan_safe_actions: p.plan_safe_actions.as_deref(),
                             },
                         );
-                    // Write/Edit targeting the session scratch dir (D114) or
-                    // visualization dir (D671) never touch the user's project —
-                    // skip the prompt only while those roots remain valid.
-                    // Execution revalidates visualization roots and runs the
-                    // symlink-aware path resolver; root identity is not cached.
-                    // A contract mode's hard deny is never bypassed.
+                    // Contained scratch/visualization writes skip prompt (never bypassing contract hard deny).
                     if auto.is_none()
                         && contained_write_auto_allowed(
                             remote_workspace.is_some(),
@@ -4677,32 +4574,31 @@ async fn handle_request(
                     {
                         auto = Some(PermissionDecision::AllowOnce);
                     }
-                    if let Some(decision) = auto {
-                        (
-                            Some(decision),
-                            ws,
-                            scratch,
-                            external_path_permission,
-                            None,
-                            None,
-                            command_shell_id.clone(),
-                        )
-                    } else {
-                        let reason = if external_path_permission {
-                            "Accesses a path outside the session workspace"
-                        } else {
-                            match p.tool_name.as_str() {
-                                "Write" | "Edit" => "Modifies files in your workspace",
-                                "Bash" => "Runs a shell command in your workspace",
-                                name if name.starts_with("mcp_") => {
-                                    "MCP server tool requires approval"
-                                }
-                                name if name.starts_with("plugin_") => {
-                                    "Plugin-provided tool requires approval"
-                                }
-                                _ => "High-risk tool requires approval",
+                    let mut bash_prompt_reason: Option<String> = None;
+                    if p.tool_name == "Bash" {
+                        if let Some(cmd) = p.args.get("command").and_then(Value::as_str) {
+                            let v = tools::bash_security::analyze_shell_command(cmd, Some(&st.data_dir.join("secrets")));
+                            match tools::bash_security::refine_bash_decision(auto, &v, authorization.permission_mode(), &effective_pm) {
+                                tools::bash_security::BashPermissionOutcome::Decision(d) => auto = Some(d),
+                                tools::bash_security::BashPermissionOutcome::Prompt { reason } => { auto = None; bash_prompt_reason = Some(reason); }
                             }
-                        };
+                        }
+                    }
+                    if let Some(decision) = auto {
+                        (Some(decision), ws, scratch, external_path_permission, None, None, command_shell_id.clone())
+                    } else {
+                        let owned_reason = bash_prompt_reason.unwrap_or_else(|| {
+                            if external_path_permission { "Accesses a path outside the session workspace" } else {
+                                match p.tool_name.as_str() {
+                                    "Write" | "Edit" => "Modifies files in your workspace",
+                                    "Bash" => "Runs a shell command in your workspace",
+                                    n if n.starts_with("mcp_") => "MCP server tool requires approval",
+                                    n if n.starts_with("plugin_") => "Plugin-provided tool requires approval",
+                                    _ => "High-risk tool requires approval",
+                                }
+                            }.to_string()
+                        });
+                        let reason = owned_reason.as_str();
                         let (req, rx) = st.permissions.create_request_with_risk_and_shell(
                             crate::permissions::PermissionRequestParams {
                                 session_id: &p.session_id,
@@ -7227,85 +7123,6 @@ mod tests {
         )
         .await
         .unwrap();
-    }
-
-    #[tokio::test]
-    async fn replace_assistant_message_keeps_position_and_rejects_other_rows() {
-        let data_dir = tempfile::tempdir().unwrap();
-        let mut app_state = AppState::open(data_dir.path()).unwrap();
-        app_state.handshook = true;
-        let session = sessions::create_session_with_options(&app_state.db, Default::default())
-            .unwrap()
-            .id;
-        let state = Arc::new(Mutex::new(app_state));
-        let call = |method: &'static str, params: Value| {
-            let state = state.clone();
-            async move { handle_request(state, method, params, mpsc::unbounded_channel().0).await }
-        };
-        let reply = |id: &str, content: &str| {
-            json!({
-                "id": id, "role": "assistant", "content": content,
-                "createdAt": "2025-05-01T00:00:01Z", "status": "complete"
-            })
-        };
-        append_test_message(state.clone(), &session, "u1").await;
-        for (id, content) in [("a1", "first"), ("a2", "second")] {
-            call(
-                "session.appendMessage",
-                json!({ "sessionId": session, "message": reply(id, content) }),
-            )
-            .await
-            .unwrap();
-        }
-
-        let replaced = call(
-            "session.replaceAssistantMessage",
-            json!({ "sessionId": session, "message": reply("a1", "regenerated") }),
-        )
-        .await
-        .unwrap();
-        assert_eq!(replaced["replaced"], true);
-        let detail = sessions::get_session(&state.lock().await.db, &session)
-            .unwrap()
-            .unwrap();
-        let rows: Vec<_> = detail
-            .messages
-            .iter()
-            .map(|m| (m.id.as_str(), m.content.as_str()))
-            .collect();
-        assert_eq!(
-            rows,
-            [("u1", "hello"), ("a1", "regenerated"), ("a2", "second")]
-        );
-
-        let user = call(
-            "session.replaceAssistantMessage",
-            json!({ "sessionId": session, "message": reply("u1", "spoofed") }),
-        )
-        .await
-        .unwrap();
-        assert_eq!(user["replaced"], false);
-        let missing = call(
-            "session.replaceAssistantMessage",
-            json!({ "sessionId": session, "message": reply("absent", "x") }),
-        )
-        .await
-        .unwrap();
-        assert_eq!(missing["replaced"], false);
-        let mut streaming = reply("a2", "partial");
-        streaming["status"] = json!("streaming");
-        assert!(call(
-            "session.replaceAssistantMessage",
-            json!({ "sessionId": session, "message": streaming }),
-        )
-        .await
-        .is_err());
-        let detail = sessions::get_session(&state.lock().await.db, &session)
-            .unwrap()
-            .unwrap();
-        assert_eq!(detail.messages.len(), 3);
-        assert_eq!(detail.messages[0].content, "hello");
-        assert_eq!(detail.messages[2].content, "second");
     }
 
     #[tokio::test]

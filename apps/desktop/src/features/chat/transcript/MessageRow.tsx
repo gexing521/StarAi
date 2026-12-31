@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { StudioMessage } from "../../drama/StudioMessage";
 import type { MessageAttachment, UiMessage } from "@pi-desktop/shared";
 import { resolvePreviewMediaMime, fileLineLabel, isRenderableAttachment, splitComposerDirectoryPrompt, splitInlineContent } from "@pi-desktop/shared";
 import { DirectoryReferenceCard } from "../DirectoryReferenceCard";
@@ -329,7 +330,6 @@ export const MessageRow = memo(function MessageRow({
         onActivateRevision: (index) =>
           void activateMessageRevision(message.id, index),
       }),
-      groupMemoryText: editing ? undefined : message.content,
       quoteText: editing || isSessionMessage ? undefined : message.command || directories.text,
     });
   };
@@ -468,7 +468,10 @@ export const MessageRow = memo(function MessageRow({
                           .map((part, index) => renderContentPart(part, index, "inline"))}
                       </>
                     ) : (
-                      <FilenameChecks.Provider value={checks ?? "disabled"}>{userParagraphs}</FilenameChecks.Provider>
+                      <FilenameChecks.Provider value={checks ?? "disabled"}>
+                        {displayed.startsWith("StarAI Drama / ") && !message.attachments?.length
+                          ? <StudioMessage text={displayed}>{userParagraphs}</StudioMessage> : userParagraphs}
+                      </FilenameChecks.Provider>
                     )}
                     {attachmentChips}
                   </div>

@@ -36,17 +36,19 @@ export function createImageGenerationTool(options: {
   dataDir: string;
   getHost: () => Pick<HostProcess, "call"> | null;
   getStarAi?: () => Pick<StarAiAccount, "isSignedIn" | "studioMedia"> & Partial<Pick<StarAiAccount, "studioDefaults">> | undefined;
+  studioRoot?: (sessionId: string) => string | undefined;
   fetchImpl?: typeof fetch;
   allowFakeIp?: () => boolean;
   resolveAuth?: VendorOAuth["resolveAuth"];
   resolveImageModel?: (provider: ProviderPublic, modelId: string) => Promise<ImageModel<ImageApi> | undefined>;
 }): LocalToolHandler {
   return async ({ sessionId, args, signal }) => {
+    const studio = options.studioRoot?.(sessionId);
     const requestedItems = imageGenerationItems(args);
     const host = options.getHost();
     if (!host) return failure("HOST_UNAVAILABLE", "Host unavailable.");
     const settings = await host.call<AppSettings>("settings.get");
-    const binding = parseImageGenerationBinding(settings.imageGeneration);
+    const binding = studio ? null : parseImageGenerationBinding(settings.imageGeneration);
 
     const resolveSessionOutput = async () => {
       const { path } = await host.call<{ path: string }>("session.getScratchPath", { sessionId });
@@ -70,7 +72,7 @@ export function createImageGenerationTool(options: {
         messageLimit: 1,
       });
       if (!session) return { error: failure("SESSION_NOT_FOUND", "The image session no longer exists.") };
-      return { realDir, projectPath: session.projectPath };
+      return { realDir, projectPath: studio ?? session.projectPath };
     };
 
     if (!binding) {
@@ -93,7 +95,7 @@ export function createImageGenerationTool(options: {
             continue;
           }
           try {
-            const loaded = item.images?.length ? await loadImages(item.images.slice(0, 1)) : undefined;
+            const loaded = item.images?.length ? await loadImages(item.images) : undefined;
             const outcome = await runStarAiStudioGeneration(
               starAi.studioMedia,
               {

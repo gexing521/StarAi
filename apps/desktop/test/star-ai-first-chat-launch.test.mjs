@@ -52,7 +52,7 @@ function launchFixture(getPendingStarAiSync, modelsDevCatalog = {
     bindingForModel: (row, id) => row.models.find((m) => m.id === id),
     effectiveSubagentModelConfig: () => ({}), normalizeThinkingLevel: (level) => level ?? "off",
   });
-  return { state, launch: (session = {}, settings = {}) => runtime.resolveAgentRuntimeLaunch("first-chat", session, settings) };
+  return { state, launch: (session = {}, settings = {}, overrides) => runtime.resolveAgentRuntimeLaunch("first-chat", session, settings, overrides) };
 }
 
 test("a first chat started during account sync uses the newly published default group", async () => {
@@ -211,4 +211,19 @@ test("managed accounts inherit published effort levels in outgoing chat requests
       }
     });
   }
+});
+
+test("canvas uses an exact enabled chat route for one launch without repinning a session", async () => {
+  const { state, launch } = launchFixture(() => undefined);
+  const canvas = { providerId: other, modelId: "gpt-6.3-astra", studio: true };
+  const session = { providerId: top, modelId: model };
+  const route = { ...provider(other), starAiGroup: { id: "creative", chatModels: [canvas.modelId] } };
+  route.models.push({ id: canvas.modelId, thinkingLevels: [] });
+  state.providers = [provider(top), route];
+  const { sidecarParams } = await launch(session, {}, canvas);
+  assert.equal(sidecarParams.provider.id, canvas.providerId);
+  assert.equal(sidecarParams.provider.modelId, canvas.modelId);
+  assert.equal((await launch(session)).modelId, model);
+  route.starAiGroup.chatModels = [];
+  await assert.rejects(launch(session, {}, canvas), { errorCode: "MODEL_NOT_CONFIGURED" });
 });

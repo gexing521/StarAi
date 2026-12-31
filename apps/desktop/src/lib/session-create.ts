@@ -16,7 +16,7 @@ export const EMPTY_SESSION_WINDOW = {
 } as const;
 
 export function sessionIsReusableEmpty(
-  session: { messageCount: number; worktree?: unknown; scheduledRun?: boolean },
+  session: { messageCount: number; worktree?: unknown; scheduledRun?: boolean; canvasId?: string },
   options: {
     running?: boolean;
     liveMessageCount?: number;
@@ -30,7 +30,7 @@ export function sessionIsReusableEmpty(
   if (options.isolated === true || session.worktree) return false;
   // Automation transcripts (scheduled runs) are entered only from their
   // task view and must never be reused as an interactive empty slot (#1684).
-  if (isAutomationSession(session)) return false;
+  if (isAutomationSession(session) || session.canvasId) return false;
   if (session.messageCount > 0) return false;
   if (options.running === true) return false;
   if ((options.liveMessageCount ?? 0) > 0) return false;

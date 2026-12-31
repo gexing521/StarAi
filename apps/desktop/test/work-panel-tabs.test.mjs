@@ -40,6 +40,78 @@ test("work panel tabs open on demand and deduplicate by resource", () => {
   assert.equal(reopened.activeTabId, "review");
 });
 
+test("drama belongs to one session and preserves tab identity across switches", () => {
+  const drama = toolWorkPanelTab("drama");
+  assert.deepEqual(drama, { id: "drama", kind: "drama" });
+  assert.equal(isKnownWorkPanelTab({ id: "drama:2", kind: "drama" }), false);
+  const first = { ...emptyWorkPanelContext(), open: true, tabs: [drama], activeTabId: drama.id };
+  const away = switchWorkPanelContextState({}, "first", first, "second");
+  assert.deepEqual(away.visible, emptyWorkPanelContext());
+  const back = switchWorkPanelContextState(away.contexts, "second", away.visible, "first");
+  assert.deepEqual(back.visible, first);
+  assert.equal(back.visible.tabs[0], drama);
+});
+
+test("the canvas uses a dedicated Agent session and never invokes the native picker", async (t) => {
+  const { register } = await import("node:module");
+  register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+  const { openDrama } = await import("../src/features/drama/useOpenDrama.ts");
+  const { useAppStore } = await import("../src/stores/app-store.ts");
+  const { api } = await import("../src/lib/api.ts");
+  const initial = useAppStore.getState();
+  t.after(() => useAppStore.setState(initial, true));
+  const workspace = { path: "/studio", name: "Studio" };
+  const saved = new Map();
+  globalThis.window = { localStorage: { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) } };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: globalThis.window.localStorage });
+  t.after(() => {
+    delete globalThis.window;
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  const chooser = t.mock.method(api, "pickProjectFolders", async () => ({ folders: [workspace.path] }));
+  const other = { path: "/other", name: "Other" };
+  useAppStore.setState({ page: "chat", workspace, openProjects: [workspace, other], activeProjectPath: workspace.path,
+    activeSessionId: "existing", sessions: [{ id: "existing", projectPath: workspace.path, title: "Keep", permissionMode: "ask" }] });
+  t.mock.method(api, "createSession", async (config) => ({
+    session: { ...config, permissionMode: "inherit", id: config.projectPath === workspace.path ? "story" : "other", updatedAt: "2025-01-01T00:00:00Z", messages: [] },
+  }));
+  t.mock.method(api, "configureSession", async (id, config) => ({
+    session: { ...useAppStore.getState().sessions.find(row => row.id === id), ...config },
+  }));
+  await openDrama(workspace.path, "Canvas creation");
+  const state = useAppStore.getState();
+  assert.equal(state.activeSessionId, "story");
+  assert.equal(state.activeWorkPanelTabId, "drama");
+  const created = state.sessions.find(row => row.id === "story");
+  assert.equal(created.title, "Canvas creation");
+  assert.equal(created.permissionMode, "auto");
+  assert.equal(created.mode, "agent");
+  assert.equal(state.sessions.find(row => row.id === "existing").permissionMode, "ask");
+  const tab = state.workPanelTabs[0];
+  state.openWorkPanelTab(toolWorkPanelTab("review"));
+  state.collapseWorkPanel();
+  state.setPage("plugins");
+  await openDrama(workspace.path, "Canvas creation");
+  const reopened = useAppStore.getState();
+  assert.equal(chooser.mock.callCount(), 0);
+  assert.equal(reopened.page, "chat");
+  assert.equal(reopened.workPanelOpen, true);
+  assert.equal(reopened.activeWorkPanelTabId, "drama");
+  assert.deepEqual(reopened.workPanelTabs.map((item) => item.id), ["drama", "review"]);
+  assert.equal(reopened.workPanelTabs[0], tab);
+  t.mock.method(api, "setProject", async path => ({ workspace: { path, name: "Other" } }));
+  await openDrama(other.path, "Canvas creation");
+  assert.equal(useAppStore.getState().activeSessionId, "other");
+  assert.equal(useAppStore.getState().activeWorkPanelTabId, "drama");
+  assert.equal(useAppStore.getState().sessions.find(row => row.id === "story").projectPath, workspace.path);
+
+  await openDrama("/unlisted", "Canvas creation");
+  assert.equal(useAppStore.getState().activeSessionId, "other");
+  assert.equal(chooser.mock.callCount(), 0);
+});
+
 test("new tabs are unique launcher pages and replace themselves with a tool", () => {
   const first = newWorkPanelTab();
   const second = newWorkPanelTab();

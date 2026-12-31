@@ -250,6 +250,13 @@ async function exerciseUpdatePreference() {
   pushUpdate({ status: "downloaded", progressPercent: 100 });
   await settle();
   assert(action("restart") && document.querySelector('[data-update-status="downloaded"]'), "Ready update must offer restart");
+  const approval = i18n.t("updates.restartWithApproval");
+  const readySurfaces = [".about-update-panel", '[data-update-status="downloaded"]'];
+  for (const selector of readySurfaces) assert(!document.querySelector(selector).textContent.includes(approval), "Ordinary installs need no approval hint");
+  pushUpdate({ requiresAdminRestart: true });
+  await settle();
+  for (const selector of readySurfaces) assert(document.querySelector(selector).textContent.includes(approval), `Missing restart guidance in ${selector}`);
+  pushUpdate({ requiresAdminRestart: false });
   await i18n.changeLanguage("en");
   await settle();
   return { updatePreference: settings.updatePreference, updateMode: updateState.mode };

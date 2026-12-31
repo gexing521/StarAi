@@ -89,8 +89,9 @@ test("composer renders atomic inline chips and serializes paths on send", () => 
   );
   assert.match(
     composer,
-    /sendPrompt\(\s*inlineContent,\s*submittedDraft,\s*activeSessionId \?\? undefined,\s*captureAcceptedSession,\s*\)/,
+    /sendPrompt\(\s*content,\s*submittedDraft,\s*activeSessionId \?\? undefined,\s*captureAcceptedSession,\s*\)/,
   );
+  assert.match(composer, /const content = revision\?\.request\(inlineContent\) \?\? inlineContent;/);
   assert.match(composer, /serializeInlineComposerFileReferences\(/);
   assert.match(composer, /current\.filter\(/);
   assert.match(

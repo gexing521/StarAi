@@ -128,6 +128,7 @@ const { MessageRow } = load(new URL("../src/features/chat/transcript/MessageRow.
   react: React,
   "react/jsx-runtime": jsxRuntime,
   "react-i18next": { useTranslation: () => ({ t, i18n: { language: locale } }) },
+  "../../drama/StudioMessage": { StudioMessage: ({ children }) => children },
   "@pi-desktop/shared": await import("@pi-desktop/shared"),
   "../../../hooks/use-preview-target": { useOpenChatFileRef: () => () => {} },
   "../../../lib/text-direction": { directionAttr: () => undefined },

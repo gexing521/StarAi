@@ -1,6 +1,5 @@
 import { join } from "node:path";
-import { automaticEmployeeRole, employeeRoute, employeeDelegate } from "../../../common/employee-routing";
-import { loadSessionEmployee } from "./session-employee";
+import { checkStudioProvider } from "./studio-turn";
 import { isDeepStrictEqual } from "node:util";
 import { sessionSubagents } from "./mode-subagents";
 import {
@@ -40,10 +39,6 @@ import {
   type UserSkillRecord,
   type UserSubagentRecord,
 } from "@pi-desktop/shared";
-import {
-  buildEmployeeSystemContext,
-  parseEmployeeModelPin,
-} from "../services/employee-prompt-helper";
 import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
 import { builtinSkills, effectiveDisabledBuiltinSkills, VISUALIZE_SKILL_ID } from "../builtin-skills";
 import type { Logger } from "../logger";
@@ -75,8 +70,6 @@ export type SessionLaunchRuntimeDependencies = LaunchDirectorySync & {
   userMcp: UserMcpRuntime;
   plugins: PluginRuntime;
   sessionProjects: Map<string, string | null>;
-  /** Tracks active 1-on-1 AI employee sessions with auto-iterating memory enabled (sessionId -> employeeId). */
-  employeeMemorySessions?: Map<string, string>;
   dataDir: string;
   vendorOAuth: VendorOAuth;
   modelsDevCatalog: ModelsDevCatalog;
@@ -115,7 +108,6 @@ export function createSessionLaunchRuntime({
   userMcp,
   plugins,
   sessionProjects,
-  employeeMemorySessions,
   dataDir,
   vendorOAuth,
   modelsDevCatalog,
@@ -384,10 +376,13 @@ export function createSessionLaunchRuntime({
       providerId?: string;
       modelId?: string;
       thinkingLevel?: SessionThinkingLevel;
-      employeeRole?: string;
+      studio?: boolean;
     } = {},
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
+    if (session.sessionKind === "employee" || session.sessionKind === "group") {
+      throw new Error("This archived conversation is read-only.");
+    }
     await modelsDevCatalog.ensureLoaded();
     const remoteWorkspace = session.remoteWorkspace as { hostKey: string; path: string } | undefined;
     const remoteBoot = remoteWorkspace ? getActiveRemoteHostsBoot() : null;
@@ -395,24 +390,12 @@ export function createSessionLaunchRuntime({
     const commandShell = remoteWorkspace
       ? await remoteBoot!.workspaceCommandShell(remoteWorkspace.hostKey)
       : (await resolveEffectiveCommandShell()).effective!;
-    const loadedEmployee = await loadSessionEmployee(runtimeState.host, session);
-    if (loadedEmployee?.profile.memoryEnabled) {
-      employeeMemorySessions?.set(sessionId, loadedEmployee.profile.id);
-    } else {
-      employeeMemorySessions?.delete(sessionId);
-    }
-    const employeePin = !overrides.providerId && !session.providerId
-      ? parseEmployeeModelPin(loadedEmployee?.profile.model)
-      : null;
-    const explicitProvider = overrides.providerId ?? session.providerId ?? employeePin?.providerId;
+    const requestedProviderId = overrides.providerId ?? session.providerId;
     const { providers, modelDefaults } = await loadLaunchDirectory(
-      runtimeState.host, logger, sessionId, explicitProvider, settings,
+      runtimeState.host, logger, sessionId, requestedProviderId, settings,
       { getPendingStarAiSync, recoverStarAiDirectory },
     );
     for (const row of providers.providers) modelsDevCatalog.configureAccount(row);
-    const roleId = overrides.employeeRole ?? (!explicitProvider && !session.modelId ? automaticEmployeeRole(loadedEmployee?.profile) : undefined);
-    const automatic = !overrides.providerId && !overrides.modelId ? employeeRoute(roleId, providers.providers) : undefined;
-    const requestedProviderId = automatic?.providerId ?? explicitProvider;
     const extensionAgentKey = requestedProviderId
       ? trustedExtensionAgentKeyFromProviderId(requestedProviderId)
       : undefined;
@@ -455,7 +438,7 @@ export function createSessionLaunchRuntime({
     const modelId = isExtensionAgent
       ? overrides.modelId ?? session.modelId
       : (provider.id === requestedProviderId
-        ? overrides.modelId ?? automatic?.modelId ?? session.modelId ?? employeePin?.modelId
+        ? overrides.modelId ?? session.modelId
         : undefined) ||
       (provider.id === modelDefaults.defaultProviderId
         ? modelDefaults.defaultModelId
@@ -476,21 +459,17 @@ export function createSessionLaunchRuntime({
           .catch(() => undefined)
       : undefined;
     if (isVendorAccount && !vendorBinding) {
-      throw Object.assign(
-        new Error(`Vendor account does not offer model "${modelId}"`),
-        { errorCode: ErrorCodes.MODEL_NOT_CONFIGURED },
-      );
+      throw Object.assign(new Error(`Vendor account does not offer model "${modelId}"`), {
+        errorCode: ErrorCodes.MODEL_NOT_CONFIGURED,
+      });
     }
+    if (overrides.studio) checkStudioProvider(provider, modelId);
     const storedModel = bindingForModel(provider, modelId);
     const apiStyle = vendorBinding?.apiStyle ?? provider.apiStyle;
     const baseUrl = vendorBinding?.baseUrl ?? provider.baseUrl;
     const catalogModelConfig = vendorBinding?.modelConfig ??
       catalogModelConfigFor(modelsDevCatalog, {
-        providerId: provider.id,
-        vendorKey: provider.vendorKey,
-        baseUrl,
-        apiStyle,
-        modelId,
+        providerId: provider.id, vendorKey: provider.vendorKey, baseUrl, apiStyle, modelId,
       });
     // The stored binding owns the model's effective capabilities: an explicit
     // supportsImages/supportsDocuments pin must reach the send path even when
@@ -541,13 +520,9 @@ export function createSessionLaunchRuntime({
     }
     const thinkingCapabilities = capabilitiesFromModelConfig(modelConfig);
     const fallbackThinkingLevel = defaultThinkingLevelForProvider(provider);
-    // Host initializes every session to off. Only an employee profile or a turn
-    // override can explicitly disable reasoning; the session menu has no off item.
-    const sessionEffort = provider.id === requestedProviderId || loadedEmployee ? session.thinkingLevel : undefined;
-    const employeeEffort = overrides.thinkingLevel ??
-      (loadedEmployee && sessionEffort !== "off" ? sessionEffort : undefined) ?? loadedEmployee?.profile.thinkingLevel;
-    const thinkingLevel = employeeEffort === "off" || employeeEffort === "omit" ? "off" : resolveSessionThinkingLevel(
-      normalizeThinkingLevel(employeeEffort ?? sessionEffort ?? storedModel?.defaultThinkingLevel ?? fallbackThinkingLevel),
+    const sessionEffort = provider.id === requestedProviderId ? session.thinkingLevel : undefined;
+    const thinkingLevel = overrides.thinkingLevel === "off" || overrides.thinkingLevel === "omit" ? "off" : resolveSessionThinkingLevel(
+      normalizeThinkingLevel(overrides.thinkingLevel ?? sessionEffort ?? storedModel?.defaultThinkingLevel ?? fallbackThinkingLevel),
       thinkingCapabilities.supportsReasoning ? thinkingCapabilities.supportedThinkingLevels : [],
       fallbackThinkingLevel,
     );
@@ -573,27 +548,7 @@ export function createSessionLaunchRuntime({
     }
     // pi-compatible SYSTEM.md / APPEND_SYSTEM.md (issue #542): resolved once
     // per launch; a change retires the runtime through the reuse match.
-    let customSystemPrompt = await loadCustomSystemPrompt(localInstructionRoot);
-    if (loadedEmployee) {
-      try {
-        const empCtx = await buildEmployeeSystemContext({
-          employee: loadedEmployee.profile,
-          body: loadedEmployee.body,
-          host: runtimeState.host,
-        });
-        if (empCtx.systemPrompt) {
-          const combinedAppend = customSystemPrompt?.append
-            ? `${empCtx.systemPrompt}\n\n${customSystemPrompt.append}`
-            : empCtx.systemPrompt;
-          customSystemPrompt = {
-            ...(customSystemPrompt ?? {}),
-            append: combinedAppend,
-          };
-        }
-      } catch {
-        // Best effort: never block launch if employee context fails.
-      }
-    }
+    const customSystemPrompt = await loadCustomSystemPrompt(localInstructionRoot);
     let projectMemory: string | undefined;
     if (projectPath) {
       try {
@@ -704,11 +659,10 @@ export function createSessionLaunchRuntime({
     const bundle = await getModeBundle?.(mode);
     const catalogFor = (policy: ModeDefinition["bundle"], root: string | undefined, id: string) =>
       sessionSubagents(policy, async () => {
-        const catalog = await loadSubagentDefinitions(root, {
+        return loadSubagentDefinitions(root, {
           userDocuments: await activeUserSubagentDocuments(root),
           disabledBuiltins: await disabledBuiltinSubagents(),
         });
-        return { ...catalog, definitions: catalog.definitions.map(role => employeeDelegate(role, providers.providers)) };
       }, id);
     const subagentCatalog = await catalogFor(bundle, projectPath, mode);
     if (getModeBundle) {

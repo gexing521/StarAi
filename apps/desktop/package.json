@@ -1,6 +1,6 @@
 {
   "name": "@pi-desktop/desktop",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "desktopName": "pi-desktop.desktop",
   "private": true,
   "description": "StarAI Electron application",
@@ -150,6 +150,15 @@
       {
         "from": "resources/licenses",
         "to": "licenses"
+      },
+      {
+        "from": "resources/infinite-canvas.asar",
+        "to": "infinite-canvas.asar"
+      },
+      {
+        "from": "resources/canvas-lock",
+        "to": "canvas-lock",
+        "filter": ["${platform}-${arch}.node"]
       },
       {
         "from": "resources/gen-ui",

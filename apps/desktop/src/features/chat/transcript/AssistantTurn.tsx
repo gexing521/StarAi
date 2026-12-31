@@ -29,7 +29,6 @@ import {
 } from "../../../lib/turn-retention-context";
 import { useSlotEntries, useSlotSessionId } from "../../../plugins/renderer-slots/use-slots";
 import { groupTurnSender, visibleGroupTurn } from "../../../lib/group-turn-display";
-import { useEmployeesStore } from "../../../stores/employees-store";
 import { useAppStore } from "../../../stores/app-store";
 import { IconBranch, IconReview } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
@@ -267,10 +266,7 @@ export const AssistantTurn = memo(function AssistantTurn({
     const id = paneSessionId || state.activeSessionId;
     return state.sessions.find((session) => session.id === id)?.groupConfig?.memberIds;
   });
-  const employees = useEmployeesStore((state) => memberIds ? state.employees : undefined);
-  const members = useMemo(() => memberIds?.map((id) =>
-    employees?.find((employee) => employee.id === id || employee.name === id) ?? { id, displayName: id },
-  ), [memberIds, employees]);
+  const members = useMemo(() => memberIds?.map(id => ({ id, displayName: id })), [memberIds]);
   const entry = useMemo(() => members ? visibleGroupTurn(rawEntry, members) : rawEntry, [rawEntry, members]);
   const summary = getAssistantTurnSummary(entry);
   const { actionMessage, metaMessage, latestUsageMessage, usage, responseDurationMs, responseOutputTokens } = summary;
@@ -354,7 +350,6 @@ export const AssistantTurn = memo(function AssistantTurn({
           if (actionMessage) void forkAssistantMessage(actionMessage.id);
         },
       }),
-      groupMemoryText: complete ? groupSenderMessage?.content : undefined,
       quoteText: hasFinalReply ? content : undefined,
     });
   };

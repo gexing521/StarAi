@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const enEntries: ChangelogEntry[] = [
   {
+    version: "0.0.31",
+    highlights: [
+      "On the new infinite canvas, the Agent can lay out image and video generation steps from left to right. Tasks keep running when you leave the canvas.",
+      "Projects now share one asset library, so you can reuse assets across projects.",
+      "When generating videos, choose from the models available to your account.",
+      "Removed Digital Employees and restored the option to delegate coding tasks.",
+      "Improved recovery after failed updates on macOS. To upgrade from 0.0.30 to 0.0.31, you must download the installer from the official download page and install it manually once.",
+    ],
+  },
+  {
     version: "0.0.30",
     highlights: [
       "Describe a goal and attach files. Review the team’s plan before work starts in the project you selected.",

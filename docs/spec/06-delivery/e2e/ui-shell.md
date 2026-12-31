@@ -3,21 +3,146 @@
 > Part of the [E2E test plan](../04-e2e-test-plan.md). Visual shell scenarios (US-UI), sidebar, settings, task dock, and work panel.
 > Scenario template, gates, and traceability live in the plan.
 
-## E2E-SIDEBAR-new-group-templates
+## E2E-SIDEBAR-infinite-canvas
 
-- Verify localized Star Command and Star Atlas labels across locale changes.
-  Open Star Command from the sidebar and directory. Check the default goal
-  view, then switch to the templates tab. Verify
-  the four teams appear in the dialog only, and retry a failed installation
-  without opening a partial group. Choose another local project and check
-  that success creates the template team there and closes the dialog. Reopen
-  it and verify that the previous dialog's override is not retained.
-- Preselect an expert in Star Atlas and open Star Command. Verify manual selection
-  opens first, survives switching to templates and back, and the first
-  selected employee leads the new group in the selected project.
-- Check specialty filters, collapsed repeated roles, expansion, search and
-  preservation of selected profiles in the isolated directory fixture.
-  Coverage: `creative-crew-user-path.test.mjs`, `group-workspace.test.mjs`.
+- Choose Infinite canvas below Plugin marketplace with a local chat already open.
+  The library opens with guidance and no composer, new session or blank board.
+  Verify the previous chat is not bound and the guest has no desktop preload.
+- Create a board. Verify the connected state, an editable example that does
+  not auto-send, and a prompt addressed to a new Agent session. Check that
+  the session is absent from project tasks, search results and tray shortcuts.
+- Start another chat in the assistant and switch back. Check separate drafts,
+  a stable editor client and no change to the canvas. Return to My canvases,
+  create another board and verify that it has its own history. Reject the
+  previous board's session and an ordinary chat. Reopen the first board and
+  check that both conversations remain available without duplicates.
+- Open History. Check the current marker, search above six entries, and empty
+  results. Rename an inactive chat and delete it without losing the active draft.
+  Cancel a deletion, retry a failed deletion and check running chat protection.
+  Delete the active chat and check that the most recent remaining chat connects.
+  Delete the last one and verify a fresh empty chat, unchanged nodes and editor
+  client, and no changes to other boards or ordinary sessions.
+- During an Agent image and video countdown, close the canvas route. Verify
+  the ordinary chat returns, a background edit succeeds on the same board,
+  and manual generation and new prompt admission are blocked. Confirm one
+  submission per request. Switch ordinary projects, reopen and verify the exact editor
+  client, history selection and turn survive. Check a pending video status
+  call keeps its original deadline. After stopping the Agent with submitted
+  media pending, open Plugins and let the results arrive in the background.
+  Reopen the editor and verify both original nodes received the results.
+- Close an idle view, verify the original chat is restored and old calls are denied.
+  Reopen the library and verify that no board is selected automatically.
+- Start StarAI in light mode over a dark OS and visit the library and asset page.
+  A saved dark workbench preference must not override the shell. Follow the system
+  and change its scheme, then switch the editor manually through StarAI. Check
+  the actual search and canvas surfaces, selection and continued MCP access.
+  Verify the independent theme switches are gone but grid and image controls remain.
+- Check the Extra High image quality default on a fresh profile and upgrade
+  the former Auto preset with 4K resolution intact. Select another account
+  video model in Preferences. Verify the open picker updates when a model
+  is removed and restored. Reload and verify the Agent catalog, generated
+  node settings and both manual and Agent submissions use the saved choices.
+- Open a canvas and edit a text node. With a fixture provider, verify the board
+  Agent retains Read and Bash and receives the official MCP catalog. Exercise
+  selection, text insertion, a generation flow and status. Reload and check that
+  edits survive. Reject stale turns after disconnecting or changing the editor.
+- Create three image drafts from one reference without coordinates. Expect a
+  single evenly spaced column to its right. Add three video drafts in one
+  operation batch, each linked to the reference and its own shot. Verify row
+  alignment, stable existing positions, horizontal notes of different widths,
+  explicit placement including zero, and no new generation submissions.
+- Ask for a shot plan without a skill mention. Check the fixture provider's
+  first system prompt and subsequent tool round for one copy of the enabled
+  `pi-desktop/manju-laoli` creative guidance. Keep the user's message and
+  custom persona intact. Verify standalone generation instructions are absent.
+  Disable and re-enable the skill in the same board chat. The next request
+  must reflect each change. Check ordinary and disconnected chats for absence
+  of automatic director guidance.
+- Inspect the provider request for a connected board, a disconnected board
+  session and an ordinary session. Check that missing access cannot fall back
+  to standalone media generation. Preserve unrelated tools and explicit MCP
+  selections. Read existing nodes with omitted, null and blank target IDs and
+  empty filters. Check that explicit filters, false and zero survive. Reject a
+  different board or a disconnected editor. Check for one visible error, no
+  further canvas dispatch in that batch and no automatic provider retry.
+  Distinguish a user cancellation from a board switch during a request.
+- Export a generated image, place an edited copy plus audio and video files,
+  and reload. Check the source, new node IDs, asset title, image dimensions and
+  original bytes. Reject unbound paths, oversized media and stale transfers.
+- Verify unauthenticated HTTP and WebSockets fail, a second writer cannot attach,
+  shutdown releases the directory lock, and the same library reopens from a
+  second project and a temporary chat. Check board history, original media,
+  and an unchanged ordinary project list. Test first-open import from multiple
+  scopes, failure and retry, and deletion without reimport after restart.
+- With external networking blocked, use fake transports for the four StarAI
+  defaults. Click Generate on completed image and video nodes during an Agent
+  turn. Verify one submission per click and a successful result without a billing
+  dialog. Check the same direct submission for text and audio. Reject idle guest requests
+  even if they claim consent. Authorized Agent runs also skip the dialog.
+  Reject stale, mismatched and reused output slots without a manual fallback.
+  Keep run IDs out of the transcript.
+  Verify account changes, invalid references and changed video pricing block submission.
+- Request an image and a video through the Agent. Withdraw each during its
+  five-second countdown. Check for zero submissions, a `cancelled` status
+  and no automatic retry. Verify manual runs have no countdown.
+- Let the countdown expire and verify the withdrawal control disappears.
+  Once generation starts, check that neither the node nor the prompt bar
+  offers cancellation. Send a late cancellation and stop the chat. Keep the
+  current editor open and verify each result reaches its original node once.
+- Use controlled time to check pending images at 20 seconds and videos at
+  60 seconds in both the Agent and StarAI canvas transport. Verify mixed
+  queries respect both deadlines, completion releases a waiting query and
+  stopping a turn ends the Agent's wait while submitted jobs keep polling.
+
+**Coverage** (C, E, Security, M6+, partially automated) includes the
+[component](../../04-ux/08-component-spec.md), [IPC](../../03-runtime/01-ipc-protocol.md),
+[Agent](../../03-runtime/02-agent-runtime.md) and [security](../../05-security/01-security.md) specs.
+
+## E2E-SIDEBAR-drama-studio
+
+- From Infinite canvas, choose Drama studio. Cancel the project dialog: no reads,
+  new session or new tab. Confirm a local project and check the dedicated
+  Drama studio session in Agent/auto. Existing sessions must be unchanged.
+- Search a long channel list by route and model. Select using Enter and check
+  the list stays inside the dialog. Change effort, save, and verify the next
+  studio request uses that effort. A text-only route with no reasoning must
+  not offer effort levels. Canceling changes preserves the previous route.
+- Verify `gpt-image-2.6-sunburst`, `minimax-h3`, `starai-doubao-seed-audio-1-5-reference`
+  and `gpt-6.3-astra` in Models. Cancel edits, then save alternatives, reopen
+  and restore defaults. Check the voiceover reference gate and generation review.
+  Verify queued requests keep their model IDs, the Host reviews the same media
+  arguments that go to the tool, and ordinary chat retains its original route.
+  An empty catalog or a stale `minimax_h3_768p` entry must not trigger a fallback.
+- In a 1280 × 800 window with 12 shots, check six complete cards are visible,
+  the Agent is on the right, and sidebar and window controls do not overlap.
+  Select shot 07 with a draft already in the composer. Remove the chip, then
+  use Edit shot to reopen chat and focus the same draft. Check pending
+  approvals reveal chat. Send the revision without a second dialog.
+- With no episode, submit a brief. With an existing episode, request a revision
+  on one shot. Verify the owning chat receives the directory, file, ID and
+  instruction. Change its duration on disk; check the second shot is unchanged.
+- Cancel keyframe generation and verify nothing is sent. Confirm it once and
+  check references, job identity, queue and result. Only the matching output
+  completes it. Verify the card shows progress without leaving Shots. Check
+  Focus current and Fit all separately. Choose a take, reorder the cut and
+  reopen the tab. Verify the take, order, section and verified job return,
+  the composer chip does not, and the regular dock width is unchanged.
+- Switch episodes and sessions while reads are pending; verify no late preview,
+  selection or result leaks across owners. Deny local access, close the tab,
+  and hide the sidebar module. No live paid provider is needed.
+- Automated coverage: `drama-studio.test.mjs`, `drama-workbench.test.mjs`,
+  `work-panel-tabs.test.mjs` and `sidebar-modules-visibility.test.mjs`.
+
+## E2E-SIDEBAR-retired-team-entry-points
+
+- With default settings and with the legacy employees preference enabled,
+  verify that neither Star Command nor Star Atlas appears in the sidebar or
+  sidebar settings. New task, Scheduled, Plugin marketplace and Infinite canvas remain available by default.
+- Open existing employee and group chats. Verify that their history remains
+  accessible in read-only mode. Check that no composer, directory link or
+  group upgrade is offered.
+  Coverage: `sidebar-modules-visibility.test.mjs`, `topbar-title-rendering.test.mjs`,
+  `employees-ui.test.mjs` and `group-chat-ui.test.mjs`.
 
 ## E2E-SIDEBAR-upgrade-layout-recovery
 
@@ -1232,7 +1357,7 @@
 
 ## US-UI-03 Sidebar destinations
 - Expect the expanded home sidebar to show, top to bottom: New task,
-  Scheduled, Plugin market, then Sessions and Projects. The footer holds only
+  Scheduled, Plugin marketplace, Infinite canvas, then Sessions and Projects. The footer holds only
   Settings and the version chip; there is no notification entry.
 - Click Plugin market and expect the Extensions page to replace the main pane
   on its Market tab, with the Installed tab and enable/disable controls still
