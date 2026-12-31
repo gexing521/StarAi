@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.0.31",
+    highlights: [
+      "Sur le nouveau canevas infini, l’agent peut disposer de gauche à droite les étapes de génération d’images et de vidéos. Les tâches se poursuivent quand vous quittez le canevas.",
+      "Vos projets partagent désormais une bibliothèque de ressources. Vous pouvez ainsi réutiliser vos ressources d’un projet à l’autre.",
+      "Pour générer une vidéo, choisissez parmi les modèles disponibles pour votre compte.",
+      "La fonctionnalité « Employés numériques » a été supprimée. Vous pouvez à nouveau déléguer des tâches de programmation.",
+      "La récupération après l’échec d’une mise à jour sur macOS a été améliorée. Pour passer de la version 0.0.30 à la version 0.0.31, vous devez télécharger le programme d’installation depuis la page officielle de téléchargement et effectuer cette mise à jour manuellement.",
+    ],
+  },
+  {
     version: "0.0.30",
     highlights: [
       "Décrivez un objectif et joignez des fichiers. Vérifiez le plan de l’équipe avant le début du travail dans le projet choisi.",

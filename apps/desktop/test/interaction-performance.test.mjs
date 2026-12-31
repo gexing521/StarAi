@@ -27,8 +27,17 @@ const [app, appShell, chatSurface, pane, transcript, toolRow, transcriptShared, 
     readStoreSource(),
   ]);
 
-test("streaming state stays inside the chat render boundary", () => {
-  assert.match(app, /<ChatSurface visible=\{page === "chat"\} \/>/);
+test("streaming state stays inside the chat render boundary", async () => {
+  const canvasPage = await read("../src/pages/InfiniteCanvasPage.tsx");
+  assert.match(appShell, /page === "chat" \? \(\s*<ChatSurface visible \/>\s*\) : null/);
+  assert.match(
+    appShell,
+    /<InfiniteCanvasPage visible=\{page === "canvas"\}>\s*<Suspense fallback=\{<RoutePending \/>\}>\s*<ChatSurface visible \/>\s*<\/Suspense>\s*<\/InfiniteCanvasPage>/,
+  );
+  assert.match(
+    canvasPage,
+    /visible && board\?\.entry === entry && \(\s*<CanvasAssistant[^>]*>\s*\{children\}/,
+  );
   assert.doesNotMatch(app, /useAppStore\(\(s\) => s\.messages\)/);
   assert.doesNotMatch(app, /<ChatTranscript/);
   assert.match(chatSurface, /export const ChatSurface = memo/);

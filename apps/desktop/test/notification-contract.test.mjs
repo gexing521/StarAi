@@ -78,7 +78,7 @@ test("terminal notifications flow from host completion to the renderer", () => {
   assert.doesNotMatch(changedHandler, /selectSession|openNotification/);
 });
 
-test("the visible chat session suppresses durable task notifications", () => {
+test("the visible chat or canvas session suppresses durable task notifications", () => {
   assert.match(mainSource, /shouldCreateTaskNotificationPolicy/);
   assert.match(mainSource, /viewingSessionId: getViewingSessionId\(\)/);
   assert.match(mainSource, /window\?\.isVisible\(\)/);
@@ -86,21 +86,26 @@ test("the visible chat session suppresses durable task notifications", () => {
   assert.match(mainSource, /createNotification,/);
   assert.match(mainSource, /"did-start-loading"[\s\S]*windowState\.notificationViewingSessionId = null/);
   assert.match(mainSource, /"render-process-gone"[\s\S]*windowState\.notificationViewingSessionId = null/);
-  assert.match(appSource, /page === "chat" \? activeSessionId \?\? null : null/);
-  assert.match(appSource, /setNotificationViewingSession\(viewingSessionId\)/);
+  assert.match(
+    shellRuntimeSource,
+    /const viewingSessionId = page === "chat" \|\| page === "canvas" \? activeSessionId \?\? null : null;/,
+  );
+  assert.match(shellRuntimeSource, /setNotificationViewingSession\(viewingSessionId\)/);
 });
 
-test("restoring the focused chat acknowledges its session outcome", () => {
-  assert.match(shellRuntimeSource, /acknowledgeSessionOutcome/);
+test("restoring a focused chat or canvas acknowledges its session outcome", () => {
+  const focusHandler = shellRuntimeSource.match(
+    /const acknowledgeFocusedSession = \(\) => \{[\s\S]*?\n\s*\};/,
+  )?.[0] ?? "";
   assert.match(
     shellRuntimeSource,
     /window\.addEventListener\("focus", acknowledgeFocusedSession\)/,
   );
   assert.match(
-    shellRuntimeSource,
-    /ready \|\| page !== "chat" \|\| !activeSessionId/,
+    focusHandler,
+    /if \(!ready \|\| \(page !== "chat" && page !== "canvas"\) \|\| !activeSessionId\) return;/,
   );
-  assert.match(shellRuntimeSource, /acknowledgeSessionOutcome\(activeSessionId\)/);
+  assert.match(focusHandler, /acknowledgeSessionOutcome\(activeSessionId\)/);
 });
 
 test("sidebar terminal outcomes are notification-backed, not lifecycle-backed", () => {

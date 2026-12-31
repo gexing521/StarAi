@@ -1,4 +1,4 @@
-# Retire digital employees and preserve conversation history
+# ADR: Retire digital employees and preserve conversation history
 
 ## Status
 

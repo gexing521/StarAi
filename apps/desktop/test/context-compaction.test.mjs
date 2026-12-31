@@ -33,6 +33,7 @@ const [
   subagent,
   subagentContext,
   contextBudget,
+  microcompact,
   delegationHistory,
   compactionTail,
 ] = await Promise.all([
@@ -56,6 +57,7 @@ const [
   read("../../../packages/agent-runtime/src/subagent.ts"),
   read("../../../packages/agent-runtime/src/subagent-context.ts"),
   read("../../../packages/agent-runtime/src/context-budget.ts"),
+  read("../../../packages/agent-runtime/src/microcompact.ts"),
   read("../../../packages/agent-runtime/src/delegation-history.ts"),
   read("../../../packages/agent-runtime/src/compaction-tail.ts"),
 ]);
@@ -113,16 +115,17 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
   assert.match(runtime, /runCompaction\(\s*"overflow",\s*true,\s*"active_turn",?\s*\)/);
   assert.match(runtime, /fallback: "retained_tail"/);
   // Codex's tool, verbatim and parameterless, plus its two-tier reminder.
-  assert.match(runtime, /CONTEXT_COMPACTION_TOOL_NAME = "new_context"/);
+  assert.match(microcompact, /export const CONTEXT_COMPACTION_TOOL_NAME = "new_context"/);
+  assert.match(runtime, /name: CONTEXT_COMPACTION_TOOL_NAME,/);
   assert.match(
     runtime,
     /"Start a new context window\. Does not clear, reset, or otherwise affect environment state\."/,
   );
   assert.match(runtime, /pendingModelCompaction = true/);
-  assert.match(runtime, /function contextBudgetReminder\(/);
-  assert.match(runtime, /function contextFallbackReminder\(/);
-  assert.match(runtime, /contextReminderClaimed/);
-  assert.match(runtime, /contextFallbackReminderClaimed/);
+  assert.match(microcompact, /export function contextBudgetReminder\(/);
+  assert.match(microcompact, /export function contextFallbackReminder\(/);
+  assert.match(runtime, /this\.contextReminderClaimed = true;\s*return contextBudgetReminder\(remaining\);/);
+  assert.match(runtime, /this\.contextFallbackReminderClaimed = true;[\s\S]*?return contextFallbackReminder\(\);/);
   // The reminder only ever grows the request tail (#2458): a replaceable
   // system section where mid-conversation system messages stay in place, and
   // a request-only user message where pi-ai would fold it into the prefix.
@@ -237,16 +240,29 @@ test("the no-summary rollover family stays an internal switch", () => {
   assert.doesNotMatch(enLocale, /compactionStrategy/);
 });
 
-test("compaction runs inline at the hard boundary, never ahead of it", () => {
-  // Codex has no off-critical-path compaction: the summary is paid for at the
-  // turn boundary the user is already waiting on.
+test("automatic compaction runs inline at the post-pruning threshold before the hard limit", () => {
   assert.doesNotMatch(runtime, /maybeStartBackgroundCompaction/);
   assert.doesNotMatch(runtime, /pendingBackgroundCheckpoint/);
   assert.doesNotMatch(runtime, /BACKGROUND_COMPACTION_LIMIT_RATIO/);
   assert.doesNotMatch(runtime, /phase: "background"/);
+  assert.match(contextBudget, /AUTO_COMPACTION_TRIGGER_RATIO = 0\.9;/);
   assert.match(
-    runtime,
-    /const budget = this\.contextBudget\(context\.messages\);\s*const hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
+    contextBudget,
+    /function automaticCompactionThresholdFor\([^)]*\): number \{\s*return Math\.max\(1, Math\.floor\(budget\.hardLimit \* AUTO_COMPACTION_TRIGGER_RATIO\)\);/,
+  );
+  const prepare = runtime.match(/private async prepareNextTurn\([\s\S]*?^  \}/m)?.[0];
+  assert.ok(prepare, "prepareNextTurn not found");
+  assert.match(
+    prepare,
+    /if \(this\.pruneForRequest\(context\.messages, budget\)\) \{[\s\S]*?budget = this\.contextBudget\(context\.messages\);\s*\}\s*const automaticThresholdReached =\s*budget\.tokens >= automaticCompactionThresholdFor\(budget\);/,
+  );
+  assert.match(
+    prepare,
+    /if \(!automaticThresholdReached && !modelRequested\) \{\s*return \{ context: this\.withContextBudgetReminder\(context, budget\) \};/,
+  );
+  assert.match(
+    prepare,
+    /const compacted = await this\.runCompaction\(\s*"threshold",\s*false,\s*retentionMode,?\s*\);\s*if \(!compacted\) \{\s*if \(budget\.tokens < budget\.hardLimit\) return \{ context \};/,
   );
   // Generation stays separate from installation so a failed build can still
   // fall through to the retained-tail recovery path.

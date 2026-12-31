@@ -209,14 +209,17 @@ test("renderer exposes the updates API, banner and settings row", () => {
   assert.match(releaseNotesDialogSource, /aria-modal="true"/);
   assert.match(releaseNotesDialogSource, /data-release-version/);
   assert.match(releaseNotesDialogSource, /event\.key === "Escape"/);
+  const mainPane = appSource.match(
+    /<section\b[^>]*className=\{cx\("main-pane",\s*page === "canvas" && "canvas-split"\)\}[^>]*>[\s\S]*?<\/section>/,
+  )?.[0] ?? "";
   assert.match(
-    appSource,
-    /<section[^>]*className="main-pane"[\s\S]*?<UpdateBanner \/>/,
-    "chat update notice is anchored inside the main pane",
+    mainPane,
+    /<UpdateBanner \/>/,
+    "the update notice stays inside the main pane on chat and canvas",
   );
   assert.match(
     stylesSource,
-    /\.update-notice \{[\s\S]*?position: absolute;[\s\S]*?top: 54px;/,
+    /\.update-notice\s*\{[^}]*position: absolute;[^}]*top: 54px;/,
   );
   assert.doesNotMatch(
     bannerSource,

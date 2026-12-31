@@ -214,6 +214,15 @@ test("packaging keeps only shipped locales and excludes non-runtime artifacts", 
       from: "resources/licenses",
       to: "licenses",
     },
+    {
+      from: "resources/infinite-canvas.asar",
+      to: "infinite-canvas.asar",
+    },
+    {
+      from: "resources/canvas-lock",
+      to: "canvas-lock",
+      filter: ["${platform}-${arch}.node"],
+    },
     // The inline visualization kit (stylesheet, runtime, pinned libraries)
     // is read from disk by the pi-genui: protocol handler.
     {

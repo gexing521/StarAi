@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const ptBREntries: ChangelogEntry[] = [
   {
+    version: "0.0.31",
+    highlights: [
+      "Na nova tela infinita, o agente pode organizar as etapas de geração de imagens e vídeos da esquerda para a direita. As tarefas continuam em execução quando você sai da tela.",
+      "Agora os projetos compartilham uma biblioteca de recursos, e você pode reutilizar esses recursos em diferentes projetos.",
+      "Ao gerar vídeos, escolha entre os modelos disponíveis para sua conta.",
+      "Removemos a função de funcionários digitais e restauramos a opção de delegar tarefas de programação.",
+      "Melhoramos a recuperação após falhas de atualização no macOS. Para passar da versão 0.0.30 para a 0.0.31, você precisa baixar o instalador na página oficial de downloads e fazer essa atualização manualmente.",
+    ],
+  },
+  {
     version: "0.0.30",
     highlights: [
       "Descreva um objetivo e anexe arquivos. Revise o plano da equipe antes de iniciar o trabalho no projeto selecionado.",

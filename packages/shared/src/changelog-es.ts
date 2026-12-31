@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.0.31",
+    highlights: [
+      "En el nuevo lienzo infinito, el agente puede ordenar de izquierda a derecha los pasos para generar imágenes y vídeos. Las tareas siguen en marcha cuando sales del lienzo.",
+      "Ahora los proyectos comparten una biblioteca de recursos para que puedas reutilizarlos en distintos proyectos.",
+      "Al generar vídeos, elige entre los modelos disponibles para tu cuenta.",
+      "Se eliminó la función «Empleados digitales». Ya puedes volver a delegar tareas de programación.",
+      "Mejoramos la recuperación tras una actualización fallida en macOS. Para pasar de la versión 0.0.30 a la 0.0.31, debes descargar el instalador desde la página oficial de descargas y realizar la instalación manualmente por esta vez.",
+    ],
+  },
+  {
     version: "0.0.30",
     highlights: [
       "Describe un objetivo y adjunta archivos. Revisa el plan del equipo antes de empezar a trabajar en el proyecto elegido.",
