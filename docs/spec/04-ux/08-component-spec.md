@@ -28,6 +28,14 @@ Use the upstream nodes, controls, library and assets. Preserve custom selections
 and the four shared model defaults. Offer a retry if the service cannot start
 or stops unexpectedly.
 
+For Agent additions without explicit placement, append unlinked material on
+the right and lay out text batches horizontally. Place connected results in
+a column to the right of the rightmost source and its enclosing group. Align
+with that source's row where free, skipping occupied space downward. Reserve
+room for videos to resize around their centers. Compute positions inside the
+editor transaction without moving earlier nodes or changing the viewport.
+Keep explicit placement controls and manual editing behavior intact.
+
 Manual StarAI text, image, video and audio generation and reruns submit
 immediately. Omit the billing dialog for both manual and authorized Agent
 requests. Normal charges apply. Show a withdrawal

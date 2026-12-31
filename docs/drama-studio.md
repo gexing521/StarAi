@@ -16,6 +16,8 @@ The **StarAI Desktop** group uses the signed-in account with the four defaults l
 
 With an editor open, the Agent uses canvas nodes for image, video and voice generation. Select a frame and try “Set up a video shot using this frame, but don't run it yet.” To render, ask it to run the prepared shot. The Agent checks pending images every 20 seconds and videos every 60 seconds. If the editor is unavailable, open the intended canvas before continuing.
 
+The Agent builds from left to right. Notes start in a row. Shots from the same reference stack to its right, leaving room for each shot's video in the next column. Adding work leaves earlier cards in place. To tidy an existing sequence, select it and ask “Arrange these shots and videos from left to right, one shot per row. Keep everything else in place.” Rearranging cards does not run generation.
+
 For images and videos requested through the Agent, use the control on the node during the five-second countdown to withdraw the request. The Agent will not retry it automatically. Once generation starts, you cannot cancel it. Stopping the chat leaves the job running. You can leave the canvas page and switch projects while work continues. Return to Infinite canvas to resume the same editor during a task. Keep StarAI running and avoid switching boards until the result appears.
 
 For an edit such as “Trim the clip and put the shorter cut next to the original,” the Agent can copy the source into session scratch, edit it locally and place the finished file as a new asset and node. It can also insert current image attachments or supported media from the workspace. The original stays on the board. Asking for feedback or alternative prompts alone does not request a render.

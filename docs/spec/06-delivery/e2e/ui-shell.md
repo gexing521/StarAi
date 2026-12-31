@@ -41,6 +41,11 @@
   Agent retains Read and Bash and receives the official MCP catalog. Exercise
   selection, text insertion, a generation flow and status. Reload and check that
   edits survive. Reject stale turns after disconnecting or changing the editor.
+- Create three image drafts from one reference without coordinates. Expect a
+  single evenly spaced column to its right. Add three video drafts in one
+  operation batch, each linked to the reference and its own shot. Verify row
+  alignment, stable existing positions, horizontal notes of different widths,
+  explicit placement including zero, and no new generation submissions.
 - Ask for a shot plan without a skill mention. Check the fixture provider's
   first system prompt and subsequent tool round for one copy of the enabled
   `pi-desktop/manju-laoli` creative guidance. Keep the user's message and

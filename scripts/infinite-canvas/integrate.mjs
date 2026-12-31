@@ -36,6 +36,34 @@ export async function integrateDesktopModels(root) {
     ['const deleteGroup = (channel: ModelChannel, id: string) => {', 'const deleteGroup = (channel: ModelChannel, id: string) => { if (channel.id === "starai-desktop") return;'],
     ['const addGroup = (channel: ModelChannel) => {', 'const addGroup = (channel: ModelChannel) => { if (channel.id === "starai-desktop") return;'],
   ]);
+  // Preserve explicit coordinates. Defer automatic placement until the editor
+  // has resolved the real node size and applied preceding edits in this batch.
+  await copyFile(join(import.meta.dirname, "agent-layout.ts"), join(src, "lib/canvas/agent-layout.ts"));
+  await adapt("lib/agent/canvas-tools.ts", [
+    ['import { buildCanvasToolRequest }', 'import { appendOrigin, rowGap } from "../canvas/agent-layout";\nimport { buildCanvasToolRequest }'],
+    ['const request = buildCanvasToolRequest(name, args, snapshot, nanoid);',
+      `const inputArgs = name === "canvas_create_text_nodes"
+        ? { ...appendOrigin(snapshot.nodes), direction: "row", gap: rowGap, ...args } : args;
+    const request = buildCanvasToolRequest(name, inputArgs, snapshot, nanoid);`],
+    ['const ops = request.input.ops as CanvasAgentOp[];',
+      `const ops = request.input.ops as CanvasAgentOp[];
+    if (name === "canvas_create_generation_flow" && args.x === undefined && args.y === undefined && ops[0]?.type === "add_node") {
+        delete ops[0].position;
+    }`],
+  ]);
+  await adapt("lib/agent/agent-site-tools.ts", [
+    ['position: { x: input.x as number | undefined ?? nextCanvasX(current.snapshot), y: input.y as number | undefined ?? 0 }',
+      'position: input.x === undefined && input.y === undefined ? undefined : { x: input.x as number | undefined ?? nextCanvasX(current.snapshot), y: input.y as number | undefined ?? 0 }'],
+  ]);
+  await adapt("lib/canvas/canvas-agent-ops.ts", [
+    ['import { getNodeSpec }', 'import { placeAgentNode } from "./agent-layout";\nimport { getNodeSpec }'],
+    ['const documentOps: CanvasDocumentOp[] = [];', `const documentOps: CanvasDocumentOp[] = [];
+    const links = ops.filter(op => op.type === "connect_nodes");`],
+    ['if (node.type !== CanvasNodeType.Group) avoidOverlap(node, graph.nodes);',
+      `if (!op.position && op.x === undefined && op.y === undefined && !node.metadata?.groupId) {
+                node.position = placeAgentNode(node, graph.nodes, links);
+            } else if (node.type !== CanvasNodeType.Group) avoidOverlap(node, graph.nodes);`],
+  ]);
   // The guest attaches one ephemeral receipt per node to the MCP result.
   // Only the Host-admitted invocation in main can redeem its slots.
   await copyFile(join(import.meta.dirname, "desktop-runs.ts"), join(src, "lib/canvas/desktop-runs.ts"));

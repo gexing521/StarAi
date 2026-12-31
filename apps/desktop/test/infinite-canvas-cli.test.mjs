@@ -281,6 +281,7 @@ test("board prompt → Agent sidecar → Rust permissions → official MCP → b
       if (editor) {
         assert.ok(system.includes("Infinite Canvas workflow"), "No canvas operating instructions in provider request");
         for (const term of ["selectedOnly", "referenceNodeIds", "autoRun", "submittedNodeIds", "generation_get_status",
+          "left to right", "omit x, y, position", "sources before targets", "includeConnections:true", "move_nodes",
           "20 seconds for images", "60 seconds for videos", "Manual requests submit immediately", "5-second withdrawal",
           "cannot be cancelled", "never retry automatically", "localPath", "exportMedia"]) {
           assert.ok(system.includes(term), `Missing workflow rule: ${term}`);

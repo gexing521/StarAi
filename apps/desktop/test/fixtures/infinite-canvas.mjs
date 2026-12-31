@@ -309,6 +309,49 @@ export async function exerciseWorkbench(wc, mcp, scratch, rows, generation) {
     const copy = await call("canvas_get_nodes", { ids: [placed.nodeId], exportMedia: true });
     if (!(await fs.readFile(edited)).equals(await fs.readFile(copy.localPath))) throw Error("Original bytes lost on transfer");
     if (copy.nodes[0].metadata.naturalWidth !== 48 || copy.nodes[0].metadata.naturalHeight !== 32) throw Error("Wrong edit dimensions");
+    // Reproduce the fan-out from a single character reference without starting paid jobs.
+    const source = copy.nodes[0];
+    const { viewport } = await call("canvas_get_state", { ids: [source.id] });
+    const drafts = [];
+    for (const prompt of ["wide", "medium", "close"]) {
+      const draft = await call("canvas_create_generation_flow", {
+        mode: "image", prompt, referenceNodeIds: [source.id], autoRun: false,
+      });
+      if (draft.submittedNodeIds || draft.addedConnections?.[0]?.fromNodeId !== source.id) throw Error("Wrong draft operation");
+      drafts.push(draft.nodes.find(node => node.id === draft.createdNodeIds[0]));
+    }
+    const [firstShot, secondShot, thirdShot] = drafts;
+    if (firstShot.position.x <= source.position.x + source.width ||
+      drafts.some(node => node.position.x !== firstShot.position.x) ||
+      secondShot.position.y <= firstShot.position.y + firstShot.height ||
+      thirdShot.position.y - secondShot.position.y !== secondShot.position.y - firstShot.position.y) {
+      throw Error("Shots should form a single evenly spaced column to the right of their reference");
+    }
+    const motions = await call("canvas_apply_ops", { ops: drafts.flatMap((shot, index) => [
+      { type: "add_node", id: "motion-" + index, nodeType: "video" },
+      { type: "connect_nodes", fromNodeId: shot.id, toNodeId: "motion-" + index },
+      { type: "connect_nodes", fromNodeId: source.id, toNodeId: "motion-" + index },
+    ]) });
+    for (const [index, shot] of drafts.entries()) {
+      const motion = motions.nodes.find(node => node.id === "motion-" + index);
+      if (motion.position.x <= shot.position.x + shot.width ||
+        motion.position.y + motion.height / 2 !== shot.position.y + shot.height / 2) throw Error("Video lost its shot row");
+    }
+    const notes = await call("canvas_create_text_nodes", { items: [{ text: "brief", width: 450 }, { text: "script" }] });
+    const [brief, script] = notes.createdNodeIds.map(id => notes.nodes.find(node => node.id === id));
+    if (script.position.x <= brief.position.x + brief.width || brief.position.y !== script.position.y) throw Error("Notes did not form a row");
+    const explicit = await call("canvas_create_generation_flow", {
+      mode: "image", prompt: "pinned", referenceNodeIds: [source.id], x: 0, y: -4000, autoRun: false,
+    });
+    const pinned = explicit.nodes.find(node => node.id === explicit.createdNodeIds[0]);
+    if (pinned.position.x !== 0 || pinned.position.y !== -4000) throw Error("Explicit placement was overridden");
+    const layout = await call("canvas_get_state", { ids: [source.id, ...drafts.map(node => node.id)] });
+    if (["x", "y", "k"].some(key => layout.viewport[key] !== viewport[key])) throw Error("Layout changed the viewport");
+    for (const original of [source, ...drafts]) {
+      const current = layout.nodes.find(node => node.id === original.id);
+      if (current.position.x !== original.position.x || current.position.y !== original.position.y) throw Error("A later addition moved an earlier node");
+    }
+    if (generation.submitted.length !== 4 || generation.dialogs) throw Error("Arranging drafts submitted a generation");
     const wav = Buffer.alloc(1644);
     wav.write("RIFF"); wav.writeUInt32LE(1636,4); wav.write("WAVEfmt ",8); wav.writeUInt32LE(16,16);
     wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22); wav.writeUInt32LE(8000,24); wav.writeUInt32LE(16000,28);

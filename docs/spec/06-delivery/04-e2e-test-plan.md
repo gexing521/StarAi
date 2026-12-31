@@ -215,7 +215,7 @@ identify the platform validation still needed.
 
 | Acceptance | Scenarios |
 |---|---|
-| C / E / Security — Infinite canvas sessions, direct generation and Agent pre-submission withdrawal | E2E-SIDEBAR-infinite-canvas |
+| C / E / Security — Infinite canvas sessions, left-to-right Agent layout, direct generation and Agent pre-submission withdrawal | E2E-SIDEBAR-infinite-canvas |
 | C / E / Quality — Archive legacy teams and restore coding roles | E2E-ARCHIVE-retired-employees, E2E-SIDEBAR-retired-team-entry-points |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |

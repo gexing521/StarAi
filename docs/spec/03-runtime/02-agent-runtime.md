@@ -36,6 +36,13 @@ withdrawal window before submission. A `cancelled` result ends that request.
 Never resubmit it automatically or switch to a different generator. Once
 generation starts, users cannot cancel it.
 
+Guide the editor Agent to build from left to right in story order. Omit
+coordinates and text layout overrides by default. Add sources before targets
+and include their connections in the same operation batch. Keep previous work
+in place on append. For an explicit layout request, inspect geometry and
+connections, then move only the requested nodes or groups in one absolute
+`move_nodes` batch. Verify placement without submitting generation.
+
 Main spaces `generation_get_status` calls for known pending jobs within each
 turn. Wait 20 seconds for images and 60 seconds for videos after submission or
 a queued or running result. Group jobs of the same kind. Mixed queries wait
