@@ -2,6 +2,7 @@
 """Import new stable public GitHub releases into the StarAI download origin."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -44,6 +45,17 @@ def sync(root):
             if target.exists():
                 return target
             digest = hashlib.sha256()
+            # A previous interrupted publish may already have verified objects.
+            # Reuse them without allocating a second copy or modifying the original.
+            existing = root / "objects" / name
+            if existing.is_file() and not existing.is_symlink():
+                with existing.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                if existing.stat().st_size != item["size"] or "sha256:" + digest.hexdigest() != item["digest"]:
+                    raise ValueError(f"existing object does not match the GitHub release: {name}")
+                os.link(existing, target)
+                return target
             url = f"https://github.com/{REPO}/releases/download/{tag}/{quote(name)}"
             with request(url) as response, target.open("xb") as out:
                 for chunk in iter(lambda: response.read(1024 * 1024), b""):
@@ -65,7 +77,7 @@ def sync(root):
                 fetch(obj)
                 if obj.endswith((".exe", ".dmg", ".zip")):
                     fetch(obj + ".blockmap")
-        publish(work, root, version, policy["macMode"])
+        publish(work, root, version, policy["macMode"], consume_import=True)
 
 
 if __name__ == "__main__":

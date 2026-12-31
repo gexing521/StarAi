@@ -111,7 +111,7 @@ def render_page(version, downloads):
     return template.replace("VERSION_TEXT", version).replace("DOWNLOAD_LINKS", "".join(links))
 
 
-def publish(source, root, version, mac_mode):
+def publish(source, root, version, mac_mode, *, consume_import=False):
     if not STABLE.fullmatch(version):
         raise ValueError("expected a stable x.y.z release version")
     objects, feeds, downloads = inspect_release(source, version, mac_mode)
@@ -137,7 +137,11 @@ def publish(source, root, version, mac_mode):
                         raise ValueError(f"already published with different contents: {name}")
                     continue
                 candidate = staging / name
-                shutil.copyfile(src, candidate)
+                if consume_import:
+                    # The sync directory is disposable and on the same filesystem.
+                    src.rename(candidate)
+                else:
+                    shutil.copyfile(src, candidate)
                 candidate.chmod(0o644)
                 candidate.replace(dest)
             snapshot = staging / "metadata"

@@ -1,14 +1,17 @@
 import base64
 import gzip
 import hashlib
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
 from publish import publish, checksum
+from sync import sync
 
 
 class OriginTest(unittest.TestCase):
@@ -49,6 +52,40 @@ class OriginTest(unittest.TestCase):
         self.assertTrue((self.root / "objects" / "StarAI-Setup-0.0.1.exe.blockmap").exists())
         with self.assertRaises(ValueError):
             publish(first, self.root, "0.0.1", "manual")
+
+    def test_resume_reuses_only_matching_objects(self):
+        source = self.release("0.0.1")
+        (source / "desktop-origin.json").write_text(json.dumps(dict(version="0.0.1", macMode="manual")))
+        assets = {p.name: p.read_bytes() for p in source.iterdir()}
+        release = dict(tag_name="v0.0.1", draft=False, prerelease=False, assets=[
+            dict(name=k, size=len(v), digest="sha256:" + hashlib.sha256(v).hexdigest()) for k, v in assets.items()])
+        existing = self.root / "objects" / "StarAI-Setup-0.0.1.exe"
+        existing.parent.mkdir(parents=True)
+        def request(url):
+            name = url.split("/")[-1]
+            self.assertNotEqual(name, existing.name)
+            return io.BytesIO(json.dumps(release).encode() if name == "latest" else assets[name])
+        with patch("sync.request", request):
+            existing.write_bytes(b"bad")
+            with self.assertRaisesRegex(ValueError, "existing object"):
+                sync(self.root)
+            self.assertFalse((self.root / "current").exists())
+            existing.write_bytes(assets[existing.name])
+            sync(self.root)
+            self.assertEqual((self.root / "current").resolve().name, "0.0.1")
+            self.assertEqual(existing.read_bytes(), assets[existing.name])
+
+    def test_import_moves_verified_files_but_manual_publish_keeps_sources(self):
+        first = self.release("0.0.1")
+        publish(first, self.root, "0.0.1", "manual")
+        self.assertTrue((first / "StarAI-Setup-0.0.1.exe").exists())
+        new = self.release("0.0.2")
+        name = "StarAI-Setup-0.0.2.exe"
+        inode = (new / name).stat().st_ino
+        publish(new, self.root, "0.0.2", "manual", consume_import=True)
+        self.assertEqual((self.root / "objects" / name).stat().st_ino, inode)
+        self.assertFalse((new / name).exists())
+        self.assertEqual((self.root / "current").resolve().name, "0.0.2")
 
     def test_corrupt_package_or_blockmap_keeps_current(self):
         publish(self.release("0.0.1"), self.root, "0.0.1", "manual")
