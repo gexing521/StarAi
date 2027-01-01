@@ -3866,14 +3866,16 @@ registry-only installation and credential isolation.
   and a ready model. Use a synthetic completion provider in automated tests.
 - **Steps**: Open the Enhancements settings, complete a turn in a new session,
   then switch titles off and prompt enhancement on. Reload the plugin.
-  Submit a global preference twice through the memory tools, reload, and
-  check recall before and after accepting it through the panel. Disable AI
-  writes and try to propose again.
+  In Agent mode save a global preference twice, reload and recall it. Try to
+  delete it with writes off, then with writes enabled and a stale revision.
+  Delete by scope, ID and current revision with extra provider-filled fields,
+  reload, repeat that delete and check recall.
 - **Expected**: Titles and memory start enabled; the first completed turn can replace
   the fallback title without reading the full transcript, offering a suggestion,
   or recalling memory. A manual name wins. Explicit settings survive reload.
-  One pending proposal survives reload. Only the accepted preference is
-  recalled across projects. Disabled writes reject further proposals.
+  The preference is immediately available across projects without confirmation
+  or duplication. Disabled writes and stale revisions leave it intact. A valid
+  delete retires only that entry; replay acknowledges it without another write.
 - **Specs linked**: `04-ux/08-component-spec.md` §3.4; ADR 0323.
 - **Acceptance**: G (plugins), Quality.
 - **Milestone**: M6+.

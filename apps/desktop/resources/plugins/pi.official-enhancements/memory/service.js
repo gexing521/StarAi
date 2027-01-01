@@ -352,8 +352,9 @@ function createMemoryService(api) {
       // known fields after the allowlist check; never infer scope or action.
       if (args.action === "recall") {
         args = { action: args.action, scope: args.scope, query: args.query, limit: args.limit };
-      }
-      if (args.action === "save") {
+      } else if (args.action === "delete") {
+        args = { action: args.action, scope: args.scope, id: args.id, expectedRevision: args.expectedRevision };
+      } else if (args.action === "save") {
         // Some providers populate optional string fields with empty placeholders.
         if (args.scope !== "user" && args.query !== undefined && args.query !== "") {
           fail("INVALID_INPUT", "The query field is for recall only; omit it when saving a memory. Do not repeat the same call.");
@@ -392,13 +393,22 @@ function createMemoryService(api) {
         await guard(bound, ctx);
         return result;
       }
-      scopeOwner(args.scope, bound);
+      const owner = scopeOwner(args.scope, bound);
       if (!data.settings[`${args.scope}Enabled`]) fail("SCOPE_DISABLED", "This memory level is disabled.");
-      if (args.scope === "user" && args.action === "delete") fail("DISABLED", "Only the user can delete user preferences in the memory panel.");
+      if (args.scope === "user" && args.action === "delete") {
+        if (!data.settings.aiReadEnabled) fail("DISABLED", "Deleting a global memory requires AI recall. Use the memory panel instead.");
+        // A retry after a lost reply must not touch a replacement or rewrite history.
+        const deleted = data.entries.find((entry) => entry.scope === args.scope && entry.owner === owner
+          && entry.id === args.id && !isActive(entry) && entry.supersededBy === null);
+        if (deleted) {
+          requireRevision(args, deleted);
+          await guard(bound, ctx);
+          return { ok: true, memory: { id: deleted.id, deleted: true }, duplicate: true };
+        }
+      }
       // Global (user-level) saves write directly without requiring manual
       // confirmation in Official Enhancements.
       if (args.scope === "user" && args.action === "save") {
-        const owner = scopeOwner("user", bound);
         const content = contentText(args.content, "user");
         const title = titleText(args.title);
         const key = normalizeKey(title);

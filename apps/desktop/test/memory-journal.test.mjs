@@ -179,14 +179,14 @@ test('persisted journal identity is validated without rewriting corrupt data', a
   }
 });
 
-test('write-only saves return no old data, and only the panel may delete a user preference', async t => {
+test('write-only saves return no old data and global deletion requires AI recall or the panel', async t => {
   const { memory, run } = await fixture(t);
   const { context } = await memory.state();
   const { entries: [pref] } = await memory.save({ context, scope: 'user', content: 'preference' });
-  await rejects(run({ action: 'delete', scope: 'user', ...version(pref) }), 'DISABLED');
   const save = { action: 'save', scope: 'project', content: 'first' };
   const project = (await run({ ...save, title: 'private' })).memory;
   await memory.updateSettings({ aiReadEnabled: false });
+  await rejects(run({ action: 'delete', scope: 'user', ...version(pref) }), 'DISABLED');
   assert.deepEqual(await run(save), { ok: true });
   assert.deepEqual(await run({ ...save, ...version(project), content: 'second' }), { ok: true });
   assert.deepEqual(await run({ ...save, scope: 'user', content: 'preference' }), { ok: true });

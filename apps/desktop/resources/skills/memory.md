@@ -13,6 +13,7 @@ Only store a fact the user explicitly asked to remember. Never save credentials,
 - Global preferences are saved immediately without requiring manual confirmation in Official Enhancements. Do not ask the user to go to Official Enhancements to confirm a saved global preference.
 - Returning `memory` means saved immediately. `duplicate: true` means already saved. If only `ok: true` is returned (when AI recall is disabled), confirm the write succeeded. Stop after success; do not submit it again.
 - To look up saved global preferences, discover `plugin_pi_official_enhancements_recall_user_memory` and pass only `{"query":"metric"}` with the relevant keyword. An empty query lists recent entries.
+- To forget an explicitly requested global preference in Agent mode, recall it first. If there is no match, stop; if the target is ambiguous, ask. For one clear match call `plugin_pi_official_enhancements_memory` once with only `action: "delete"`, `scope: "user"`, its `id` and its `revision` as `expectedRevision`. `deleted: true` means removed from recall, even on a duplicate. Do not repeat a failed delete or try another scope.
 
 ## Project facts and compatibility
 

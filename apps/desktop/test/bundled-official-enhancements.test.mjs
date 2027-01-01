@@ -82,6 +82,7 @@ test("bundled Enhancements enables titles and memory by default", { timeout: 20_
   const memoryState = await invoke("memory.state");
   assert.equal(memoryState.ok, true, JSON.stringify(memoryState));
   assert.equal(memoryState.settings.enabled, true);
+  assert.equal(memoryState.settings.userEnabled, true);
   assert.equal(memoryState.settings.aiReadEnabled, true);
   assert.equal(memoryState.settings.aiWriteEnabled, true);
   const memory = runtime.getTools().find((tool) => tool.pluginId === id && tool.name === "memory");
@@ -198,7 +199,7 @@ test("bundled Enhancements summarizes the session title immediately on userMessa
   assert.ok(contextReads >= 3);
 });
 
-test("project memory accepts a padded create and protects existing revisions", async (t) => {
+test("project memory protects revisions and global memory supports direct saves and deletes", async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), "pi-memory-save-"));
   const previousData = process.env.PI_DESKTOP_DATA_DIR;
   process.env.PI_DESKTOP_DATA_DIR = dataDir;
@@ -286,9 +287,32 @@ test("project memory accepts a padded create and protects existing revisions", a
   assert.equal(savedGlobal.memory.content, secondPreference.content);
   assert.equal((await runtime.invokePanelBridge(id, "memory.state")).proposals.length, 0);
   assert.equal((await recall.execute(query, ctx)).memories[0].content, preference.content);
-  assert.equal((await recall.execute({ query: "bullet" }, ctx)).memories[0].content, secondPreference.content);
+  const [target] = (await recall.execute({ query: "bullet" }, ctx)).memories;
+  assert.equal(target.content, secondPreference.content);
+  const forget = { action: "delete", scope: "user", id: target.id, expectedRevision: target.revision };
+  const padded = { ...forget, content: target.content, date: "2027-01-01", item: 1, limit: 1, query: "bullet", title: "" };
   await settings(false);
   await assert.rejects(propose.execute(preference, ctx), { code: "MEMORY_DISABLED" });
+  await assert.rejects(execute(padded), { code: "MEMORY_DISABLED" });
+  await settings(true);
+  for (const mode of ["plan", "goal"]) {
+    await assert.rejects(globalTool("memory").execute(padded, { ...ctx, mode }), { code: "PERMISSION_DENIED" });
+  }
+  await assert.rejects(execute({ ...padded, owner: "other" }), { code: "MEMORY_INVALID_INPUT" });
+  await assert.rejects(execute({ ...padded, scope: "all" }), { code: "MEMORY_INVALID_INPUT" });
+  await assert.rejects(execute({ ...padded, id: "" }), { code: "MEMORY_INVALID_INPUT" });
+  await assert.rejects(execute({ ...padded, expectedRevision: undefined }), { code: "MEMORY_CONFLICT" });
+  await assert.rejects(execute({ ...padded, id: first.memory.id }), { code: "MEMORY_NOT_FOUND" });
+  await assert.rejects(execute({ ...padded, expectedRevision: target.revision + 1 }), { code: "MEMORY_CONFLICT" });
+  assert.deepEqual((await execute(padded)).memory, { id: target.id, deleted: true });
+  await runtime.unload(id);
+  await load();
+  const remaining = await globalTool("recall_user_memory").execute({ query: "" }, ctx);
+  assert.deepEqual(remaining.memories.map((m) => m.content), [preference.content]);
+  const replacement = await globalTool("propose_user_memory").execute(secondPreference, ctx);
+  assert.notEqual(replacement.memory.id, target.id);
+  assert.equal((await execute(forget)).duplicate, true);
+  assert.equal((await globalTool("recall_user_memory").execute({ query: "bullet" }, ctx)).memories[0].id, replacement.memory.id);
 });
 
 test("runtime-only plan-safe registrations survive the child bridge", async (t) => {
